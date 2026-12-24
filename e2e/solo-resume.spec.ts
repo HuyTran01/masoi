@@ -497,13 +497,14 @@ test('result on a sideways phone shows all 8 role cards at every size (Online ho
       .poll(
         async () => {
           for (const page of [host, guest]) {
+            // A human who picks nobody can keep a match from ever ending: choose a seat once. Before the buttons,
+            // because a wolf's confirm button with nothing picked is "Skip": no bite, and tied days go on for ever.
+            if (!(await page.locator('[data-testid^="dock-player-"][aria-pressed="true"]').count()))
+              await page.locator('[data-testid^="dock-player-"]:not([disabled])').last().click({ timeout: 800 }).catch(() => {});
             for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn', 'blindfold-jump-my-turn-btn', 'role-console-seer-confirm-btn', 'role-console-confirm-btn', 'day-ready-vote-btn', 'day-console-go-vote-btn', 'voting-console-confirm-btn']) {
               const b = page.getByTestId(id).first();
               if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
             }
-            // a human who picks nobody can keep a match from ever ending: choose a seat once
-            if (!(await page.locator('[data-testid^="dock-player-"][aria-pressed="true"]').count()))
-              await page.locator('[data-testid^="dock-player-"]:not([disabled])').last().click({ timeout: 800 }).catch(() => {});
           }
           return (await seen(host, 'game-over-modal')) && (await seen(guest, 'game-over-modal'));
         },
