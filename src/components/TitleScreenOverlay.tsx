@@ -22,7 +22,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { Language, RoleId, StorylineId } from '../types/game';
-import { getRoleBadge, ROLES } from '../game/roles';
+import { ROLES } from '../game/roles';
 import { canPreferRole, dealtAtSize } from '../game/rules';
 import { CustomTimerConfig, DEFAULT_TIMER_CONFIG } from '../game/autoGM';
 import { STORYLINE_LIST } from '../game/smartAI';
@@ -576,7 +576,8 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                   <option value="random">{t.randomRoleShort}</option>
                   {Object.values(ROLES).map((r) => (
                     <option key={r.id} value={r.id} disabled={!canPreferRole(villageSize, r.id)}>
-                      {`${r.name[lang] || r.name.en} (${getRoleBadge(r.id, lang)})`}
+                      {/* One name per role here: no nickname in brackets. */}
+                      {(r.name[lang] || r.name.en).replace(/\s*\(.*\)$/, '')}
                       {!canPreferRole(villageSize, r.id) && m.notAtTable(villageSize)}
                     </option>
                   ))}
