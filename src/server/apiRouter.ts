@@ -79,6 +79,7 @@ import {
 } from './socialStore.ts';
 import {
   GMRoomManager,
+  summaryOfGMRoom,
   type GMRoomSummary,
   type StoredGMRoomSnapshot,
 } from './gmRooms.ts';
@@ -104,7 +105,8 @@ export interface ApiRouterHooks {
     }
   ) => void;
   onRoomPose?: (code: string, pose: RealtimePlayerPose) => void;
-  onGMRoomMutated?: (code: string) => void;
+  /** `onlyRequests`: the request list moved, the table did not. */
+  onGMRoomMutated?: (code: string, onlyRequests?: boolean) => void;
   onSocialEvent?: (targetUserIds: string[], payload: Record<string, unknown>) => void;
   /** The account's older tokens just died: tell its connected devices, and put them out of its rooms. */
   onSessionsRevoked?: (userId: string, changedAt: number) => void;
@@ -731,20 +733,18 @@ export function createApiRouter(options: ApiRouterOptions) {
     const keys = await store.listKeys('gm_rooms/');
     const now = Date.now();
     const snapshots = await Promise.all(keys.map((k) => store.getJSON<StoredGMRoomSnapshot>(k)));
-    const summaries: GMRoomSummary[] = [];
-    for (const snap of snapshots) {
-      if (!snap || snap.room.status !== 'setup' || now - snap.room.updatedAt > IDLE_ROOM_TTL_MS) continue;
-      summaries.push({
-        code: snap.room.code,
-        matchId: snap.room.matchId,
-        deckMode: snap.room.deckMode,
-        status: snap.room.status,
-        playerCount: snap.room.seats.length,
-        claimedCount: snap.room.seats.filter((s) => Boolean(s.claimedByUserId)).length,
-        updatedAt: snap.room.updatedAt,
-      });
-    }
-    return summaries.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 30);
+    return snapshots
+      .filter((snap) => snap?.ref && snap.room.status === 'setup' && now - snap.room.updatedAt <= IDLE_ROOM_TTL_MS)
+      .sort((a, b) => b!.room.updatedAt - a!.room.updatedAt)
+      .slice(0, 30)
+      .map((snap) => summaryOfGMRoom(snap!.room, snap!.ref!));
+  }
+
+  async function codeOfGMRef(ref: string): Promise<string | null> {
+    if (!persistRooms) return sharedGMManager.codeOfRef(ref);
+    const keys = await store.listKeys('gm_rooms/');
+    const snapshots = await Promise.all(keys.map((k) => store.getJSON<StoredGMRoomSnapshot>(k)));
+    return snapshots.find((snap) => snap?.ref === ref)?.room.code ?? null;
   }
 
   // ---- Main Web Standard Request Handler ----
@@ -1533,6 +1533,46 @@ export function createApiRouter(options: ApiRouterOptions) {
       return jsonResponse({ ok: true, rooms });
     }
 
+    // Asking to be let in from the list: by `ref`, because the asker must not know the code.
+    if (method === 'POST' && pathname === '/api/gm-rooms/ask') {
+      const parsed = await parseJsonBody(req);
+      if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
+      const body = parsed.body;
+      const str = (v: unknown) => (typeof v === 'string' ? v : '');
+      const ref = str(body.ref).slice(0, 64);
+      const token = str(body.token).slice(0, 64);
+      const user = (body.user || {}) as { id?: unknown; name?: unknown; avatar?: unknown };
+      const userId = str(user.id).trim().slice(0, 64);
+      if (body.action === 'ask' && !disableRateLimits && !checkRateBucket(socialRateMap, `ask:${clientIp}`, 20, 60_000)) {
+        return jsonResponse({ ok: false, code: 'RATE_LIMITED', error: 'Thao tác quá nhanh. Vui lòng chờ giây lát.' }, 429);
+      }
+      const code = await codeOfGMRef(ref);
+      if (!code) return jsonResponse({ ok: true, state: 'closed' });
+      return runLockedRoute(`gm_${code}`, async () => {
+        const { mgr } = await loadGMRoomManager(code);
+        if (body.action === 'status') return jsonResponse({ ok: true, ...mgr.askStatus(ref, userId, token) });
+        if (body.action === 'cancel') {
+          if (mgr.cancelAsk(ref, userId, token)) {
+            await saveGMRoomManager(mgr, code);
+            hooks?.onGMRoomMutated?.(code, true);
+          }
+          return jsonResponse({ ok: true });
+        }
+        const result = mgr.ask(
+          ref,
+          { id: userId, name: str(user.name), avatar: str(user.avatar) },
+          { token, device: str(body.device), net: disableRateLimits || clientIp === 'unknown' ? undefined : clientIp }
+        );
+        if (!result.ok) return jsonResponse(result, result.code === 'TOO_MANY' ? 429 : 400);
+        if (result.changed.length) {
+          // shortcut: on Netlify this manager holds one room, so a request left in another room waits out its TTL.
+          await saveGMRoomManager(mgr, code);
+          for (const changed of result.changed) hooks?.onGMRoomMutated?.(changed, true);
+        }
+        return jsonResponse({ ok: true, ...result.status, token: result.token });
+      });
+    }
+
     const gmMatch = /^\/api\/gm-rooms\/([^/]+)\/(.+)$/.exec(pathname);
     if (gmMatch) {
       const code = normalizeRoomCode(decodeURIComponent(gmMatch[1]));
@@ -1571,7 +1611,23 @@ export function createApiRouter(options: ApiRouterOptions) {
             403
           );
         }
-        return jsonResponse({ ok: true, room });
+        return jsonResponse({ ok: true, room, requests: mgr.hostRequests(code) });
+      }
+
+      if (method === 'POST' && tail === 'requests') {
+        const parsed = await parseJsonBody(req);
+        if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
+        const { mgr } = await loadGMRoomManager(code);
+        if (!mgr.verifyHostSecret(code, readHeader(req, 'x-gm-host-secret'))) {
+          return jsonResponse({ ok: false, error: 'Chỉ Quản Trò sở hữu phòng mới được nhận người.' }, 403);
+        }
+        const ids = Array.isArray(parsed.body.ids) ? parsed.body.ids.slice(0, 20).map(String) : [];
+        const accept = parsed.body.accept === true;
+        if (mgr.decide(code, ids, accept)) {
+          await saveGMRoomManager(mgr, code);
+          hooks?.onGMRoomMutated?.(code, !accept);
+        }
+        return jsonResponse({ ok: true, room: mgr.getHostState(code), requests: mgr.hostRequests(code) });
       }
 
       if (method === 'POST' && tail === 'sync') {

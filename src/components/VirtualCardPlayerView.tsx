@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { RefreshCw, LogOut, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { RefreshCw, LogOut, AlertCircle, CheckCircle2, Hourglass } from 'lucide-react';
 import { RoleId, Language } from '../types/game';
 import { ROLES } from '../game/roles';
 import { CardBack } from './art/CardBack';
@@ -10,6 +10,8 @@ import { RoleListModal } from './RoleListModal';
 import { sound } from '../utils/sound';
 import { realtimeClient } from '../utils/realtimeClient';
 import type { GMRoomPlayerView, GMRoomSummary } from '../server/gmRooms';
+import { replaceUrl } from '../hooks/useBack';
+import { GM_PICK_KEY } from '../utils/gmTable';
 
 interface VirtualCardPlayerViewProps {
   initialRoomId?: string;
@@ -67,14 +69,62 @@ function clearStoredGMPlayerToken(code: string, userId: string): void {
   }
 }
 
+// Waiting to be let in from the list. Survives a reload of this tab.
+const ASK_KEY = 'werewolf_gm_ask';
+/** The room this tab was let into from the list: it was never handed the code, so no screen shows it one. */
+const ASKED_KEY = 'werewolf_gm_asked_in';
+type Asking = GMRoomSummary & { token: string };
+
+function readStored<T>(key: string): T | null {
+  try {
+    return JSON.parse(sessionStorage.getItem(key) || 'null') as T | null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStored(key: string, value: unknown): void {
+  try {
+    if (value === null) sessionStorage.removeItem(key);
+    else sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // storage unavailable: a reload forgets the request
+  }
+}
+
+/** One per browser, so a second tab replaces this tab's request instead of adding one. */
+function deviceId(): string {
+  try {
+    const existing = localStorage.getItem('werewolf_gm_device');
+    if (existing) return existing;
+    const created = crypto.randomUUID?.() ?? `d_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
+    localStorage.setItem('werewolf_gm_device', created);
+    return created;
+  } catch {
+    return '';
+  }
+}
+
+/** Why a request ended, in one line. */
+const ASK_END: Record<string, [string, string]> = {
+  declined: ['Chủ phòng chưa nhận. Vài phút nữa hãy xin lại.', 'The host said no. Ask again in a few minutes.'],
+  full: ['Phòng đã đủ người.', 'The room is full.'],
+  started: ['Ván đã bắt đầu.', 'The match has started.'],
+  closed: ['Phòng đã đóng.', 'The room is closed.'],
+  gone: ['Bạn đã xin từ một cửa sổ khác.', 'You asked again from another window.'],
+  expired: ['Chủ phòng chưa trả lời.', 'The host did not answer.'],
+};
+
 const GM_ERR_EN: Record<string, string> = {
+  NETWORK_SEATS: 'This network already holds too many seats here.',
+  TOO_MANY: 'Too many requests are waiting. Try again later.',
+  RATE_LIMITED: 'Too fast. Wait a moment.',
   ROOM_NOT_FOUND: 'GM room not found. Check the code with your Game Master.',
   MATCH_STARTED: 'The match already started — no new seats mid-match.',
   MATCH_IN_PROGRESS: 'The match is in progress — you cannot leave your seat yet.',
   SEAT_TAKEN: 'That seat is already taken.',
   SEAT_IN_USE: 'This seat is in use by another session.',
   ROOM_FULL: 'The room is full.',
-  NETWORK_SEATS: 'This network already holds too many seats here.',
 };
 
 export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
@@ -83,9 +133,14 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
   lang,
 }) => {
   const playerUid = useMemo(() => getOrCreateGMPlayerUid(), []);
-  const [roomIdInput, setRoomIdInput] = useState<string>(() =>
-    (initialRoomId || '').trim().toUpperCase()
-  );
+  // 'ASK': opened from the lobby's room list, which names no code.
+  const linked = (initialRoomId || '').trim().toUpperCase();
+  const initialCode = linked === 'ASK' ? '' : linked;
+  const [roomIdInput, setRoomIdInput] = useState<string>(initialCode);
+  const [asking, setAsking] = useState<Asking | null>(() => (initialCode ? null : readStored<Asking>(ASK_KEY)));
+  const [askUntil, setAskUntil] = useState(0);
+  /** Tapped in a list while the name was still empty. */
+  const [picked, setPicked] = useState<GMRoomSummary | null>(null);
   const [playerNameInput, setPlayerNameInput] = useState<string>(() => {
     try {
       const saved = sessionStorage.getItem('werewolf_gm_player_name');
@@ -199,7 +254,9 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
   const removedByGM = useCallback(
     (code: string, seat: number) => {
       forgetSeat(code);
-      setRoomIdInput(code);
+      const asked = readStored<string>(ASKED_KEY) === code;
+      setRoomIdInput(asked ? '' : code);
+      if (asked) replaceUrl('?gm=ASK');
       try {
         // A reload must not take a seat again by itself.
         sessionStorage.removeItem('werewolf_gm_player_name');
@@ -298,31 +355,8 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
           return;
         }
 
-        const view = data.view as GMRoomPlayerView;
-        const issuedToken =
-          typeof data.playerToken === 'string' && data.playerToken.trim()
-            ? data.playerToken.trim()
-            : loadStoredGMPlayerToken(view.code, playerUid);
-        if (issuedToken) {
-          saveStoredGMPlayerToken(view.code, playerUid, issuedToken);
-          playerTokenRef.current = issuedToken;
-          setPlayerToken(issuedToken);
-        }
-        setRoomIdInput(view.code);
-        lastMatchIdRef.current = view.matchId || null;
-        setPlayerView(view);
-        setIsRevealed(false);
-        if (view.mySeat?.roleId) {
-          setSelectedSelfRole(view.mySeat.roleId);
-          setIsEditingOwnRole(false);
-        } else if (view.canSelfInputRole) {
-          setSelectedSelfRole(null);
-          setIsEditingOwnRole(true);
-        } else {
-          setSelectedSelfRole(null);
-          setIsEditingOwnRole(false);
-        }
-        sound.playCardFlip();
+        enterSeat(data.view as GMRoomPlayerView, data.playerToken);
+        if (asking) cancelAsk(); // in by the code: the request elsewhere is moot
       } catch {
         setErrorMsg(
           isVi
@@ -333,13 +367,152 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
         setIsLoading(false);
       }
     },
-    [playerNameInput, playerUid, currentUser.avatar, isVi, removedByGM]
+    [playerNameInput, playerUid, currentUser.avatar, isVi, removedByGM, asking]
   );
+
+  const enterSeat = (view: GMRoomPlayerView, token: unknown) => {
+    const issuedToken =
+      typeof token === 'string' && token.trim() ? token.trim() : loadStoredGMPlayerToken(view.code, playerUid);
+    if (issuedToken) {
+      saveStoredGMPlayerToken(view.code, playerUid, issuedToken);
+      playerTokenRef.current = issuedToken;
+      setPlayerToken(issuedToken);
+    }
+    setRoomIdInput(view.code);
+    lastMatchIdRef.current = view.matchId || null;
+    setPlayerView(view);
+    setIsRevealed(false);
+    if (view.mySeat?.roleId) {
+      setSelectedSelfRole(view.mySeat.roleId);
+      setIsEditingOwnRole(false);
+    } else if (view.canSelfInputRole) {
+      setSelectedSelfRole(null);
+      setIsEditingOwnRole(true);
+    } else {
+      setSelectedSelfRole(null);
+      setIsEditingOwnRole(false);
+    }
+    sound.playCardFlip();
+  };
+
+  // ---- Asking to be let in from the list ----
+
+  const postAsk = async (body: Record<string, unknown>) => {
+    const res = await fetch('/api/gm-rooms/ask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user: { id: playerUid, name: playerNameInput.trim(), avatar: currentUser.avatar || '🐺' },
+        ...body,
+      }),
+    });
+    return res.json();
+  };
+
+  const stopAsking = (end?: string) => {
+    writeStored(ASK_KEY, null);
+    setAsking(null);
+    setAskUntil(0);
+    setErrorMsg(end ? ASK_END[end]?.[isVi ? 0 : 1] ?? '' : '');
+  };
+
+  const cancelAsk = () => {
+    if (!asking) return;
+    stopAsking();
+    void postAsk({ action: 'cancel', ref: asking.ref, token: asking.token }).catch(() => {});
+  };
+
+  /** One answer handler for the reply, the socket push and the fallback poll. */
+  const onAsked = (room: GMRoomSummary, token: string, answer: { state?: string; ttlMs?: number; view?: GMRoomPlayerView; playerToken?: string }) => {
+    if (answer.state === 'pending') {
+      const next: Asking = { ref: room.ref, deckMode: room.deckMode, claimedCount: room.claimedCount, playerCount: room.playerCount, token };
+      writeStored(ASK_KEY, next);
+      setAsking(next);
+      setAskUntil(Date.now() + (answer.ttlMs ?? 0));
+    } else if (answer.state === 'seated' && answer.view) {
+      stopAsking();
+      writeStored(ASKED_KEY, answer.view.code);
+      enterSeat(answer.view, answer.playerToken);
+      replaceUrl(`?gm=${encodeURIComponent(answer.view.code)}`); // a reload comes back to the seat
+    } else if (answer.state) {
+      stopAsking(answer.state);
+      if (answer.state === 'full') void postAsk({ action: 'cancel', ref: room.ref, token }).catch(() => {});
+    }
+  };
+  const onAskedRef = useRef(onAsked);
+  onAskedRef.current = onAsked;
+
+  const askRoom = async (room: GMRoomSummary) => {
+    const name = playerNameInput.trim();
+    setPicked(room);
+    if (!name) {
+      setErrorMsg(isVi ? 'Vui lòng nhập tên của bạn trước khi vào phòng.' : 'Please enter your name.');
+      nameInputRef.current?.focus();
+      return;
+    }
+    setIsLoading(true);
+    setErrorMsg('');
+    try {
+      try {
+        sessionStorage.setItem('werewolf_gm_player_name', name);
+      } catch {
+        // ignore
+      }
+      const data = await postAsk({ action: 'ask', ref: room.ref, device: deviceId() });
+      if (!data?.ok) {
+        setErrorMsg(errText(data, isVi ? 'Không xin vào được.' : 'Could not ask to join.'));
+        return;
+      }
+      setPicked(null);
+      onAsked(room, data.token || '', data);
+    } catch {
+      setErrorMsg(isVi ? 'Không thể kết nối máy chủ phòng Quản Trò. Vui lòng thử lại.' : 'Could not reach GM room server. Please try again.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // A room tapped in the lobby's list.
+  useEffect(() => {
+    const room = readStored<GMRoomSummary>(GM_PICK_KEY);
+    writeStored(GM_PICK_KEY, null);
+    if (room && !initialCode) askRoom(room);
+  }, []);
+
+  useEffect(() => {
+    if (!asking) return;
+    const { ref, token } = asking;
+    const unsub = realtimeClient.subscribe((evt) => {
+      if (evt.type === 'gm:request_state' && evt.ref === ref) onAskedRef.current(asking, token, evt);
+    });
+    realtimeClient.subscribeGMRequest(ref, playerUid, token);
+    // Same fallback as the seat below: only while the socket is down.
+    const poll = window.setInterval(async () => {
+      if (realtimeClient.getTransportMode() === 'ws' && realtimeClient.getStatus() === 'connected') return;
+      try {
+        const data = await postAsk({ action: 'status', ref, token });
+        if (data?.ok) onAskedRef.current(asking, token, data);
+      } catch {
+        // ignore transient network glitches
+      }
+    }, 3000);
+    return () => {
+      window.clearInterval(poll);
+      unsub();
+      realtimeClient.unsubscribeGM();
+    };
+  }, [asking?.ref, asking?.token]);
+
+  useEffect(() => {
+    if (!askUntil) return;
+    const timer = window.setTimeout(() => stopAsking('expired'), Math.max(0, askUntil - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [askUntil]);
 
   // Prefill room code if initialRoomId was passed in; only auto-join if player already saved their real-life name in this session
   useEffect(() => {
-    if (initialRoomId && initialRoomId.trim().length >= 3 && !playerView) {
-      const cleanCode = initialRoomId.trim().toUpperCase();
+    if (initialCode.length >= 3 && !playerView) {
+      const cleanCode = initialCode;
       setRoomIdInput(cleanCode);
       try {
         const savedName = sessionStorage.getItem('werewolf_gm_player_name');
@@ -470,11 +643,19 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
         // ignore network errors during leave
       }
       forgetSeat(leavingCode);
+      if (readStored<string>(ASKED_KEY) === leavingCode) {
+        writeStored(ASKED_KEY, null);
+        setRoomIdInput('');
+        replaceUrl('?gm=ASK');
+      }
     }
     fetchOpenRooms();
   };
 
   const mySeat = playerView?.mySeat || null;
+  const deckName = (mode: GMRoomSummary['deckMode']) =>
+    mode === 'physical_cards' ? (isVi ? 'Bài thật' : 'Real cards') : isVi ? 'Chia bài qua máy' : 'Cards on phones';
+  const submit = () => (picked && !roomIdInput.trim() ? askRoom(picked) : joinRoom(roomIdInput));
   const myRoleDef = mySeat?.roleId ? ROLES[mySeat.roleId] : null;
   const showRoleInputUI = Boolean(
     playerView?.canSelfInputRole && (isEditingOwnRole || !mySeat?.roleId)
@@ -513,6 +694,19 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
       {!playerView ? (
         <>
           <h1 className="text-title text-center [@media(max-height:500px)]:sr-only">{isVi ? 'Lấy thẻ vai' : 'Get your card'}</h1>
+          {asking ? (
+            <div data-testid="gm-ask-waiting" className="ui-panel p-4 [@media(max-height:500px)]:p-3 flex flex-col items-center gap-3 [@media(max-height:500px)]:gap-2 text-center max-w-md mx-auto">
+              <Hourglass className="w-10 h-10 text-accent motion-safe:animate-pulse [@media(max-height:500px)]:hidden" aria-hidden />
+              <p role="status" className="font-title text-name">{isVi ? 'Đang chờ chủ phòng' : 'Waiting for the host'}</p>
+              <p className="text-sm font-bold text-fg-muted break-words max-w-full">
+                {playerNameInput} · {deckName(asking.deckMode)} · {asking.claimedCount}/{asking.playerCount}
+              </p>
+              <Button data-testid="gm-ask-cancel-btn" onClick={cancelAsk} className="w-full">
+                {isVi ? 'Hủy' : 'Cancel'}
+              </Button>
+            </div>
+          ) : (
+          <>
           <div className="space-y-3 [@media(max-height:500px)_and_(min-width:560px)]:space-y-0 [@media(max-height:500px)_and_(min-width:560px)]:grid [@media(max-height:500px)_and_(min-width:560px)]:grid-cols-[1fr_1fr_auto] [@media(max-height:500px)_and_(min-width:560px)]:items-end [@media(max-height:500px)_and_(min-width:560px)]:gap-2">
           <div className="space-y-1">
             <label htmlFor="gm-player-name-input" className="block text-sm font-bold">
@@ -526,7 +720,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
               maxLength={32}
               value={playerNameInput}
               onChange={(e) => setPlayerNameInput(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && !isLoading && joinRoom(roomIdInput)}
+              onKeyDown={(e) => e.key === 'Enter' && !isLoading && submit()}
               placeholder={isVi ? 'VD: Đức Huy' : 'e.g. Alex'}
               className={FIELD}
             />
@@ -549,14 +743,14 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
               className={`${FIELD} font-title !font-normal !text-[1.625rem] uppercase tracking-[0.1em] text-center`}
             />
           </div>
-          <Button variant="primary" data-testid="gm-player-join-btn" busy={isLoading} onClick={() => joinRoom(roomIdInput)} className="w-full">
-            {isVi ? 'Vào phòng' : 'Join room'}
+          <Button variant="primary" data-testid="gm-player-join-btn" busy={isLoading} onClick={submit} className="w-full">
+            {picked && !roomIdInput.trim() ? (isVi ? 'Xin vào' : 'Ask to join') : isVi ? 'Vào phòng' : 'Join room'}
           </Button>
           </div>
           {alert}
 
-          {/* Open rooms: codes and head counts only, never roles. A link or QR already names the room. */}
-          {!initialRoomId && openGMRooms.length > 0 && (
+          {/* Open rooms: head counts only, never a code or a role. A link or QR already names the room. */}
+          {(!initialCode || readStored<string>(ASKED_KEY) === initialCode) && openGMRooms.length > 0 && (
             <section className="space-y-2 pt-3">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-lead">{isVi ? 'Phòng đang mở' : 'Open rooms'}</h2>
@@ -565,22 +759,16 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                 </IconButton>
               </div>
               {openGMRooms.map((room) => (
-                <Button
-                  key={room.code}
-                  onClick={() => {
-                    setRoomIdInput(room.code);
-                    joinRoom(room.code);
-                  }}
-                  className="w-full !justify-between"
-                >
-                  <span className="tabular-nums">{room.code}</span>
-                  <span className="text-sm font-normal">
-                    {room.claimedCount}/{room.playerCount}
-                    {room.deckMode === 'physical_cards' && (isVi ? ' · bài thật' : ' · real cards')}
+                <Button key={room.ref} data-testid="gm-ask-room-btn" disabled={isLoading} onClick={() => askRoom(room)} className="w-full !justify-between">
+                  <span className="tabular-nums">
+                    {deckName(room.deckMode)} · {room.claimedCount}/{room.playerCount}
                   </span>
+                  <span className="text-sm font-normal">{isVi ? 'Xin vào' : 'Ask to join'}</span>
                 </Button>
               ))}
             </section>
+          )}
+          </>
           )}
         </>
       ) : (

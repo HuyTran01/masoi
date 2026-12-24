@@ -67,7 +67,7 @@ export interface PersistedSocketAttachment {
     roomCode?: string;
   } | null;
   gmHost?: { code: string; hostSecret?: string } | null;
-  gmPlayer?: { code: string; userId: string; playerToken: string } | null;
+  gmPlayer?: { code: string; userId: string; playerToken: string; ref?: string } | null;
 }
 
 export interface CoreSocket {
@@ -109,7 +109,7 @@ interface SocketMeta {
   isAlive: boolean;
   presencePayload?: PersistedSocketAttachment['presence'];
   gmHost?: { code: string; hostSecret?: string } | null;
-  gmPlayer?: { code: string; userId: string; playerToken: string } | null;
+  gmPlayer?: { code: string; userId: string; playerToken: string; ref?: string } | null;
 }
 
 export interface DiskSnapshotPayload {
@@ -519,9 +519,10 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   const gmHostSockets = new Map<string, Set<CoreSocket>>();
   // Host secret each socket subscribed with, re-verified on every broadcast (room may have been recreated under the same code).
   const gmHostSecrets = new WeakMap<CoreSocket, string | undefined>();
+  // `ref`: the phone is still waiting to be let in, and knows the room only by it.
   const gmPlayerSockets = new Map<
     string,
-    Map<CoreSocket, { userId: string; playerToken: string }>
+    Map<CoreSocket, { userId: string; playerToken: string; ref?: string }>
   >();
   const sfuSessions = new Map<string, Map<string, SfuSessionEntry>>();
 
@@ -1107,6 +1108,33 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     broadcastToAll({ type: 'gm:room_list', rooms: gmRoomManager.listRooms() });
   }
 
+  function pushGMRequests(code: string) {
+    const hosts = gmHostSockets.get(code);
+    if (!hosts) return;
+    const here = new Set([...(gmPlayerSockets.get(code)?.values() ?? [])].map((s) => s.userId));
+    const payload = { type: 'gm:host_requests', code, requests: gmRoomManager.hostRequests(code, (id) => here.has(id)) };
+    for (const sock of hosts) {
+      if (gmRoomManager.verifyHostSecret(code, gmHostSecrets.get(sock))) sendJson(sock, payload);
+    }
+  }
+
+  /** Tells one waiting phone where its request stands; once seated it is an ordinary player socket. */
+  function answerAsking(code: string, sock: CoreSocket, sub: { userId: string; playerToken: string; ref?: string }) {
+    const status = gmRoomManager.askStatus(sub.ref!, sub.userId, sub.playerToken);
+    sendJson(sock, { type: 'gm:request_state', ref: sub.ref, ...status });
+    if (status.state === 'pending') return;
+    if (status.state !== 'seated') {
+      gmPlayerSockets.get(code)?.delete(sock);
+      return;
+    }
+    delete sub.ref;
+    const meta = socketMeta.get(sock);
+    if (meta) {
+      meta.gmPlayer = { code, userId: sub.userId, playerToken: sub.playerToken };
+      syncSocketAttachment(sock);
+    }
+  }
+
   function detachKickedUserSockets(code: string, kickedId: string) {
     dropSfuSession(code, kickedId, true);
     const set = roomSockets.get(code);
@@ -1215,16 +1243,22 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       }
     }
     for (const [code, map] of gmPlayerSockets.entries()) {
+      const waiting = Boolean(map.get(ws)?.ref);
       if (map.delete(ws) && map.size === 0) {
         gmPlayerSockets.delete(code);
       }
+      if (waiting) pushGMRequests(code);
     }
   }
 
-  function broadcastGMRoomUpdates(rawCode: string) {
+  function broadcastGMRoomUpdates(rawCode: string, onlyRequests = false) {
     const code = normalizeRoomCode(rawCode);
+    for (const [sock, sub] of [...(gmPlayerSockets.get(code) ?? [])]) {
+      if (sub.ref) answerAsking(code, sock, sub);
+    }
+    pushGMRequests(code);
     const hostState = gmRoomManager.getHostState(code);
-    if (!hostState) return;
+    if (!hostState || onlyRequests) return;
 
     const hosts = gmHostSockets.get(code);
     if (hosts) {
@@ -1243,6 +1277,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     const playersMap = gmPlayerSockets.get(code);
     if (playersMap) {
       for (const [sock, sub] of playersMap.entries()) {
+        if (sub.ref) continue;
         if (!gmRoomManager.verifyPlayerToken(code, sub.userId, sub.playerToken)) {
           const seat = gmRoomManager.removedSeat(code, sub.userId, sub.playerToken);
           if (seat !== null && sock.readyState === WS_OPEN) sock.send(JSON.stringify({ type: 'gm:player_removed', code, seat }));
@@ -1406,10 +1441,10 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       onRoomPose(code, pose) {
         broadcastPoseToRoom(code, pose);
       },
-      onGMRoomMutated(code) {
+      onGMRoomMutated(code, onlyRequests) {
         scheduleSnapshotSave();
-        broadcastGMRoomUpdates(code);
-        broadcastOpenGMRooms();
+        broadcastGMRoomUpdates(code, onlyRequests);
+        if (!onlyRequests) broadcastOpenGMRooms();
       },
       onSessionsRevoked(userId, changedAt) {
         // The refresh this asks for answers 401 to a device still on an old token, which then signs itself out.
@@ -1560,16 +1595,18 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     if (
       att.gmPlayer?.code &&
       att.gmPlayer.userId &&
-      gmRoomManager.verifyPlayerToken(att.gmPlayer.code, att.gmPlayer.userId, att.gmPlayer.playerToken)
+      (att.gmPlayer.ref
+        ? gmRoomManager.hasRequest(att.gmPlayer.ref, att.gmPlayer.userId, att.gmPlayer.playerToken)
+        : gmRoomManager.verifyPlayerToken(att.gmPlayer.code, att.gmPlayer.userId, att.gmPlayer.playerToken))
     ) {
       const code = normalizeRoomCode(att.gmPlayer.code);
       meta.gmPlayer = { ...att.gmPlayer, code };
       let map = gmPlayerSockets.get(code);
       if (!map) {
-        map = new Map<CoreSocket, { userId: string; playerToken: string }>();
+        map = new Map();
         gmPlayerSockets.set(code, map);
       }
-      map.set(ws, { userId: att.gmPlayer.userId, playerToken: att.gmPlayer.playerToken });
+      map.set(ws, { userId: att.gmPlayer.userId, playerToken: att.gmPlayer.playerToken, ref: att.gmPlayer.ref });
     }
 
     return buildSocketHandlers(ws);
@@ -2871,6 +2908,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             const hostState = gmRoomManager.getHostState(code);
             if (hostState) {
               sendJson(ws, { type: 'gm:host_state', room: hostState });
+              pushGMRequests(code);
             }
             return;
           }
@@ -2903,6 +2941,30 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             if (view) {
               sendJson(ws, { type: 'gm:player_state', view });
             }
+            return;
+          }
+
+          if (type === 'gm:subscribe_request') {
+            const ref = String(msg.ref || '').slice(0, 64);
+            const userId = String(msg.userId || '').trim().slice(0, 64);
+            const playerToken = String(msg.token || '').slice(0, 64);
+            const code = gmRoomManager.codeOfRef(ref);
+            if (!code || !userId) {
+              sendJson(ws, { type: 'gm:request_state', ref, state: 'closed' });
+              return;
+            }
+            detachSocketFromGMRoom(ws);
+            let map = gmPlayerSockets.get(code);
+            if (!map) gmPlayerSockets.set(code, (map = new Map()));
+            const sub = { userId, playerToken, ref };
+            map.set(ws, sub);
+            const meta = socketMeta.get(ws);
+            if (meta) {
+              meta.gmPlayer = { code, userId, playerToken, ref };
+              syncSocketAttachment(ws);
+            }
+            answerAsking(code, ws, sub);
+            pushGMRequests(code);
             return;
           }
 
@@ -2956,6 +3018,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     );
     const prunedGm = gmRoomManager.pruneIdleRooms(now);
     if (prunedGm.length > 0) {
+      for (const code of prunedGm) broadcastGMRoomUpdates(code); // waiting phones hear the room closed
       scheduleSnapshotSave();
       broadcastOpenGMRooms();
     }

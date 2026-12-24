@@ -436,7 +436,7 @@ test('Netlify Function /api/gm-rooms enforces hostSecret and playerToken 403/200
 
   // [GM-LEAK-1] GET /api/gm-rooms lists setup rooms and hides in_match rooms
   const listSetup = await (await netlifyApiHandler(req('/api/gm-rooms'))).json();
-  assert.equal(listSetup.rooms.some((r: { code: string }) => r.code === 'GM-NET1'), true);
+  assert.equal(listSetup.rooms.length, 1);
   await netlifyApiHandler(
     req('/api/gm-rooms/GM-NET1/sync', {
       headers: { 'x-gm-host-secret': syncData.hostSecret },
@@ -444,7 +444,7 @@ test('Netlify Function /api/gm-rooms enforces hostSecret and playerToken 403/200
     })
   );
   const listLive = await (await netlifyApiHandler(req('/api/gm-rooms'))).json();
-  assert.equal(listLive.rooms.some((r: { code: string }) => r.code === 'GM-NET1'), false);
+  assert.equal(listLive.rooms.length, 0);
 });
 
 test('HTTP apiRouter enforces prop anti-cheat (403, no onRoomMutated) and zero-leak ghostNightState on Netlify serverless store', async () => {

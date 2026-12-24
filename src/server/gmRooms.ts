@@ -80,15 +80,56 @@ export interface GMRoomPlayerView {
   updatedAt: number;
 }
 
+/**
+ * What a stranger may know about a waiting room. NEVER the code, or anything it can be worked out from:
+ * `ref` is random and only good for asking to be let in. gmJoinRequests.test.ts pins these exact keys.
+ */
 export interface GMRoomSummary {
-  code: string;
-  matchId: string;
+  ref: string;
   deckMode: GMDeckMode;
-  status: GMRoomStatus;
   playerCount: number;
   claimedCount: number;
-  updatedAt: number;
 }
+
+export function summaryOfGMRoom(room: GMRoomHostState, ref: string): GMRoomSummary {
+  return {
+    ref,
+    deckMode: room.deckMode,
+    playerCount: room.seats.length,
+    claimedCount: room.seats.filter((s) => Boolean(s.claimedByUserId)).length,
+  };
+}
+
+/** Somebody asking to be let in from the public list, or (declined) not to be asked again for a while. */
+export interface GMJoinRequest {
+  id: string;
+  userId: string;
+  name: string;
+  avatar: string;
+  /** Becomes the seat's player token when the host accepts. */
+  token: string;
+  /** Random id kept by the browser: a second tab replaces the first tab's request. */
+  device: string;
+  net?: string;
+  state: 'pending' | 'declined';
+  expiresAt: number;
+}
+
+/** What the host is shown. `ttlMs`, not a time: phone clocks disagree. */
+export interface GMHostRequest {
+  id: string;
+  name: string;
+  avatar: string;
+  ttlMs: number;
+  /** No open socket is waiting on it (tab closed, screen off). */
+  away?: boolean;
+}
+
+export type GMAskStatus =
+  | { state: 'pending'; ttlMs: number }
+  | { state: 'seated'; view: GMRoomPlayerView; playerToken: string }
+  | { state: 'declined'; ttlMs: number }
+  | { state: 'started' | 'full' | 'closed' | 'gone' };
 
 export interface StoredGMRoomSnapshot {
   room: GMRoomHostState;
@@ -98,6 +139,8 @@ export interface StoredGMRoomSnapshot {
   removed?: Record<string, RemovedPhone>;
   /** Network that opened the room, for the per-network cap. */
   net?: string;
+  ref?: string;
+  requests?: GMJoinRequest[];
   /** Network each phone took its seat from. Never part of a host or player view. */
   claimNets?: Record<string, string>;
 }
@@ -145,8 +188,25 @@ const IDLE_ROOM_TTL_MS = 2 * 60 * 60 * 1000;
 const MAX_ACTIVE_ROOMS = 500;
 /** One network can never hold more, so it takes many of them to fill the table. */
 const MAX_ROOMS_PER_NETWORK = 20;
+const MAX_SEATS = 20;
+
+const REQUEST_TTL_MS = 5 * 60 * 1000;
+/** After a "no" (or being taken off a seat) the same person cannot ask that room again. */
+const DECLINE_COOLDOWN_MS = 2 * 60 * 1000;
+const MAX_PENDING_PER_ROOM = 20;
+/** Across all rooms. A table on one Wi-Fi has the QR code and needs no queue. */
+const MAX_PENDING_PER_NETWORK = 8;
+const MAX_DECLINES_PER_NETWORK = 5;
 /** Seats a network other than the host's may take by code, so one stranger cannot fill the table. */
 const MAX_SEATS_PER_GUEST_NETWORK = 8;
+
+const newRef = () => `r_${crypto.randomBytes(9).toString('base64url')}`;
+const isFull = (room: GMRoomHostState) => room.seats.length >= MAX_SEATS && room.seats.every((s) => s.claimedByUserId);
+/** The face shown to the host: an emoji, never words (the name filter does not look here). */
+const faceOf = (avatar: unknown) => {
+  const face = String(avatar || '').trim().slice(0, 16);
+  return face && !/[\p{L}\p{N}]/u.test(face) ? face : '🐺';
+};
 
 function safeTokenEqual(expected: string, provided?: string): boolean {
   if (typeof provided !== 'string' || !provided) return false;
@@ -167,6 +227,8 @@ export class GMRoomManager {
   private playerTokens = new Map<string, Map<string, string>>();
   private removed = new Map<string, Map<string, RemovedPhone>>();
   private nets = new Map<string, string>();
+  private refs = new Map<string, string>();
+  private requests = new Map<string, GMJoinRequest[]>();
   private claimNets = new Map<string, Map<string, string>>();
 
   private noteClaimNet(code: string, userId: string, net?: string) {
@@ -178,6 +240,8 @@ export class GMRoomManager {
 
   private deleteRoom(code: string) {
     this.claimNets.delete(code);
+    this.refs.delete(code);
+    this.requests.delete(code);
     this.nets.delete(code);
     this.rooms.delete(code);
     this.hostSecrets.delete(code);
@@ -192,6 +256,11 @@ export class GMRoomManager {
     let map = this.removed.get(code);
     if (!map) this.removed.set(code, (map = new Map()));
     map.set(userId, { token, seat });
+    const now = Date.now();
+    this.requests.set(code, [
+      ...this.liveRequests(code, now).filter((r) => r.userId !== userId),
+      { id: newRef(), userId, name: '', avatar: '', token, device: userId, state: 'declined', expiresAt: now + DECLINE_COOLDOWN_MS },
+    ]);
   }
 
   /** The seat number this phone was taken off, or null when the moderator did not remove it. */
@@ -257,19 +326,201 @@ export class GMRoomManager {
 
   listRooms(): GMRoomSummary[] {
     const list: GMRoomSummary[] = [];
-    for (const room of this.rooms.values()) {
-      if (room.status !== 'setup') continue;
-      list.push({
-        code: room.code,
-        matchId: room.matchId,
-        deckMode: room.deckMode,
-        status: room.status,
-        playerCount: room.seats.length,
-        claimedCount: room.seats.filter((s) => Boolean(s.claimedByUserId)).length,
-        updatedAt: room.updatedAt,
-      });
+    const open = [...this.rooms.values()].filter((r) => r.status === 'setup').sort((a, b) => b.updatedAt - a.updatedAt);
+    for (const room of open.slice(0, 30)) {
+      const ref = this.refs.get(room.code);
+      if (ref) list.push(summaryOfGMRoom(room, ref));
     }
-    return list.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 30);
+    return list;
+  }
+
+  // ---- Asking to be let in (public list). The code path (typed or QR) needs no asking. ----
+
+  codeOfRef(ref: string): string | null {
+    for (const [code, value] of this.refs) if (value === ref) return code;
+    return null;
+  }
+
+  /** Expired entries are dropped when somebody looks: no timer, no extra write. */
+  private liveRequests(code: string, now: number): GMJoinRequest[] {
+    const list = this.requests.get(code);
+    if (!list) return [];
+    const live = list.filter((r) => r.expiresAt > now);
+    if (live.length !== list.length) this.requests.set(code, live);
+    return live;
+  }
+
+  private dropPending(code: string) {
+    const list = this.requests.get(code);
+    if (list) this.requests.set(code, list.filter((r) => r.state === 'declined'));
+  }
+
+  hasRequest(ref: string, userId: string, token: string, now = Date.now()): boolean {
+    const code = this.codeOfRef(ref);
+    return Boolean(code) && this.liveRequests(code!, now).some((r) => r.state === 'pending' && r.userId === userId && safeTokenEqual(r.token, token));
+  }
+
+  askStatus(ref: string, rawUserId: string, token: string, now = Date.now()): GMAskStatus {
+    const code = this.codeOfRef(ref);
+    const room = code ? this.rooms.get(code) : undefined;
+    if (!code || !room) return { state: 'closed' };
+    const userId = String(rawUserId || '').trim().slice(0, 64);
+    if (room.seats.some((s) => s.claimedByUserId === userId) && this.verifyPlayerToken(code, userId, token)) {
+      return { state: 'seated', view: this.buildPlayerView(room, userId), playerToken: token };
+    }
+    const mine = this.liveRequests(code, now).find((r) => r.userId === userId && safeTokenEqual(r.token, token));
+    if (mine?.state === 'declined') return { state: 'declined', ttlMs: mine.expiresAt - now };
+    if (room.status !== 'setup') return { state: 'started' };
+    if (isFull(room)) return { state: 'full' };
+    return mine ? { state: 'pending', ttlMs: mine.expiresAt - now } : { state: 'gone' };
+  }
+
+  /** `changed`: rooms whose request list moved (a person has one request at a time). */
+  ask(
+    ref: string,
+    user: { id: string; name: string; avatar?: string },
+    options: { token?: string; device?: string; net?: string; now?: number } = {}
+  ):
+    | { ok: true; status: GMAskStatus; token?: string; changed: string[] }
+    | { ok: false; error: string; code: 'NAME_REQUIRED' | 'SEAT_IN_USE' | 'TOO_MANY' } {
+    const now = options.now ?? Date.now();
+    const code = this.codeOfRef(ref);
+    const room = code ? this.rooms.get(code) : undefined;
+    const still = (status: GMAskStatus, token?: string) => ({ ok: true as const, status, token, changed: [] as string[] });
+    if (!code || !room) return still({ state: 'closed' });
+
+    const userId = String(user.id || '').trim().slice(0, 64);
+    const name = safeName(String(user.name || '').trim().slice(0, 40));
+    if (!userId || !String(user.name || '').trim()) {
+      return { ok: false, code: 'NAME_REQUIRED', error: 'Vui lòng nhập tên của bạn trước khi vào phòng.' };
+    }
+    const device = String(options.device || userId).slice(0, 64);
+    const token = options.token || '';
+    const inUse = { ok: false as const, code: 'SEAT_IN_USE' as const, error: 'Ghế này đang được sử dụng bởi phiên khác.' };
+
+    if (room.seats.some((s) => s.claimedByUserId === userId)) {
+      if (!this.verifyPlayerToken(code, userId, token)) return inUse;
+      return still(this.askStatus(ref, userId, token, now), token);
+    }
+    if (room.status !== 'setup') return still({ state: 'started' });
+    if (isFull(room)) return still({ state: 'full' });
+
+    const list = this.liveRequests(code, now);
+    const sameUser = (r: GMJoinRequest) => r.userId === userId || r.device === device;
+    const declined = list.find((r) => r.state === 'declined' && sameUser(r));
+    if (declined) return still({ state: 'declined', ttlMs: declined.expiresAt - now });
+
+    const held = list.find((r) => r.userId === userId);
+    if (held && safeTokenEqual(held.token, token) && held.device === device) {
+      return still({ state: 'pending', ttlMs: held.expiresAt - now }, token);
+    }
+    if (held && held.device !== device && !safeTokenEqual(held.token, token)) return inUse;
+
+    const tooMany = { ok: false as const, code: 'TOO_MANY' as const, error: 'Đang có quá nhiều lời xin. Vui lòng thử lại sau.' };
+    const { net } = options;
+    if (list.filter((r) => r.state === 'pending' && !sameUser(r)).length >= MAX_PENDING_PER_ROOM) return tooMany;
+    if (net) {
+      if (list.filter((r) => r.state === 'declined' && r.net === net).length >= MAX_DECLINES_PER_NETWORK) return tooMany;
+      let waiting = 0;
+      for (const other of this.requests.keys()) {
+        waiting += this.liveRequests(other, now).filter((r) => r.state === 'pending' && r.net === net && !sameUser(r)).length;
+      }
+      if (waiting >= MAX_PENDING_PER_NETWORK) return tooMany;
+    }
+
+    const changed = new Set([code]);
+    for (const [other, entries] of this.requests) {
+      const keep = entries.filter((r) => r.state === 'declined' || !sameUser(r));
+      if (keep.length !== entries.length) {
+        this.requests.set(other, keep);
+        changed.add(other);
+      }
+    }
+    const request: GMJoinRequest = {
+      id: newRef(),
+      userId,
+      name,
+      avatar: faceOf(user.avatar),
+      token: crypto.randomBytes(12).toString('hex'),
+      device,
+      ...(net ? { net } : {}),
+      state: 'pending',
+      expiresAt: now + REQUEST_TTL_MS,
+    };
+    this.requests.set(code, [...(this.requests.get(code) ?? []), request]);
+    return { ok: true, status: { state: 'pending', ttlMs: REQUEST_TTL_MS }, token: request.token, changed: [...changed] };
+  }
+
+  /** The code of the room the request was taken out of, or null when there was nothing to take. */
+  cancelAsk(ref: string, userId: string, token: string): string | null {
+    const code = this.codeOfRef(ref);
+    const list = code ? this.requests.get(code) : undefined;
+    const keep = list?.filter((r) => !(r.state === 'pending' && r.userId === userId && safeTokenEqual(r.token, token)));
+    if (!code || !list || keep!.length === list.length) return null;
+    this.requests.set(code, keep!);
+    return code;
+  }
+
+  hostRequests(rawCode: string, isHere?: (userId: string) => boolean, now = Date.now()): GMHostRequest[] {
+    const code = normalizeRoomCode(rawCode);
+    const room = this.rooms.get(code);
+    if (!room || room.status !== 'setup' || isFull(room)) return [];
+    return this.liveRequests(code, now)
+      .filter((r) => r.state === 'pending')
+      .map((r) => ({ id: r.id, name: r.name, avatar: r.avatar, ttlMs: r.expiresAt - now, ...(isHere && !isHere(r.userId) ? { away: true } : {}) }));
+  }
+
+  /** The host's answer. True when anything changed. */
+  decide(rawCode: string, ids: string[], accept: boolean, now = Date.now()): boolean {
+    const code = normalizeRoomCode(rawCode);
+    const room = this.rooms.get(code);
+    if (!room || room.status !== 'setup') return false;
+    let changed = false;
+    for (const request of this.liveRequests(code, now).filter((r) => r.state === 'pending' && ids.includes(r.id))) {
+      if (accept) {
+        const seated = room.seats.some((s) => s.claimedByUserId === request.userId);
+        if (!seated && !this.takeOpenSeat(room, request.userId, request.name, request.avatar)) break;
+        this.removed.get(code)?.delete(request.userId);
+        this.noteClaimNet(code, request.userId, request.net);
+        let tokens = this.playerTokens.get(code);
+        if (!tokens) this.playerTokens.set(code, (tokens = new Map()));
+        tokens.set(request.userId, request.token);
+        this.requests.set(code, this.requests.get(code)!.filter((r) => r !== request));
+        room.updatedAt = now;
+      } else {
+        // No new updatedAt: asking must not keep a room alive.
+        request.state = 'declined';
+        request.expiresAt = now + DECLINE_COOLDOWN_MS;
+      }
+      changed = true;
+    }
+    if (isFull(room)) this.dropPending(code);
+    return changed;
+  }
+
+  /** The seat with this name, else the first free one, else a new one (up to 20). */
+  private takeOpenSeat(room: GMRoomHostState, userId: string, name: string, avatar: string): boolean {
+    const named = room.seats.find((s) => !s.claimedByUserId && s.name.trim().toLowerCase() === name.toLowerCase());
+    const seat = named ?? room.seats.find((s) => !s.claimedByUserId);
+    if (seat) {
+      seat.claimedByUserId = userId;
+      if (!named) seat.name = name;
+      seat.avatar = avatar;
+      return true;
+    }
+    if (room.status !== 'setup' || room.seats.length >= MAX_SEATS) return false;
+    const nextNum = room.seats.length + 1;
+    room.seats.push({
+      id: `p_${Date.now().toString(36)}_${nextNum}`,
+      seatNumber: nextNum,
+      name,
+      avatar,
+      roleId: room.deckMode === 'virtual_deck' ? 'villager' : null,
+      roleSource: room.deckMode === 'virtual_deck' ? 'auto_dealt' : 'unassigned',
+      isAlive: true,
+      claimedByUserId: userId,
+    });
+    return true;
   }
 
   getHostState(rawCode: string): GMRoomHostState | null {
@@ -290,6 +541,8 @@ export class GMRoomManager {
       playerTokens: tokens ? Object.fromEntries(tokens.entries()) : {},
       removed: Object.fromEntries(this.removed.get(code) ?? []),
       net: this.nets.get(code),
+      ref: this.refs.get(code),
+      requests: (this.requests.get(code) ?? []).map((r) => ({ ...r })),
       claimNets: Object.fromEntries(this.claimNets.get(code) ?? []),
     };
   }
@@ -302,6 +555,8 @@ export class GMRoomManager {
     this.playerTokens.set(code, new Map(Object.entries(snapshot.playerTokens || {})));
     this.removed.set(code, new Map(Object.entries(snapshot.removed || {})));
     if (snapshot.net) this.nets.set(code, snapshot.net);
+    this.refs.set(code, snapshot.ref || newRef());
+    this.requests.set(code, (snapshot.requests ?? []).map((r) => ({ ...r })));
     this.claimNets.set(code, new Map(Object.entries(snapshot.claimNets ?? {})));
   }
 
@@ -596,6 +851,8 @@ export class GMRoomManager {
     }
 
     this.rooms.set(code, updated);
+    if (!this.refs.has(code)) this.refs.set(code, newRef());
+    if (updated.status !== 'setup') this.dropPending(code);
     return { ok: true, room: this.cloneHostState(updated), hostSecret: secret };
   }
 
@@ -636,12 +893,17 @@ export class GMRoomManager {
 
     const now = Date.now();
 
-    const okJoin = () => ({
-      ok: true as const,
-      view: this.buildPlayerView(room, cleanUserId),
-      room: this.cloneHostState(room),
-      playerToken: this.getOrIssuePlayerToken(code, cleanUserId),
-    });
+    const okJoin = () => {
+      // In by the code: whatever this person was asking here is moot.
+      const asking = this.requests.get(code);
+      if (asking) this.requests.set(code, asking.filter((r) => r.userId !== cleanUserId));
+      return {
+        ok: true as const,
+        view: this.buildPlayerView(room, cleanUserId),
+        room: this.cloneHostState(room),
+        playerToken: this.getOrIssuePlayerToken(code, cleanUserId),
+      };
+    };
 
     // 1. Idempotent reconnect if this player already claimed a seat
     const existingSeat = room.seats.find((s) => s.claimedByUserId === cleanUserId);
@@ -704,41 +966,8 @@ export class GMRoomManager {
       return tookSeat();
     }
 
-    // 3. Match an unclaimed seat with identical name first (case-insensitive)
-    const nameMatch = room.seats.find(
-      (s) => !s.claimedByUserId && s.name.trim().toLowerCase() === cleanName.toLowerCase()
-    );
-    if (nameMatch) {
-      nameMatch.claimedByUserId = cleanUserId;
-      nameMatch.avatar = cleanAvatar;
-      return tookSeat();
-    }
-
-    // 4. Otherwise claim the first open unclaimed seat
-    const firstOpen = room.seats.find((s) => !s.claimedByUserId);
-    if (firstOpen) {
-      firstOpen.claimedByUserId = cleanUserId;
-      firstOpen.name = cleanName;
-      firstOpen.avatar = cleanAvatar;
-      return tookSeat();
-    }
-
-    // 5. If all seats are claimed and room is still in setup with < 20 players, append a new seat
-    if (room.status === 'setup' && room.seats.length < 20) {
-      const nextNum = room.seats.length + 1;
-      const newSeat: GMPlayerSeat = {
-        id: `p_${Date.now().toString(36)}_${nextNum}`,
-        seatNumber: nextNum,
-        name: cleanName,
-        avatar: cleanAvatar,
-        roleId: room.deckMode === 'virtual_deck' ? 'villager' : null,
-        roleSource: room.deckMode === 'virtual_deck' ? 'auto_dealt' : 'unassigned',
-        isAlive: true,
-        claimedByUserId: cleanUserId,
-      };
-      room.seats.push(newSeat);
-      return tookSeat();
-    }
+    // 3. A seat with the same name, else the first free one, else a new seat
+    if (this.takeOpenSeat(room, cleanUserId, cleanName, cleanAvatar)) return tookSeat();
 
     return {
       ok: false,

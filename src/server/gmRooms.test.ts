@@ -514,7 +514,7 @@ test('[GM-LEAK-1] setup masks virtual_deck & gm_assigned roles against seat-hopp
   });
 
   // Visible in listRooms() while in setup
-  assert.equal(mgr.listRooms().some((r) => r.code === 'GM-LEAK1'), true);
+  assert.equal(mgr.listRooms().length, 1);
 
   // Seat-hopping across p_1 -> p_2 -> leave -> rejoin p_3 yields null roleId every time in setup
   const j1 = mgr.joinAsPlayer('GM-LEAK1', { id: 'u_hopper', name: 'Hopper' }, { seatId: 'p_1' });
@@ -545,7 +545,7 @@ test('[GM-LEAK-1] setup masks virtual_deck & gm_assigned roles against seat-hopp
     mgr.syncFromHost('GM-LEAK1', 'host_1', { status: 'in_match', phase: 'night', round: 1 }).ok,
     true
   );
-  assert.equal(mgr.listRooms().some((r) => r.code === 'GM-LEAK1'), false);
+  assert.equal(mgr.listRooms().length, 0);
 
   const reconn = mgr.joinAsPlayer(
     'GM-LEAK1',

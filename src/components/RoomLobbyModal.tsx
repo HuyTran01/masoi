@@ -46,6 +46,7 @@ import type {
 } from '../server/realtimeRooms';
 import type { OnlinePlayerMatchView } from '../server/onlineMatchEngine';
 import type { GMDeckMode, GMRoomSummary } from '../server/gmRooms';
+import { GM_PICK_KEY } from '../utils/gmTable';
 import type { FriendWithPresence } from '../server/socialStore';
 
 export interface LobbyParticipant {
@@ -1070,6 +1071,16 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     fetchOpenGMRooms();
   };
 
+  const askGmRoom = (room: GMRoomSummary) => {
+    sound.playCardFlip();
+    try {
+      sessionStorage.setItem(GM_PICK_KEY, JSON.stringify(room));
+    } catch {
+      // storage unavailable: the card screen shows the list again
+    }
+    onLaunchGMPlayerCard('ASK');
+  };
+
   const copyText = (text: string) => {
     sound.playCardFlip();
     navigator.clipboard?.writeText(text).then(
@@ -1593,15 +1604,16 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                 ) : (
                   <ul className="divide-y-2 divide-edge" data-testid={isOnline ? 'lobby-open-rooms-list' : 'lobby-open-gm-rooms-list'}>
                     {openList.map((r) => (
-                      <li key={r.code} className="flex items-center justify-between gap-2 min-h-[56px] py-1">
+                      <li key={'ref' in r ? r.ref : r.code} className="flex items-center justify-between gap-2 min-h-[56px] py-1">
                         <span className="min-w-0 text-caption">
-                          <span className="font-title text-lead text-accent mr-2">{r.code}</span>
+                          {'code' in r && <span className="font-title text-lead text-accent mr-2">{r.code}</span>}
                           {'hostName' in r
                             ? `${r.hostName} · ${r.playerCount}/${r.villageSize}${r.status === 'in_match' ? ` (${t.lbInMatch})` : ''}`
                             : `${r.deckMode === 'physical_cards' ? t.lbPhysical : t.lbVirtual} · ${r.claimedCount}/${r.playerCount}`}
                         </span>
-                        <Button disabled={isJoining || ('status' in r && r.status === 'in_match')} onClick={() => handleJoinRoomSubmit(r.code)} className="disabled:opacity-50">
-                          {t.lbJoin}
+                        {/* A moderator room has no code here: the card screen asks its host to let us in. */}
+                        <Button disabled={isJoining || ('status' in r && r.status === 'in_match')} onClick={() => ('ref' in r ? askGmRoom(r) : handleJoinRoomSubmit(r.code))} className="disabled:opacity-50">
+                          {'ref' in r ? (lang === 'vi' ? 'Xin vào' : 'Ask to join') : t.lbJoin}
                         </Button>
                       </li>
                     ))}

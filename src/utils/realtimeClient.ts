@@ -9,7 +9,7 @@ import type {
 } from '../server/realtimeRooms';
 import { passwordChange } from './account';
 import { keepsGuestCookie, tabGuestId } from './guestIdentity';
-import type { GMRoomHostState, GMRoomPlayerView, GMRoomSummary } from '../server/gmRooms';
+import type { GMAskStatus, GMHostRequest, GMRoomHostState, GMRoomPlayerView, GMRoomSummary } from '../server/gmRooms';
 import type {
   OnlineNightActionType,
   OnlinePlayerMatchView,
@@ -89,6 +89,8 @@ export type ServerWsEvent =
   | { type: 'gm:player_state'; view: GMRoomPlayerView }
   | { type: 'gm:player_removed'; code: string; seat: number }
   | { type: 'gm:room_list'; rooms: GMRoomSummary[] }
+  | { type: 'gm:host_requests'; code: string; requests: GMHostRequest[] }
+  | ({ type: 'gm:request_state'; ref: string } & GMAskStatus)
   | { type: 'error'; message: string; code?: string; chatId?: string; lapsed?: boolean; codeTaken?: boolean };
 
 type EventListener = (event: ServerWsEvent) => void;
@@ -114,7 +116,8 @@ interface RoomJoinParams {
 
 type ActiveGmSub =
   | { kind: 'host'; code: string; hostSecret?: string }
-  | { kind: 'player'; code: string; userId: string; playerToken?: string };
+  | { kind: 'player'; code: string; userId: string; playerToken?: string }
+  | { kind: 'request'; ref: string; userId: string; token: string };
 
 const ROOM_POLL_MS = 1000;
 const GM_POLL_MS = 1500;
@@ -1689,7 +1692,8 @@ class WerewolfRealtimeClient {
   }
 
   private async pollGMRoomOnce(): Promise<void> {
-    if (this.gmPollInFlight || !this.activeGmSub) return;
+    // A waiting request has no room code to poll: the card screen asks by itself while the socket is down.
+    if (this.gmPollInFlight || !this.activeGmSub || this.activeGmSub.kind === 'request') return;
     this.gmPollInFlight = true;
     const sub = this.activeGmSub;
     try {
@@ -1725,6 +1729,7 @@ class WerewolfRealtimeClient {
   }
 
   private toGmWsPayload(sub: ActiveGmSub): Record<string, unknown> {
+    if (sub.kind === 'request') return { type: 'gm:subscribe_request', ref: sub.ref, userId: sub.userId, token: sub.token };
     if (sub.kind === 'host') {
       return {
         type: 'gm:subscribe_host',
@@ -2093,6 +2098,11 @@ class WerewolfRealtimeClient {
   subscribeGMHost(code: string, hostSecret?: string) {
     const cleanCode = normalizeClientCode(code);
     this.activeGmSub = { kind: 'host', code: cleanCode, hostSecret };
+    this.send(this.toGmWsPayload(this.activeGmSub));
+  }
+
+  subscribeGMRequest(ref: string, userId: string, token: string) {
+    this.activeGmSub = { kind: 'request', ref, userId, token };
     this.send(this.toGmWsPayload(this.activeGmSub));
   }
 

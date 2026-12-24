@@ -27,6 +27,9 @@ const DEFAULT_PLAYERS: string[] = [
   'Bích Ngọc',
 ];
 
+/** The room tapped in the lobby's list, handed to the card screen. */
+export const GM_PICK_KEY = 'werewolf_gm_pick';
+
 export interface GMUndoSnapshot {
   label: string;
   players: Player[];
