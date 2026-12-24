@@ -1,5 +1,6 @@
 import { isValidMapBiome, type AgrouMapBiome } from '../game/agrouMechanics';
 import { runWithKeyLock, type StateStore } from './stateStore.ts';
+import { safeName } from './names.ts';
 import {
   findAccountById,
   findAccountByUsername,
@@ -107,6 +108,8 @@ const MAX_FRIENDS_PER_USER = 200;
 const MAX_STORED_REQUESTS = 2000;
 const MAX_STORED_MATCH_RECORDS = 1500;
 const PRESENCE_HEARTBEAT_TTL_MS = 45_000;
+/** Heartbeats need no account, so the list is bounded. */
+const MAX_PRESENCE = 2000;
 
 export function isValidSocialUserId(userId: string): boolean {
   return typeof userId === 'string' && /^[a-zA-Z0-9_-]{3,80}$/.test(userId.trim());
@@ -149,6 +152,17 @@ export class PresenceTracker {
     }
   >();
 
+  /** Drops the record unheard from the longest; one with a live socket stays. */
+  private makeRoom(userId: string): void {
+    if (this.entries.has(userId) || this.entries.size < MAX_PRESENCE) return;
+    let victim = '';
+    let oldest = Infinity;
+    for (const [id, e] of this.entries) {
+      if (!e.wsConnections && e.record.lastSeenAt < oldest) [victim, oldest] = [id, e.record.lastSeenAt];
+    }
+    this.entries.delete(victim);
+  }
+
   markWsConnected(
     user: {
       userId: string;
@@ -160,11 +174,12 @@ export class PresenceTracker {
     },
     now = Date.now()
   ): PresenceRecord {
+    this.makeRoom(user.userId);
     const existing = this.entries.get(user.userId);
     const nextWs = (existing?.wsConnections ?? 0) + 1;
     const record: PresenceRecord = {
       userId: user.userId,
-      displayName: String(user.displayName || existing?.record.displayName || 'Player').slice(0, 40),
+      displayName: safeName(String(user.displayName || existing?.record.displayName || 'Player').slice(0, 40)),
       avatar: String(user.avatar || existing?.record.avatar || '🐺').slice(0, 16),
       elo: Number.isFinite(user.elo) ? Number(user.elo) : existing?.record.elo ?? 1500,
       status: user.status ?? (existing?.record.status === 'offline' ? 'online' : existing?.record.status ?? 'online'),
@@ -192,7 +207,7 @@ export class PresenceTracker {
   ): PresenceRecord | null {
     const entry = this.entries.get(userId);
     if (!entry) return null;
-    if (patch.displayName) entry.record.displayName = patch.displayName.slice(0, 40);
+    if (patch.displayName) entry.record.displayName = safeName(patch.displayName.slice(0, 40));
     if (patch.avatar) entry.record.avatar = patch.avatar.slice(0, 16);
     if (typeof patch.elo === 'number' && Number.isFinite(patch.elo)) entry.record.elo = patch.elo;
     if (patch.roomCode === null) {
@@ -231,10 +246,11 @@ export class PresenceTracker {
     },
     now = Date.now()
   ): PresenceRecord {
+    this.makeRoom(user.userId);
     const existing = this.entries.get(user.userId);
     const record: PresenceRecord = {
       userId: user.userId,
-      displayName: String(user.displayName || existing?.record.displayName || 'Player').slice(0, 40),
+      displayName: safeName(String(user.displayName || existing?.record.displayName || 'Player').slice(0, 40)),
       avatar: String(user.avatar || existing?.record.avatar || '🐺').slice(0, 16),
       elo: Number.isFinite(user.elo) ? Number(user.elo) : existing?.record.elo ?? 1500,
       status: user.status ?? 'online',

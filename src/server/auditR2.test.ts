@@ -429,7 +429,7 @@ test('the worst-case socket attachment still fits the 2,048 byte limit', () => {
   const code = 'ABCDEFGHIJKL';
   const cookie = guestCookies(Array.from({ length: 15 }, (_, i) => `mg_usr_mb1x9k2a_old${i}=${'t'.repeat(24)}`).join('; '));
   const att: PersistedSocketAttachment = {
-    clientIp: 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff', connectedAt: Date.now(), cookie, inviteBlocked: false, guestOk: id,
+    clientIp: 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff', connectedAt: Date.now(), cookie, guestOk: id,
     roomCode: code, userId: id.slice(0, 64), authUserId: id.slice(0, 64), voiceChannel: 'living',
     sfu: { sessionId: 's'.repeat(64), trackName: id.slice(0, 64), mid: '0', channel: 'living', publishId: 'p'.repeat(64) },
     presence: { userId: id, displayName: 'ữ'.repeat(40), avatar: '🐺'.repeat(8), elo: 1500, status: 'in_match', roomCode: code },

@@ -2,6 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GMRoomManager } from './gmRooms.ts';
+import { checkGuestKey } from './guestKey.ts';
+import { createRealtimeCore, WS_OPEN, type CoreSocket } from './realtimeCore.ts';
+import { MemoryStateStore } from './stateStore.ts';
 
 const open = (m: GMRoomManager, code: string, net?: string, status: 'setup' | 'in_match' = 'setup') =>
   m.syncFromHost(code, 'host', { status, playerCount: 4 }, undefined, net);
@@ -33,4 +36,59 @@ test('GM rooms: the per-network count survives a restart', () => {
   const restored = new GMRoomManager();
   restored.importAllSnapshots(m.exportAllSnapshots());
   assert.equal(open(restored, 'A-20', '2.2.2.2').ok, false);
+});
+
+/** A guest id whose cookie was issued long ago, and that cookie. */
+const claimed = async (store: MemoryStateStore, id: string) =>
+  (await checkGuestKey(store, id, undefined, Date.now() - 120_000)).setCookie!.split(';')[0];
+
+const hub = async () => {
+  const store = new MemoryStateStore();
+  const core = createRealtimeCore({ store, disableRateLimits: true });
+  await core.ready;
+  const api = async (path: string, body?: unknown, headers: Record<string, string> = {}) => {
+    const res = await core.apiRouter.handleRequest(
+      new Request(`http://x${path}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', ...headers }, body: body ? JSON.stringify(body) : undefined })
+    );
+    return { status: res.status, data: (await res.json()) as any };
+  };
+  const socket = (cookie?: string) => {
+    const sent: Array<Record<string, any>> = [];
+    const sock: CoreSocket = { readyState: WS_OPEN, send: (s) => void sent.push(JSON.parse(s)), close: () => {} };
+    const h = core.onConnection(sock, '10.0.0.1', cookie);
+    return { sent, send: async (m: unknown) => void (await h.onMessage(JSON.stringify(m))), close: () => h.onClose() };
+  };
+  return { store, core, api, socket };
+};
+
+test('presence: a public guest id cannot be renamed by someone else, and fake records are bounded', async () => {
+  const { store, core, api, socket } = await hub();
+  const cookie = await claimed(store, 'usr_victim');
+  const beat = (displayName: string, headers: Record<string, string> = {}) =>
+    api('/api/presence/heartbeat', { userId: 'usr_victim', displayName, avatar: 'x', elo: 99999 }, headers);
+  const name = () => core.presenceTracker.getPresence('usr_victim')?.displayName;
+
+  await beat('Nan Nhan', { cookie });
+  assert.equal((await beat('KE XAU')).status, 200, 'counting online stays open');
+  assert.equal(name(), 'Nan Nhan');
+  assert.notEqual(core.presenceTracker.getPresence('usr_victim')?.elo, 99999);
+  const thief = socket();
+  await thief.send({ type: 'presence:identify', user: { userId: 'usr_victim', displayName: 'KE XAU', avatar: 'x' } });
+  await thief.send({ type: 'room:join', code: 'EVIL', user: { id: 'usr_victim', name: 'KE XAU' } });
+  await thief.send({ type: 'room:fill_bots', code: 'EVIL' });
+  await thief.send({ type: 'room:start', code: 'EVIL' });
+  assert.equal(name(), 'Nan Nhan');
+  assert.equal(core.presenceTracker.getPresence('usr_victim')?.roomCode, undefined);
+  await thief.close();
+  assert.equal(core.presenceTracker.getPresence('usr_victim')?.status, 'online');
+
+  const owner = socket(cookie);
+  await owner.send({ type: 'presence:identify', user: { userId: 'usr_victim', displayName: 'Quản Trò', avatar: 'x', elo: 99999 } });
+  assert.equal(name(), 'Người chơi');
+  assert.notEqual(core.presenceTracker.getPresence('usr_victim')?.elo, 99999);
+
+  for (let i = 0; i < 2500; i++) core.presenceTracker.recordHttpHeartbeat({ userId: `usr_fake${i}`, displayName: 'f', avatar: 'x' });
+  assert.equal(core.presenceTracker.listOnline().length, 2000);
+  assert.equal(name(), 'Người chơi', 'a live socket is never the one dropped');
+  core.closeAll();
 });

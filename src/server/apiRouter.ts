@@ -1427,7 +1427,9 @@ export function createApiRouter(options: ApiRouterOptions) {
       const body = parsed.body;
       const actor = await verifyActorUserId(req, String(body.userId || ''));
       if (!actor.ok) return jsonResponse({ ok: false, error: actor.error }, actor.status);
-      await guestGate(req, actor.userId, now); // only hands out the cookie early; counting online stays open
+      // Counting online stays open (a caller without the guest's cookie still gets the number), but it records nothing
+      // under an id that is another browser's.
+      const denied = await guestGate(req, actor.userId, now);
 
       const status =
         body.status === 'in_lobby' || body.status === 'in_match' ? body.status : 'online';
@@ -1435,17 +1437,18 @@ export function createApiRouter(options: ApiRouterOptions) {
         typeof body.roomCode === 'string' && body.roomCode.trim()
           ? normalizeRoomCode(body.roomCode)
           : undefined;
-      const record = presenceTracker.recordHttpHeartbeat(
-        {
-          userId: actor.userId,
-          displayName: String(body.displayName || 'Player').slice(0, 40),
-          avatar: String(body.avatar || '🐺').slice(0, 16),
-          elo: typeof body.elo === 'number' ? body.elo : undefined,
-          status,
-          roomCode,
-        },
-        now
-      );
+      const record = denied
+        ? undefined
+        : presenceTracker.recordHttpHeartbeat(
+            {
+              userId: actor.userId,
+              displayName: String(body.displayName || 'Player').slice(0, 40),
+              avatar: String(body.avatar || '🐺').slice(0, 16),
+              status,
+              roomCode,
+            },
+            now
+          );
       return jsonResponse({
         ok: true,
         presence: record,

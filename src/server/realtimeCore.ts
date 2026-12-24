@@ -50,7 +50,6 @@ export interface PersistedSocketAttachment {
   connectedAt?: number;
   /** Guest-id cookies from the upgrade request (see guestKey.ts). */
   cookie?: string;
-  inviteBlocked?: boolean;
   /** Last guest id this socket passed the cookie check for. */
   guestOk?: string;
   roomCode?: string | null;
@@ -105,7 +104,6 @@ interface SocketMeta {
   connectedAt: number;
   cookie?: string;
   /** Claims a guest id whose cookie it does not hold: it gets no room invites. */
-  inviteBlocked?: boolean;
   /** Re-binding this id skips the check: the upgrade cookie may predate the one the id was claimed with. */
   guestOk?: string;
   isAlive: boolean;
@@ -561,7 +559,6 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     if (!sockets || sockets.size === 0) return;
     const serialized = JSON.stringify(payload);
     for (const sock of sockets) {
-      if (payload.type === 'friend:invite' && socketMeta.get(sock)?.inviteBlocked) continue;
       if (sock.readyState === WS_OPEN) {
         sock.send(serialized);
       }
@@ -575,7 +572,6 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       clientIp: meta.clientIp,
       connectedAt: meta.connectedAt,
       cookie: meta.cookie,
-      inviteBlocked: meta.inviteBlocked,
       guestOk: meta.guestOk,
       roomCode: meta.roomCode,
       userId: meta.userId,
@@ -589,7 +585,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     });
   }
 
-  function bindSocketPresence(
+  async function bindSocketPresence(
     ws: CoreSocket,
     user: {
       userId: string;
@@ -602,24 +598,21 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   ) {
     const meta = socketMeta.get(ws);
     if (!meta || !isValidSocialUserId(user.userId)) return;
+    // A guest id is public: unless this browser's cookie goes with it, it neither speaks for that guest nor gets its
+    // invites. (Accounts were already checked against their token.)
+    if (!user.userId.startsWith('acc_') && meta.guestOk !== user.userId) {
+      const proof = await checkGuestKey(opts.store, user.userId, meta.cookie, Date.now(), false).catch((err) => {
+        console.error('guest key check failed', err);
+        return { ok: false };
+      });
+      if (!proof.ok || socketMeta.get(ws) !== meta || ws.readyState !== WS_OPEN) return;
+      meta.guestOk = user.userId;
+    }
     if (meta.presenceUserId && meta.presenceUserId !== user.userId) {
       unbindSocketPresence(ws);
     }
     const alreadyBoundSameUser = meta.presenceUserId === user.userId;
     meta.presenceUserId = user.userId;
-    if (!alreadyBoundSameUser) {
-      // Blocked until the cookie is checked.
-      meta.inviteBlocked = !user.userId.startsWith('acc_') && meta.guestOk !== user.userId;
-      if (meta.inviteBlocked) {
-        void checkGuestKey(opts.store, user.userId, meta.cookie, Date.now(), false)
-          .then((res) => {
-            if (res.ok) meta.guestOk = user.userId;
-            if (meta.presenceUserId === user.userId) meta.inviteBlocked = !res.ok;
-            syncSocketAttachment(ws);
-          })
-          .catch((err) => console.error('guest key check failed', err));
-      }
-    }
     meta.presencePayload = {
       userId: user.userId,
       displayName: user.displayName,
@@ -680,7 +673,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     const room = roomManager.getRoom(code);
     if (!room) return;
     for (const p of room.participants) {
-      if (p.isBot) continue;
+      // Only for a player who is really on a socket here: anyone can seat a public guest id in their own room.
+      if (p.isBot || ![...(userSockets.get(p.id) ?? [])].some((s) => socketMeta.get(s)?.roomCode === code)) continue;
       const updated = presenceTracker.updateUserStatus(p.id, { status, roomCode: code });
       if (updated) {
         broadcastPresence(updated);
@@ -1485,7 +1479,6 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     const meta = socketMeta.get(ws)!;
     meta.connectedAt = att.connectedAt ?? meta.connectedAt;
     meta.cookie = att.cookie;
-    meta.inviteBlocked = att.inviteBlocked;
     meta.guestOk = att.guestOk;
 
     if (att.roomCode && att.userId) {
@@ -2136,7 +2129,6 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
           userId: uid,
           displayName: String(userObj.displayName || userObj.name || 'Player').slice(0, 40),
           avatar: String(userObj.avatar || '🐺').slice(0, 16),
-          elo: typeof userObj.elo === 'number' ? userObj.elo : undefined,
           status,
           roomCode,
         } as const;
@@ -2151,7 +2143,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             // A device that slept through the change learns of it here; `/api/accounts/me` tells it why.
             if (!(await checkAccountExists(session.userId, session.iat))) return void sendJson(ws, { type: 'session:revoked' });
             if (!socketMeta.has(ws) || ws.readyState !== WS_OPEN) return;
-            bindSocketPresence(ws, presencePayload);
+            await bindSocketPresence(ws, presencePayload);
           };
           if (sessionSecret !== null) {
             void verifyAndBind(sessionSecret);
@@ -2164,8 +2156,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         // Guests have no token: accept a client-generated usr_* id (presence only, grants nothing),
         // or a guest id the socket already proved via room:join + playerSecret.
         if (!uid.startsWith('usr_') && socketMeta.get(ws)?.userId !== uid) return;
-        bindSocketPresence(ws, presencePayload);
-        return;
+        return bindSocketPresence(ws, presencePayload);
       }
 
       if (type === 'friend:invite') {
@@ -2453,11 +2444,10 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                 poses: existingPoses,
               });
             }
-            bindSocketPresence(ws, {
+            await bindSocketPresence(ws, {
               userId: cleanUserId,
               displayName: String(user.name).slice(0, 40),
               avatar: String(user.avatar || '🐺').slice(0, 16),
-              elo: Number(user.elo) || 1500,
               status: result.room.status === 'in_match' ? 'in_match' : 'in_lobby',
               roomCode: result.room.code,
             });
