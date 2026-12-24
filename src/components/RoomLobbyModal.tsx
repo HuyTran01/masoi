@@ -937,17 +937,18 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     }
   };
 
+  // Both show before the server's room arrives: send for the code being created, the client holds it until room:join is out.
   const handleAddOneBot = () => {
-    if (!isHost || !liveRoom || participants.length >= effectiveSize) return;
+    if (!isHost || participants.length >= effectiveSize) return;
     sound.playCardFlip();
-    realtimeClient.addBot(liveRoom.code, currentUser.id);
+    realtimeClient.addBot(activeRoomCode, currentUser.id);
     setLobbyNotice('');
   };
 
   const handleFillRemainingWithBots = () => {
-    if (!isHost || !liveRoom) return;
+    if (!isHost) return;
     sound.playCardFlip();
-    realtimeClient.fillBots(liveRoom.code, currentUser.id);
+    realtimeClient.fillBots(activeRoomCode, currentUser.id);
     setLobbyNotice('');
   };
 

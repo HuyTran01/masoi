@@ -73,6 +73,15 @@ test('actions queued for a dead room socket never leak into the next room', () =
   realtimeClient.leaveRoom('BBBB', 'u1');
 });
 
+test('a bot tap made while the room socket is still connecting goes out right after room:join', () => {
+  realtimeClient.createOrJoinRoom({ code: 'EARL', user });
+  realtimeClient.fillBots('EARL', 'u1');
+  const ws = roomSockets('EARL')[0];
+  ws.open();
+  assert.deepEqual(ws.sent.map((m) => m.type), ['room:join', 'room:fill_bots']);
+  realtimeClient.leaveRoom('EARL', 'u1');
+});
+
 test('a new outfit is sent once while seated, never to make a room and never after leaving', () => {
   realtimeClient.updateAvatarConfig({ hat: 'pirate', cloakColor: 1 }); // not in a room
   realtimeClient.createOrJoinRoom({ code: 'HATS', user, avatarConfig: { hat: 'witch', cloakColor: 2 } });
