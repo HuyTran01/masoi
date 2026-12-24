@@ -81,6 +81,13 @@ const MINUTE = 60_000;
 const netEntry = (net: string) => `n:${crypto.createHash('sha256').update(net).digest('base64url').slice(0, 16)}`;
 
 /**
+ * A new Online room, 25 a minute for one network. Counted in one place: a room's own Durable Object only ever sees
+ * that room. ponytail: one shared row, past 60 networks in a minute the oldest count is forgotten.
+ */
+export const takeRoomCreate = async (store: StateStore, net: string, now: number): Promise<boolean> =>
+  !(await takeAttempt(store, 'meta/room-creates', [{ key: netEntry(net), max: 25, windowMs: MINUTE }], now)).wait;
+
+/**
  * Sign-in, one row per account: eight tries for a network, and sixty an hour from everybody together. A browser that
  * has signed in to this account before answers only for itself, so neither a neighbour on the same Wi-Fi nor a crowd
  * guessing can shut its owner out. A one-time code cannot be guessed, so it is not held to the common cap either.

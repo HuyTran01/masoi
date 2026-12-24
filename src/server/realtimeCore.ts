@@ -146,6 +146,8 @@ export interface RealtimeCoreOptions {
   turn?: { keyId: string; apiToken: string };
   sfu?: { appId: string; appSecret: string };
   /** Step 4 per-room DO integration hooks. */
+  /** May this network open another room? A room's own server cannot count that, so the Hub does. */
+  roomCreateGate?: (net: string) => Promise<boolean>;
   sessionSecretProvider?: () => Promise<string>;
   /** Overrides account existence verification (e.g., GameRoom RPC to GlobalHub). */
   verifyAccountExists?: (userId: string, issuedAt: number) => Promise<boolean>;
@@ -485,6 +487,11 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     }
     entry.count += 1;
     return entry.count <= limit;
+  }
+
+  async function mayCreateRoom(net: string): Promise<boolean> {
+    if (opts.roomCreateGate && net !== 'unknown' && !opts.disableRateLimits) return opts.roomCreateGate(net).catch(() => true);
+    return checkWsRateBucket(wsRoomCreateRateMap, net, WS_ROOM_CREATE_LIMIT, WS_ROOM_CREATE_WINDOW_MS);
   }
 
   interface SfuSessionEntry {
@@ -1324,6 +1331,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     resolveSessionSecret: opts.sessionSecretProvider,
     verifyAccountExists: checkAccountExists,
     holdsGuest,
+    roomCreateGate: opts.roomCreateGate,
     applyElo: opts.applyElo,
     listExternalOpenRooms: opts.extraOpenRoomsProvider,
     aiSource,
@@ -2282,16 +2290,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               meta.userId = verifiedAccountUserId; // same chair, not a second identity on this socket
             }
             const existingRoom = roomManager.getRoom(code);
-            if (
-              !existingRoom &&
-              msg.createIfMissing !== false &&
-              !checkWsRateBucket(
-                wsRoomCreateRateMap,
-                meta?.clientIp || 'unknown',
-                WS_ROOM_CREATE_LIMIT,
-                WS_ROOM_CREATE_WINDOW_MS
-              )
-            ) {
+            if (!existingRoom && msg.createIfMissing !== false && !(await mayCreateRoom(meta?.clientIp || 'unknown'))) {
               sendJson(ws, {
                 type: 'error',
                 code: 'RATE_LIMITED',
@@ -2299,6 +2298,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               });
               return;
             }
+
+            if (!socketMeta.has(ws)) return;
 
             const alreadyParticipant = Boolean(
               existingRoom?.participants.some((p) => !p.isBot && p.id === cleanUserId)

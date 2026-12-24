@@ -5,7 +5,7 @@ import {
   tokenOutlived,
   resolveClusterSessionSecret,
 } from '../src/server/auth.ts';
-import { netKey } from '../src/server/loginLimits.ts';
+import { netKey, takeRoomCreate } from '../src/server/loginLimits.ts';
 import { dropOnce, noteAccountRoom, type AccountRooms } from '../src/server/accountRooms.ts';
 import type { EloUpdateEntry } from '../src/server/onlineMatchEngine.ts';
 import type { AiCallLog } from '../src/server/aiService.ts';
@@ -570,6 +570,11 @@ export class GameHub extends RealtimeDurableObject {
     return JSON.parse(JSON.stringify(res));
   }
 
+  async takeRoomCreate(net: string): Promise<boolean> {
+    await this.core.ready;
+    return takeRoomCreate(this.doStore, net, Date.now());
+  }
+
   async upsertOpenRoom(summary: OpenRoomSummary): Promise<void> {
     this.directory?.upsertOpenRoom(summary);
     this.core.broadcastOpenRooms();
@@ -685,6 +690,7 @@ export class GameRoom extends RealtimeDurableObject {
           pinnedRoomCode: () => this.pinnedRoomCode,
           verifyAccountExists: async (userId, issuedAt) => hubStub().hasAccount(userId, issuedAt, this.pinnedRoomCode),
           holdsGuest: async (userId, cookie) => hubStub().holdsGuest(userId, cookie),
+          roomCreateGate: async (net) => hubStub().takeRoomCreate(net),
           sessionSecretProvider: async () => {
             const envSecret = envSessionSecret(this.env);
             if (envSecret) return envSecret;

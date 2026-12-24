@@ -130,6 +130,8 @@ export interface ApiRouterOptions {
   verifyAccountExists?: (userId: string, issuedAt: number) => Promise<boolean>;
   /** Overrides the guest-cookie proof (per-room DOs: the claims live in GlobalHub). */
   holdsGuest?: (userId: string, cookie: string | undefined) => Promise<boolean>;
+  /** Counts new rooms per network somewhere every room shares (per-room DOs: the Hub). */
+  roomCreateGate?: (net: string) => Promise<boolean>;
   /** Overrides match ELO persistence (e.g., GameRoom idempotent RPC to GlobalHub). */
   applyElo?: (
     roomCode: string,
@@ -686,12 +688,14 @@ export function createApiRouter(options: ApiRouterOptions) {
         hostName: host?.name || 'Host',
         playerCount: snap.room.participants.length,
         humanCount: snap.room.participants.filter((p) => !p.isBot).length,
+        connectedHumanCount: snap.room.participants.filter((p) => !p.isBot && p.connected !== false).length,
         villageSize: snap.room.villageSize,
         status: snap.room.status,
+        createdAt: snap.room.createdAt,
         updatedAt: snap.room.updatedAt,
       });
     }
-    return summaries.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 24);
+    return mergeOpenRoomSummaries(summaries);
   }
 
   async function listGMRoomSummaries(): Promise<GMRoomSummary[]> {
@@ -1750,7 +1754,9 @@ export function createApiRouter(options: ApiRouterOptions) {
           !existingRoom &&
           body.createIfMissing !== false &&
           !disableRateLimits &&
-          !checkRateBucket(roomCreateRateMap, clientIp, ROOM_CREATE_RATE_LIMIT, ROOM_CREATE_RATE_WINDOW_MS)
+          !(await (options.roomCreateGate && clientIp !== 'unknown'
+            ? options.roomCreateGate(clientIp).catch(() => true)
+            : checkRateBucket(roomCreateRateMap, clientIp, ROOM_CREATE_RATE_LIMIT, ROOM_CREATE_RATE_WINDOW_MS)))
         ) {
           return jsonResponse(
             {

@@ -140,6 +140,7 @@ export interface OpenRoomSummary {
   connectedHumanCount?: number;
   villageSize: number;
   status: 'waiting' | 'in_match';
+  createdAt?: number;
   updatedAt: number;
 }
 
@@ -818,6 +819,7 @@ export class RealtimeRoomManager {
       connectedHumanCount,
       villageSize: room.villageSize,
       status: room.status,
+      createdAt: room.createdAt,
       updatedAt: room.updatedAt,
     };
   }
@@ -2002,6 +2004,13 @@ export function mergeOpenRoomSummaries(
   return Array.from(byCode.values())
     // A lobby kept for someone to come back to stays joinable by code, but is not advertised.
     .filter((r) => r.connectedHumanCount !== 0)
-    .sort((a, b) => Number(b.status === 'waiting') - Number(a.status === 'waiting') || b.updatedAt - a.updatedAt)
+    // More people connected first, then the older room: activity and freshly made rooms cannot push those off the list.
+    // The Hub directory picks its 24 by the same order (doStateStore.ts).
+    .sort(
+      (a, b) =>
+        Number(b.status === 'waiting') - Number(a.status === 'waiting') ||
+        (b.connectedHumanCount ?? 0) - (a.connectedHumanCount ?? 0) ||
+        (a.createdAt ?? a.updatedAt) - (b.createdAt ?? b.updatedAt)
+    )
     .slice(0, 24);
 }

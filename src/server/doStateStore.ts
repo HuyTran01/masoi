@@ -738,7 +738,11 @@ export class DoHubDirectoryStore {
   listOpenRooms(now = Date.now(), ttlMs = 2 * 60 * 60 * 1000): OpenRoomSummary[] {
     this.sql.exec('DELETE FROM open_rooms WHERE updated_at < ?', now - ttlMs);
     const rows = this.sql
-      .exec<OpenRoomRow>('SELECT code, updated_at, json FROM open_rooms ORDER BY updated_at DESC LIMIT 24')
+      .exec<OpenRoomRow>(
+        `SELECT code, updated_at, json FROM open_rooms
+         WHERE json_extract(json, '$.status') = 'waiting' AND IFNULL(json_extract(json, '$.connectedHumanCount'), 1) > 0
+         ORDER BY json_extract(json, '$.connectedHumanCount') DESC, json_extract(json, '$.createdAt') LIMIT 24`
+      )
       .toArray();
     const out: OpenRoomSummary[] = [];
     for (const r of rows) {
