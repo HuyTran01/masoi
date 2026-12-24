@@ -117,7 +117,8 @@ test('back to the room one by one, a newcomer between two matches, reloads on bo
     await tap(fresh, 'lobby-chat-send-btn');
     await expect(fresh.getByTestId('lobby-chat-sheet')).toContainText('chào cả làng');
     await shot(fresh, '3-newcomer-chat-390x844');
-    await fresh.keyboard.press('Escape');
+    await fresh.getByTestId('lobby-chat-input').press('Escape'); // from inside the sheet
+    await expect(fresh.getByTestId('lobby-chat-sheet')).toHaveCount(0);
     await shot(fresh, '3-newcomer-lobby-390x844');
     await fresh.setViewportSize({ width: 844, height: 390 });
     await shot(fresh, '3-newcomer-lobby-844x390');
@@ -132,7 +133,8 @@ test('back to the room one by one, a newcomer between two matches, reloads on bo
     await tap(host, 'lobby-chat-btn');
     await expect(host.getByTestId('lobby-chat-sheet')).toContainText('đọc tranh đã');
     await shot(host, '4-host-lobby-chat-1280x800');
-    await host.keyboard.press('Escape');
+    await host.getByTestId('lobby-chat-input').press('Escape');
+    await expect(host.getByTestId('lobby-room-code')).toBeVisible(); // only the chat closed
     await reader.reload();
     await expect(reader.getByTestId('game-over-modal')).toBeVisible({ timeout: 40_000 });
     await tap(reader, 'gameover-story-btn');
