@@ -747,6 +747,47 @@ export function mentionsPlayer(text: string, name: string): boolean {
   return new RegExp(`(^|[^\\p{L}\\p{N}])${esc}($|[^\\p{L}\\p{N}])`, 'u').test(text.toLowerCase());
 }
 
+const unaccented = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
+
+/**
+ * Who a line names, as indexes into `names`, and the words left once those names are taken out. Full names claim
+ * their words first, longest first, so "Đức Anh" is not also "Lan Anh" by her last word; then a lone given name
+ * (3+ letters, unless `given` is false) counts. Words that fit two players name nobody. Names typed without accents
+ * count: a one-word name only in a line with no accents at all ("bảo" / "bao giờ").
+ */
+export function namedSeats(text: string, names: string[], given = true): { seats: number[]; rest: string } {
+  let rest = text.normalize('NFC').toLowerCase();
+  const plain = unaccented(rest) === rest;
+  const seats: number[] = [];
+  const claim = (entries: Array<[string, number]>) => {
+    const owners = new Map<string, number[]>();
+    for (const [word, seat] of entries) {
+      for (const form of new Set([word, plain || word.includes(' ') ? unaccented(word) : word])) {
+        owners.set(form, [...(owners.get(form) ?? []), seat]);
+      }
+    }
+    for (const [form, who] of [...owners].sort((x, y) => y[0].length - x[0].length)) {
+      const esc = form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const found = new RegExp(`(?<![\\p{L}\\p{N}])${esc}(?![\\p{L}\\p{N}])`, 'gu');
+      if (!found.test(rest)) continue;
+      rest = rest.replace(found, ' ');
+      if (who.length === 1) seats.push(who[0]);
+    }
+  };
+  const full = names.map((n) => n.replace(/\s*\(bot\)\s*$/i, '').trim().normalize('NFC').toLowerCase());
+  claim(full.flatMap((n, i): Array<[string, number]> => (n ? [[n, i]] : [])));
+  if (given) {
+    claim(
+      full.flatMap((n, i): Array<[string, number]> => {
+        const parts = n.split(/\s+/);
+        const last = parts[parts.length - 1];
+        return parts.length > 1 && last.length >= 3 ? [[last, i]] : [];
+      })
+    );
+  }
+  return { seats: [...new Set(seats)].sort((x, y) => x - y), rest };
+}
+
 /**
  * Extracts per-bot suspicion & alliance signals from daytime chat logs (BUG-14)
  * so bots vote consistently with whom they accused/defended and avoid voting for allies who defended them.
@@ -773,6 +814,8 @@ export function extractChatVoteSignals(
   const scopedMessages = latestDawnIdx >= 0 ? messages.slice(latestDawnIdx + 1) : messages;
 
   const alivePlayers = players.filter((p) => p.isAlive);
+  // over everybody, so a dead player's full name still claims its words
+  const namedIn = (line: string) => namedSeats(line, players.map((p) => p.name ?? ''), false).seats.map((i) => players[i]).filter((p) => p.isAlive);
   const accusePattern =
     /(nghi|sói|treo cổ|chất vấn|đáng ngờ|suspect|wolf|vote|lynch|loup|sospech|怪し)/i;
   const explicitAccusePattern =
@@ -796,9 +839,7 @@ export function extractChatVoteSignals(
       suspectsSilent.add(msg.senderId);
     }
 
-    const named = alivePlayers.filter(
-      (t) => t.id !== msg.senderId && t.name && mentionsPlayer(text, t.name.replace(/\s*\(bot\)\s*$/i, ''))
-    );
+    const named = namedIn(text).filter((t) => t.id !== msg.senderId);
     // Ambiguous: defends and accuses in one sentence about several players -> can't tell who is who.
     if (isDefend && isAccuse && named.length >= 2) continue;
 
@@ -836,7 +877,7 @@ export function extractChatVoteSignals(
     // each claim as it was said (who it names, unless it only vouches), then what each claimer accuses today
     ...living.map((m) => ({
       by: m.senderId!,
-      wolves: defendPattern.test(m.text) && !accusePattern.test(m.text) ? [] : alivePlayers.filter((t) => t.id !== m.senderId && mentionsPlayer(m.text, t.name.replace(/\s*\(bot\)\s*$/i, ''))).map((t) => t.id),
+      wolves: defendPattern.test(m.text) && !accusePattern.test(m.text) ? [] : namedIn(m.text).filter((t) => t.id !== m.senderId).map((t) => t.id),
     })),
     ...living.map((m) => ({ by: m.senderId!, wolves: Array.from(suspectsByVoter[m.senderId!] ?? []) })),
   ];

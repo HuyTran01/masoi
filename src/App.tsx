@@ -1120,7 +1120,7 @@ export default function App() {
               mem: botNightMemRef.current.round === c.round ? botNightMemRef.current.byBot[speaker.id] : undefined,
             });
             // The human just addressed the table: the bot must answer that message, not make small talk.
-            if (replyTo) view.replyTo = replyFrom(replyTo.from, replyTo.text, speaker.name);
+            if (replyTo) view.replyTo = replyFrom(replyTo.from, replyTo.text, speaker.name, playersRef.current.map((p) => p.name));
             const d = await askBot(view, replyTo ? replyNth('main') : undefined);
             if (!stillValid()) return;
             if (d?.kind === 'chat') {
@@ -2843,7 +2843,7 @@ export default function App() {
         }
         const replied = new Set(replies.map((r) => r.speakerId));
         const voters = playersRef.current.filter((p) => p.isBot && p.isAlive && !replied.has(p.id) && votesRef.current.some((v) => v.voterId === p.id && v.targetId));
-        const named = voters.filter((b) => mentionsName(text, b.name) || votesRef.current.some((v) => v.voterId === b.id && v.targetId === me.id));
+        const named = voters.filter((b) => mentionsName(text, b.name, playersRef.current.map((p) => p.name)) || votesRef.current.some((v) => v.voterId === b.id && v.targetId === me.id));
         pickRevoters(voters, named, 3).forEach((b, i) => {
           pendingHumanReplyRef.current++;
           botLater(
