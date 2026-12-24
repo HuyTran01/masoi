@@ -11,7 +11,7 @@ import { sound } from '../utils/sound';
 import { realtimeClient } from '../utils/realtimeClient';
 import type { GMRoomPlayerView, GMRoomSummary } from '../server/gmRooms';
 import { replaceUrl } from '../hooks/useBack';
-import { GM_PICK_KEY } from '../utils/gmTable';
+import { GM_PICK_KEY, isFullGmRoom } from '../utils/gmTable';
 
 interface VirtualCardPlayerViewProps {
   initialRoomId?: string;
@@ -759,11 +759,11 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                 </IconButton>
               </div>
               {openGMRooms.map((room) => (
-                <Button key={room.ref} data-testid="gm-ask-room-btn" disabled={isLoading} onClick={() => askRoom(room)} className="w-full !justify-between">
+                <Button key={room.ref} data-testid="gm-ask-room-btn" disabled={isLoading || isFullGmRoom(room)} onClick={() => askRoom(room)} className="w-full !justify-between">
                   <span className="tabular-nums">
                     {deckName(room.deckMode)} · {room.claimedCount}/{room.playerCount}
                   </span>
-                  <span className="text-sm font-normal">{isVi ? 'Xin vào' : 'Ask to join'}</span>
+                  <span className="text-sm font-normal">{isFullGmRoom(room) ? (isVi ? 'Đủ người' : 'Full') : isVi ? 'Xin vào' : 'Ask to join'}</span>
                 </Button>
               ))}
             </section>

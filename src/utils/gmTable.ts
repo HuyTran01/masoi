@@ -30,6 +30,9 @@ const DEFAULT_PLAYERS: string[] = [
 /** The room tapped in the lobby's list, handed to the card screen. */
 export const GM_PICK_KEY = 'werewolf_gm_pick';
 
+/** All 20 seats a moderator's table can have are taken: nothing to ask for. */
+export const isFullGmRoom = (room: { claimedCount: number }) => room.claimedCount >= 20;
+
 export interface GMUndoSnapshot {
   label: string;
   players: Player[];

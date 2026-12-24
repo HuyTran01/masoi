@@ -46,7 +46,7 @@ import type {
 } from '../server/realtimeRooms';
 import type { OnlinePlayerMatchView } from '../server/onlineMatchEngine';
 import type { GMDeckMode, GMRoomSummary } from '../server/gmRooms';
-import { GM_PICK_KEY } from '../utils/gmTable';
+import { GM_PICK_KEY, isFullGmRoom } from '../utils/gmTable';
 import type { FriendWithPresence } from '../server/socialStore';
 
 export interface LobbyParticipant {
@@ -1612,8 +1612,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                             : `${r.deckMode === 'physical_cards' ? t.lbPhysical : t.lbVirtual} · ${r.claimedCount}/${r.playerCount}`}
                         </span>
                         {/* A moderator room has no code here: the card screen asks its host to let us in. */}
-                        <Button disabled={isJoining || ('status' in r && r.status === 'in_match')} onClick={() => ('ref' in r ? askGmRoom(r) : handleJoinRoomSubmit(r.code))} className="disabled:opacity-50">
-                          {'ref' in r ? (lang === 'vi' ? 'Xin vào' : 'Ask to join') : t.lbJoin}
+                        <Button disabled={isJoining || ('ref' in r ? isFullGmRoom(r) : r.status === 'in_match')} onClick={() => ('ref' in r ? askGmRoom(r) : handleJoinRoomSubmit(r.code))} className="disabled:opacity-50">
+                          {'ref' in r ? (isFullGmRoom(r) ? (lang === 'vi' ? 'Đủ người' : 'Full') : lang === 'vi' ? 'Xin vào' : 'Ask to join') : t.lbJoin}
                         </Button>
                       </li>
                     ))}
