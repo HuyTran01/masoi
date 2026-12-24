@@ -27,6 +27,7 @@ import {
 } from './smartAI';
 
 const tr = <T,>(lang: Language, m: Record<Language, T>): T => m[lang] ?? m.en;
+const BALLOTS = { vi: '🗳️ Chi tiết phiếu:', en: '🗳️ Votes:' };
 
 export type NightStepKey =
   | 'doppelganger'
@@ -1865,7 +1866,15 @@ export function enrichDuskAnnouncementVotes(
     });
   }
   weightedEntries.sort((a, b) => b.votes - a.votes || a.seatNumber - b.seatNumber);
-  return { ...announcement, voteBreakdown: weightedEntries, votingMayorId: doubleVoterId(allVotes, announcement.votingMayorId ?? currentMayorId) };
+  // The chat line was written before the blank row existed (Solo tallies only votes on people): write its detail again.
+  let { chatMessageText } = announcement;
+  if (tally.abstainCount > 0) {
+    const events = announcement.publicEvents.length ? ` ${announcement.publicEvents.join(' ')}` : '';
+    const sentence = chatMessageText.split(' 🗳️')[0];
+    const detail = voteSummary(weightedEntries, beforePlayers.find((p) => p.isMayor)?.id);
+    chatMessageText = `${sentence.endsWith(events) ? sentence.slice(0, sentence.length - events.length) : sentence} ${tr(curLang, BALLOTS)} ${detail}.${events}`;
+  }
+  return { ...announcement, chatMessageText, voteBreakdown: weightedEntries, votingMayorId: doubleVoterId(allVotes, announcement.votingMayorId ?? currentMayorId) };
 }
 
 /**
@@ -2034,12 +2043,7 @@ export function buildDuskGMAnnouncement(params: {
 
   const voterSummaryText = voteSummary(voteBreakdown, beforePlayers.find((p) => p.isMayor)?.id);
   if (voterSummaryText) {
-    chatMessageText = `${chatMessageText} ${
-      tr(lang, {
-        vi: '🗳️ Chi tiết phiếu:',
-        en: '🗳️ Votes:',
-      })
-    } ${voterSummaryText}.`;
+    chatMessageText = `${chatMessageText} ${tr(lang, BALLOTS)} ${voterSummaryText}.`;
   }
 
   if (publicEvents.length > 0) {

@@ -25,7 +25,7 @@ import {
   resolveNightActions,
   tallyVotes,
 } from './rules.ts';
-import { AGROU_CLOAK_COLORS, migrateAgrouAvatarPayload } from './agrouMechanics.ts';
+import { AGROU_CLOAK_COLORS, CAMPFIRE_ABSTAIN_ID, migrateAgrouAvatarPayload } from './agrouMechanics.ts';
 import { generateQrMatrix } from '../utils/qrSvg.ts';
 import { UI_TEXT } from '../utils/i18n.ts';
 import { ROLES } from './roles.ts';
@@ -48,7 +48,7 @@ import {
   shouldAutoAdvanceOnTimerZero,
   resolveHunterTimeoutTarget,
   buildDawnGMAnnouncement,
-  buildDuskGMAnnouncement,
+  buildDuskGMAnnouncement, enrichDuskAnnouncementVotes,
   buildPrivateHumanNightNotice,
   determineEndOfNightCinematic,
   CustomTimerConfig,
@@ -1866,6 +1866,16 @@ test('dusk with no lynch and no tie says nobody was chosen, not "tied"', () => {
   const blank = buildDuskGMAnnouncement({ round: 1, beforePlayers: players, afterPlayers: players, lynchedVictim: null, voteCounts: {}, isTie: false, blankWins: true, humanPlayerId: 'a', lang: 'vi' });
   assert.equal(blank.headline, 'Không ai hơn phiếu trắng, không treo ai');
   assert.match(blank.chatMessageText, /Không ai hơn phiếu trắng/);
+  // Solo: the builder only sees votes on people, the blank row joins afterwards and the chat line says it too
+  const four: Player[] = ['a', 'b', 'c', 'd'].map((id) => ({ id, name: id.toUpperCase(), avatar: '', roleId: 'villager', isAlive: true }));
+  const onPeople = [{ voterId: 'a', targetId: 'b' }];
+  const votes = [...onPeople, ...['b', 'c', 'd'].map((voterId) => ({ voterId, targetId: CAMPFIRE_ABSTAIN_ID }))];
+  for (const [lang, label] of [['vi', 'Phiếu Trắng'], ['en', 'Abstain']] as const) {
+    const bare = buildDuskGMAnnouncement({ round: 1, beforePlayers: four, afterPlayers: four, lynchedVictim: null, voteCounts: { b: 1 }, votes: onPeople, isTie: false, blankWins: true, humanPlayerId: 'a', lang });
+    const { chatMessageText } = enrichDuskAnnouncementVotes(bare, votes, four, null, lang);
+    assert.equal(chatMessageText.split('🗳️').length - 1, 1, chatMessageText);
+    assert.ok(chatMessageText.split('🗳️')[1].includes(label), chatMessageText);
+  }
 });
 
 test('Solo: with two Tanners only the hanged one counts as a winner (vi + en)', () => {
