@@ -6191,7 +6191,9 @@ export default function App() {
   }, []);
 
   // Only the player changes this. While the game holds the camera (sleep, death film, verdict, result) the 3D rig
-  // overrides the view, and the choice shows as soon as the game lets go.
+  // overrides the view, and the choice shows as soon as the game lets go. B is for sleep only: at the other three
+  // moments the key does nothing, or it would name a view nobody can see.
+  const cameraHeldRef = useRef(false);
   const chooseCamera = useCallback((view: CameraViewPreset) => {
     sound.playCardFlip();
     if (!isDirectLookCameraPreset(view) && document.pointerLockElement) document.exitPointerLock();
@@ -6359,7 +6361,7 @@ export default function App() {
 
       // Camera: also with chat, notes or the role card open, and while the game holds the view.
       if (e.code === 'KeyB') {
-        if (!e.repeat && shellState !== 'title' && !flatVillage && !showOnboardingTour && !showAvatarLocker && !showProfileModal && !lobbyModalState.isOpen) {
+        if (!e.repeat && shellState !== 'title' && !cameraHeldRef.current && !flatVillage && !showOnboardingTour && !showAvatarLocker && !showProfileModal && !lobbyModalState.isOpen) {
           chooseCamera(getNextCameraPreset(cameraPreset));
         }
         return;
@@ -7001,6 +7003,8 @@ export default function App() {
     !nightDeathCinematic &&
     !verdict;
   usePhaseFocus(`${phase}:${nightStepIndex}:${hudHidden}:${isNightBlindfolded}`);
+  // the result shot, the bite film, the verdict board (also under the pause menu)
+  cameraHeldRef.current = shellState === 'gameover' || Boolean(nightDeathCinematic) || gmAnnouncement?.kind === 'dusk';
 
   // Whatever right-hand drawer is open: the HUD steps left of it.
   const openDrawer = isNotebookOpen || showRoleList ? 'wide' : activeDrawer === 'chat' ? 'chat' : activeDrawer !== 'none' ? 'wide' : null;
