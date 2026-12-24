@@ -10,7 +10,7 @@ import { Button } from '../ui/Button';
 // Loaded only when asked for: the pictures and the picture maker stay out of the first load.
 const MatchScroll = lazyPanel(() => import('./MatchScroll').then((m) => m.default));
 
-export function StoryButton({ story, players, winner, lang }: { story?: MatchStory | null; players: Player[]; winner: string; lang: Language }) {
+export function StoryButton({ story, players, winner, lang, coveredId }: { story?: MatchStory | null; players: Player[]; winner: string; lang: Language; coveredId?: string }) {
   const [open, setOpen] = React.useState(false);
   const button = React.useRef<HTMLButtonElement | null>(null);
   // Nothing recorded (an older room): no button.
@@ -37,6 +37,7 @@ export function StoryButton({ story, players, winner, lang }: { story?: MatchSto
               story={story}
               players={players}
               winner={winner}
+              coveredId={coveredId}
               lang={lang}
               onClose={() => {
                 setOpen(false);

@@ -176,6 +176,8 @@ export interface GameHistoryRecord {
   /** Online only: who played it, and the server's end time (same as createdAt of its own record). */
   ownerId?: string;
   endedAt?: number;
+  /** Online only: a bot held this player's seat to the end, so their side's win is not theirs. */
+  covered?: boolean;
 }
 
 export type Language = 'vi' | 'en';

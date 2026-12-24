@@ -522,7 +522,8 @@ export function awardsOf(story: MatchStory, names: string[], lang: Language): St
   return out.slice(0, 3);
 }
 
-export function buildScroll(story: MatchStory, players: StoryPlayer[], winner: string, lang: Language): Scroll {
+/** `covered`: the viewer's seat, when a bot held it to the end and so their side's win is not theirs. */
+export function buildScroll(story: MatchStory, players: StoryPlayer[], winner: string, lang: Language, covered = -1): Scroll {
   const tr = (vi: string, en: string) => (lang === 'en' ? en : vi);
   const side = winner in WIN_LINE ? winner : 'draw';
   // A name never breaks across two lines of a caption.
@@ -579,6 +580,7 @@ export function buildScroll(story: MatchStory, players: StoryPlayer[], winner: s
       survivors.length
         ? tr(`Còn sống: ${survivors.map((i) => names[i]).join(', ')}.`, `Still standing: ${survivors.map((i) => names[i]).join(', ')}.`)
         : tr('Không ai còn sống.', 'No one is left.'),
+      ...(names[covered] ? [tr(`Máy chơi hộ ${names[covered]} tới hết ván: không tính thắng.`, `A bot held ${names[covered]}’s seat to the end: no win for them.`)] : []),
     ],
     verse: verses.end,
     // The Tanner's curtain shows the very people who did his bidding.

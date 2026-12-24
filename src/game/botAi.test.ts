@@ -63,7 +63,7 @@ function viewsFor(botRole: RoleId): BotAiView[] {
   ]);
   const match = {
     round: 2, mayorId: null, players, wolfPupFrenzy: false, nightActions: { wolfTargetId: 'p2' },
-    knownWolfIdsByBotSeer: bot.roleId === 'seer' ? ['p7'] : [], checkedIdsByBotSeer: bot.roleId === 'seer' ? ['p7', 'p8'] : [],
+    botSeerId: bot.id, knownWolfIdsByBotSeer: bot.roleId === 'seer' ? ['p7'] : [], checkedIdsByBotSeer: bot.roleId === 'seer' ? ['p7', 'p8'] : [],
     dayVotes: [{ voterId: 'p3', targetId: 'p4' }],
   } as unknown as OnlineMatchState;
   const room = { chatMessages: [] as never[] };

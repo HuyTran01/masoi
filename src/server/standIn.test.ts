@@ -2,6 +2,9 @@
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { RealtimeRoomManager } from './realtimeRooms.ts';
+import { botSeerMemory, buildOnlineMatchRecords } from './onlineMatchEngine.ts';
+import { buildOnlineBotView } from './onlineBotAi.ts';
+import { buildScroll } from '../game/matchStory.ts';
 import { createRealtimeCore, WS_OPEN, type CoreSocket } from './realtimeCore.ts';
 import { MemoryStateStore } from './stateStore.ts';
 import { startPast } from './testGate.ts';
@@ -285,4 +288,71 @@ test('on the wire: a night with a drop and a leaver sends a villager the same fr
   const quiet = await nightFrames(false);
   const noisy = await nightFrames(true);
   assert.deepEqual(noisy, quiet);
+});
+
+// p1 is the Wolf and the Village wins: whose win counts depends on who held each seat when the match ended.
+for (const [name, id, scenario, expected] of [
+  ['gone to the end, winning side: nothing won', 'p2', 'away', { delta: 0, won: false, covered: true }],
+  ['gone to the end, losing side: still pays', 'p1', 'away', { delta: -14, won: false, covered: false }],
+  ['back before the end: a normal player', 'p2', 'back', { delta: 16, won: true, covered: false }],
+  ['dead first, then the app closed: a normal player', 'p2', 'dead-first', { delta: 16, won: true, covered: false }],
+  ['covered, then the seat died: still nothing won', 'p2', 'died-covered', { delta: 0, won: false, covered: true }],
+] as const) {
+  test(`rating: ${name}`, () => {
+    const { mgr, m, p, drop, rejoin, until } = table({ p1: 'werewolf' });
+    until(() => m().phase === 'day_discussion');
+    if (scenario === 'dead-first') p(id).isAlive = false;
+    const t = m().phaseStartedAt + 100;
+    Object.assign(m(), { phaseEndsAt: t + 200_000 });
+    drop(id, t);
+    mgr.tickRoom('OUT', t + 61_000);
+    assert.equal(m().standIn?.[id], scenario === 'dead-first' ? undefined : 'away');
+    if (scenario === 'back') assert.ok(rejoin(id, t + 62_000).ok);
+    until(() => m().phase === 'day_voting');
+    // the Wolf hangs and p2 is among the fallen or the living, as the case says
+    for (const x of m().players) x.isAlive = x.id === 'p1' || x.id === 'p3' || (x.id === id && scenario !== 'died-covered' && scenario !== 'dead-first');
+    m().dayVotes = m().players.filter((x) => x.isAlive && x.id !== 'p1').map((x) => ({ voterId: x.id, targetId: 'p1' }));
+    m().botVotePlan = [];
+    m().mayorId = 'p3';
+    until(() => m().phase === 'game_over');
+    assert.equal(m().gameResult?.winner, 'villagers');
+    const won = expected.delta > 0 ? (p(id).isAlive ? 24 : 16) : expected.delta;
+    assert.equal(m().eloDeltasByPlayer![id], won);
+    assert.equal(m().wonByPlayer![id], expected.won);
+    const view = mgr.getMatchViewForUser('OUT', id)!.gameResult!;
+    assert.equal(view.myWon, expected.won);
+    assert.equal(Boolean(view.myCovered), expected.covered);
+    // history: a withheld win writes no record; anything written agrees with the screen
+    const record = buildOnlineMatchRecords(m(), 'OUT', m().eloEntries!).find((r) => r.ownerId === id);
+    assert.equal(record?.won, expected.covered ? undefined : expected.won);
+  });
+}
+
+test('the tale says so on the covered seat only', () => {
+  const lines = (covered: number) => buildScroll({ ch: [] } as never, [{ name: 'An', roleId: 'villager', isAlive: true }] as never, 'villagers', 'vi', covered).pages.at(-1)!.lines;
+  assert.ok(lines(0).some((l) => l.includes('không tính thắng')));
+  assert.ok(!lines(-1).some((l) => l.includes('không tính thắng')));
+});
+
+test('an heir to the server-played Seer learns nothing of what that seat saw', () => {
+  const { mgr, m, p, bots, drop, toStep, until } = table({ p1: 'werewolf', p2: 'seer', bot0: 'doppelganger' });
+  const heir = bots[0];
+  m().nightActions.doppelgangerTargetId = 'p2';
+  m().seerInspectionsByPlayer.p2 = { playerId: 'p1', roleId: 'werewolf', isWerewolf: true, round: 0 };
+  toStep('seer');
+  m().nightActions.doppelgangerTargetId = 'p2';
+  Object.assign(m(), { phaseEndsAt: m().phaseStartedAt + 200_000 });
+  const t = m().phaseStartedAt + 100;
+  drop('p2', t);
+  mgr.tickRoom('OUT', t + 61_000);
+  assert.ok(botSeerMemory(m(), 'p2').wolves.includes('p1'), 'the covered seat keeps what it was told');
+  delete m().nightActions.wolfTargetId;
+  until(() => m().phase === 'day_voting');
+  assert.ok(p('p2').isAlive && p(heir).roleId === 'doppelganger');
+  m().dayVotes = m().players.filter((x) => x.isAlive && x.id !== 'p2').map((x) => ({ voterId: x.id, targetId: 'p2' }));
+  m().botVotePlan = [];
+  until(() => m().phase !== 'day_voting');
+  assert.equal(p(heir).roleId, 'seer');
+  assert.deepEqual(botSeerMemory(m(), heir), { wolves: [], checked: [] });
+  assert.deepEqual(buildOnlineBotView('night', mgr.getRoom('OUT')!, m(), p(heir), 'seer').seen, []);
 });

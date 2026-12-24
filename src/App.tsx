@@ -894,6 +894,12 @@ export default function App() {
     () => initialBootState.prepared.preSimulatedActions.seerTargetId || null
   );
   const [knownWolfIds, setKnownWolfIds] = useState<string[]>([]);
+  // The bot Seer's results belong to one seat: a Doppelganger who inherited the role starts from nothing.
+  // ponytail: a reload also forgets the heir's own looks; key the list by seat if that ever matters.
+  const seerIsHeir = players.some((p) => p.isAlive && p.roleId === 'seer' && p.targetPlayerId);
+  useEffect(() => {
+    if (seerIsHeir) setKnownWolfIds([]);
+  }, [seerIsHeir]);
 
   // Player Deduction Notebook Tags ('wolf_suspect' | 'trusted') synced from Seer & Notebook
   const [suspectTags, setSuspectTags] = useState<
@@ -1295,6 +1301,7 @@ export default function App() {
     eloNote?: 'online' | 'solo';
     won: boolean;
     survivors: number;
+    covered?: boolean;
   } | null>(() => finishedSolo?.gameResult ?? null);
   /** Solo match told as a scroll; null when the match began on a build without it. */
   const storyRef = useRef<MatchStory | null>(finishedSolo ? finishedSolo.story : emptyStory());
@@ -3655,6 +3662,7 @@ export default function App() {
           eloDelta,
           eloNote: 'online',
           won: view.gameResult.myWon,
+          covered: view.gameResult.myCovered,
           survivors: view.gameResult.survivors,
         });
         setEventBanner(view.gameResult.reason);
@@ -3670,6 +3678,7 @@ export default function App() {
           mvp: userNow.name,
           ownerId: userNow.id,
           endedAt: view.gameResult.endedAt,
+          ...(view.gameResult.myCovered ? { covered: true } : {}),
           roster: syncedPlayers.map((p) => ({
             name: p.name,
             roleId: p.roleId,
