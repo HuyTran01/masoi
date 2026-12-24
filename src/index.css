@@ -292,6 +292,12 @@ html[data-flat] :is([data-testid='virtual-dpad'], [data-testid='virtual-action-p
     opacity: 0;
   }
 }
+/* Menu: a room notice takes the logo's place for as long as it shows, rather than lying across it. */
+@media (max-width: 639px) {
+  body:has([data-testid='room-status-notice']) .title-logo {
+    opacity: 0;
+  }
+}
 /* 3D: in the phone waiting room the strip above the sheet belongs to the village, not the title screen. */
 @media (max-width: 639px) and (orientation: portrait) {
   body:has([data-testid='room-lobby-modal']) :is(.title-logo, .title-corner, [data-testid='title-profile-btn']) {
