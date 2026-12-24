@@ -8104,6 +8104,7 @@ export default function App() {
 
       <RoomNotices
         overResult={shellState === 'gameover'}
+        where={lobbyModalState.isOpen ? 'lobby' : shellState === 'title' ? 'title' : undefined}
         lang={lang}
         t={t}
         roomSuperseded={roomSuperseded}
