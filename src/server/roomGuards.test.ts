@@ -404,3 +404,13 @@ test('kick: a network that still has another person seated is not banned', () =>
   assert.ok(join('usr_chi', '2.2.2.2'), 'the rest of the house still gets in');
   assert.equal(join('usr_an_tab2', '2.2.2.2'), false, 'the removed seat itself stays out');
 });
+
+test('kick: a second tab that was closed before the removal does not spare the network', () => {
+  const { mgr, join, kick } = table();
+  assert.ok(join('usr_bad', '2.2.2.2'));
+  assert.ok(join('usr_bad_tab2', '2.2.2.2'));
+  mgr.leaveRoom('SEAT1', 'usr_bad_tab2', { isDisconnect: true });
+  kick('usr_bad');
+  assert.equal(join('usr_bad_again', '2.2.2.2'), false);
+  assert.ok(join('usr_else', '3.3.3.3'));
+});

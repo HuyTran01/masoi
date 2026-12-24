@@ -1216,7 +1216,8 @@ export class RealtimeRoomManager {
       const hostNet = nets?.get(requesterId);
       // With anybody else still seated from it (the host included: same Wi-Fi) only the id is kept, or a whole house or
       // café would be shut out over one seat.
-      const shared = room.participants.some((p) => p.id !== targetId && !p.isBot && nets?.get(p.id) === net);
+      // A dropped seat does not count, or a second tab closed just before would spare the network.
+      const shared = room.participants.some((p) => p.id !== targetId && !p.isBot && p.connected !== false && nets?.get(p.id) === net);
       if (net && hostNet && !shared) ban.nets.add(net);
       this.banned.set(code, ban);
     }
