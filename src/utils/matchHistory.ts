@@ -10,6 +10,12 @@ export interface HistoryItem {
   server?: MatchHistoryRecord;
 }
 
+/** How a match ended for the owner of a server record. Rated draws from before the flag show as 0 points. */
+export function sideResult(s: Pick<MatchHistoryRecord, 'won' | 'draw' | 'eloDelta' | 'unrated'>): 'won' | 'draw' | 'lost' {
+  if (s.won) return 'won';
+  return s.draw || (s.eloDelta === 0 && !s.unrated) ? 'draw' : 'lost';
+}
+
 /** One list, newest first. A game known to both sides shows once. */
 export function mergeHistory(local: GameHistoryRecord[], server: MatchHistoryRecord[], userId: string): HistoryItem[] {
   const unmatched = new Map(server.filter((s) => s.mode === 'online').map((s) => [s.id, s]));

@@ -30,6 +30,8 @@ interface GMAnnouncementModalProps {
 }
 
 const AUTO_COLLAPSE_MS = 8000;
+/** After this a talking narrator or a resting pointer no longer holds the sheet: both can stick with nobody there. */
+const HOLD_MAX_MS = 30_000;
 
 const TEXT = {
   vi: {
@@ -93,13 +95,17 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
   useFocusTrap(!held, panelRef, { yieldToTyping: true });
   // Leaves as it came (art bible 5.4: in 260 ms, out 180 ms); a second tap jumps to the end.
   const leaving = useRef(false);
+  const shownId = useRef(announcement.id);
+  shownId.current = announcement.id;
   const leave = () => {
     const el = panelRef.current;
     if (leaving.current || !el?.animate || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return onContinue();
     leaving.current = true;
     const out = el.animate([{ transform: 'translateY(110%)' }], { duration: 180, easing: 'cubic-bezier(.3,0,.1,1)', fill: 'forwards' });
+    const id = announcement.id;
     out.onfinish = () => {
-      onContinue();
+      // News that came while this one slid out (same node, or this node already gone) is not what was closed.
+      if (el.isConnected && shownId.current === id) onContinue();
       // The same node may show the next announcement: let it slide in from a clean state.
       out.cancel();
       leaving.current = false;
@@ -126,9 +132,13 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
   useEffect(() => {
     if (keepOpen || held) return;
     let idle = 0;
+    let open = 0;
     const id = setInterval(() => {
+      open += 500;
       const speaking = typeof window.speechSynthesis !== 'undefined' && window.speechSynthesis.speaking;
-      idle = busy.current.hover || busy.current.focus || speaking || document.hidden ? Math.min(idle, AUTO_COLLAPSE_MS / 2) : idle + 500;
+      // A key pressed in it, or a tab nobody is looking at, still holds it.
+      const waiting = busy.current.focus || document.hidden || (open < HOLD_MAX_MS && (busy.current.hover || speaking));
+      idle = waiting ? Math.min(idle, AUTO_COLLAPSE_MS / 2) : idle + 500;
       if (idle >= AUTO_COLLAPSE_MS) {
         clearInterval(id);
         onContinueRef.current();

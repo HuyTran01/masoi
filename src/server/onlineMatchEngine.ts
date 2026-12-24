@@ -820,6 +820,7 @@ export function buildOnlineMatchRecords(
         won: e.won,
         eloDelta: e.delta,
         ...(isRated(match) ? {} : { unrated: true }),
+        ...(match.gameResult?.winner === 'draw' ? { draw: true } : {}),
         rounds: match.gameResult?.rounds ?? match.round,
         playerCount: match.players.length,
         createdAt: now,
