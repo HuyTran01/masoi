@@ -4,7 +4,7 @@ import { ROLES } from './roles.ts';
 import {
   ABSTAIN,
   buildBaseView,
-  buildBotAiPrompt,
+  buildBotAiPrompt as quotedPrompt,
   packFor,
   parseBotAiDecision,
   sanitizeBotAiView,
@@ -81,6 +81,12 @@ function viewsFor(botRole: RoleId): BotAiView[] {
   }
   return out;
 }
+
+// Names reach the model in «quotes» (botSecrets.test covers that); what these tests read is the wording around them.
+const buildBotAiPrompt = (v: Parameters<typeof quotedPrompt>[0]) => {
+  const p = quotedPrompt(v);
+  return { ...p, user: p.user.replace(/[«»]/g, '') };
+};
 
 test('prompt carries only the bot\'s own role and what that role legitimately knows (every role, every task)', () => {
   for (const botRole of ALL_ROLES) {
@@ -738,7 +744,9 @@ test('night memory: each bot gets only its OWN secret actions; prompts carry the
     const bot = ps.find((p) => p.id === id)!;
     const v = buildBaseView('chat', 'vi', 2, bot, ps, []);
     v.mem = lines;
-    assert.match(buildBotAiPrompt(v).user, /What you did last night \(secret/);
+    // a Wolf's table prompt does not carry the bite: what the model is not told it cannot say
+    if (bot.roleId === 'werewolf' || bot.roleId === 'wolf_pup') assert.doesNotMatch(buildBotAiPrompt(v).user, /What you did last night/);
+    else assert.match(buildBotAiPrompt(v).user, /What you did last night \(secret/);
     const other = ps.find((p) => p.id !== id && p.roleId === 'villager')!;
     const ov = buildBaseView('chat', 'vi', 2, other, ps, []);
     assert.doesNotMatch(buildBotAiPrompt(ov).user, /What you did last night/);
@@ -956,7 +964,7 @@ test('defend view: sanitized (voters only, no self), prompt tells the bot to def
   assert.deepEqual(sv.defend, { votes: 3, by: ['p1', 'p2'] });
   const prompt = buildBotAiPrompt(sv).user;
   assert.match(prompt, /voting to lynch YOU \(3 votes from/);
-  assert.match(prompt, /never reveal your pack/);
+  assert.match(prompt, /admit nothing/);
   assert.equal(sanitizeBotAiView({ kind: 'vote', lang: 'vi', round: 1, self: { id: 'p0', name: 'A', roleId: 'villager' }, players: ps.map((p) => ({ id: p.id, name: p.name, alive: true })), chat: [], defend: { votes: 2, by: ['p1'] } })!.defend, undefined, 'only chat views carry it');
 });
 
@@ -1178,15 +1186,15 @@ test('a wolf bot never votes a packmate (parse rejects it) and its vote prompt d
   assert.equal(parseBotAiDecision(v, '{"target":"P3"}')?.kind, 'vote');
 });
 
-test('wolf chat prompt lets a wolf voice a MILD doubt about a packmate (camouflage) but never vote or push to lynch them; pack chat stays secret by day', () => {
+test('wolf chat prompt lets a wolf voice a MILD doubt about a packmate (camouflage) but never vote or push to lynch them, as a habit that says nothing of a pack', () => {
   const ps = roster('werewolf');
   ps[1].roleId = 'werewolf';
   const v = { ...buildBaseView('chat', 'vi', 2, ps[0], ps, [{ from: 'Zq3x', text: 'hi' }]), pack: [ps[0].id, ps[1].id] };
   const u = buildBotAiPrompt(v).user;
-  assert.match(u, /MILD harmless doubt about a packmate/);
+  assert.match(u, /MILD harmless doubt about one of them/);
   assert.match(u, /never a push to lynch them/);
   assert.ok(!/never accuse them/.test(u));
-  assert.match(u, /private chat \(night and day\) is strictly secret/);
+  assert.doesNotMatch(u, /wolf pack|allies|packmate|private chat/);
 });
 
 test('inferAct: "I am not a wolf" is not an accusation; real accusations still are', () => {

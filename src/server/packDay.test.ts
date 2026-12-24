@@ -354,11 +354,11 @@ withClock('AI on: the vote prompt carries today\'s pack talk for a wolf only, an
     const v = buildOnlineBotView('vote', t.mgr.getRoom(t.code)!, t.m(), t.bot(id));
     assert.ok(!(JSON.stringify(v) + buildBotAiPrompt(v).user).includes(MARK));
   }
-  // the pack bot's village lines never see the pack talk, and are told to keep it secret day and night
+  // the pack bot's village lines never see the pack talk, nor hear that there is one
   const aloud = buildOnlineBotView('chat', t.mgr.getRoom(t.code)!, t.m(), t.bot(t.bw));
   const prompt = buildBotAiPrompt(aloud).user;
   assert.ok(!prompt.includes(MARK));
-  assert.match(prompt, /private chat \(night and day\) is strictly secret/);
+  assert.doesNotMatch(prompt, /wolf pack|allies|private chat/);
 });
 
 withClock('AI on: in the pack channel by day the bot is asked about the vote, not the bite', async () => {

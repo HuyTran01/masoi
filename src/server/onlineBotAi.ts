@@ -457,7 +457,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     }
     const said = d?.kind === 'chat' && d.vi ? d : null;
     // A canned line arrives after a moment, like somebody typing it.
-    if (!said) await pause((channel === 'main' ? 900 : 1200) + i * 1800);
+    // Words the Wolf-side net dropped still arrived from the model: the canned line must not come later than they would.
+    if (!d) await pause((channel === 'main' ? 900 : 1200) + i * 1800);
 
     let msg: RealtimeChatMessage | null = null;
     let speaker = j.bot;
