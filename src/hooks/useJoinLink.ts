@@ -12,7 +12,13 @@ interface Options {
   restoring: string | null;
   /** The road a friend's invite takes. */
   join: (code: string) => void;
-  say: (text: string | null, action?: { label: string; run: () => void }) => void;
+  say: (text: string | null, action?: { label: string; run: () => void }, ask?: SeatedAsk) => void;
+}
+
+/** The question's gentler wording, right only while the held room is known to have no match to lose. */
+export interface SeatedAsk {
+  held: string;
+  lobbyText: string;
 }
 
 /** Opens `?join=` links. Never gives up a chair on its own: somebody already seated is asked. */
@@ -37,14 +43,15 @@ export function useJoinLink(options: Options) {
         return say(MENU_TEXT[lang].linkOtherTab(code));
       }
       if (!held) return join(code);
-      say(MENU_TEXT[lang].linkWhileSeated(code, held), {
+      const action = {
         label: MENU_TEXT[lang].linkGo,
         run: () => {
           waiting.current = null;
           ref.current.say(null);
           ref.current.join(code);
         },
-      });
+      };
+      say(MENU_TEXT[lang].linkQuitMatch(code), action, { held, lobbyText: MENU_TEXT[lang].linkWhileSeated(code, held) });
     });
   }, []);
 

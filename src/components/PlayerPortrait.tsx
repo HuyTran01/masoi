@@ -71,11 +71,13 @@ export const PlayerPortrait: React.FC<PlayerPortraitProps> = ({
       const isFront = 'ring' in h || ('rod' in h && h.rod[0] === 0 && h.rod[1] > 0.2);
       if (isFront !== front) return null;
       const fill = c(h.color ?? INK);
+      // In front of the face nothing hangs below the brows (the story scroll draws them high).
+      const up = (y: number, r: number) => (front ? Math.min(y, -22 - r) : y);
       const d = 'ball' in h
         ? capsule(h.ball[0] * 100, -h.ball[1] * 100, h.ball[0] * 100, -h.ball[1] * 100 + 0.01, h.ball[2] * 100, h.ball[2] * 100)
         : 'ring' in h
-        ? capsule(-h.ring[1] * 100, -h.ring[0] * 100, h.ring[1] * 100, -h.ring[0] * 100, h.ring[2] * 100, h.ring[2] * 100)
-        : capsule(h.rod[0] * 100, -h.rod[1] * 100, h.rod[2] * 100, -h.rod[3] * 100, h.rod[4] * 100, h.rod[5] * 100);
+        ? capsule(-h.ring[1] * 100, up(-h.ring[0] * 100, h.ring[2] * 100), h.ring[1] * 100, up(-h.ring[0] * 100, h.ring[2] * 100), h.ring[2] * 100, h.ring[2] * 100)
+        : capsule(h.rod[0] * 100, up(-h.rod[1] * 100, h.rod[4] * 100), h.rod[2] * 100, -h.rod[3] * 100, h.rod[4] * 100, h.rod[5] * 100);
       return <path key={i} d={d} fill={fill} stroke={ink} strokeWidth="2" strokeLinejoin="round" />;
     });
 
