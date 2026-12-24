@@ -81,19 +81,23 @@ export interface GMRoomPlayerView {
 }
 
 /**
- * What a stranger may know about a waiting room. NEVER the code, or anything it can be worked out from:
- * `ref` is random and only good for asking to be let in. gmJoinRequests.test.ts pins these exact keys.
+ * What a stranger may know about a waiting room. NEVER the code, the host id, or anything either can be worked out
+ * from: `ref` is random and only good for asking to be let in. gmJoinRequests.test.ts pins these exact keys.
  */
 export interface GMRoomSummary {
   ref: string;
   deckMode: GMDeckMode;
   playerCount: number;
   claimedCount: number;
+  /** Whose room it is. A moderator without a usable name is told apart by `openMin` (minutes) instead. */
+  hostName?: string;
+  openMin?: number;
 }
 
-export function summaryOfGMRoom(room: GMRoomHostState, ref: string): GMRoomSummary {
+export function summaryOfGMRoom(room: GMRoomHostState, ref: string, hostName?: string, now = Date.now()): GMRoomSummary {
   return {
     ref,
+    ...(hostName ? { hostName } : { openMin: Math.max(0, Math.floor((now - room.createdAt) / 60_000)) }),
     deckMode: room.deckMode,
     playerCount: room.seats.length,
     claimedCount: room.seats.filter((s) => Boolean(s.claimedByUserId)).length,
@@ -140,6 +144,7 @@ export interface StoredGMRoomSnapshot {
   /** Network that opened the room, for the per-network cap. */
   net?: string;
   ref?: string;
+  hostName?: string;
   requests?: GMJoinRequest[];
   /** Network each phone took its seat from. Never part of a host or player view. */
   claimNets?: Record<string, string>;
@@ -230,6 +235,7 @@ export class GMRoomManager {
   private removed = new Map<string, Map<string, RemovedPhone>>();
   private nets = new Map<string, string>();
   private refs = new Map<string, string>();
+  private hostNames = new Map<string, string>();
   private requests = new Map<string, GMJoinRequest[]>();
   private claimNets = new Map<string, Map<string, string>>();
   private claimDevices = new Map<string, Map<string, string>>();
@@ -252,6 +258,7 @@ export class GMRoomManager {
     this.claimNets.delete(code);
     this.claimDevices.delete(code);
     this.refs.delete(code);
+    this.hostNames.delete(code);
     this.requests.delete(code);
     this.nets.delete(code);
     this.rooms.delete(code);
@@ -335,9 +342,22 @@ export class GMRoomManager {
     const open = [...this.rooms.values()].filter((r) => r.status === 'setup').sort((a, b) => b.updatedAt - a.updatedAt);
     for (const room of open.slice(0, 30)) {
       const ref = this.refs.get(room.code);
-      if (ref) list.push(summaryOfGMRoom(room, ref));
+      if (ref) list.push(this.summaryOf(room, ref));
     }
     return list;
+  }
+
+  private summaryOf(room: GMRoomHostState, ref: string): GMRoomSummary {
+    return summaryOfGMRoom(room, ref, this.hostNames.get(room.code));
+  }
+
+  hasHostName(code: string): boolean {
+    return this.hostNames.has(code);
+  }
+
+  /** `name`: the host's own profile name, already proven and filtered by the caller. */
+  setHostName(code: string, name: string): void {
+    if (name && this.rooms.has(code)) this.hostNames.set(code, name.slice(0, 40));
   }
 
   // ---- Asking to be let in (public list). The code path (typed or QR) needs no asking. ----
@@ -550,6 +570,7 @@ export class GMRoomManager {
       removed: Object.fromEntries(this.removed.get(code) ?? []),
       net: this.nets.get(code),
       ref: this.refs.get(code),
+      hostName: this.hostNames.get(code),
       requests: (this.requests.get(code) ?? []).map((r) => ({ ...r })),
       claimNets: Object.fromEntries(this.claimNets.get(code) ?? []),
       claimDevices: Object.fromEntries(this.claimDevices.get(code) ?? []),
@@ -565,6 +586,7 @@ export class GMRoomManager {
     this.removed.set(code, new Map(Object.entries(snapshot.removed || {})));
     if (snapshot.net) this.nets.set(code, snapshot.net);
     this.refs.set(code, snapshot.ref || newRef());
+    if (snapshot.hostName) this.hostNames.set(code, snapshot.hostName);
     this.requests.set(code, (snapshot.requests ?? []).map((r) => ({ ...r })));
     this.claimNets.set(code, new Map(Object.entries(snapshot.claimNets ?? {})));
     this.claimDevices.set(code, new Map(Object.entries(snapshot.claimDevices ?? {})));
@@ -950,7 +972,7 @@ export class GMRoomManager {
 
     // Knowing the code is not enough for a phone the moderator took off: it asks, like a stranger from the list.
     if (this.wasRemoved(code, cleanUserId, options?.device)) {
-      return { ok: false, code: 'NEEDS_HOST', error: 'Cần Quản trò nhận lại máy này.', ask: summaryOfGMRoom(room, this.refs.get(code)!) };
+      return { ok: false, code: 'NEEDS_HOST', error: 'Cần Quản trò nhận lại máy này.', ask: this.summaryOf(room, this.refs.get(code)!) };
     }
 
     const net = options?.net;

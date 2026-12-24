@@ -30,6 +30,10 @@ const DEFAULT_PLAYERS: string[] = [
 /** The room tapped in the lobby's list, handed to the card screen. */
 export const GM_PICK_KEY = 'werewolf_gm_pick';
 
+/** Tells one listed room from another now that the list names no code. */
+export const gmRoomOwner = (room: { hostName?: string; openMin?: number }, vi: boolean) =>
+  room.hostName || (vi ? `Phòng mở ${room.openMin ?? 0} phút` : `Open ${room.openMin ?? 0} min`);
+
 /** All 20 seats a moderator's table can have are taken: nothing to ask for. */
 export const isFullGmRoom = (room: { claimedCount: number }) => room.claimedCount >= 20;
 

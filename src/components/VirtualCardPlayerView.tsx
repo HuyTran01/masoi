@@ -11,7 +11,7 @@ import { sound } from '../utils/sound';
 import { realtimeClient } from '../utils/realtimeClient';
 import type { GMRoomPlayerView, GMRoomSummary } from '../server/gmRooms';
 import { replaceUrl } from '../hooks/useBack';
-import { GM_PICK_KEY, isFullGmRoom } from '../utils/gmTable';
+import { GM_PICK_KEY, gmRoomOwner, isFullGmRoom } from '../utils/gmTable';
 
 interface VirtualCardPlayerViewProps {
   initialRoomId?: string;
@@ -432,7 +432,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
   /** One answer handler for the reply, the socket push and the fallback poll. */
   const onAsked = (room: GMRoomSummary, token: string, answer: { state?: string; ttlMs?: number; view?: GMRoomPlayerView; playerToken?: string }) => {
     if (answer.state === 'pending') {
-      const next: Asking = { ref: room.ref, deckMode: room.deckMode, claimedCount: room.claimedCount, playerCount: room.playerCount, token };
+      const next: Asking = { ...room, token };
       writeStored(ASK_KEY, next);
       setAsking(next);
       setAskUntil(Date.now() + (answer.ttlMs ?? 0));
@@ -706,7 +706,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
               <Hourglass className="w-10 h-10 text-accent motion-safe:animate-pulse [@media(max-height:500px)]:hidden" aria-hidden />
               <p role="status" className="font-title text-name">{isVi ? 'Đang chờ chủ phòng' : 'Waiting for the host'}</p>
               <p className="text-sm font-bold text-fg-muted break-words max-w-full">
-                {playerNameInput} · {deckName(asking.deckMode)} · {asking.claimedCount}/{asking.playerCount}
+                {gmRoomOwner(asking, isVi)} · {deckName(asking.deckMode)} · {asking.claimedCount}/{asking.playerCount}
               </p>
               <Button data-testid="gm-ask-cancel-btn" onClick={cancelAsk} className="w-full">
                 {isVi ? 'Hủy' : 'Cancel'}
@@ -766,11 +766,14 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                 </IconButton>
               </div>
               {openGMRooms.map((room) => (
-                <Button key={room.ref} data-testid="gm-ask-room-btn" disabled={isLoading || isFullGmRoom(room)} onClick={() => askRoom(room)} className="w-full !justify-between">
-                  <span className="tabular-nums">
-                    {deckName(room.deckMode)} · {room.claimedCount}/{room.playerCount}
+                <Button key={room.ref} data-testid="gm-ask-room-btn" disabled={isLoading || isFullGmRoom(room)} onClick={() => askRoom(room)} className="w-full !justify-between text-left">
+                  <span className="min-w-0 leading-tight">
+                    <span className="block truncate">{gmRoomOwner(room, isVi)}</span>
+                    <span className="block text-sm font-normal tabular-nums">
+                      {deckName(room.deckMode)} · {room.claimedCount}/{room.playerCount}
+                    </span>
                   </span>
-                  <span className="text-sm font-normal">{isFullGmRoom(room) ? (isVi ? 'Đủ người' : 'Full') : isVi ? 'Xin vào' : 'Ask to join'}</span>
+                  <span className="text-sm font-normal shrink-0">{isFullGmRoom(room) ? (isVi ? 'Đủ người' : 'Full') : isVi ? 'Xin vào' : 'Ask to join'}</span>
                 </Button>
               ))}
             </section>

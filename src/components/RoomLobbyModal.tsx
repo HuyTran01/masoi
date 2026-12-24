@@ -46,7 +46,7 @@ import type {
 } from '../server/realtimeRooms';
 import type { OnlinePlayerMatchView } from '../server/onlineMatchEngine';
 import type { GMDeckMode, GMRoomSummary } from '../server/gmRooms';
-import { GM_PICK_KEY, isFullGmRoom } from '../utils/gmTable';
+import { GM_PICK_KEY, gmRoomOwner, isFullGmRoom } from '../utils/gmTable';
 import type { FriendWithPresence } from '../server/socialStore';
 
 export interface LobbyParticipant {
@@ -1607,9 +1607,14 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                       <li key={'ref' in r ? r.ref : r.code} className="flex items-center justify-between gap-2 min-h-[56px] py-1">
                         <span className="min-w-0 text-caption">
                           {'code' in r && <span className="font-title text-lead text-accent mr-2">{r.code}</span>}
-                          {'hostName' in r
-                            ? `${r.hostName} · ${r.playerCount}/${r.villageSize}${r.status === 'in_match' ? ` (${t.lbInMatch})` : ''}`
-                            : `${r.deckMode === 'physical_cards' ? t.lbPhysical : t.lbVirtual} · ${r.claimedCount}/${r.playerCount}`}
+                          {'code' in r ? (
+                            `${r.hostName} · ${r.playerCount}/${r.villageSize}${r.status === 'in_match' ? ` (${t.lbInMatch})` : ''}`
+                          ) : (
+                            <>
+                              <span className="block truncate font-title text-lead text-accent">{gmRoomOwner(r, lang === 'vi')}</span>
+                              {`${r.deckMode === 'physical_cards' ? t.lbPhysical : t.lbVirtual} · ${r.claimedCount}/${r.playerCount}`}
+                            </>
+                          )}
                         </span>
                         {/* A moderator room has no code here: the card screen asks its host to let us in. */}
                         <Button disabled={isJoining || ('ref' in r ? isFullGmRoom(r) : r.status === 'in_match')} onClick={() => ('ref' in r ? askGmRoom(r) : handleJoinRoomSubmit(r.code))} className="disabled:opacity-50">

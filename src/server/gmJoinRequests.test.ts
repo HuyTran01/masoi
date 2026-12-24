@@ -6,7 +6,9 @@ import { createRealtimeCore, WS_OPEN, type CoreSocket } from './realtimeCore.ts'
 import { MemoryStateStore } from './stateStore.ts';
 import netlifyApiHandler, { resetNetlifyApiTestStore } from '../../netlify/functions/api.mts';
 
-const LIST_KEYS = ['claimedCount', 'deckMode', 'playerCount', 'ref'];
+// A row carries these and exactly one label: the host's name, or how long the room has been open.
+const LIST_KEYS = ['claimedCount', 'deckMode', 'openMin', 'playerCount', 'ref'];
+const NAMED_KEYS = ['claimedCount', 'deckMode', 'hostName', 'playerCount', 'ref'];
 const MIN = 60_000;
 
 function room(mgr = new GMRoomManager(), code = 'GM-4821', seats = 6, hostNet?: string) {
@@ -28,7 +30,10 @@ test('the public list has exactly these fields: no code, nothing made from it', 
   const { mgr, ref } = room();
   const [row] = mgr.listRooms();
   assert.deepEqual(Object.keys(row).sort(), LIST_KEYS);
-  assert.doesNotMatch(JSON.stringify(mgr.listRooms()), /4821|gm_|matchId|code/i);
+  assert.doesNotMatch(JSON.stringify(mgr.listRooms()), /4821|gm_|matchId|code|hostId|host/i);
+  mgr.setHostName('GM-4821', 'Huy');
+  assert.deepEqual(Object.keys(mgr.listRooms()[0]).sort(), NAMED_KEYS);
+  assert.equal(mgr.listRooms()[0].hostName, 'Huy');
   assert.equal(row.ref, ref);
   assert.notEqual(room().ref, ref, 'the same code gets another ref: it is random');
   assert.equal(mgr.codeOfRef(ref), 'GM-4821');
@@ -224,6 +229,38 @@ test('a yes from the host is not held to the 8-seat cap; requests survive the DO
 });
 
 // ---- Over the wire ----
+
+test('the list shows the host\'s profile name only when the sync proves the id is the caller\'s', async () => {
+  const store = new MemoryStateStore();
+  const core = createRealtimeCore({ store, disableRateLimits: true });
+  await core.ready;
+  const send = (req: Request) => core.apiRouter.handleRequest(req);
+  const call = async (req: Request) => (await send(req)).json() as Promise<any>;
+  const register = (username: string, displayName: string) =>
+    call(post('/api/accounts/register', { username, password: 'mat-khau-rat-dai-9', displayName }));
+  const huy = await register('huy_host', 'Huy Trần');
+  const guest = 'usr_khach1';
+  const seen = await send(post('/api/presence/heartbeat', { userId: guest, displayName: 'Khách Na' }));
+  const cookie = seen.headers.get('set-cookie')!.split(';')[0];
+
+  const open = async (code: string, hostId: string, headers: Record<string, string> = {}) => {
+    assert.equal((await send(post(`/api/gm-rooms/${code}/sync`, { hostId, status: 'setup', playerCount: 6 }, headers))).status, 200);
+    const rooms = (await call(new Request('http://localhost/api/gm-rooms'))).rooms;
+    assert.doesNotMatch(JSON.stringify(rooms), /acc_|usr_|hostId|GM-/);
+    const { ref } = core.gmRoomManager.exportSnapshot(code)!;
+    return rooms.find((r: { ref: string }) => r.ref === ref);
+  };
+  const token = (who: any) => ({ authorization: `Bearer ${who.token}` });
+  assert.equal((await open('GM-8001', huy.account.id, token(huy))).hostName, 'Huy Trần');
+  const stolen = await open('GM-8002', huy.account.id);
+  assert.deepEqual(Object.keys(stolen).sort(), LIST_KEYS, 'no token, no borrowed name');
+  assert.equal((await open('GM-8003', guest, { cookie })).hostName, 'Khách Na');
+  assert.deepEqual(Object.keys(await open('GM-8004', guest)).sort(), LIST_KEYS, 'a guest id without its cookie');
+  const fake = await send(post('/api/presence/heartbeat', { userId: 'usr_gia', displayName: 'Quản Trò' }));
+  const theirs = fake.headers.get('set-cookie')!.split(';')[0];
+  assert.deepEqual(Object.keys(await open('GM-8005', 'usr_gia', { cookie: theirs })).sort(), LIST_KEYS, 'a reserved name is not shown');
+  core.closeAll();
+});
 
 function mockSocket() {
   const sent: Array<Record<string, any>> = [];

@@ -12,6 +12,7 @@ import { sound } from '../utils/sound';
 import { TRANSLATIONS, UI_TEXT } from '../utils/i18n';
 import { addMatchHistory, removeMatchHistory } from '../utils/storage';
 import { realtimeClient } from '../utils/realtimeClient';
+import { authHeaders } from '../utils/account';
 import type { GMDeckMode, GMPlayerSeat, GMRoleSource, GMHostRequest } from '../server/gmRooms';
 import { RoleRevealRoster, VICTORY_CONFETTI } from './RoleRevealRoster';
 import { Button, IconButton } from './ui/Button';
@@ -374,7 +375,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     const runSync = async () => {
       if (cancelled) return;
       const secret = hostSecretRef.current || loadStoredGMHostSecret(cleanCode);
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      // The account token proves whose name the public list may show.
+      const headers: Record<string, string> = { 'Content-Type': 'application/json', ...authHeaders() };
       if (secret) headers['x-gm-host-secret'] = secret;
       const shouldResetMatch = pendingResetMatchRef.current;
       const releasedIds = Array.from(releaseSeatIdsRef.current);

@@ -737,7 +737,7 @@ export function createApiRouter(options: ApiRouterOptions) {
       .filter((snap) => snap?.ref && snap.room.status === 'setup' && now - snap.room.updatedAt <= IDLE_ROOM_TTL_MS)
       .sort((a, b) => b!.room.updatedAt - a!.room.updatedAt)
       .slice(0, 30)
-      .map((snap) => summaryOfGMRoom(snap!.room, snap!.ref!));
+      .map((snap) => summaryOfGMRoom(snap!.room, snap!.ref!, snap!.hostName));
   }
 
   async function codeOfGMRef(ref: string): Promise<string | null> {
@@ -745,6 +745,23 @@ export function createApiRouter(options: ApiRouterOptions) {
     const keys = await store.listKeys('gm_rooms/');
     const snapshots = await Promise.all(keys.map((k) => store.getJSON<StoredGMRoomSnapshot>(k)));
     return snapshots.find((snap) => snap?.ref === ref)?.room.code ?? null;
+  }
+
+  /**
+   * The moderator's own profile name for the public room list, only for a caller who proves the id is theirs:
+   * `hostId` comes from the client and account ids are public. '' when there is none to show.
+   */
+  async function provenHostName(req: Request, hostId: string): Promise<string> {
+    let name: string | undefined;
+    if (hostId.startsWith('acc_')) {
+      if (!(await verifyActorUserId(req, hostId)).ok) return '';
+      name = (await findAccountById(store, hostId))?.displayName;
+    } else {
+      if (!(await holdsGuest(hostId, readHeader(req, 'cookie')))) return '';
+      name = presenceTracker.getPresence(hostId)?.displayName;
+    }
+    const shown = safeName(name ?? '', '');
+    return shown === safeName('') ? '' : shown; // the neutral stand-in for a refused name tells rooms apart no better
   }
 
   // ---- Main Web Standard Request Handler ----
@@ -1687,6 +1704,8 @@ export function createApiRouter(options: ApiRouterOptions) {
         if (!result.ok) {
           return jsonResponse(result, result.error.includes('Chỉ Quản Trò') ? 403 : 400);
         }
+        // Asked until there is one: a guest may get its name, or its cookie, after the room opened.
+        if (!mgr.hasHostName(code)) mgr.setHostName(code, await provenHostName(req, result.room.hostId));
         await saveGMRoomManager(mgr, result.room.code);
         hooks?.onGMRoomMutated?.(result.room.code);
         return jsonResponse(result);
