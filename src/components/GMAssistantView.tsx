@@ -905,7 +905,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   ) => {
     setGameResult({ ...winCheck, mvp: mvpLabel });
     sound.playGavel(); // the moderator is a spectator
-    confetti(VICTORY_CONFETTI);
+    if (winCheck.winner !== 'draw') confetti(VICTORY_CONFETTI);
   };
 
   // The rules write their sentences from player names, so they get the names as the moderator calls them;
