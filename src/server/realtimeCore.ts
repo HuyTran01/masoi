@@ -2713,14 +2713,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             const meta = requireBoundSocket(ws, code);
             if (!meta) return;
             const chatId = String((msg.message as Partial<RealtimeChatMessage> | undefined)?.id || '').slice(0, 80);
-            if (
-              !checkWsRateBucket(
-                wsChatRateMap,
-                `${code}:s${meta.sockKey}`,
-                WS_CHAT_LIMIT,
-                WS_CHAT_WINDOW_MS
-              )
-            ) {
+            // Counted for the person (a reconnect keeps it) and for the socket (one socket cannot swap people to reset).
+            const underLimit = (key: string) => checkWsRateBucket(wsChatRateMap, key, WS_CHAT_LIMIT, WS_CHAT_WINDOW_MS);
+            if (!underLimit(`${code}:u${meta.userId}`) || !underLimit(`${code}:s${meta.sockKey}`)) {
               sendJson(ws, {
                 type: 'error',
                 code: 'RATE_LIMITED',

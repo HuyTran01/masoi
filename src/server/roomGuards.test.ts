@@ -88,3 +88,23 @@ test('room creation is capped per network across rooms that each have their own 
   );
   assert.equal(http.status, 429);
 });
+
+test('chat: the message limit stays with the person across a reconnect', async () => {
+  const core = await newCore();
+  const say = async (c: ReturnType<typeof connect>, n: number) => {
+    for (let i = 0; i < n; i++) await c.send({ type: 'room:chat', code: 'TALK1', message: { id: `m${i}-${c.sent.length}`, text: 'hi' } });
+    return c.sent.filter((m) => m.code === 'RATE_LIMITED').length;
+  };
+  const host = connect(core);
+  await host.join('TALK1', 'usr_host');
+  const first = connect(core);
+  await first.join('TALK1', 'usr_talk');
+  const playerSecret = first.got('room:joined')[0].playerSecret;
+  assert.equal(await say(first, 15), 0);
+  await first.close();
+  const again = connect(core);
+  await again.join('TALK1', 'usr_talk', { playerSecret });
+  assert.equal(await say(again, 1), 1);
+  assert.equal(await say(host, 1), 0, 'others are not held back');
+  core.closeAll();
+});
