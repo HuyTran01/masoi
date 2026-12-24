@@ -9,7 +9,7 @@ import { verifyGoogleIdToken } from './googleAuth.ts';
 import { GMRoomManager } from './gmRooms.ts';
 import { isReservedName } from './names.ts';
 import { checkGuestKey, holdsGuestKey } from './guestKey.ts';
-import { createRealtimeCore, WS_OPEN, type CoreSocket } from './realtimeCore.ts';
+import { createRealtimeCore, WS_IDENTIFY_PER_NET, WS_IDENTIFY_PER_SOCKET, WS_OPEN, type CoreSocket } from './realtimeCore.ts';
 import { MemoryStateStore } from './stateStore.ts';
 import { RealtimeRoomManager } from './realtimeRooms.ts';
 import { holdInvite } from '../components/menu/IncomingInviteToast.tsx';
@@ -430,4 +430,38 @@ test('sign-in costs a name that does not exist as much as one that does', async 
   };
   const [real, unknown] = [await median('there_is'), await median('nobody_by_that')];
   assert.ok(unknown > real / 3, `unknown ${unknown.toFixed(1)}ms, real ${real.toFixed(1)}ms`);
+});
+
+test('presence:identify over its cap is ignored: no close, no error, no write', async () => {
+  const store = new MemoryStateStore();
+  const core = createRealtimeCore({ store });
+  await core.ready;
+  const open = (ip: string) => {
+    const sent: any[] = [];
+    let closed = false;
+    const sock: CoreSocket = { readyState: WS_OPEN, send: (x) => void sent.push(JSON.parse(x)), close: () => void (closed = true) };
+    const h = core.onConnection(sock, ip);
+    const identify = async (id: string) => void (await h.onMessage(JSON.stringify({ type: 'presence:identify', userId: id, displayName: id })));
+    return { sent, identify, closed: () => closed };
+  };
+  const online = (id: string) => core.presenceTracker.getPresence(id) !== null;
+  const one = open('192.0.2.1');
+  for (let i = 0; i < WS_IDENTIFY_PER_SOCKET; i++) await one.identify('usr_one');
+  await one.identify('usr_over_socket');
+  assert.ok(!online('usr_over_socket') && online('usr_one'));
+  assert.ok(!one.closed() && !one.sent.some((m) => m.type === 'error'), 'silent');
+
+  // Another tab of the same home still gets through, until the network as a whole is over.
+  for (let n = 0; n < WS_IDENTIFY_PER_NET / WS_IDENTIFY_PER_SOCKET - 1; n++) {
+    const tab = open('192.0.2.1');
+    for (let i = 0; i < WS_IDENTIFY_PER_SOCKET; i++) await tab.identify(`usr_tab${n}`);
+    await new Promise((r) => setTimeout(r, 0));
+  }
+  const last = open('192.0.2.1');
+  await last.identify('usr_over_net');
+  await open('192.0.2.2').identify('usr_elsewhere');
+  await new Promise((r) => setTimeout(r, 30));
+  assert.ok(!online('usr_over_net') && online('usr_elsewhere'));
+  assert.ok(!last.closed() && !last.sent.some((m) => m.type === 'error'), 'silent');
+  core.closeAll();
 });

@@ -211,7 +211,10 @@ const WS_JOIN_DEADLINE_MS = 15_000;
 // Humans click a few times a second at most; 2/s sustained keeps one socket far from the daily write quota.
 const WS_ACT_BURST = 200;
 const WS_ACT_RATE_PER_SEC = 2;
-const WS_ACT_TYPES = new Set(['room:vote', 'room:night_action', 'room:day_ready', 'room:set_lang', 'room:config', 'room:add_bot', 'room:fill_bots', 'room:kick', 'room:start', 'room:restart', 'room:advance_phase', 'presence:identify', 'friend:invite']);
+const WS_ACT_TYPES = new Set(['room:vote', 'room:night_action', 'room:day_ready', 'room:set_lang', 'room:config', 'room:add_bot', 'room:fill_bots', 'room:kick', 'room:start', 'room:restart', 'room:advance_phase', 'friend:invite']);
+/** presence:identify, a minute: a tab sends one on connect and on each change of screen. Over it, ignored. */
+export const WS_IDENTIFY_PER_SOCKET = 40;
+export const WS_IDENTIFY_PER_NET = 600;
 const VALID_EMOTE_IDS = new Set<RealtimeEmoteId>(['wave', 'accuse', 'clap', 'laugh', 'panic', 'dance']);
 const VALID_PROP_TYPES = new Set<RealtimePropEvent['propType']>(['tomato', 'rose', 'egg', 'water']);
 const VALID_NIGHT_ACTIONS = new Set<OnlineNightActionType>([
@@ -477,6 +480,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   // Simple sliding-window rate bucket for WS actions
   const wsRoomCreateRateMap = new Map<string, { count: number; resetAt: number }>();
   const wsChatRateMap = new Map<string, { count: number; resetAt: number }>();
+  const wsIdentifyRateMap = new Map<string, { count: number; resetAt: number }>();
   function checkWsRateBucket(
     bucket: Map<string, { count: number; resetAt: number }>,
     key: string,
@@ -2193,6 +2197,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         >;
         const uid = String(userObj.userId || userObj.id || '').trim().slice(0, 80);
         if (!isValidSocialUserId(uid)) return;
+        // The socket first: a socket over its own cap does not use up its network's.
+        if (!checkWsRateBucket(wsIdentifyRateMap, `s:${currentMeta.sockKey}`, WS_IDENTIFY_PER_SOCKET, 60_000)) return;
+        if (currentMeta.clientIp !== 'unknown' && !checkWsRateBucket(wsIdentifyRateMap, `n:${currentMeta.clientIp}`, WS_IDENTIFY_PER_NET, 60_000)) return;
         const status =
           userObj.status === 'in_lobby' || userObj.status === 'in_match'
             ? userObj.status
