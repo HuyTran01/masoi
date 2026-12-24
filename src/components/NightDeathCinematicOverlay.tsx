@@ -60,8 +60,8 @@ export const NightDeathCinematicOverlay: React.FC<NightDeathCinematicOverlayProp
       data-cinematic-mode={isWolfKillFilm ? 'wolf_kill' : 'victim_death'}
       data-death-cause={cinematic.causeType}
       data-phase="night"
-      // Above the match drawers (z-[55]): this film waits for its button, so it must never sit under a chat.
-      className="fixed inset-0 z-[58] pointer-events-auto flex flex-col justify-between overflow-y-auto text-fg"
+      data-news
+      className="fixed inset-0 z-40 pointer-events-auto flex flex-col justify-between overflow-y-auto text-fg"
     >
       <div className="shrink-0 bg-bg border-b-4 border-ink px-4 py-3 [@media(max-height:500px)]:py-1 pt-[max(0.75rem,env(safe-area-inset-top))] text-center">
         <h2

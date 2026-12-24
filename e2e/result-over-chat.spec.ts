@@ -136,6 +136,19 @@ test('Solo: the vote is confirmed, the chat opened, and the match ends under it'
   await expect.poll(() => resultSeen(page), { timeout: 30_000 }).toBe(true);
 });
 
+// The news goes over the chat, not over what the player keeps above the chat.
+test('a role card held open stays above the dusk news', async ({ browser }) => {
+  const { page, match, due } = await table(browser);
+  await page.getByTestId('hud-my-role-btn').click();
+  await expect(page.getByTestId('role-card-modal')).toBeVisible();
+  due();
+  await expect.poll(() => match.phase).toBe('day_voting');
+  due();
+  await expect(page.getByTestId('gm-announcement-overlay')).toBeVisible();
+  await page.getByTestId('role-card-enter-match-btn').click({ timeout: 3000 });
+  await page.getByTestId('gm-announcement-continue-btn').click({ timeout: 3000 });
+});
+
 // News that nobody asked for must not take the keyboard: the next space would press its button, unread.
 const focusInNews = (page: Page) =>
   page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="gm-announcement-overlay"], [data-testid="night-death-cinematic-overlay"]')));

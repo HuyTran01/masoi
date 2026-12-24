@@ -64,7 +64,7 @@ export const RoleListModal: React.FC<RoleListModalProps> = ({ lang, roleIds, onS
   const wolfTotal = countWolfSeats(roleIds);
 
   return (
-    <div className="relative z-[55] max-sm:[&_[role=dialog]]:!max-h-[60dvh] sm:[&_[role=dialog]]:!w-[22rem] sm:[@media(max-height:500px)]:[&_[role=dialog]]:!w-[min(22rem,50vw-2.75rem)]">
+    <div className="relative z-[55] [:root:has([data-news])_&]:z-[39] max-sm:[&_[role=dialog]]:!max-h-[60dvh] sm:[&_[role=dialog]]:!w-[22rem] sm:[@media(max-height:500px)]:[&_[role=dialog]]:!w-[min(22rem,50vw-2.75rem)]">
     <Sheet
       title={<DrawerTabs lang={lang} active="roles" onShowNotebook={onShowNotebook} />}
       closeLabel={t.closeAction}

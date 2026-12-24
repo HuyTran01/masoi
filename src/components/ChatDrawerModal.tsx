@@ -109,7 +109,7 @@ export function ChatDrawerModal({
   if (activeDrawer === 'chat') {
     // In the match the village stays visible and clickable beside the chat; over the result screen it is a dialog.
     return (
-      <div className="relative z-[55] sm:[@media(min-height:501px)]:[&_[role=dialog]]:!w-[22.5rem] sm:[@media(max-height:500px)]:[&_[role=dialog]]:!w-[min(22.5rem,50vw-2.75rem)]">
+      <div className="relative z-[55] [:root:has([data-news])_&]:z-[39] sm:[@media(min-height:501px)]:[&_[role=dialog]]:!w-[22.5rem] sm:[@media(max-height:500px)]:[&_[role=dialog]]:!w-[min(22.5rem,50vw-2.75rem)]">
         <Sheet
           title={
             <>
@@ -175,7 +175,7 @@ export function ChatDrawerModal({
               setActiveDrawer('none');
             }
           }}
-          className="bg-bg/[.84] fixed inset-0 z-[55] flex items-center justify-center p-2.5 sm:p-4 [@media(max-height:320px)]:!p-1 pointer-events-auto"
+          className="bg-bg/[.84] fixed inset-0 z-[55] [:root:has([data-news])_&]:z-[39] flex items-center justify-center p-2.5 sm:p-4 [@media(max-height:320px)]:!p-1 pointer-events-auto"
         >
           <div
             onClick={(e) => e.stopPropagation()}

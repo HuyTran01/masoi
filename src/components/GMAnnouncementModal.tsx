@@ -144,8 +144,8 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
       aria-labelledby="gm-announcement-headline"
       data-testid="gm-announcement-overlay"
       data-kind={announcement.kind}
-      // Above the match drawers (z-[55]): a chat left open must not hide the news, or its button.
-      className="fixed inset-0 z-[58] flex items-end justify-center p-2 sm:p-4 [@media(max-height:500px)]:p-1.5 pointer-events-auto"
+      data-news
+      className="fixed inset-0 z-45 flex items-end justify-center p-2 sm:p-4 [@media(max-height:500px)]:p-1.5 pointer-events-auto"
     >
       <div
         ref={panelRef}
