@@ -4,7 +4,7 @@
 // Each call carries one bot's perspective only (the wolf pack shares one call). See game/botAi.ts.
 import { getDyingWolfVictimsForWitch } from '../game/rules.ts';
 import { ABSTAIN, JOKE_RE, REVOTE_COOLDOWN_MS, followsPack, packSwitchLine, packVoteWish, voteSayFor, buildBaseView, buildPublicFacts, inferAct, mentionsName, packFor, plainName, pickGrillTarget, pickRevoters, replyFrom, temperOf, toGhostTalk, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
-import { AI_REPLY_CAP, GHOST_REPLIERS, HOLD_MS, callsForBot, canSeeGhostChat, canSeeWolfChat, channelOfMessage, replyMayUseAi, scriptedAfterMatchReply, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedTableReply, scriptedWolfReply, type ChatChannel } from '../game/chatChannels.ts';
+import { GHOST_REPLIERS, HOLD_MS, callsForBot, canSeeGhostChat, canSeeWolfChat, channelOfMessage, replyMayUseAi, scriptedAfterMatchReply, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedTableReply, scriptedWolfReply, type ChatChannel } from '../game/chatChannels.ts';
 import { createReplyLane, type ReplyLane } from '../game/replyLane.ts';
 import type { Player } from '../types/game.ts';
 import {
@@ -436,7 +436,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       const human = match.players.find((p) => p.id === last.senderId)!;
       const prey = match.players.filter((p) => p.isAlive && p.roleId !== 'werewolf' && p.roleId !== 'wolf_pup');
       for (const bot of repliers(match, channel, last.text, owed.many)) {
-        const useAi = ai.peek('online') === true && c.n < AI_REPLY_CAP && replyMayUseAi(channel, match.phase) && ai.chatAllowed?.(`${code}:${match.matchId}`) !== false;
+        const useAi = ai.peek('online') === true && replyMayUseAi(channel, match.phase) && ai.chatAllowed?.(`${code}:${match.matchId}`, c.n) !== false;
         c.n++;
         let view: BotAiView | null = null;
         if (useAi) {

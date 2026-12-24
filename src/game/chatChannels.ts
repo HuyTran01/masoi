@@ -4,12 +4,6 @@ import { mentionsPlayer } from './autoGM.ts';
 import { JOKE_RE, mentionsName } from './botAi.ts';
 import type { Phase, Player, RoleId } from '../types/game.ts';
 
-/**
- * AI answers one channel gets per round; past it the canned lines answer, so nobody is ever left unanswered. Far above
- * what one person types in a night or a day: it only keeps a runaway client from draining the match's AI budget.
- */
-export const AI_REPLY_CAP = 40;
-
 /** With two or more people in a channel, a line not meant for a bot waits this long for one of them to speak first. */
 export const HOLD_MS = 8000;
 

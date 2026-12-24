@@ -181,7 +181,7 @@ import {
 } from './game/smartAI';
 import { botEyes } from './game/soloAi';
 import { buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, followsPack, packBallot, packSwitchLine, packVoteWish, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
-import { AI_REPLY_CAP, GHOST_REPLIERS, canSeeGhostChat, canSeeWolfChat, replyMayUseAi, scriptedAfterMatchReply, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedTableReply, tabAtPhaseChange, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, writeDraft, carryDraft, type ChatChannel, type ChatDrafts } from './game/chatChannels';
+import { GHOST_REPLIERS, canSeeGhostChat, canSeeWolfChat, replyMayUseAi, scriptedAfterMatchReply, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedTableReply, tabAtPhaseChange, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, writeDraft, carryDraft, type ChatChannel, type ChatDrafts } from './game/chatChannels';
 import { createReplyLane, REPLY_QUIET_MS, type ReplyLane } from './game/replyLane';
 import { isPackRole, soloSpeakers } from './game/chatChannels';
 import { askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
@@ -1014,8 +1014,8 @@ export default function App() {
   // the pause menu; leaving bumps the match stamp (resetMatchUiState), which every late callback already checks.
   const isPaused = () => shellStateRef.current === 'paused';
   const whenResumed = () => new Promise<void>((r) => pausableTimeout(r, 0, isPaused, () => {}));
-  const askBot: typeof askSoloAi = async (view) => {
-    const d = await askSoloAi(view);
+  const askBot: typeof askSoloAi = async (view, replyN) => {
+    const d = await askSoloAi(view, replyN);
     if (isPaused()) await whenResumed();
     return d;
   };
@@ -1026,12 +1026,12 @@ export default function App() {
   const replyLanesRef = useRef<Partial<Record<ChatChannel, ReplyLane>>>({});
   const replyLane = (c: ChatChannel) => (replyLanesRef.current[c] ??= createReplyLane(REPLY_QUIET_MS, replyLater));
   const replyCountRef = useRef(new Map<string, number>());
-  /** AI for one more answer in this channel this round? Past the cap the canned lines answer. */
-  const replyAi = (channel: ChatChannel) => {
+  /** How many answers this channel had this round before this one: the server holds the limit. */
+  const replyNth = (channel: ChatChannel) => {
     const key = `${channel}:${matchInstanceIdRef.current}:${aiCtxRef.current.round}`;
     const n = replyCountRef.current.get(key) ?? 0;
     replyCountRef.current.set(key, n + 1);
-    return soloAiOn() && n < AI_REPLY_CAP;
+    return n;
   };
 
   const clearScheduledBotChats = useCallback(() => {
@@ -1095,7 +1095,7 @@ export default function App() {
           let speaker = living(beat.speakerId);
           let text = beat.text;
           let act: BotAct | null = null;
-          if (speaker && soloAiOn() && (!replyTo || (replyMayUseAi('main', phaseRef.current) && replyAi('main')))) {
+          if (speaker && soloAiOn() && (!replyTo || replyMayUseAi('main', phaseRef.current))) {
             // LLM line for this speaker; the scripted line is the fallback (error, timeout, no quota).
             const c = aiCtxRef.current;
             const view = buildSoloView('chat', {
@@ -1111,7 +1111,7 @@ export default function App() {
             });
             // The human just addressed the table: the bot must answer that message, not make small talk.
             if (replyTo) view.replyTo = replyFrom(replyTo.from, replyTo.text, speaker.name);
-            const d = await askBot(view);
+            const d = await askBot(view, replyTo ? replyNth('main') : undefined);
             if (!stillValid()) return;
             if (d?.kind === 'chat') {
               text = d[c.lang] ?? text;
@@ -2924,8 +2924,8 @@ export default function App() {
           if (stale()) return;
           const c = aiCtxRef.current;
           let line: string | undefined;
-          if (replyAi(channel)) {
-            line = await askHidden(channel, bot);
+          if (soloAiOn()) {
+            line = await askHidden(channel, bot, replyNth(channel));
             if (stale()) return;
           }
           if (!line) {
@@ -2978,7 +2978,7 @@ export default function App() {
         ...(channel === 'ghost' ? { isGhost: true } : { isWolf: true }),
       },
     ]);
-  const askHidden = async (channel: 'wolf' | 'ghost', bot: Player): Promise<string | undefined> => {
+  const askHidden = async (channel: 'wolf' | 'ghost', bot: Player, replyN: number): Promise<string | undefined> => {
     const c = aiCtxRef.current;
     let view: BotAiView;
     if (channel === 'ghost') view = buildSoloGhostView({ lang: c.lang, round: c.round, bot, players: playersRef.current, messages: messagesRef.current, mayorId: c.mayorId });
@@ -2987,7 +2987,7 @@ export default function App() {
       view.wolfChannel = true;
       view.wolfTalk = toWolfTalk(messagesRef.current);
     }
-    const d = await askBot(view);
+    const d = await askBot(view, replyN);
     return d?.kind === 'chat' ? d[c.lang] : undefined;
   };
 
@@ -3039,7 +3039,7 @@ export default function App() {
       const bots = soloPack().filter((p) => p.isBot);
       if (stale() || spoken() || !bots.length || !soloPack().some((p) => p.id === me.id)) return;
       const bot = bots[Math.floor(Math.random() * bots.length)];
-      const line = (replyAi('wolf') ? await askHidden('wolf', bot) : undefined) ?? scriptedPackOpener(lastBotLine('wolf'))[aiCtxRef.current.lang];
+      const line = (soloAiOn() ? await askHidden('wolf', bot, replyNth('wolf')) : undefined) ?? scriptedPackOpener(lastBotLine('wolf'))[aiCtxRef.current.lang];
       if (!stale() && !spoken()) sayHidden('wolf', bot, line, `${id}${bot.id}`);
     }, 6000 + Math.random() * 6000);
   }, [phase, round, shellState, gameMode]);

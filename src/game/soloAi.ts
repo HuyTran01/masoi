@@ -41,8 +41,11 @@ export function refreshSoloAi(force = false): Promise<boolean> {
   return inflight;
 }
 
-/** One bot decision from the server; null on any failure (caller keeps the rule-based action). */
-export async function askSoloAi(view: BotAiView): Promise<BotAiDecision | null> {
+/**
+ * One bot decision from the server; null on any failure (caller keeps the rule-based action).
+ * `replyN` marks an answer to the player's chat: how many that channel already had this round, for the server's limit.
+ */
+export async function askSoloAi(view: BotAiView, replyN?: number): Promise<BotAiDecision | null> {
   if (!status.on) return null;
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), CALL_TIMEOUT_MS);
@@ -50,7 +53,7 @@ export async function askSoloAi(view: BotAiView): Promise<BotAiDecision | null> 
     const res = await fetch('/api/ai/solo', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ view }),
+      body: JSON.stringify({ view, replyN }),
       signal: ctl.signal,
     });
     if (!res.ok) return null;

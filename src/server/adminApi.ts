@@ -44,7 +44,6 @@ const GLOBAL_MAX_FAILS = 30;
 const GLOBAL_WINDOW_MS = 10 * 60 * 1000;
 const GLOBAL_LOCK_MS = 10 * 60 * 1000;
 const SOLO_RATE_LIMIT = 60; // human-like bots ask in bursts (night prefetch, votes, cross-examination)
-const SOLO_DAILY_PER_IP = 400;
 const SOLO_RATE_WINDOW_MS = 60_000;
 const MAX_BODY = 16 * 1024;
 const MIN_PASSWORD = 10;
@@ -207,14 +206,24 @@ export function createAdminApi(o: {
       if (soloRate.size > 500) for (const [k, v] of soloRate) if (v.reset < t) soloRate.delete(k);
       if (!b || b.reset < t) soloRate.set(ip, { n: 1, reset: t + SOLO_RATE_WINDOW_MS });
       else if (++b.n > SOLO_RATE_LIMIT) return json({ ok: false, code: 'RATE_LIMITED' }, 429);
+      if (Number(req.headers.get('content-length') ?? 0) > MAX_BODY) return json({ ok: false, code: 'BAD_INPUT' }, 413);
+      const body = await readJson(req);
+      const s = await o.aiSource.getSettings();
+      const on = s.enabled && s.solo;
+      // An answer to the player's chat says how many that channel already had this round (see chatReplyLimit).
+      if (on && s.chatReplyLimit > 0 && typeof body?.replyN === 'number' && body.replyN >= s.chatReplyLimit) {
+        o.ai.noteCap('solo', 'chat', 'chat');
+        return json({ ok: false, code: 'CHAT_LIMIT' });
+      }
       // Per-IP daily ceiling: one client must not be able to burn the shared daily AI budget alone.
       const day = new Date(t).toISOString().slice(0, 10);
       const dd = soloDaily.get(ip);
       if (soloDaily.size > 2000) soloDaily.clear();
       if (!dd || dd.day !== day) soloDaily.set(ip, { n: 1, day });
-      else if (++dd.n > SOLO_DAILY_PER_IP) return json({ ok: false, code: 'RATE_LIMITED' }, 429);
-      if (Number(req.headers.get('content-length') ?? 0) > MAX_BODY) return json({ ok: false, code: 'BAD_INPUT' }, 413);
-      const body = await readJson(req);
+      else if (++dd.n > s.soloIpDailyLimit && s.soloIpDailyLimit > 0) {
+        if (on) o.ai.noteCap('solo', 'ip');
+        return json({ ok: false, code: 'RATE_LIMITED' }, 429);
+      }
       const view = body ? sanitizeBotAiView(body.view) : null;
       if (!view) return json({ ok: false, code: 'BAD_INPUT' }, 400);
       const decision = await o.ai.decide(view, 'solo');

@@ -16,9 +16,23 @@ export interface AiSettings {
   apiKey: string;
   timeoutMs: number;
   dailyLimit: number;
-  /** Online only: max calls per room (server-trusted key); 0 = unlimited. */
+  /** Online only: max calls per match (server-trusted key). */
   perMatchLimit: number;
+  /** AI answers to players per chat channel and round; past it the canned lines answer. */
+  chatReplyLimit: number;
+  /** Solo only: calls per network and day, so one client cannot burn the shared daily budget. */
+  soloIpDailyLimit: number;
 }
+
+// The four limits above and dailyLimit: 0 = no limit (the master switch turns AI off).
+export type AiCap = 'daily' | 'match' | 'share' | 'chat' | 'ip';
+const CAP_REASON: Record<AiCap, string> = {
+  daily: 'hết hạn mức ngày',
+  match: 'giới hạn mỗi ván',
+  share: 'chat hết phần của lượt/ván',
+  chat: 'hết lượt đáp chat/vòng',
+  ip: 'hết lượt/mạng/ngày',
+};
 
 export const DEFAULT_AI_SETTINGS: AiSettings = {
   enabled: false,
@@ -31,15 +45,20 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   timeoutMs: 6000,
   dailyLimit: 600,
   perMatchLimit: 120,
+  chatReplyLimit: 40,
+  soloIpDailyLimit: 400,
 };
 
 /** One row of the admin call log. Never carries prompts, keys or roles. */
 export interface AiCallLog {
   at: number;
   mode: 'solo' | 'online';
-  kind: 'night' | 'vote' | 'chat';
+  kind?: 'night' | 'vote' | 'chat';
   ok: boolean;
   ms: number;
+  /** A limit of /admin stopped the call: one row per limit and mode a day, counted in `n`. Not a model call. */
+  cap?: AiCap;
+  n?: number;
   /** Why the rule-based fallback ran (only when !ok), e.g. "timeout 6000ms", "invalid model output". */
   reason?: string;
 }
@@ -97,8 +116,11 @@ export function applyAiSettingsPatch(prev: AiSettings, patch: Record<string, unk
   if (typeof patch.baseUrl === 'string') next.baseUrl = patch.baseUrl.trim().replace(/\/+$/, '').slice(0, 300);
   if (typeof patch.apiKey === 'string') next.apiKey = patch.apiKey.trim().slice(0, 300);
   if (patch.timeoutMs !== undefined) next.timeoutMs = intIn(patch.timeoutMs, 1000, 15000, prev.timeoutMs);
-  if (patch.dailyLimit !== undefined) next.dailyLimit = intIn(patch.dailyLimit, 0, 100000, prev.dailyLimit);
-  if (patch.perMatchLimit !== undefined) next.perMatchLimit = intIn(patch.perMatchLimit, 0, 10000, prev.perMatchLimit);
+  // Only a real number counts: with 0 meaning "no limit", '' / null / -1 must not turn into it.
+  for (const [k, max] of [['dailyLimit', 100000], ['perMatchLimit', 10000], ['chatReplyLimit', 10000], ['soloIpDailyLimit', 100000]] as const) {
+    const v = patch[k];
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 0) next[k] = Math.min(max, Math.ceil(v));
+  }
   if (!next.model) next.model = next.provider === 'workers_ai' ? DEFAULT_WORKERS_AI_MODEL : '';
   // The saved key only ever goes to the address it was saved with.
   if (prev.apiKey && next.baseUrl !== prev.baseUrl && typeof patch.apiKey !== 'string') return 'apiKeyRequired';
@@ -164,7 +186,7 @@ export function createLocalAiSource(store: StateStore, now: () => number = Date.
     async claim(want: number, tokens: { in: number; out: number }): Promise<AiClaim> {
       const s = await getSettings();
       const u = await getUsage();
-      const granted = s.enabled ? Math.max(0, Math.min(want, s.dailyLimit - u.count)) : 0;
+      const granted = !s.enabled ? 0 : s.dailyLimit > 0 ? Math.max(0, Math.min(want, s.dailyLimit - u.count)) : want;
       u.count += granted;
       u.tokIn += tokens.in;
       u.tokOut += tokens.out;
@@ -181,10 +203,19 @@ export function createLocalAiSource(store: StateStore, now: () => number = Date.
     },
     reportCall(e: AiCallLog): void {
       void getUsage().then((u) => {
-        u.calls = (u.calls ?? 0) + 1;
-        if (e.ok) u.ok = (u.ok ?? 0) + 1;
-        else u.fail = (u.fail ?? 0) + 1;
-        u.log = [...(u.log ?? []), e].slice(-LOG_MAX);
+        let log = u.log ?? [];
+        let row = e;
+        if (e.cap) {
+          // Merged and moved to the end: a limit hit all evening must not push the real calls out of the log.
+          const old = log.find((x) => x.cap === e.cap && x.mode === e.mode && utcDay(x.at) === utcDay(e.at));
+          if (old) log = log.filter((x) => x !== old);
+          row = { ...e, n: (old?.n ?? 0) + 1 };
+        } else {
+          u.calls = (u.calls ?? 0) + 1;
+          if (e.ok) u.ok = (u.ok ?? 0) + 1;
+          else u.fail = (u.fail ?? 0) + 1;
+        }
+        u.log = [...log, row].slice(-LOG_MAX);
         scheduleFlush();
       }).catch(() => undefined);
     },
@@ -444,17 +475,29 @@ export function createAiService(o: {
   const scrub = (msg: string, key: string) => (key.length >= 6 ? msg.split(key).join('***') : msg);
   const reasonOf = (err: unknown, key: string) => scrub(err instanceof Error ? err.message : String(err), key).slice(0, 160);
   const logCall = (e: AiCallLog) => o.source.reportCall?.(e);
+  const noteCap = (mode: AiCallLog['mode'], cap: AiCap, kind?: AiCallLog['kind']) =>
+    logCall({ at: now(), mode, kind, cap, ok: false, ms: 0, reason: CAP_REASON[cap] });
 
   return {
     acquire,
     complete,
     metrics,
+    noteCap,
     /**
-     * Whether answering a player's chat may still cost this match a call. Answers share `perMatchLimit` with night moves,
-     * table talk and votes, so past CHAT_SHARE of it the canned lines answer and the rest stays for the game.
+     * Whether one more answer to a player's chat may cost a call (`answered` = answers this channel already had this
+     * round). Answers share `perMatchLimit` with night moves, table talk and votes, so past CHAT_SHARE of it the canned
+     * lines answer and the rest stays for the game.
      */
-    chatAllowed(matchKey: string): boolean {
-      return !(cfg && cfg.perMatchLimit > 0 && (perMatch.get(matchKey) ?? 0) >= cfg.perMatchLimit * CHAT_SHARE);
+    chatAllowed(matchKey: string, answered = 0): boolean {
+      if (!cfg) return true;
+      const cap: AiCap | null =
+        cfg.chatReplyLimit > 0 && answered >= cfg.chatReplyLimit
+          ? 'chat'
+          : cfg.perMatchLimit > 0 && (perMatch.get(matchKey) ?? 0) >= cfg.perMatchLimit * CHAT_SHARE
+            ? 'share'
+            : null;
+      if (cap) noteCap('online', cap, 'chat');
+      return !cap;
     },
     /** Drops the cached config so the next call re-reads it (admin just saved new settings / a new match starts). */
     invalidate(): void {
@@ -499,7 +542,7 @@ export function createAiService(o: {
       if (!hasNightChoice(view)) return null;
       const got = await acquire(mode, matchKey);
       if ('why' in got) {
-        if (got.why !== 'off') logCall({ at: now(), mode, kind: view.kind, ok: false, ms: 0, reason: got.why });
+        if (got.why !== 'off') noteCap(mode, got.why === CAP_REASON.match ? 'match' : 'daily', view.kind);
         return null;
       }
       const c = got.c;
