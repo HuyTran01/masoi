@@ -721,9 +721,10 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     setLynchCascadeBanner(null);
     setRolesView('intro');
     setDayStage('dawn');
-    const initialPlayers: Player[] = seats.map((s) => ({
+    const spare = drawVillageNames(seats.length, seats.map((s) => s.name));
+    const initialPlayers: Player[] = seats.map((s, i) => ({
       id: s.id,
-      name: s.name.trim() || rollVillageName(seats.map((other) => other.name)),
+      name: s.name.trim() || spare[i],
       avatar: s.avatar,
       roleId: s.roleId || 'villager',
       isAlive: true,

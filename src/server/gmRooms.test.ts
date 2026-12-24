@@ -774,3 +774,14 @@ test('seats nobody named carry village names, and two phones cannot both be the 
   assert.equal(mgr.joinAsPlayer('GM-6001', { id: 'u_d', name: 'Lan' }).ok, true);
   assert.ok(names().includes('Lan'));
 });
+
+test('a table of twenty seats with every name box empty is dealt twenty different names', () => {
+  const seats = Array.from({ length: 20 }, (_, i) => ({ id: `p_${i + 1}`, name: '' }));
+  for (let run = 0; run < 200; run++) {
+    const mgr = new GMRoomManager();
+    assert.equal(mgr.syncFromHost('GM-6002', 'host_1', { deckMode: 'virtual_deck', status: 'setup', seats }).ok, true);
+    const names = mgr.getHostState('GM-6002')!.seats.map((s) => s.name);
+    assert.ok(names.every(isVillageName), names.join(', '));
+    assert.ok(names.every((a, i) => names.every((b, j) => i === j || !readsAlike(a, b))), names.join(', '));
+  }
+});

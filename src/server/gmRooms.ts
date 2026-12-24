@@ -723,6 +723,8 @@ export class GMRoomManager {
       const existingById = new Map<string, GMPlayerSeat>(
         (existing?.seats || []).map((s) => [s.id, s])
       );
+      // Seats left without a name are drawn together, so no two of them get the same one.
+      const spare = drawVillageNames(20, [...incomingSeats.map((s) => String(s.name || '')), ...(existing?.seats ?? []).map((s) => s.name)]);
       nextSeats = incomingSeats.slice(0, 20).map((incoming, idx) => {
         const seatId = String(incoming.id || `p_${idx + 1}`).slice(0, 48);
         const prev = existingById.get(seatId);
@@ -772,7 +774,7 @@ export class GMRoomManager {
         const resolvedName =
           prev?.claimedByUserId && prev.name && (payload.resumed || isDefaultPlaceholder)
             ? prev.name
-            : incomingName || prev?.name || rollVillageName(payload.seats!.map((s) => String(s.name || '')));
+            : incomingName || prev?.name || spare[idx];
 
         const seat: GMPlayerSeat = {
           id: seatId,
