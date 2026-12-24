@@ -263,7 +263,7 @@ export function PauseModal({
           </summary>
           <p className="text-caption text-fg-muted">
             {tr(lang, {
-              vi: 'Esc chơi tiếp · WASD đi · Chuột xoay · Shift chạy · Space nhảy · X ghế · B đổi góc · N sổ tay · H thu gọn · M âm thanh · Bấm lại Góc nhìn 1 / Sau lưng: khóa chuột',
+              vi: 'Esc chơi tiếp · WASD đi · Chuột xoay · Shift chạy · Space nhảy · X ghế · B đổi góc · N sổ tay · H thu gọn · M âm thanh · Bấm lại Mắt mình / Sau lưng: khóa chuột',
               en: 'Esc resume · WASD walk · Drag look · Shift sprint · Space jump · X sit · B camera · N notebook · H collapse · M sound · Press First person / Behind again: mouse look',
             })}
           </p>

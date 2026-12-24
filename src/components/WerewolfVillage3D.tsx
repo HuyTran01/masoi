@@ -63,6 +63,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   activeSpeakers,
   revealAllRoles,
   cameraPreset,
+  cameraPickSeq = 0,
   activePropTool = null,
   fpvLookTurnRate = 0,
   mapBiome = 'san_dinh',
@@ -110,7 +111,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
     {
       players, userPlayerId, phase, round, isTitleScreen, isPlayerAwakeAtNight, freeLook360, moveVector, thrownProps,
       selectedTargetId, secondaryTargetId, cupidLovers, votesMap, votes, activeSpeakers, revealAllRoles,
-      cameraPreset, activePropTool, fpvLookTurnRate, mapBiome, mayorId, emoteEvents, deathCinematic,
+      cameraPreset, cameraPickSeq, activePropTool, fpvLookTurnRate, mapBiome, mayorId, emoteEvents, deathCinematic,
       activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq,
       ghostVerticalRate, allowTitleOrbit, gameWinner, farewell, verdictIds, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
       onAimedPlayerChange, onAimedCampfireChange, onAimedOwnSeatChange,
@@ -409,10 +410,10 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         : null;
 
       const isStaged = Boolean(st.verdictIds?.length); // a public death is on stage: watch it from outside
-      const isFirstPerson =
-        !st.isTitleScreen && !activeDeathCinematic && !isStaged && st.cameraPreset === 'first_person';
-      const isThirdPerson =
-        !st.isTitleScreen && !activeDeathCinematic && !isStaged && st.cameraPreset === 'third_person';
+      // the result shots are the game's too: seen through your own eyes, your puppet would be missing from them
+      const playersView = !st.isTitleScreen && !activeDeathCinematic && !isStaged && !st.gameWinner && !st.farewell;
+      const isFirstPerson = playersView && st.cameraPreset === 'first_person';
+      const isThirdPerson = playersView && st.cameraPreset === 'third_person';
       const isDirectLook = isFirstPerson || isThirdPerson;
       const isUserGhost = !st.isTitleScreen && !activeDeathCinematic && !isStaged && Boolean(me && !me.isAlive);
       const canTitleOrbit = st.isTitleScreen && Boolean(st.allowTitleOrbit);

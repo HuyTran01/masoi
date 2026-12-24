@@ -466,6 +466,7 @@ export default function App() {
     }
   }, []);
   const [cameraPreset, setCameraPreset] = useState<CameraViewPreset>('campfire');
+  const [cameraPicks, setCameraPicks] = useState(0); // the lit view picked again goes back to its frame
   const [cameraModeToast, setCameraModeToast] = useState<string | null>(null);
   const cameraToastTimerRef = useRef<number | null>(null);
   const [freeLook360, setFreeLook360] = useState<boolean>(false); // the mouse is locked for looking around
@@ -6078,6 +6079,7 @@ export default function App() {
     sound.playCardFlip();
     if (!isDirectLookCameraPreset(view) && document.pointerLockElement) document.exitPointerLock();
     setCameraPreset(view);
+    setCameraPicks((n) => n + 1);
     showCameraToast(`${MENU_TEXT[lang].views[view]} · ${CAMERA_VIEWS.indexOf(view) + 1}/${CAMERA_VIEWS.length}`);
   }, [lang, showCameraToast]);
 
@@ -6138,7 +6140,8 @@ export default function App() {
   }, []);
 
   const openPauseModal = useCallback(() => {
-    setActiveDrawer('none'); // the sheet does not show over a drawer: the match paused behind nothing
+    // the sheet does not render beside a drawer: with the chat open the match paused behind nothing
+    setActiveDrawer('none');
     setActiveToolPopover('none');
     setIsNotebookOpen(false);
     setShellState('paused');
@@ -7200,6 +7203,7 @@ export default function App() {
         activeSpeakers={activeSpeakers}
         revealAllRoles={shellState !== 'title' && (shellState === 'gameover' || !me.isAlive)}
         cameraPreset={cameraPreset}
+        cameraPickSeq={cameraPicks}
         activePropTool={activePropTool}
         fpvLookTurnRate={fpvLookTurnRate}
         ghostVerticalRate={ghostVerticalRate}

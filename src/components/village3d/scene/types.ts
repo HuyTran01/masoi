@@ -28,6 +28,8 @@ export interface WerewolfVillage3DProps {
   activeSpeakers: string[];
   revealAllRoles?: boolean;
   cameraPreset: CameraViewPreset;
+  /** Counts the player's picks: the same view picked again resets the camera. */
+  cameraPickSeq?: number;
   activePropTool?: PropType | null;
   fpvLookTurnRate?: number;
   mapBiome?: AgrouMapBiome;

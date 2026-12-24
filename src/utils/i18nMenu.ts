@@ -128,7 +128,7 @@ const vi = {
   serverDown: 'Lỗi kết nối máy chủ.',
   stillRunning: 'Ván vẫn đang chạy',
   view: 'Góc nhìn',
-  views: { campfire: 'Toàn cảnh', first_person: 'Góc nhìn 1', third_person: 'Sau lưng', overhead: 'Trên cao' },
+  views: { campfire: 'Toàn cảnh', first_person: 'Mắt mình', third_person: 'Sau lưng', overhead: 'Trên cao' },
   lockMouse: 'Khóa chuột để nhìn quanh (Esc để mở)',
   mouseNotLocked: 'Chưa khóa được chuột, bấm lại',
   afterWaking: 'khi thức dậy',

@@ -19,6 +19,7 @@ export type SceneInputs = Omit<WerewolfVillage3DProps, 'lang' | 'graphicsQuality
   returnToSeatTrigger: number;
   returnToSeatSeq: number;
   jumpTriggerSeq: number;
+  cameraPickSeq: number;
   ghostVerticalRate: number;
   allowTitleOrbit: boolean;
   isUiOverlayOpen: boolean;
@@ -28,7 +29,7 @@ function initialSceneState(input: SceneInputs) {
   const { players, userPlayerId, phase, round, isTitleScreen, isPlayerAwakeAtNight, freeLook360, moveVector,
     thrownProps, selectedTargetId, secondaryTargetId, cupidLovers, votesMap, votes, activeSpeakers,
     revealAllRoles, cameraPreset, activePropTool, fpvLookTurnRate, mapBiome, mayorId, emoteEvents,
-    deathCinematic, activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq,
+    deathCinematic, activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq, cameraPickSeq = 0,
     ghostVerticalRate, allowTitleOrbit, gameWinner, farewell, verdictIds, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
     onAimedPlayerChange, onAimedCampfireChange, onAimedOwnSeatChange,
     onRoamingStateChange, onReturnToSeat, onSelectPlayer, onVoteCampfireAbstain, onSelectCampfire } = input;
@@ -62,6 +63,7 @@ function initialSceneState(input: SceneInputs) {
     returnToSeatTrigger,
     returnToSeatSeq,
     jumpTriggerSeq,
+    cameraPickSeq,
     ghostVerticalRate,
     allowTitleOrbit,
     gameWinner,
@@ -134,7 +136,7 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
   const { players, userPlayerId, phase, round, isTitleScreen, isPlayerAwakeAtNight, freeLook360, moveVector,
     thrownProps, selectedTargetId, secondaryTargetId, cupidLovers, votesMap, votes, activeSpeakers,
     revealAllRoles, cameraPreset, activePropTool, fpvLookTurnRate, mapBiome, mayorId, emoteEvents,
-    deathCinematic, activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq,
+    deathCinematic, activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq, cameraPickSeq = 0,
     ghostVerticalRate, allowTitleOrbit, gameWinner, farewell, verdictIds, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
     onAimedPlayerChange, onAimedCampfireChange, onAimedOwnSeatChange,
     onRoamingStateChange, onReturnToSeat, onSelectPlayer, onVoteCampfireAbstain, onSelectCampfire } = input;
@@ -149,6 +151,7 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
     const prevReturnTrigger = stateRef.current.returnToSeatTrigger;
     const prevReturnSeq = stateRef.current.returnToSeatSeq;
     const prevJumpSeq = stateRef.current.jumpTriggerSeq;
+    const prevPickSeq = stateRef.current.cameraPickSeq;
     const prevFreeLook = stateRef.current.freeLook360;
     const prevUiOpen = stateRef.current.isUiOverlayOpen;
     const prevTitleScreen = stateRef.current.isTitleScreen;
@@ -189,6 +192,7 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
       returnToSeatTrigger,
       returnToSeatSeq,
       jumpTriggerSeq,
+      cameraPickSeq,
       ghostVerticalRate,
       allowTitleOrbit,
       gameWinner,
@@ -246,9 +250,12 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
       stateRef.current.trauma = Math.min(1, stateRef.current.trauma + 0.65);
     }
 
-    if (cameraPreset !== prevPreset) {
+    // a pick of the view already in use counts too: it undoes dragging, zooming and looking around
+    if (cameraPreset !== prevPreset || cameraPickSeq !== prevPickSeq) {
       stateRef.current.snapCameraImmediate = true;
-      if (!isDirectLookCameraPreset(cameraPreset)) {
+      if (isDirectLookCameraPreset(cameraPreset)) {
+        stateRef.current.resetDirectLookAnchor = true;
+      } else {
         // both outside views start from the front, the side their framing is fitted for
         stateRef.current.azimuthAngle = 0;
         stateRef.current.cameraDist = 1;
@@ -360,6 +367,7 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
     returnToSeatTrigger,
     returnToSeatSeq,
     jumpTriggerSeq,
+    cameraPickSeq,
     ghostVerticalRate,
     allowTitleOrbit,
     gameWinner,
