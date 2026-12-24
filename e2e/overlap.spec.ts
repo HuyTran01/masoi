@@ -110,6 +110,23 @@ async function toDay(page: Page, tag: string, measureDawn: boolean) {
   throw new Error('the day never came');
 }
 
+/** My own plate is never drawn, but it says whether I am still alive. */
+const meAlive = async (page: Page) =>
+  (await page.locator('[data-testid="player-nameplate"]:not([data-player-id^="bot_"])').first().getAttribute('data-alive')) === 'true';
+
+/** A ghost cannot vote, so a night that kills me is dealt again: the draw must not fail a test. */
+async function survive(page: Page, deal: () => Promise<void>) {
+  for (let i = 0; i < 6; i++) {
+    if (i) {
+      console.log('DEAL AGAIN', i);
+      await page.evaluate(() => sessionStorage.clear());
+    }
+    await deal();
+    if (await meAlive(page)) return;
+  }
+  throw new Error('killed on the first night in six deals');
+}
+
 /** Discussion, the three vote states and the verdict board. */
 async function dayAndVote(page: Page, tag: string) {
   await check(page, `day-${tag}`);
@@ -128,21 +145,24 @@ async function dayAndVote(page: Page, tag: string) {
 }
 
 test('wolf, 12 seats: role card, night turn, dawn, discussion, vote, verdict', async ({ page }) => {
-  await startSolo(page, 'werewolf', 12, true);
-  await myNightTurn(page);
-  await check(page, 'night-werewolf');
-  const seats = page.locator('[data-testid^="dock-player-"]:not([disabled])');
-  await seats.last().click();
-  await check(page, 'night-werewolf-picked');
-  await toDay(page, 'wolf', true);
+  await survive(page, async () => {
+    await startSolo(page, 'werewolf', 12, true);
+    await myNightTurn(page);
+    await check(page, 'night-werewolf');
+    await page.locator('[data-testid^="dock-player-"]:not([disabled])').last().click();
+    await check(page, 'night-werewolf-picked');
+    await toDay(page, 'wolf', true); // the witch can poison a wolf
+  });
   await dayAndVote(page, 'wolf');
 });
 
 test('villager, 8 seats: asleep, discussion, vote', async ({ page }) => {
-  await startSolo(page, 'villager', 8);
-  await expect(page.getByTestId('night-blindfold-overlay')).toBeVisible({ timeout: 20_000 });
-  await check(page, 'asleep');
-  await toDay(page, 'villager', false);
+  await survive(page, async () => {
+    await startSolo(page, 'villager', 8);
+    await expect(page.getByTestId('night-blindfold-overlay')).toBeVisible({ timeout: 20_000 });
+    await check(page, 'asleep');
+    await toDay(page, 'villager', false);
+  });
   await dayAndVote(page, 'villager');
 });
 
