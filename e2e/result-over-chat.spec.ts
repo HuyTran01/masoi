@@ -51,6 +51,8 @@ async function table(browser: Browser, device: typeof PHONE | typeof DESKTOP = P
     p.isAlive = p === wolf || p === villager || p === me;
   }
   match.mayorId = null;
+  // The deck goes with the roles forced above: a dealt Doppelganger would hush the night gate for 12 s (p≈0.16).
+  match.roleDeck = match.players.map((p) => p.roleId);
   /** Ends the running step at the next tick, with the bots kept out of the vote. */
   const due = () => Object.assign(match, { dayBotVotesComputed: true, botVotePlan: [], phaseEndsAt: Date.now() });
   /** Ends the vote: the verdict is out and the table is at the night gate, still day. */
