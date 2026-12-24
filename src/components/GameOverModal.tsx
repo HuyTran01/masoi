@@ -17,7 +17,7 @@ import { BookOpen, Check, MessageSquare, Minus, Play, X } from 'lucide-react';
 import { Button } from './ui/Button';
 import { Seal } from './ui/Seal';
 import { ScrollCue } from './ui/ScrollCue';
-import { StoryButton } from './story/StoryButton';
+import { GiftButton, StoryButton } from './story/StoryButton';
 
 const TEXT = {
   vi: {
@@ -149,7 +149,12 @@ export function GameOverModal({
 
           <div className="shrink-0 min-w-0 order-3 mt-1">
             <RoleRevealRoster players={players} turnedCursedIds={turnedCursedIds} copiedIds={heirIds(story, players)} meId={me.id} lang={lang} winner={gameResult.winner} scroll={false}
-              headerAction={<StoryButton story={story} players={players} winner={gameResult.winner} lang={lang} />}
+              headerAction={
+                <span className="flex items-center gap-1">
+                  <StoryButton story={story} players={players} winner={gameResult.winner} lang={lang} />
+                  <GiftButton story={story} players={players} winner={gameResult.winner} seat={players.findIndex((p) => p.id === me.id)} lang={lang} />
+                </span>
+              }
               renderAction={gameMode === 'online' && renderQuickFriend ? (id) => renderQuickFriend(id, true) : undefined} />
           </div>
 

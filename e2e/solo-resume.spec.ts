@@ -366,6 +366,70 @@ test('reload on the final board opens the result and records the match exactly o
   expect(await record()).toEqual(after);
 });
 
+test('the scholar gives my word on the result screen: open, send, close, and it is the same after a reload', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await startSolo(page, 'villager', 4);
+  await toFinalBoard(page);
+  await expect(page.getByTestId('gift-word-btn')).toHaveCount(0); // not before the result
+  await page.getByTestId('gm-announcement-continue-btn').click();
+  const button = page.getByTestId('gift-word-btn');
+  await expect(button).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('gift-sheet')).toHaveCount(0); // never opens by itself
+  const key = await button.getAttribute('data-word');
+  // One shake says it can be tapped; none for someone who asked for less motion.
+  const shake = () => button.evaluate((b) => [getComputedStyle(b).animationName, getComputedStyle(b).animationIterationCount]);
+  expect(await shake()).toEqual(['gift-nudge', '1']);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect((await shake())[0]).toBe('none');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  // The title line holds both buttons on one row, down to a 360 px phone.
+  for (const width of [360, 390]) {
+    await page.setViewportSize({ width, height: width === 360 ? 640 : 844 });
+    await page.waitForTimeout(600);
+    const line = await button.evaluate((b) => {
+      const header = b.closest('[data-testid="role-reveal-roster"]')!.firstElementChild as HTMLElement;
+      return { height: header.getBoundingClientRect().height, over: header.scrollWidth - header.clientWidth };
+    });
+    expect(line.height, `${width}: one line`).toBeLessThanOrEqual(36);
+    expect(line.over, `${width}: nothing past the edge`).toBeLessThanOrEqual(0);
+    // The widest count a table can have still fits beside both buttons, whatever the word is.
+    const count = page.getByTestId('role-reveal-roster').locator('> div:first-child > span:last-child');
+    const real = await count.innerText();
+    await count.evaluate((el) => (el.textContent = '12/16 sống sót'));
+    expect(await button.evaluate((b) => { const h = b.closest('[data-testid="role-reveal-roster"]')!.firstElementChild as HTMLElement; return h.scrollWidth - h.clientWidth; }), `${width}: a 16-seat count`).toBeLessThanOrEqual(0);
+    await count.evaluate((el, text) => (el.textContent = text), real);
+    // offsetWidth: the laid-out size, whatever the one shake is doing at this moment.
+    expect(await button.evaluate((b) => (b as HTMLElement).offsetWidth), 'the paper is the same size for every word').toBeLessThanOrEqual(52);
+    await page.screenshot({ path: test.info().outputPath(`result-${width}.png`) });
+  }
+  await button.click();
+  const art = page.locator('[data-testid="gift-sheet"] [data-word-art]');
+  await expect(art).toBeVisible();
+  const told = await art.getAttribute('aria-label');
+  for (const [width, height] of [[390, 844], [844, 390], [1280, 800]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(500);
+    for (const id of ['gift-send-btn', 'gift-close-btn']) {
+      const box = (await page.getByTestId(id).boundingBox())!;
+      expect(Math.min(box.width, box.height), `${id} ${width}x${height}`).toBeGreaterThanOrEqual(44);
+      expect(box.x + box.width <= width && box.y + box.height <= height, `${id} inside ${width}x${height}`).toBe(true);
+    }
+    const sheet = (await art.boundingBox())!;
+    expect(sheet.x >= 0 && sheet.y >= 0 && sheet.x + sheet.width <= width + 1 && sheet.y + sheet.height <= height + 1, `sheet inside ${width}x${height}`).toBe(true);
+    await page.screenshot({ path: test.info().outputPath(`sheet-${width}x${height}.png`) });
+  }
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByTestId('gift-send-btn').click()]);
+  await file.saveAs(test.info().outputPath('sent.png'));
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('gift-sheet')).toHaveCount(0);
+  await expect(button).toBeFocused();
+  await expect(page.getByTestId('game-over-modal')).toBeVisible();
+  await page.reload();
+  await expect(button).toHaveAttribute('data-word', key!, { timeout: 15_000 });
+  await button.click();
+  await expect(art).toHaveAttribute('aria-label', told!);
+});
+
 // Every point of a print (and of a bottom button) must press that very button: a vote-count disc once sat on
 // half the face and opened the tally instead, and the mic button covered "blank vote".
 const stolenTaps = (page: Page) =>
@@ -511,6 +575,7 @@ test('result on a sideways phone shows all 8 role cards at every size (Online ho
         { timeout: 600_000, intervals: [700] }
       )
       .toBe(true);
+    for (const page of [host, guest]) await expect(page.getByTestId('gift-word-btn')).toBeVisible({ timeout: 15_000 });
     for (const lang of ['vi', 'en']) {
       for (const [who, page] of [['host', host], ['guest', guest]] as const) {
         if (lang === 'en') {
