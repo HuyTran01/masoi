@@ -162,6 +162,12 @@ for (const [width, height] of [[390, 844], [844, 390], [1280, 800]]) {
 }
 
 test('the deck of a started real-card match is there again in the next room', async ({ page }) => {
+  // A fixed suggestion to edit: a random one may hold no villager to take out.
+  await page.addInitScript(() => {
+    if (localStorage.getItem('masoi_gm_decks')) return; // the match under test has saved its own
+    const deck = (n: number) => ['werewolf', 'seer', ...Array(n - 2).fill('villager')];
+    localStorage.setItem('masoi_gm_decks', JSON.stringify(Object.fromEntries(Array.from({ length: 17 }, (_, i) => [i + 4, deck(i + 4)]))));
+  });
   await openTable(page);
   await tap(page, 'gm-mode-physical-cards-btn');
   await page.waitForTimeout(1500); // the room settles its table size after opening
@@ -232,4 +238,42 @@ test('twelve cards are all above the bar at game over on a sideways phone', asyn
     await page.setViewportSize({ width, height });
     await expect(page.getByTestId('scroll-more'), `${width}x${height}`).toBeVisible();
   }
+});
+
+// The arrow's strip arrives a frame after the night table: the scroll to the called seat must wait for it.
+test('the first call of the night shows a last-row seat whole on an upright phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await openTable(page);
+  const more = page.getByTestId('gm-custom-count-inc');
+  await expect(async () => {
+    if (await more.isEnabled()) await more.click();
+    await expect(more).toBeDisabled({ timeout: 100 });
+  }).toPass();
+  await page.getByTestId('gm-menu').locator('header button').click();
+  await tap(page, 'gm-start-match-btn');
+  await tap(page, 'gm-enter-night-btn');
+  await expect(page.locator('[data-seat]')).toHaveCount(20);
+  await page.waitForTimeout(500); // the night is stored
+  // One Bodyguard (called first), on the seat lowest on the table.
+  await page.evaluate(() => {
+    const y = [...document.querySelectorAll('[data-seat]')].map((s) => [s.getBoundingClientRect().bottom, Number(s.getAttribute('data-seat'))]);
+    const low = y.sort((a, b) => b[0] - a[0])[0][1] - 1;
+    const key = Object.keys(sessionStorage).find((k) => k.startsWith('gm_host_game_'))!;
+    const game = JSON.parse(sessionStorage.getItem(key)!);
+    const role = new Map(game.players.map((p: { id: string }, i: number) => [p.id, i === low ? 'bodyguard' : i === (low + 10) % 20 ? 'werewolf' : 'villager']));
+    for (const p of [...game.players, ...game.seats]) if (role.has(p.id)) p.roleId = role.get(p.id);
+    sessionStorage.setItem(key, JSON.stringify(game));
+  });
+  await page.reload();
+  if (await page.getByTestId('title-play-gm-btn').isVisible()) await tap(page, 'title-play-gm-btn');
+  const seat = page.locator('[data-seat][data-called]');
+  await expect(seat).toHaveCount(1);
+  await page.waitForTimeout(800); // the scroll has happened
+  const out = await seat.evaluate((el) => {
+    const box = el.closest('.overflow-y-auto')!;
+    const [s, b] = [el.getBoundingClientRect(), box.getBoundingClientRect()];
+    return { seat: el.getAttribute('data-seat'), under: Math.round(s.bottom - b.bottom), scrolled: Math.round(box.scrollTop), more: Math.round(box.scrollHeight - box.clientHeight) };
+  });
+  console.log(JSON.stringify(out));
+  expect(out.under).toBeLessThanOrEqual(0);
 });

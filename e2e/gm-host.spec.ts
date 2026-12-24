@@ -171,6 +171,11 @@ test('a reload while seating keeps the typed names and the joined phone', async 
 test('from the deal through Night 1: the deck to announce, roles on the seats by night, hidden by day', async ({ page: host, browser }) => {
   const { phone, context } = await hostWithPhone(host, browser);
   await expect(phone.getByTestId('gm-player-roles-btn')).toHaveCount(0); // nothing before the deal
+  // A fixed deal: a dealt Cupid keeps "next" locked until two are linked, and this walk picks nobody.
+  await openSeatList(host);
+  for (const [i, role] of ['werewolf', 'werewolf', 'seer', 'bodyguard', 'witch', 'villager', 'villager', 'villager'].entries())
+    await host.getByTestId(`gm-seat-card-${i + 1}`).locator('select').selectOption(role);
+  await host.getByTestId('gm-menu').locator('header button').click();
   await tap(host, 'gm-start-match-btn');
   await expect(host.getByTestId('gm-roles-screen')).toContainText(/Ván này có|This game has/);
   await expect(host.locator('[data-seat]')).toHaveCount(0); // no table, no names: it can be shown round

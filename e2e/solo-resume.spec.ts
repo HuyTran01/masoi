@@ -521,6 +521,46 @@ test('result on a sideways phone shows all 8 role cards at every size (Online ho
         await sweepSidewaysResult(page, `${who} ${lang}`);
       }
     }
+
+    // Sideways, the "was …" line lies over the add-friend disc: a tap there still reaches the disc.
+    let note: 'doppel' | 'cursed' = 'doppel';
+    await guest.routeWebSocket(/./, (ws) => {
+      const server = ws.connectToServer();
+      server.onMessage((message) =>
+        ws.send(
+          JSON.stringify(JSON.parse(String(message)), (_key, v) => {
+            const at = v?.gameResult && Array.isArray(v.players) ? v.players.findIndex((p: { isHost?: boolean }) => p.isHost) : -1;
+            if (at < 0) return v;
+            return note === 'doppel'
+              ? { ...v, story: { v: 1, ch: [{ k: 'day', r: 1, roles: [], ev: [{ t: 'heir', by: at, role: 'villager' }] }] } }
+              : { ...v, story: null, gameResult: { ...v.gameResult, turnedCursedIds: [v.players[at].id] } };
+          })
+        )
+      );
+    });
+    // refused, so the disc stays an offer and can be tapped again
+    await guest.route('**/api/social/friends/request', (route) => route.fulfill({ json: { ok: false } }));
+    for (const [kind, text] of [['doppel', 'was Doppelgänger'], ['cursed', 'was the Cursed']] as const) {
+      note = kind;
+      await guest.reload();
+      await guest.setViewportSize({ width: 667, height: 375 });
+      const card = guest.getByTestId('role-reveal-roster').locator('li', { has: guest.locator('[data-testid^="quick-friend-"]') });
+      await expect(card).toContainText(text, { timeout: 20_000 });
+      // the middle of what the line and the disc's square share
+      const point = () =>
+        card.evaluate((li, words) => {
+          const line = [...li.querySelectorAll('span')].find((s) => s.textContent === words)!.getBoundingClientRect();
+          const disc = li.querySelector('[data-testid^="quick-friend-"] > span')!.getBoundingClientRect();
+          const [left, right] = [Math.max(line.left, disc.left), Math.min(line.right, disc.right)];
+          const [top, bottom] = [Math.max(line.top, disc.top), Math.min(line.bottom, disc.bottom)];
+          return right > left && bottom > top ? { x: (left + right) / 2, y: (top + bottom) / 2 } : null;
+        }, text);
+      await expect.poll(point, { message: `${kind}: the line lies on the disc` }).not.toBeNull();
+      await guest.waitForTimeout(800); // the sheet has slid in
+      const { x, y } = (await point())!;
+      const [request] = await Promise.all([guest.waitForRequest('**/api/social/friends/request', { timeout: 3000 }).catch(() => null), guest.mouse.click(x, y)]);
+      expect(request, `${kind}: a tap on the covered part adds the friend`).not.toBeNull();
+    }
   } finally {
     for (const c of contexts) await c.close();
   }

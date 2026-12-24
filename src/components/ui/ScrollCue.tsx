@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 
 /**
@@ -18,6 +18,12 @@ export function ScrollCue({ className = '', children, ...rest }: React.HTMLAttri
     setOver(el.scrollHeight - el.clientHeight - (strip.current?.offsetHeight ?? 0) > 4);
     setMore(el.scrollHeight - el.clientHeight - el.scrollTop > 4);
   };
+  // The strip takes its height from the foot of a box already scrolled (a button brought into view, a called
+  // seat): move with it, so what sat on the bottom edge stays there.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (over && el && el.scrollTop > 0) el.scrollTop += strip.current!.offsetHeight;
+  }, [over]);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
