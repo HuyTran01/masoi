@@ -412,13 +412,15 @@ export function createApiRouter(options: ApiRouterOptions) {
     return null;
   }
 
-  const tooManyWrong = (wait: number) =>
+  // Never "you got it wrong": it may have been somebody else. `otherDevice`: a browser known from before would get in.
+  const tooManyWrong = (wait: number, otherDevice: boolean) =>
     jsonResponse(
       {
         ok: false,
         code: 'TOO_MANY_ATTEMPTS',
-        error: `Sai mật khẩu quá nhiều lần. Thử lại sau ${Math.ceil(wait / 60_000)} phút.`,
+        error: `Có quá nhiều lần nhập sai. Thử lại sau ${Math.ceil(wait / 60_000)} phút${otherDevice ? ', hoặc vào bằng máy đã từng đăng nhập' : ''}.`,
         retryAfterSec: Math.ceil(wait / 1000),
+        otherDevice,
       },
       429
     );
@@ -433,7 +435,7 @@ export function createApiRouter(options: ApiRouterOptions) {
       401
     );
   const weakPasswordResponse = () =>
-    jsonResponse({ ok: false, code: 'WEAK_PASSWORD', error: 'Mật khẩu này quá dễ đoán, hãy chọn mật khẩu khác.' }, 400);
+    jsonResponse({ ok: false, code: 'WEAK_PASSWORD', error: 'Mật khẩu này quá dễ đoán hoặc có chứa tên đăng nhập, hãy chọn mật khẩu khác.' }, 400);
 
   // ---- Persistent Room Helpers (Blobs / Store in serverless mode, shared manager in Node mode) ----
 
@@ -1014,12 +1016,12 @@ export function createApiRouter(options: ApiRouterOptions) {
         const stranger = !device && !code;
         if (stranger) {
           const held = await takeAttempt(store, accountFailsKey(found.id), limits, now, false);
-          if (held.wait) return { wait: held.wait };
+          if (held.wait) return { wait: held.wait, stranger };
           const net = await takeAttempt(store, netFailsKey(clientIp), NET_LIMITS, now);
-          if (net.wait) return { wait: net.wait };
+          if (net.wait) return { wait: net.wait, stranger };
         }
         const { wait } = await takeAttempt(store, accountFailsKey(found.id), limits, now);
-        if (wait) return { wait };
+        if (wait) return { wait, stranger };
         if (!(await verifyPasswordAsync(password, hash))) return null;
         await refundAttempt(store, accountFailsKey(found.id), limits);
         if (stranger) await returnAttempt(store, netFailsKey(clientIp), NET_LIMITS);
@@ -1059,7 +1061,7 @@ export function createApiRouter(options: ApiRouterOptions) {
       if (loginResult === 'INVALID_PASSWORD') {
         return jsonResponse({ ok: false, code: loginResult, error: 'Mật khẩu mới cần ít nhất 6 ký tự và khác mã tạm.' }, 400);
       }
-      if (loginResult && 'wait' in loginResult) return tooManyWrong(loginResult.wait);
+      if (loginResult && 'wait' in loginResult) return tooManyWrong(loginResult.wait, loginResult.stranger);
       if (!loginResult) {
         return jsonResponse(
           {

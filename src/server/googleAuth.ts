@@ -46,7 +46,8 @@ export async function verifyGoogleIdToken(
     if (header.alg !== 'RS256' || typeof header.kid !== 'string') return null;
 
     let jwk = jwksCache && now - jwksCache.at < JWKS_TTL_MS ? jwksCache.jwks.keys.find((k) => k.kid === header.kid) : undefined;
-    if (!jwk) {
+    // An unknown key id is only worth asking about when the copy held is over a minute old: anybody can make one up.
+    if (!jwk && !(jwksCache && now - jwksCache.at < 60_000)) {
       const jwks = await fetchJwks(); // unknown kid or stale cache: refetch once
       jwksCache = { at: now, jwks };
       jwk = jwks.keys.find((k) => k.kid === header.kid);

@@ -271,10 +271,14 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
   }, [isSubmitting, onClose]);
 
   /** The server writes its errors in Vietnamese; English has its own words for the ones a player must understand. */
-  const serverError = (data: { code?: string; error?: string; retryAfterSec?: number } | null, fallback: string) => {
+  const serverError = (data: { code?: string; error?: string; retryAfterSec?: number; otherDevice?: boolean } | null, fallback: string) => {
     if (lang === 'vi') return data?.error || fallback;
-    if (data?.code === 'TOO_MANY_ATTEMPTS') return `Too many wrong passwords. Try again in ${Math.ceil((data.retryAfterSec ?? 60) / 60)} min.`;
-    if (data?.code === 'WEAK_PASSWORD') return 'That password is too easy to guess. Choose another.';
+    if (data?.code === 'TOO_MANY_ATTEMPTS') {
+      const other = data.otherDevice ? ', or use a device that has signed in before' : '';
+      return `Too many wrong tries. Try again in ${Math.ceil((data.retryAfterSec ?? 60) / 60)} min${other}.`;
+    }
+    if (data?.code === 'WEAK_PASSWORD') return 'That password is too easy to guess or contains your username. Choose another.';
+    if (data?.code === 'INVALID_CREDENTIALS') return 'Wrong username or password.';
     return fallback;
   };
 

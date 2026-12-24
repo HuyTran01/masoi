@@ -2291,7 +2291,7 @@ export default function App() {
       const [id, code] = readSessionCut();
       localStorage.removeItem(SESSION_CUT_KEY);
       // ponytail: held in memory, so a reload after signing in forgets the offer; the room code still works.
-      if (id) setRejoin(code && id === currentUser.id ? { id, code } : null);
+      if (id && id !== '-') setRejoin(code && id === currentUser.id ? { id, code } : null);
       realtimeClient.refreshAuthToken(authToken);
     }
   }, [authToken]);

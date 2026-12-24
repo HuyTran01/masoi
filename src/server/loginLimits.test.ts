@@ -67,7 +67,7 @@ test('a network (an IPv6 /64 is one) gets 8 wrong tries then waits, also across 
   assert.deepEqual(tally(st), { 401: 8, 429: 20 });
   const blocked = await w.login(a.username, PW, { ip: '2001:db8:5:5::9', now: now + 61_000 });
   assert.deepEqual([blocked.status, blocked.data.code], [429, 'TOO_MANY_ATTEMPTS']);
-  assert.match(blocked.data.error, /sau 1[45] phút/);
+  assert.match(blocked.data.error, /sau 1[45] phút, hoặc vào bằng máy đã từng đăng nhập\.$/);
   assert.equal((await w.login(a.username, PW, { now: now + 61_000 })).status, 200, 'its owner elsewhere is not held');
   assert.equal((await w.login(a.username, PW, { ip: '2001:db8:5:5::9', now: now + 16 * MINUTE })).status, 200, 'the wait ends');
 });
@@ -229,6 +229,7 @@ test('a shared Wi-Fi: eight wrong tries from a new browser do not hold the brows
   const st: number[] = [];
   for (let i = 0; i < 10; i++) st.push((await w.login(a.username, `sai${i}`, { ip, now, cookie: a.cookie })).status);
   assert.deepEqual(tally(st), { 401: 8, 429: 2 }, 'it has its own eight');
+  assert.match((await w.login(a.username, PW, { ip, now, cookie: a.cookie })).data.error, /sau 15 phút\.$/, 'no other device to point at');
 });
 
 test('one network over 200 accounts: 60 wrong tries an hour, then nothing is written; other networks sign in', async () => {

@@ -227,6 +227,20 @@ test('verifyGoogleIdToken accepts a valid token and rejects bad aud/iss/exp/sign
   assert.equal(await verify('not-a-jwt'), null);
 });
 
+test('made-up key ids ask Google for its keys at most once a minute', async () => {
+  const { sign, fetchJwks } = await makeGoogleSigner();
+  let asked = 0;
+  const counted = async () => (asked++, fetchJwks());
+  const now = 1_900_000_000_000; // past whatever another test left cached
+  const good = { sub: '42', aud: 'client-1', iss: 'https://accounts.google.com', exp: now / 1000 + 600, email_verified: true };
+  const verify = (t: string, at = now) => verifyGoogleIdToken(t, 'client-1', at, counted);
+  for (let i = 0; i < 30; i++) assert.equal(await verify(await sign(good, { alg: 'RS256', kid: `made-up-${i}` })), null);
+  assert.equal((await verify(await sign(good)))?.sub, '42', 'a real key is in the copy held');
+  assert.equal(asked, 1);
+  await verify(await sign(good, { alg: 'RS256', kid: 'rotated' }), now + 61_000);
+  assert.equal(asked, 2, 'an older copy is asked again, so a new key is found within a minute');
+});
+
 test('POST /api/accounts/google creates one acc_ account per Google user, reuses it, and never allows password login', async () => {
   const store = new MemoryStateStore();
   const router = createApiRouter({
