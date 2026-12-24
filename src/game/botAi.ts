@@ -3,7 +3,7 @@
 // INVARIANT: a view never carries another player's role. The only roles in it are the bot's own and what
 // its own knowledge allows (wolf pack mates, its own seer results, its own lover).
 import { ROLES } from './roles.ts';
-import { namedSeats } from './autoGM.ts';
+import { aimedSeats, namedSeats } from './autoGM.ts';
 import { witchCanPoison } from './rules.ts';
 import { claimsAbsentRole, givesSelfAway, steerOffMates } from './wolfTell.ts';
 import { CAMPFIRE_ABSTAIN_ID } from './agrouMechanics.ts';
@@ -379,6 +379,8 @@ export interface PackWish {
 const SPARE_RE = /(^|\s)(tha|đừng|dung|chớ|không nên|khong nen|khoan|don'?t|do not|never|spare)(\s|$)/i;
 const HANG_RE = /(^|\s)(treo|vote|bỏ phiếu|bo phieu|dồn|don|loại|loai|bầu|bau|lynch|hang)(\s|$)/i;
 
+const WISH_VERBS = /(?<!\S)(?:tha|đừng|dung|chớ|không nên|khong nen|khoan|don'?t|do not|never|spare|treo|vote|bỏ phiếu|bo phieu|dồn|don|loại|loai|bầu|bau|lynch|hang)(?!\S)/giu;
+
 /**
  * Who the human wolves asked to hang and to leave alone, latest word winning. A name or a seat number counts.
  * ponytail: a verb and a name per clause; anything subtler is the LLM's job (it reads the same lines).
@@ -389,7 +391,7 @@ export function packVoteWish(lines: string[], players: Array<{ id: string; name:
   for (const line of lines) {
     for (const clause of line.split(/[,.;!?]| (?:mà|nhưng|but) /i)) {
       const seats = [...clause.matchAll(/(?:số|ghế|seat|number|#)\s*(\d{1,2})(?!\d)/gi)].map((m) => Number(m[1]));
-      const said = namedSeats(clause, players.map((p) => p.name));
+      const said = aimedSeats(clause, players.map((p) => p.name), WISH_VERBS);
       const named = players.filter((p, i) => p.isAlive && (seats.includes(i + 1) || said.seats.includes(i)));
       if (!named.length) continue;
       // the verb is read off what is left, so a player called "Dung" is not read as "đừng"

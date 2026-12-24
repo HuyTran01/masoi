@@ -1,6 +1,6 @@
 // Chat channel rules (pure, shared by Solo client, server and bots).
 // main = day only · ghost = dead only · wolf = living wolves only, all match long.
-import { namedSeats } from './autoGM.ts';
+import { aimedSeats, mentionsPlayer } from './autoGM.ts';
 import { JOKE_RE, mentionsName } from './botAi.ts';
 import type { Phase, Player, RoleId } from '../types/game.ts';
 
@@ -33,8 +33,10 @@ export function namedPrey(text: string, players: Player[]): Player | null {
   // ponytail: only verb-negations up to the next punctuation; full intent parsing is the LLM's job.
   text = text.replace(/(đừng|dung|chớ|(?:không|khong)(\s+n[êe]n)?|don'?t|do not|never)\s+(cắn|can|giết|giet|bite|kill)\s+[^,.;!?]*/gi, '');
   // full names only: "anh" in passing must not send the pack after somebody
-  const { seats } = namedSeats(text, players.map((p) => p.name ?? ''), false);
-  return seats.map((i) => players[i]).find((p) => p.isAlive && !isPackRole(p.roleId)) ?? null;
+  const { seats, verb } = aimedSeats(text, players.map((p) => p.name ?? ''), /(?<!\S)(?:cắn|can|giết|giet|bite|kill)(?!\S)/giu, false);
+  // with no verb, a word counts only as the name is written: "tu tu da" (slowly now) is not Tú
+  const written = (name: string) => mentionsPlayer(text.normalize('NFC'), name.replace(/\s*\(bot\)\s*$/i, '').trim().normalize('NFC'));
+  return seats.map((i) => players[i]).find((p) => p.isAlive && !isPackRole(p.roleId) && (verb || written(p.name))) ?? null;
 }
 
 export type ChatChannel = 'main' | 'ghost' | 'wolf';

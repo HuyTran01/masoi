@@ -452,3 +452,41 @@ test('night prey, a bot called by name and the vote signals read names the same 
   assert.deepEqual([...(signals.suspectsByVoter.p1 ?? [])], ['p2']);
   assert.deepEqual([...(signals.suspectsByVoter.p3 ?? [])], ['p4']);
 });
+
+test('the one hanged or bitten is the name after the verb: an everyday word before it is not a player', () => {
+  const bots = ['Minh Khôi', 'Thảo Vy', 'Gia Bảo', 'Lan Anh', 'Tuấn Kiệt', 'Bảo Trâm', 'Đức Anh', 'Hải Đăng'].map((name, i) => ({ id: name, name, isAlive: true, seat: i }));
+  for (const [line, target] of [
+    ['minh bao treo Tuan Kiet', 'Tuấn Kiệt'],
+    ['mình bảo treo Tuấn Kiệt', 'Tuấn Kiệt'],
+    ['bao nay treo Vy', null],
+    ['bảo nãy treo Vy', null],
+    ['minh dang tinh treo Kiet', 'Tuấn Kiệt'],
+    ['mình đang tính treo Kiệt', 'Tuấn Kiệt'],
+    ['mình bảo treo Kiệt đi', 'Tuấn Kiệt'],
+    ['minh bao treo Kiet di', 'Tuấn Kiệt'],
+    ['treo Kiet di', 'Tuấn Kiệt'],
+    ['treo Kiệt đi', 'Tuấn Kiệt'],
+    // nothing but particles after the verb: the name stands before it
+    ['Kiệt treo đi', 'Tuấn Kiệt'],
+    ['Kiet treo di', 'Tuấn Kiệt'],
+    ['Kiệt thì treo thôi nhé', 'Tuấn Kiệt'],
+    ['Kiệt treo đi mọi người', 'Tuấn Kiệt'],
+    ['mình bảo treo nó đi', null],
+  ] as Array<[string, string | null]>) assert.equal(packVoteWish([line], bots).target, target, line);
+  for (const line of ['mình đang tính tha Kiệt', 'minh dang tinh tha Kiet', 'bao dung treo Kiet', 'Kiệt thì đừng treo']) assert.deepEqual(packVoteWish([line], bots), { target: null, spare: ['Tuấn Kiệt'] }, line);
+
+  const table = ['Sói', 'Tú', 'Nam', 'An'].map((name, i) => ({ id: name, name, isAlive: true, roleId: i ? 'villager' : 'werewolf' })) as never[];
+  const prey = (s: string) => (namedPrey(s, table) as { id: string } | null)?.id ?? null;
+  for (const [line, who] of [
+    ['tu tu da', null],
+    ['từ từ đã', null],
+    ['tu tu da, cắn Nam', 'Nam'],
+    ['cắn Tú', 'Tú'],
+    ['can Tu', 'Tú'],
+    ['Tú cắn đi', 'Tú'],
+    ['Tu can di', 'Tú'],
+    ['Tú đi', 'Tú'],
+    ['An', 'An'],
+    ['tu tu roi can Nam', 'Nam'],
+  ] as Array<[string, string | null]>) assert.equal(prey(line), who, line);
+});

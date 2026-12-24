@@ -115,8 +115,10 @@ function finder({ name, seat }: Mate, line: string): (s: string, put: (hit: stri
  * (numbered at the door), or the other way round, must not be rewritten. Longest names are claimed first.
  */
 function shield(line: string, mates: Mate[], others: string[]): [string, (s: string) => string] {
-  const mine = new Set(mates.map((m) => m.name.trim().toLowerCase()));
-  const names = [...mates.map((m) => m.name), ...others].map((n) => n.trim()).filter(Boolean).sort((a, b) => b.length - a.length);
+  // a line typed without accents writes everybody's name that way too
+  const spelled = (n: string) => (bare(line) === line ? [n.trim(), bare(n.trim())] : [n.trim()]);
+  const mine = new Set(mates.flatMap((m) => spelled(m.name)).map((n) => n.toLowerCase()));
+  const names = [...mates.map((m) => m.name), ...others].flatMap(spelled).filter(Boolean).sort((a, b) => b.length - a.length);
   const held: string[] = [];
   const hidden = names.length
     ? line.replace(wholeWords(names, 'giu'), (hit) =>
@@ -138,9 +140,11 @@ const NOT_A_CALL = /(?:\b(?:sao|why|dung|khoan|khong nen|khong|chua|dont|don t|n
 const ASKING = /^ (?:a|ha|sao)\b/;
 /** Somebody else is saying, wanting or thinking it ("Bình bảo …", "Chi wants …", "theo Bình thì …"). */
 const HEARSAY =
-  /\b(?:zzx|qq\d+qq|no|nguoi ta|moi nguoi|ai cung|ban ay|anh ay|chi ay|they|he|she|someone|everyone|everybody)(?: (?:ay|kia|do|cung|dang|cu|vua|moi|lai|con|thi|da|just|also|has|is|keeps|still|really))* (?:bao|noi|doi|muon|nghi|says?|said|wants?|wanted|thinks?|thought|claims?|claimed)\b|\btheo (?:zzx|qq\d+qq)\b/;
+  /\b(?:zzx|qq\d+qq|no|nguoi ta|moi nguoi|ai cung|ai|ban ay|anh ay|chi ay|they|he|she|someone|everyone|everybody)(?: (?:ay|kia|do|co|deu|cung|dang|cu|vua|moi|lai|con|thi|da|just|also|has|is|keeps|still|really))* (?:bao|noi|doi|muon|nghi|says?|saying|said|wants?|wanted|thinks?|thought|claims?|claimed)\b|\btheo (?:zzx|qq\d+qq)\b/;
 /** After somebody else's words, the speaker's own again: "Chi nói đúng mình cũng nghĩ …". */
 const MY_TURN = /\b(?:minh|tui|toi|tao|i)(?: (?:cung|thi|lai|also))? (?:nghi|thay|vote|treo|bo|chon|bao|noi|think|say|will)\b/;
+/** \"Mọi người muốn sống thì treo An\": between the two, the speaker has turned to calling for it. */
+const TURNED = /\b(?:thi|di|day|ke)\b/;
 const DOUBTED = /\b(?:khong|chang|cha|chua|dont|don t|not|never)(?: \S+){0,2} (?:nghi|bao|noi|tin|think|believe|say)\b/;
 /** Words around names in a line that is nothing but an answer made of names. */
 const HEDGES = /\b(?:cc|va|voi|cung|and|do|day|nhe|di|luon|ha|nha|chac|la|theo|minh|toi|tui|nghi|i|think|maybe|probably|its|it|is|s)\b/g;
@@ -178,7 +182,7 @@ export function steerOffMates(lines: Array<string | null>, mates: Mate[], standI
           .normalize('NFC')
           .replace(/[\ue000-\uf8ff]/g, ' zzx ')
           .replace(/,/g, ' cc ') // a comma ends somebody else's words
-          .replace(/(?<!\p{L})đúng(?!\p{L})/giu, ' ')
+          .replace(/(?<!\p{L})(?:đúng|dung(?= (?:day|do|roi)(?!\p{L})))(?!\p{L})/giu, ' ')
           .replace(/(?<!\p{L})chờ(?!\p{L})/giu, ' khoan ')
       );
     const list = listed && !t(marked).replace(/qq\d+qq|zzx/g, ' ').replace(HEDGES, ' ').trim();
@@ -190,7 +194,9 @@ export function steerOffMates(lines: Array<string | null>, mates: Mate[], standI
         const near = before.split(/(?<= )(?:cc|nhung|ma|but) /).pop()!;
         const call = HANG.exec(near);
         const report = HEARSAY.exec(near);
-        const told = (report !== null && !MY_TURN.test(near.slice(report.index + report[0].length))) || DOUBTED.test(near);
+        const since = report && near.slice(report.index + report[0].length);
+        const turned = report !== null && !report[0].startsWith('theo ') && call !== null && TURNED.test(near.slice(report.index + report[0].length, call.index));
+        const told = (since !== null && !MY_TURN.test(since) && !turned) || DOUBTED.test(near);
         const aimed =
           list ||
           WOLF_IS.test(before) ||

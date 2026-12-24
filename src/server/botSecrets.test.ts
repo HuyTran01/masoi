@@ -179,6 +179,14 @@ export const ABOUT_MATES: string[] = [
   'Chi wants to hang Thảo Vy.',
   'Chi thinks Thảo Vy is the wolf.',
   "I don't think Thảo Vy is a wolf.",
+  'Bình với Chi đều bảo treo Thảo Vy.',
+  'Binh voi Chi deu bao treo Thao Vy.',
+  'Ai bảo Thảo Vy là sói?',
+  'Ai bao Thao Vy la soi?',
+  'Hôm qua Bình có nói Thảo Vy là sói.',
+  'Hom qua Binh co noi Thao Vy la soi.',
+  'Bình is saying we hang Thảo Vy.',
+  'Theo Bình thì treo Thảo Vy là đúng.',
 ];
 
 test('a packmate is renamed only when the line aims at them', () => {
@@ -190,6 +198,14 @@ test('a packmate is renamed only when the line aims at them', () => {
   // somebody else's words end at the comma; what the bot itself says after them is its own
   for (const line of ['Chi nói đúng, treo Thảo Vy đi.', 'Bình ơi mình nghĩ Thảo Vy là sói.', 'Không nghĩ nhiều, treo Thảo Vy đi.', 'Chi bảo mình im, còn Thảo Vy mới là sói.', 'Chi nói đúng mình cũng nghĩ Thảo Vy là sói.']) assert.doesNotMatch(said(asked('sao?'), { say: line })!.vi!, /Thảo Vy/, line);
   assert.equal(said(asked('sao?'), { say: 'Bình bảo Thảo Vy là sói. Treo Thảo Vy đi.' })?.vi, 'Bình bảo Thảo Vy là sói. Treo Chi đi.');
+  // hearsay ends where the speaker turns to calling for it
+  for (const line of [
+    'Mọi người muốn sống thì treo Thảo Vy.', 'Moi nguoi muon song thi treo Thao Vy.',
+    'Mọi người nghĩ kỹ đi treo Thảo Vy.', 'Moi nguoi nghi ky di treo Thao Vy.',
+    'Ai cũng muốn thắng thì treo Thảo Vy đi.', 'Ai cung muon thang thi treo Thao Vy di.',
+    'Nó bảo gì kệ nó treo Thảo Vy đi.', 'No bao gi ke no treo Thao Vy di.',
+    'Bình nói đúng đấy treo Thảo Vy.', 'Binh noi dung day treo Thao Vy.',
+  ]) assert.doesNotMatch(said(asked('sao?'), { say: line })!.vi!, /Th[ảa]o Vy/, line);
   // "đúng" is not "đừng", and "cho" is not "chờ"
   for (const line of ['Đúng rồi, treo Thảo Vy đi.', 'Bình nói đúng, mình chuyển sang Thảo Vy.', 'Mình cho là nên treo Thảo Vy.']) assert.doesNotMatch(said(asked('sao?'), { say: line })!.vi!, MATE, line);
   for (const line of ['Chờ đã rồi treo Thảo Vy cũng được.', 'Đừng treo Thảo Vy.']) assert.equal(said(asked('sao?'), { say: line })?.vi, line);

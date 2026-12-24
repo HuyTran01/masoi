@@ -770,7 +770,7 @@ export function namedSeats(text: string, names: string[], given = true): { seats
       const esc = form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const found = new RegExp(`(?<![\\p{L}\\p{N}])${esc}(?![\\p{L}\\p{N}])`, 'gu');
       if (!found.test(rest)) continue;
-      rest = rest.replace(found, ' ');
+      rest = rest.replace(found, (hit) => ' '.repeat(hit.length)); // same length: positions still match `text`
       if (who.length === 1) seats.push(who[0]);
     }
   };
@@ -786,6 +786,22 @@ export function namedSeats(text: string, names: string[], given = true): { seats
     );
   }
   return { seats: [...new Set(seats)].sort((x, y) => x - y), rest };
+}
+
+/** "Kiệt treo đi": nothing after the verb but these, so the name it is about stands before it. */
+const PARTICLES = /^(?:\s|moi nguoi|anh em|ca nha|ae|oi|truoc|di|nhe|nha|nao|thoi|luon|ha|do|day|nhi|voi|ngay|chu|gap|nhanh|le|vay|a)*$/;
+
+/**
+ * Who a line aims a verb at: the names after the last of `verbs` (a global pattern), because given names are also
+ * everyday words ("bảo", "đang") and those stand before it. `rest` is the line without names, to read verbs from.
+ */
+export function aimedSeats(text: string, names: string[], verbs: RegExp, given = true): { seats: number[]; rest: string; verb: boolean } {
+  const all = namedSeats(text, names, given);
+  const last = [...all.rest.matchAll(verbs)].pop();
+  if (!last) return { ...all, verb: false };
+  const after = text.normalize('NFC').toLowerCase().slice(last.index + last[0].length);
+  const hit = namedSeats(after, names, given).seats;
+  return { rest: all.rest, verb: true, seats: hit.length ? hit : PARTICLES.test(unaccented(after)) ? all.seats : [] };
 }
 
 /**
