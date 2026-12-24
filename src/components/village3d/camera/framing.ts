@@ -5,13 +5,16 @@ const TITLE_POLAR = (18 * Math.PI) / 180;
 const OVERHEAD_POLAR = 1.12;
 const OVERHEAD_MIN_POLAR = 0.55;
 /** Stool and ground ring, in front of and behind a seat. */
-const SEAT_DEPTH = 0.6;
+const SEAT_DEPTH = 0.7;
 
 /**
  * "From above": as steep as the free area allows without shrinking the village much. A short screen with rows of
  * seats gets a flatter view rather than tiny puppets or far heads under the clock.
  */
-export function fitOverhead(params: Omit<Parameters<typeof fitCameraToRing>[0], 'polar' | 'topLimit'>): RingFraming {
+export function fitOverhead(
+  params: Omit<Parameters<typeof fitCameraToRing>[0], 'polar' | 'topLimit'>,
+  minPolar = OVERHEAD_MIN_POLAR
+): RingFraming {
   const { width, height, radius, seats, safe } = params;
   const at = (polar: number) => fitCameraToRing({ ...params, polar, topLimit: safe.top, depth: SEAT_DEPTH });
   // the fit gives up silently when no distance works: check the heads and feet ourselves
@@ -25,10 +28,10 @@ export function fitOverhead(params: Omit<Parameters<typeof fitCameraToRing>[0], 
       )
     );
   const smallness = (f: RingFraming) => f.dist * Math.tan((f.fov * Math.PI) / 360);
-  const limit = 1.4 * smallness(at(OVERHEAD_MIN_POLAR));
+  const limit = 1.4 * smallness(at(minPolar));
   let polar = OVERHEAD_POLAR;
   let fit = at(polar);
-  while (polar > OVERHEAD_MIN_POLAR && (smallness(fit) > limit || !clear(fit))) fit = at((polar = Math.max(OVERHEAD_MIN_POLAR, polar - 0.08)));
+  while (polar > minPolar && (smallness(fit) > limit || !clear(fit))) fit = at((polar = Math.max(minPolar, polar - 0.08)));
   return fit;
 }
 
@@ -115,7 +118,8 @@ export function createRingFramer() {
     const side = kind === 'title' && landscape ? (p.height < 560 ? 0.31 : 0.29) * p.width : 0;
     const bottom = kind !== 'title' ? profile.safe.bottom : landscape ? (p.height < 560 ? 12 : 30) : 0.23 * p.height;
     // 30px for the nameplates above the far heads. Capped so the ring never shrinks to nothing.
-    const under = cover.top ? Math.min(cover.top + 30, 0.55 * p.height) : 0;
+    // From above the far seats stand high: they clear the whole board, however flat that makes the view.
+    const under = !cover.top ? 0 : kind === 'overhead' ? Math.min(cover.top + 20, 0.68 * p.height) : Math.min(cover.top + 30, 0.55 * p.height);
     // Rows of seats and no vote board: the ring moves up into the sky, clear of the rows and, where there is
     // room, of the thumbstick that rides on them.
     const rows = kind !== 'title' && !cover.top && cover.bottom > 0;
@@ -141,7 +145,7 @@ export function createRingFramer() {
       fov: profile.fov,
       maxDist: p.biome === 'son_doong' ? 31 : 48,
     };
-    const fit = overhead ? fitOverhead({ ...ring, safe }) : fitCameraToRing({
+    const fit = overhead ? fitOverhead({ ...ring, safe }, cover.top ? profile.polar : undefined) : fitCameraToRing({
       ...ring,
       polar: kind === 'title' ? TITLE_POLAR : profile.polar,
       topLimit:

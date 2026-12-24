@@ -1,7 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeCampfireCircleRadius, projectFromRingCamera, ringCameraProfile, seatAngle } from '../../../game/fpvCamera';
-import { fitOverhead } from './framing';
+import { createRingFramer, fitOverhead } from './framing';
+
+// The framer only asks the page for notch insets.
+Object.assign(globalThis, {
+  document: { createElement: () => ({ style: {}, remove() {} }), body: { appendChild() {} } },
+  getComputedStyle: () => ({}),
+});
+
+test('during a desktop vote the overhead view keeps every seat under the hung board', () => {
+  // [width, height, bottom of the board (one or two rows of prints), seats]
+  for (const [width, height, board, seats] of [[1280, 800, 390, 8], [1280, 800, 499, 20], [1440, 900, 499, 20]]) {
+    const radius = computeCampfireCircleRadius(seats);
+    const cover = { top: board, bottom: 102, clock: 128 };
+    const { framing } = createRingFramer()({ width, height, radius, seats, biome: 'village', preset: 'overhead', title: false, cover });
+    for (let i = 0; i < seats; i++) {
+      const a = seatAngle(i, seats);
+      const head = projectFromRingCamera({ x: Math.cos(a) * radius, y: 2.15, z: Math.sin(a) * radius }, { width, height, ...framing });
+      assert.ok(head.y >= board, `${width}x${height}, ${seats} seats: seat ${i + 1} behind the board at y ${head.y.toFixed(0)}`);
+    }
+  }
+});
 
 // "From above" keeps every seat between the clock and the rows of seats, whatever the screen.
 test('the overhead view fits 6 to 20 seats, steep where there is room and flatter on a short screen', () => {
