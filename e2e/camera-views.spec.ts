@@ -372,13 +372,17 @@ async function bIgnored(page: Page, where: string) {
 test('B does nothing over the bite film and the verdict board', async ({ page }) => {
   await startSolo(page, 'werewolf');
   const film = page.getByTestId('night-death-continue-btn');
-  // a night the bodyguard or the witch saves has no film: deal again
-  let bitten = false;
-  for (let deal = 0; deal < 6 && !bitten; deal++) {
+  const me = page.locator('[data-testid="player-nameplate"]:not([data-player-id^="bot_"])').first();
+  // Dealt again when the draw gives nothing to test: nobody dies (no film), or the witch kills me (a ghost cannot vote).
+  let filmed = false;
+  for (let deal = 0; ; deal++) {
+    expect(deal, 'a bite film and a living voter in six deals').toBeLessThan(6);
     if (deal) {
+      console.log('DEAL AGAIN', deal);
       await page.evaluate(() => sessionStorage.clear());
       await enterSolo(page);
     }
+    let bitten = false;
     await expect
       .poll(async () => {
         for (const id of ['blindfold-skip-night-btn', 'role-console-confirm-btn']) {
@@ -392,10 +396,14 @@ test('B does nothing over the bite film and the verdict board', async ({ page })
         return bitten || page.getByTestId('gm-announcement-overlay').isVisible();
       }, { timeout: 90_000, intervals: [400] })
       .toBe(true);
+    if (bitten && !filmed) {
+      await bIgnored(page, 'bite film');
+      filmed = true;
+    }
+    if (!filmed) continue;
+    await toDay(page);
+    if ((await me.getAttribute('data-alive')) === 'true') break;
   }
-  expect(bitten, 'a bite film in six deals').toBe(true);
-  await bIgnored(page, 'bite film');
-  await toDay(page);
   await page.getByTestId('day-console-go-vote-btn').click();
   await page.locator('[data-testid^="dock-player-bot_"]:not([disabled])').first().click();
   await page.getByTestId('voting-console-confirm-btn').click();
