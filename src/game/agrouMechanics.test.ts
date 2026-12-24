@@ -13,6 +13,8 @@ import {
   getBotCosmetics,
   isVoiceMicLockedAtNight,
   micSessionKey,
+  keepsMic,
+  voicePlan,
   localizeAutoGuestName,
   resolveClientVoiceChannel,
   resolveNextMayorIfNeeded,
@@ -302,4 +304,37 @@ test('the notebook line of a day carries who voted for whom, which the chat no l
   assert.equal(announcementTimelineEvent(ann, 'vi').detail, '#1 An (3) ← 2, 3👑\nPhiếu trắng (1) ← 1\nElder!');
   assert.equal(announcementTimelineEvent({ ...ann, voteBreakdown: [], publicEvents: [] }, 'vi').detail, undefined);
   assert.equal(announcementTimelineEvent({ ...ann, kind: 'dawn' }, 'vi').detail, undefined);
+});
+
+test('voicePlan: who hears whom, by life, pack and phase', () => {
+  const plan = (isAlive: boolean, phase: 'night' | 'day_discussion' | 'day_voting' | 'hunter_revenge' | 'game_over' | 'lobby', inPack = false, packTab = false, linked = true) => {
+    const p = voicePlan({ isAlive, phase, inPack, packTab, linked });
+    return `${p.main} ${p.side} ${p.audience} ${p.mic}`;
+  };
+  for (const phase of ['day_discussion', 'day_voting', 'hunter_revenge'] as const) {
+    assert.equal(plan(true, phase), 'living null living main', `villager ${phase}`);
+    assert.equal(plan(true, phase, true), 'living wolf living main', `wolf at the village tab ${phase}`);
+    assert.equal(plan(true, phase, true, true), 'living wolf wolf side', `wolf at the pack tab ${phase}`);
+    assert.equal(plan(false, phase), 'ghost living ghost main', `ghost ${phase}`);
+    assert.equal(plan(true, phase, true, true, false), 'living null wolf null', 'old server: the pack tab sends nothing');
+    assert.equal(plan(false, phase, false, false, false), 'ghost null ghost main');
+  }
+  assert.equal(plan(true, 'night'), 'null null locked null');
+  assert.equal(plan(true, 'night', true), 'null wolf wolf side');
+  assert.equal(plan(true, 'night', true, false, false), 'wolf null wolf null', 'old server: heard as before, not sent');
+  assert.equal(plan(false, 'night'), 'ghost null ghost main');
+  assert.equal(plan(true, 'day_discussion', false, true), 'living null living main', 'turned last night: not in the pack yet');
+  for (const phase of ['game_over', 'lobby'] as const) {
+    assert.equal(plan(true, phase, true, true), 'living null living main');
+    assert.equal(plan(false, phase), 'living null living main');
+  }
+});
+
+test('an open mic only follows a click from the village to the pack, and the night on the pack tab', () => {
+  const key = (audience: 'living' | 'ghost' | 'wolf' | 'wolf-night' | 'locked', shell = 'playing') => micSessionKey('', shell, 'ONL-1', 1, audience);
+  const audiences = ['living', 'ghost', 'wolf', 'wolf-night', 'locked'] as const;
+  const kept = audiences.flatMap((a) => audiences.filter((b) => a !== b && keepsMic(key(a), key(b))).map((b) => `${a}>${b}`));
+  assert.deepEqual(kept, ['living>wolf', 'wolf>wolf-night']);
+  assert.ok(!keepsMic(key('living'), key('wolf', 'gameover')));
+  assert.ok(!keepsMic(key('living'), micSessionKey('', 'playing', 'ONL-2', 1, 'wolf')), 'never across rooms');
 });

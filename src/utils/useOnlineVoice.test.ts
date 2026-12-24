@@ -195,3 +195,108 @@ test('a room reconnect while the mic permission box is open does not show the mi
   assert.equal(v.hook.connecting, true);
   await v.unmount();
 });
+
+type Track = { kind: string; readyState: string; muted: boolean; enabled: boolean; stopped: boolean; stop(): void; clone(): Track };
+
+/** A Wolf's hook with both links, and a log of what each link's session was handed. */
+async function mountWolf(t: TestContext) {
+  const listeners = { addEventListener() {}, removeEventListener() {} };
+  const fakeTrack = (name: string): Track & { name: string } => ({
+    name, kind: 'audio', readyState: 'live', muted: false, enabled: true, stopped: false,
+    stop() { this.stopped = true; this.readyState = 'ended'; },
+    clone: () => fakeTrack(`${name}-copy`),
+  });
+  class Stream {
+    private tracks: Track[];
+    constructor(tracks: Track[]) { this.tracks = tracks; }
+    getAudioTracks() { return this.tracks; }
+    getTracks() { return this.tracks; }
+  }
+  Object.assign(globalThis, { window: globalThis, MediaStream: Stream, HTMLIFrameElement: class {}, document: { ...listeners, nodeType: 9 }, IS_REACT_ACT_ENVIRONMENT: true });
+  let asked = 0;
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => new Stream([fakeTrack(`device${++asked}`)]) } });
+  const server = new Set<(evt: ServerWsEvent) => void>();
+  t.mock.method(realtimeClient, 'getStatus', () => 'connected' as const);
+  t.mock.method(realtimeClient, 'getTransportMode', () => 'ws' as const);
+  t.mock.method(realtimeClient, 'subscribeStatus', () => () => {});
+  t.mock.method(realtimeClient, 'subscribeTransport', () => () => {});
+  t.mock.method(realtimeClient, 'subscribeRoomDown', () => () => {});
+  t.mock.method(realtimeClient, 'subscribe', (fn: (evt: ServerWsEvent) => void) => (server.add(fn), () => void server.delete(fn)));
+  t.mock.method(realtimeClient, 'requestVoiceIce', () => true);
+  const log: string[] = [];
+  const said = (s: unknown) => {
+    const tr = (s as Stream | null)?.getAudioTracks()[0] as (Track & { name: string }) | undefined;
+    return tr ? `${tr.name}:${tr.enabled ? 'on' : 'off'}` : 'none';
+  };
+  type Link = { channel: string; side: boolean };
+  t.mock.method(SfuVoice.prototype, 'start', async function (this: Link, s: unknown) { log.push(`${this.channel} start ${said(s)}`); });
+  t.mock.method(SfuVoice.prototype, 'setStream', async function (this: Link, s: unknown) { log.push(`${this.channel} set ${said(s)}`); });
+  t.mock.method(SfuVoice.prototype, 'stop', function (this: Link) { log.push(`${this.channel} stop`); });
+  t.mock.method(SfuVoice.prototype, 'isLive', () => true);
+  t.mock.method(SfuVoice.prototype, 'isHealthy', () => true);
+  t.mock.method(SfuVoice.prototype, 'heard', async () => []);
+
+  const { createElement, act } = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  const root = createRoot({ ...listeners, nodeType: 1, nodeName: 'DIV', tagName: 'DIV', namespaceURI: 'http://www.w3.org/1999/xhtml', ownerDocument: globalThis.document } as unknown as Element);
+  const hook = { cutMain: () => {}, linked: [] as boolean[] };
+  const Probe = (p: { isMicOn: boolean; micLink: 'main' | 'side' }) => {
+    hook.cutMain = useOnlineVoice({
+      enabled: true, onlineRoomCode: 'RM01', userPlayerId: 'me', channel: 'living', sideChannel: 'wolf', ...p,
+      onLinked: (l) => hook.linked.push(l),
+    }).cutMain;
+    return null;
+  };
+  const mic = async (isMicOn: boolean, micLink: 'main' | 'side' = 'main') => {
+    await act(async () => root.render(createElement(Probe, { isMicOn, micLink })));
+  };
+  await mic(false);
+  const answer = (links?: number) =>
+    act(async () => server.forEach((fn) => fn({ type: 'room:voice_ice', code: 'RM01', mode: 'sfu', iceServers: [], links } as unknown as ServerWsEvent)));
+  return { hook, log, mic, answer, unmount: () => act(async () => root.unmount()) };
+}
+
+test('leaving the village for the pack hands the village link exactly what a mute hands it', async (t) => {
+  const village = async (then: (v: Awaited<ReturnType<typeof mountWolf>>) => Promise<void>) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const v = await mountWolf(t);
+    await v.answer(2);
+    await v.mic(true);
+    v.log.length = 0;
+    await then(v);
+    t.mock.timers.tick(20_000); // the held track is let go
+    const lines = [...v.log];
+    await v.unmount();
+    t.mock.timers.reset();
+    t.mock.restoreAll();
+    return lines;
+  };
+  const muted = await village((v) => v.mic(false));
+  const moved = await village((v) => v.mic(true, 'side'));
+  const onVillage = (lines: string[]) => lines.filter((l) => l.startsWith('living'));
+  assert.deepEqual(onVillage(moved), onVillage(muted));
+  assert.deepEqual(onVillage(muted), ['living set none']);
+  assert.deepEqual(moved.filter((l) => l.startsWith('wolf')), ['wolf set device1-copy:on'], 'the pack gets its own copy');
+});
+
+test('a click on the pack tab silences the village track at once, and the pack never hands it that track', async (t) => {
+  const v = await mountWolf(t);
+  await v.answer(2);
+  await v.mic(true);
+  v.log.length = 0;
+  v.hook.cutMain();
+  await v.mic(true, 'side');
+  await v.mic(false, 'side');
+  await v.mic(true); // back to the village, pressed again
+  assert.deepEqual(v.log.filter((l) => l.startsWith('living')), ['living set device1:on']);
+  await v.unmount();
+});
+
+test('a server from before the second link gets no second session', async (t) => {
+  const v = await mountWolf(t);
+  await v.answer(); // no `links`
+  await v.mic(true, 'side');
+  assert.ok(v.hook.linked.includes(false));
+  assert.deepEqual(v.log.filter((l) => l.startsWith('wolf')), []);
+  await v.unmount();
+});
