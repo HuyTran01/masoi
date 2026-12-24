@@ -148,7 +148,7 @@ export default function MatchScroll({ story, players, winner, lang, onClose }: {
                   </div>
                   <div className="story-caption pt-2 space-y-1">
                     {page.lines.map((line, i) => (
-                      <p key={i} className="text-body font-bold leading-snug [overflow-wrap:anywhere]">{line.replace(/(\d\.?) /g, '$1\u00a0')}</p>
+                      <p key={i} className="text-balance text-body font-bold leading-snug [overflow-wrap:anywhere]">{line.replace(/(\d\.?) /g, '$1\u00a0')}</p>
                     ))}
                     {page.verse && (
                       <p className="story-verse pt-1 text-center text-lead font-semibold leading-relaxed text-son-lo">
