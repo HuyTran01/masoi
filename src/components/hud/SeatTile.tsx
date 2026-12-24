@@ -84,6 +84,8 @@ export interface SeatTileProps {
   dimmed?: boolean;
   /** An Online human who has been gone for a while (the label says so for screen readers). */
   away?: boolean;
+  /** An Online human's seat a bot is playing for now. */
+  cover?: boolean;
   badge?: ReactNode;
   /** Strip under the picture: why it cannot be picked, known role, seat mark. */
   strip?: ReactNode;
@@ -117,7 +119,7 @@ export interface SeatTileProps {
 
 export function SeatTile({
   player, seat, name, label, variant, row, width, height, face, named, compact, tight, isMe, selected, selectable,
-  disabled, dimmed, bot, away, badge, strip, seal, locked, faded, dropDelay, nameBand, oneLine, stripAt = 'full', cornerTaken, seals, side, children, onClick, onContextMenu,
+  disabled, dimmed, bot, away, cover, badge, strip, seal, locked, faded, dropDelay, nameBand, oneLine, stripAt = 'full', cornerTaken, seals, side, children, onClick, onContextMenu,
 }: SeatTileProps) {
   const print = variant === 'print';
   // A name never breaks inside a word: a long one gets smaller instead. ponytail: 0.62em per letter is an estimate;
@@ -222,6 +224,13 @@ export function SeatTile({
           {bot && player.isAlive && !cornerTaken && !(nameBand && strip && stripAt === 'right') && (
             <span data-testid={`seat-bot-${player.id}`} aria-hidden className="pointer-events-none absolute bottom-0 z-[1] grid h-5 w-5 place-items-center rounded-cut border border-ivory bg-ink text-ivory" style={{ right: -Math.max(0, edge - 2) }}>
               <Bot width={14} height={14} strokeWidth={2.5} />
+            </span>
+          )}
+          {/* A bot playing a person's seat: round and gold, unlike a bot's own square mark. With the lost-link mark it
+              takes the other corner; a corner the votes hold is left to them. */}
+          {cover && player.isAlive && !(away && width < 66 && cornerTaken) && !(nameBand && strip && stripAt === 'right') && (
+            <span data-testid={`seat-cover-${player.id}`} aria-hidden className="pointer-events-none absolute bottom-0 z-[1] grid h-5 w-5 place-items-center rounded-full border-2 border-ink bg-gold-400 text-ink" style={(width < 66 && away) || cornerTaken ? { left: -Math.max(0, edge - 2) } : { right: -Math.max(0, edge - 2) }}>
+              <Bot width={13} height={13} strokeWidth={2.5} />
             </span>
           )}
           {away && player.isAlive && (

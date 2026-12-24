@@ -5,6 +5,7 @@ import { RealtimeRoomManager } from './realtimeRooms.ts';
 import { createRealtimeCore, WS_OPEN, type CoreSocket } from './realtimeCore.ts';
 import { MemoryStateStore } from './stateStore.ts';
 import { startPast } from './testGate.ts';
+import { isTalk } from '../game/chatChannels.ts';
 import type { RoleId } from '../types/game.ts';
 
 const T0 = 1_800_000_000_000;
@@ -44,6 +45,7 @@ test('a leaver by day: told at once, a bot plays on, isBot and the rating head c
   assert.equal(m().standIn?.[who], 'left');
   assert.equal(p(who).isBot, false);
   assert.deepEqual(notices(), [`${who.toUpperCase()} đã rời ván, máy chơi hộ.`]);
+  assert.ok(mgr.getRoom('OUT')!.chatMessages.filter((c) => c.isNotice).every(isTalk), 'the chat shows it');
   assert.deepEqual(mgr.getMatchViewForUser('OUT', 'p1')!.outs, { [who]: 'left' });
   until(() => m().phase === 'day_voting');
   assert.ok(m().botVotePlan!.some((e) => e.botId === who), 'it votes like a bot');
