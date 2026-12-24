@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import type { Language, RoleId } from '../types/game.ts';
 import { sanitizeRolePool } from '../game/rules.ts';
 import { isValidMapBiome, type AgrouMapBiome } from '../game/agrouMechanics.ts';
-import { canSeeWolfChat } from '../game/chatChannels.ts';
+import { canSeeWolfChat, channelOfMessage } from '../game/chatChannels.ts';
 import { POSE_KEEP_MS } from '../game/remotePoseSmoothing.ts';
 import { safeName } from './names.ts';
 import { sanitizeAvatarConfig } from './auth.ts';
@@ -214,6 +214,12 @@ const GAME_OVER_TTL_MS = 10 * 60 * 1000;
 const HOST_AFK_TRANSFER_MS = 5 * 60 * 1000;
 const MAX_ACTIVE_ROOMS = 500;
 const MAX_CHAT_MESSAGES = 120;
+
+/** The last MAX_CHAT_MESSAGES of EACH channel, order kept: talk a player cannot read must never push out what they can. */
+function trimChat(msgs: RealtimeChatMessage[]): RealtimeChatMessage[] {
+  const n = { main: 0, wolf: 0, ghost: 0 };
+  return msgs.slice().reverse().filter((m) => ++n[channelOfMessage(m)] <= MAX_CHAT_MESSAGES).reverse();
+}
 const MAX_RECENT_PROPS = 24;
 
 function safeSecretEqual(expected: string, provided?: string): boolean {
@@ -474,9 +480,7 @@ export class RealtimeRoomManager {
           isWolf: msg.isWolf ? true : undefined,
           isSystem: Boolean(msg.isSystem),
         });
-        if (room.chatMessages.length > MAX_CHAT_MESSAGES) {
-          room.chatMessages = room.chatMessages.slice(-MAX_CHAT_MESSAGES);
-        }
+        room.chatMessages = trimChat(room.chatMessages);
       },
     };
   }
@@ -1675,9 +1679,7 @@ export class RealtimeRoomManager {
       isSystem: Boolean(msg.isSystem),
     };
     room.chatMessages.push(safeMsg);
-    if (room.chatMessages.length > MAX_CHAT_MESSAGES) {
-      room.chatMessages = room.chatMessages.slice(-MAX_CHAT_MESSAGES);
-    }
+    room.chatMessages = trimChat(room.chatMessages);
     // A living human arguing while the vote is open: bots may still be persuaded, so the vote must not close under them.
     if (match && match.phase === 'day_voting' && !safeMsg.isSystem && !safeMsg.isGhost && !safeMsg.isWolf && match.players.some((p) => p.id === safeMsg.senderId && !p.isBot && p.isAlive)) {
       noteVotingTalk(match, Date.now());
