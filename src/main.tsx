@@ -98,12 +98,14 @@ class RootErrorBoundary extends React.Component<
 }
 
 // The game reads its guest id synchronously on first render, so it is settled before that (the admin page has none).
-void (isAdminRoute ? Promise.resolve() : claimGuestIdentity()).finally(() =>
-  createRoot(document.getElementById('root')!).render(
-    <RootErrorBoundary>
-      <Suspense fallback={null}>
-        <Root />
-      </Suspense>
-    </RootErrorBoundary>
-  )
-);
+// On a browser too old to play, public/old-browser.js has already said so: nothing is mounted over it.
+if (!document.documentElement.hasAttribute('data-too-old'))
+  void (isAdminRoute ? Promise.resolve() : claimGuestIdentity()).finally(() =>
+    createRoot(document.getElementById('root')!).render(
+      <RootErrorBoundary>
+        <Suspense fallback={null}>
+          <Root />
+        </Suspense>
+      </RootErrorBoundary>
+    )
+  );
