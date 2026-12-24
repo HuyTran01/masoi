@@ -412,6 +412,32 @@ test('Cloudflare: a room object, which holds no guest cookies itself, asks the h
   };
   assert.equal(await sendFrom(), 0, 'somebody else under the friend\'s public id');
   assert.equal(await sendFrom(cookie), 1);
+
+  // A new guest off an invite link: the room socket opened before the first cookie, which the seat then proved over HTTP.
+  const room = createRealtimeCore({
+    store: new MemoryStateStore(),
+    disableRateLimits: true,
+    pinnedRoomCode: () => 'NEW',
+    holdsGuest: (id, c) => holdsGuestKey(main.store, id, c),
+    onForwardUserEvent: (to, payload) => void main.core.deliverUserEvent(to, payload),
+  });
+  await room.ready;
+  const seat = async (id: string) => {
+    const h = room.onConnection({ readyState: WS_OPEN, send: () => {}, close: () => {} }, '10.0.0.4');
+    await h.onMessage(JSON.stringify({ type: 'room:join', code: 'NEW', user: { id, name: id } }));
+    return h;
+  };
+  const [pal, other] = [await seat('usr_pal'), await seat('usr_other')];
+  const before = invites(inbox).length;
+  room.roomManager.proveGuest('NEW', 'usr_pal');
+  await other.onMessage(JSON.stringify({ type: 'presence:identify', user: { userId: 'usr_pal', displayName: 'Pal', avatar: 'x' } }));
+  await other.onMessage(JSON.stringify({ type: 'friend:invite', targetUserId: 'usr_me', roomCode: 'NEW' }));
+  await wait();
+  assert.equal(invites(inbox).length, before, 'another chair naming the proven guest does not speak for it');
+  await pal.onMessage(JSON.stringify({ type: 'friend:invite', targetUserId: 'usr_me', roomCode: 'NEW' }));
+  await wait();
+  assert.equal(invites(inbox).length, before + 1);
+  room.closeAll();
   main.core.closeAll();
 });
 

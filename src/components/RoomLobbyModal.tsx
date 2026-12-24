@@ -29,6 +29,7 @@ import { CustomTimerConfig, DEFAULT_TIMER_CONFIG, WOLF_PACK_BONUS_SEC } from '..
 import { UI_TEXT } from '../utils/i18n';
 import { sound } from '../utils/sound';
 import { MENU_TEXT } from '../utils/i18nMenu';
+import { joinLink } from '../utils/joinLink';
 import { BiomeThumbSvg } from './BiomeThumbSvg';
 import type { PuppetCosmetics } from './village3d/puppet/puppetSpec';
 import { PlayerPortrait } from './PlayerPortrait';
@@ -1114,10 +1115,10 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     );
   };
 
-  // ponytail: shares the code as text; add a ?join=CODE deep link when the app can open the lobby from a URL.
   const handleShareCode = () => {
-    const text = m.shareText(activeRoomCode, window.location.origin);
-    if (navigator.share) navigator.share({ text }).catch(() => {});
+    const text = m.shareText(activeRoomCode, joinLink(window.location.origin, activeRoomCode));
+    // Some in-app browsers have a share sheet that only refuses; closing a real one is not a failure.
+    if (navigator.share) navigator.share({ text }).catch((e) => e?.name !== 'AbortError' && copyText(text));
     else copyText(text);
   };
 

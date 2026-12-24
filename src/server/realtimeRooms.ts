@@ -667,6 +667,11 @@ export class RealtimeRoomManager {
     this.setGuestProof(rawCode, userId, true);
   }
 
+  /** This seat's holder has shown the guest cookie, at sitting down or later. */
+  isProvenGuest(rawCode: string, userId: string): boolean {
+    return Boolean(this.provenGuests.get(normalizeRoomCode(rawCode))?.has(userId));
+  }
+
   /** The results that may be written down: all but guest seats nobody proved (only `usr_` ids can be claimed). */
   writableResults<E extends { userId: string }>(rawCode: string, entries: E[]): E[] {
     const proven = this.provenGuests.get(normalizeRoomCode(rawCode));
@@ -970,7 +975,7 @@ export class RealtimeRoomManager {
 
     if (!existing) {
       if (options?.createIfMissing === false) {
-        return { ok: false, error: `Không tìm thấy phòng ${code}. Hãy kiểm tra lại mã phòng.` };
+        return { ok: false, error: `Không tìm thấy phòng ${code}. Phòng có thể đã đóng, hoặc mã chưa đúng.` };
       }
       const villageSize = Math.round(clampSetting(options?.villageSize, 4, 20, 8));
       const timerConfig: RealtimeTimerConfig = {

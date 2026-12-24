@@ -18,7 +18,7 @@ export interface FinishedSolo {
 export function readFinishedSolo(): FinishedSolo | null {
   try {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('gm') || params.get('gmroom') || params.get('room') || params.get('autostart')) return null;
+    if (params.get('gm') || params.get('gmroom') || params.get('room') || params.get('join') || params.get('autostart')) return null;
     const v = JSON.parse(sessionStorage.getItem(KEY) || 'null') as FinishedSolo | null;
     return v?.gameResult && Array.isArray(v.players) && v.players.every((p) => p?.roleId in ROLES) ? v : null;
   } catch {
