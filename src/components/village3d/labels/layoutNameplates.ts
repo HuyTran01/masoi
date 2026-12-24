@@ -161,15 +161,16 @@ export function layoutNameplates(
     // a plate nudged further away reads as someone else's.
     const home = tries.find((k) => (k === 0 || k === onBack) && offBodies(box(k, item.w, item.h))) ?? -1;
     const before = prev.get(item.id);
-    // Hysteresis: keep last offset; move only after three colliding passes in a row. A nudge is not kept once
-    // a place on the puppet itself opens up: camera moves would otherwise pin plates over neighbours.
+    // Hysteresis: keep last offset; move only after three passes in a row over a face or a panel. A nudge is not
+    // kept once a place on the puppet itself opens up: camera moves would otherwise pin plates over neighbours.
+    // Over another plate nothing is kept: two plates took turns holding and crossed for as long as puppets swayed.
     const nudged = before && before.offset !== 0 && before.offset !== onBack;
     if (before && tries.includes(before.offset) && !(nudged && home >= 0)) {
       if (roomy(box(before.offset, item.w, item.h))) {
         take(before.offset, item.mode, item.w, item.h);
         continue;
       }
-      if (before.bad < 2) {
+      if (before.bad < 2 && !placed.some((p) => overlaps(box(before.offset, item.w, item.h), p, -3))) {
         take(before.offset, item.mode, item.w, item.h, before.bad + 1);
         continue;
       }

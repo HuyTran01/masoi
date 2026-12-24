@@ -37,17 +37,30 @@ for (const [w, h, top, bottom] of [[1280, 800, 270, 620], [390, 844, 440, 640], 
 }
 
 test('a plate keeps its offset until it has collided three passes running', () => {
-  const [a, b] = ring(20, 1280, 800, 270, 620).slice(1, 3);
-  const items = [{ ...a, mode: 'name' as const, x: 400, y: 400, footY: 520 }, { ...b, mode: 'name' as const, x: 700, y: 400, footY: 520 }];
-  let memory = layoutNameplates(items, { w: 1280, h: 800 }, []).memory;
-  const crowd = [items[0], { ...items[1], x: 400 }];
-  const moved = items[0].depth <= items[1].depth ? items[1].id : items[0].id;
+  const [a] = ring(20, 1280, 800, 270, 620).slice(1, 2);
+  const item = { ...a, mode: 'name' as const, x: 400, y: 400, w: 90, h: 24, footY: 520 };
+  let memory = layoutNameplates([item], { w: 1280, h: 800 }, []).memory;
+  // a panel over the head: not another name, so the plate waits before it moves
+  const panel = [{ x: 340, y: 370, w: 120, h: 36 }];
   for (let pass = 0; pass < 3; pass++) {
-    const res = layoutNameplates(crowd, { w: 1280, h: 800 }, [], memory);
+    const res = layoutNameplates([item], { w: 1280, h: 800 }, panel, memory);
     memory = res.memory;
-    assert.equal(memory.get(moved)!.offset > 0, pass === 2);
+    assert.equal(memory.get(item.id)!.offset > 0, pass === 2);
   }
 });
+
+// Held over another name, two plates took turns and crossed for as long as the puppets swayed.
+for (const [what, grown] of [['starts speaking', { mode: 'focus' as const, speaking: true, w: 140, h: 28 }], ['turns into a two-line plate', { mode: 'role' as const, w: 140, h: 42 }]] as const) {
+  test(`a plate is not held where a neighbour that ${what} now lies`, () => {
+    const [a, b] = ring(20, 1280, 800, 270, 620).slice(1, 3);
+    const items = [{ ...a, mode: 'name' as const, x: 400, y: 400, w: 90, h: 24, footY: 520, depth: 20 }, { ...b, mode: 'name' as const, x: 500, y: 400, w: 90, h: 24, footY: 520, depth: 10 }];
+    const first = layoutNameplates(items, { w: 1280, h: 800 }, []);
+    const next = layoutNameplates([items[0], { ...items[1], ...grown }], { w: 1280, h: 800 }, [], first.memory);
+    for (const p of next.placed)
+      for (const q of next.placed) assert.ok(p === q || !overlaps(p, q, -3), `${p.id} x ${q.id}`);
+    assert.equal(next.placed.length, 2);
+  });
+}
 
 test('common mode by player count and screen', () => {
   assert.equal(commonPlateMode(8, 390, 844), 'name');
