@@ -286,7 +286,7 @@ test('SQLite accounts: social overview/search/friend request use row lookups (>1
   const presence = new PresenceTracker();
   const overview = await getSocialOverview(store, presence, 'u_me', now);
   assert.equal(overview.friends.length, 150);
-  assert.equal(overview.friends.every((f) => f.username?.startsWith('f')), true);
+  assert.equal(overview.friends.every((f) => !('username' in f)), true);
 
   const found = await searchSocialPlayers(store, presence, 'u_me', 'friend 14', 5, now);
   assert.ok(found.length > 0 && found.length <= 5);
@@ -298,7 +298,7 @@ test('SQLite accounts: social overview/search/friend request use row lookups (>1
   });
   const req = await sendFriendRequest(store, presence, {
     sender: { userId: 'u_me', displayName: 'Me', avatar: '🐺' },
-    targetUsername: '@STRANGER',
+    targetUserId: 'acc_stranger',
   });
   assert.equal(req.ok, true, JSON.stringify(req));
 });

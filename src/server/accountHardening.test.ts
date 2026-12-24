@@ -181,3 +181,25 @@ test('names: a friend request is signed by the profile, not by the packet; GM jo
   gm.joinAsPlayer('NAMES', { id: 'phone', name: 'Quản Trò' });
   assert.equal(gm.getHostState('NAMES')!.seats.find((s) => s.claimedByUserId === 'phone')!.name, 'Người chơi');
 });
+
+test('login names never reach another player, and nobody can be looked up by one', async () => {
+  const store = new MemoryStateStore();
+  const router = createApiRouter({ store, isNetlify: false, persistRooms: false, disableRateLimits: true });
+  const call = async (path: string, body?: unknown, token?: string) => {
+    const res = await router.handleRequest(new Request(`http://x${path}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }));
+    return { status: res.status, data: (await res.json()) as any };
+  };
+  const reg = async (username: string) => (await call('/api/accounts/register', { username, password: 'kho-doan-7421', displayName: 'Nguoi Choi' })).data;
+  const [a, b] = [await reg('bimat_mot'), await reg('bimat_hai')];
+  const byName = await call('/api/social/friends/request', { userId: a.account.id, targetUsername: 'bimat_hai' }, a.token);
+  assert.equal(byName.status, 400);
+  assert.equal(JSON.stringify(byName.data).includes(b.account.id), false);
+
+  const req = (await call('/api/social/friends/request', { userId: a.account.id, targetUserId: b.account.id }, a.token)).data.request;
+  await call('/api/social/friends/respond', { userId: b.account.id, requestId: req.id, decision: 'accept' }, b.token);
+  for (const [me, t] of [[a.account.id, a.token], [b.account.id, b.token]]) {
+    const overview = (await call(`/api/social/overview?userId=${me}`, undefined, t)).data;
+    assert.equal(overview.friends.length, 1);
+    assert.equal(JSON.stringify(overview).includes('bimat_'), false);
+  }
+});

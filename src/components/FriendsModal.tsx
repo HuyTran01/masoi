@@ -172,7 +172,6 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
         body: JSON.stringify({
           sender: {
             userId: currentUser.id,
-            username: currentUser.handle,
             displayName: currentUser.name,
             avatar: currentUser.avatar,
             elo: currentUser.elo,

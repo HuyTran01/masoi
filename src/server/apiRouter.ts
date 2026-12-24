@@ -1347,11 +1347,9 @@ export function createApiRouter(options: ApiRouterOptions) {
             userId: actor.userId,
             displayName: safeName(own?.displayName ?? String(senderObj.displayName || body.displayName || 'Player').slice(0, 40)),
             avatar: own?.avatar ?? String(senderObj.avatar || body.avatar || '🐺').slice(0, 16),
-            username: own?.username,
             elo: own?.elo,
           },
           targetUserId: typeof body.targetUserId === 'string' ? await claimedUserId(store, body.targetUserId.trim()) : undefined,
-          targetUsername: typeof body.targetUsername === 'string' ? body.targetUsername : undefined,
         },
         now
       );

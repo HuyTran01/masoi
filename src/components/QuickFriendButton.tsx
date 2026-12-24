@@ -57,7 +57,6 @@ export default function QuickFriendButton({ ctx, targetId, big }: { ctx: QuickFr
             body: JSON.stringify({
               sender: {
                 userId: currentUser.id,
-                username: currentUser.handle,
                 displayName: currentUser.name,
                 avatar: currentUser.avatar,
                 elo: currentUser.elo,

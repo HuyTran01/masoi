@@ -3,7 +3,6 @@ import { runWithKeyLock, type StateStore } from './stateStore.ts';
 import { safeName } from './names.ts';
 import {
   findAccountById,
-  findAccountByUsername,
   findAccountsByIds,
   queryPublicAccounts,
   toPublicAccount,
@@ -64,7 +63,6 @@ export interface MatchHistoryRecord {
 
 export interface FriendWithPresence {
   userId: string;
-  username?: string;
   displayName: string;
   avatar: string;
   elo: number;
@@ -76,7 +74,6 @@ export interface FriendWithPresence {
 
 export interface SocialSearchCandidate {
   userId: string;
-  username?: string;
   displayName: string;
   avatar: string;
   elo: number;
@@ -515,9 +512,8 @@ export async function sendFriendRequest(
   store: StateStore,
   presence: PresenceTracker,
   input: {
-    sender: { userId: string; displayName: string; avatar: string; username?: string; elo?: number };
+    sender: { userId: string; displayName: string; avatar: string; elo?: number };
     targetUserId?: string;
-    targetUsername?: string;
   },
   now = Date.now()
 ): Promise<
@@ -529,44 +525,17 @@ export async function sendFriendRequest(
     return { ok: false, error: 'Tài khoản gửi lời mời không hợp lệ.' };
   }
 
-  let targetId = input.targetUserId?.trim() || '';
+  // By id only: a lookup by login name would tell a stranger which names exist.
+  const targetId = input.targetUserId?.trim() || '';
   let targetProfile: { displayName: string; avatar: string; username?: string; elo: number } | null = null;
 
-  if (!targetId && input.targetUsername) {
-    const cleanUser = input.targetUsername.trim().replace(/^@/, '').toLowerCase();
-    const matchedAcc = await findAccountByUsername(store, cleanUser);
-    if (matchedAcc) {
-      targetId = matchedAcc.id;
-      targetProfile = {
-        displayName: matchedAcc.displayName,
-        avatar: matchedAcc.avatar,
-        username: matchedAcc.username,
-        elo: matchedAcc.elo,
-      };
-    } else {
-      const matchedOnline = presence
-        .listOnline(now)
-        .find(
-          (p) =>
-            p.displayName.toLowerCase() === cleanUser
-        );
-      if (matchedOnline) {
-        targetId = matchedOnline.userId;
-        targetProfile = {
-          displayName: matchedOnline.displayName,
-          avatar: matchedOnline.avatar,
-          elo: matchedOnline.elo,
-        };
-      }
-    }
-  } else if (targetId) {
+  if (targetId) {
     const matchedAcc = await findAccountById(store, targetId);
     const live = presence.getPresence(targetId, now);
     if (matchedAcc) {
       targetProfile = {
         displayName: matchedAcc.displayName,
         avatar: matchedAcc.avatar,
-        username: matchedAcc.username,
         elo: matchedAcc.elo,
       };
     } else if (live) {
@@ -617,7 +586,6 @@ export async function sendFriendRequest(
             [senderId]: {
               displayName: input.sender.displayName.slice(0, 40),
               avatar: input.sender.avatar.slice(0, 16) || '🐺',
-              username: input.sender.username,
               elo: Number(input.sender.elo) || 1500,
             },
             [targetId]: targetProfile!,
@@ -635,10 +603,8 @@ export async function sendFriendRequest(
         receiverId: targetId,
         senderName: input.sender.displayName.slice(0, 40),
         senderAvatar: input.sender.avatar.slice(0, 16) || '🐺',
-        senderUsername: input.sender.username,
         receiverName: targetProfile!.displayName,
         receiverAvatar: targetProfile!.avatar,
-        receiverUsername: targetProfile!.username,
         status: 'pending',
         createdAt: now,
         updatedAt: now,
@@ -761,7 +727,6 @@ export async function getSocialOverview(
     const status: PresenceStatus = live?.status ?? 'offline';
     friends.push({
       userId: otherId,
-      username: acc?.username ?? storedProfile?.username,
       displayName: live?.displayName ?? acc?.displayName ?? storedProfile?.displayName ?? 'Player',
       avatar: live?.avatar ?? acc?.avatar ?? storedProfile?.avatar ?? '🐺',
       elo: acc?.elo ?? live?.elo ?? storedProfile?.elo ?? 1500,

@@ -81,7 +81,7 @@ test('friend requests support send, accept, decline, cancel, reverse auto-accept
   const req1 = await sendFriendRequest(
     store,
     presence,
-    { sender: { userId: 'u_alice', displayName: 'Alice', avatar: '🔮', username: 'alice' }, targetUserId: 'u_bob' },
+    { sender: { userId: 'u_alice', displayName: 'Alice', avatar: '🔮' }, targetUserId: 'u_bob' },
     t0 + 100
   );
   assert.equal(req1.ok, true);
@@ -207,5 +207,5 @@ test('presence privacy: redactPresence keeps room codes of public lobbies only; 
   const byId = Object.fromEntries(found.map((c) => [c.userId, c]));
   assert.equal(byId.u_priv.roomCode, undefined, 'private room hidden from strangers');
   assert.equal(byId.u_pub.roomCode, 'PUB-1', 'public lobby stays visible');
-  assert.ok(found.every((c) => c.username === undefined));
+  assert.ok(found.every((c) => !('username' in c)));
 });
