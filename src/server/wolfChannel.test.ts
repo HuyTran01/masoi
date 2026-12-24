@@ -115,14 +115,14 @@ test('server-side sanitizeBotAiView drops wolfTalk/wolfChannel for non-wolves an
   assert.ok(buildBotAiPrompt(ok).user.includes('private chat'));
 });
 
-test('wolf bot day prompt orders silence about the pack chat', () => {
+test('wolf bot day prompt carries nothing of the pack chat, not even that it exists', () => {
   const { mgr, say, code, m, bw } = setup(false);
   say('d1', `${MARK} cắn ai?`);
   m().phase = 'day_discussion';
   const room = { chatMessages: mgr.getRoom(code)!.chatMessages };
   const bot = m().players.find((p) => p.id === bw)!;
   const p = buildBotAiPrompt(buildOnlineBotView('chat', room, m(), bot));
-  assert.match(p.user, /private chat \(night and day\) is strictly secret/);
+  assert.doesNotMatch(p.user, /wolf pack|allies|private chat/);
   assert.ok(!p.user.includes(MARK));
 });
 

@@ -34,6 +34,7 @@ import { sanitizeBotAiView } from '../game/botAi.ts';
 import { displayNameFor, parseClientJson } from './names.ts';
 import { readClosed, writeClosed } from './gameClosed.ts';
 import {
+  aiNetHash,
   applyAiSettingsPatch,
   type AiService,
   type AiSettings,
@@ -134,7 +135,6 @@ export function createAdminApi(o: {
   const env = () => o.env?.() ?? {};
   const recoveryEmail = () => (env().recoveryEmail || ADMIN_RECOVERY_EMAIL).trim().toLowerCase();
   const soloRate = new Map<string, { n: number; reset: number }>();
-  const soloDaily = new Map<string, { n: number; day: string }>();
 
   const adminSecret = async () =>
     crypto.createHmac('sha256', await o.getSessionSecret()).update('masoi-admin-token-v1').digest('hex');
@@ -206,12 +206,9 @@ export function createAdminApi(o: {
         o.ai.noteCap('solo', 'chat', 'chat');
         return json({ ok: false, code: 'CHAT_LIMIT' });
       }
-      // Per-IP daily ceiling: one client must not be able to burn the shared daily AI budget alone.
-      const day = new Date(t).toISOString().slice(0, 10);
-      const dd = soloDaily.get(ip);
-      if (soloDaily.size > 2000) soloDaily.clear();
-      if (!dd || dd.day !== day) soloDaily.set(ip, { n: 1, day });
-      else if (++dd.n > s.soloIpDailyLimit && s.soloIpDailyLimit > 0) {
+      // Per-network daily ceiling: one client must not be able to burn the shared daily AI budget alone.
+      const seen = await o.aiSource.countSolo(aiNetHash(ip, await o.getSessionSecret()));
+      if (s.soloIpDailyLimit > 0 && seen > s.soloIpDailyLimit) {
         if (on) o.ai.noteCap('solo', 'ip');
         return json({ ok: false, code: 'RATE_LIMITED' }, 429);
       }
@@ -275,7 +272,8 @@ export function createAdminApi(o: {
     }
     if (pathname === '/api/admin/ai' && method === 'GET') {
       const [settings, usage] = await Promise.all([o.aiSource.getSettings(), o.aiSource.getUsage()]);
-      return json({ ok: true, settings: toPublicSettings(settings), usage, workersAiAvailable: o.workersAiAvailable });
+      const { nets, matches, solo, ...shown } = usage; // counters per network stay on the server
+      return json({ ok: true, settings: toPublicSettings(settings), usage: shown, workersAiAvailable: o.workersAiAvailable });
     }
     if (pathname === '/api/admin/ai' && method === 'PUT') {
       const body = await readJson(req);

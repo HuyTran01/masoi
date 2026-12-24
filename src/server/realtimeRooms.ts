@@ -1354,7 +1354,7 @@ export class RealtimeRoomManager {
   startMatch(
     rawCode: string,
     requesterId: string,
-    options?: { now?: number; customRoles?: Record<string, RoleId> }
+    options?: { now?: number; customRoles?: Record<string, RoleId>; net?: string }
   ): { ok: true; room: RealtimeRoomState; matchState: OnlineMatchState } | { ok: false; error: string } {
     const code = normalizeRoomCode(rawCode);
     const room = this.rooms.get(code);
@@ -1391,6 +1391,8 @@ export class RealtimeRoomManager {
     const nets = this.seatNets.get(code);
     matchState.humanNetworks = new Set(matchState.players.filter((p) => !p.isBot).map((p) => nets?.get(p.id) ?? p.id)).size;
 
+    // The time keeps the key apart from an earlier room of the same code, whose matches were counted under it today.
+    matchState.aiRef = { key: `${code}:${matchState.matchId}:${now.toString(36)}`, ...(options?.net ? { net: options.net } : {}) };
     room.status = 'in_match';
     room.matchRoles = matchRoles;
     room.votes = {};
@@ -1406,7 +1408,7 @@ export class RealtimeRoomManager {
   restartMatch(
     rawCode: string,
     requesterId: string,
-    options?: { now?: number; customRoles?: Record<string, RoleId> }
+    options?: { now?: number; customRoles?: Record<string, RoleId>; net?: string }
   ): { ok: true; room: RealtimeRoomState; matchState: OnlineMatchState } | { ok: false; error: string } {
     const code = normalizeRoomCode(rawCode);
     const room = this.rooms.get(code);
@@ -1424,6 +1426,7 @@ export class RealtimeRoomManager {
     const started = this.startMatch(code, requesterId, {
       now,
       customRoles: options?.customRoles,
+      net: options?.net,
     });
     if (!started.ok) {
       room.chatMessages = prevChat; // failed start must not wipe the lobby chat

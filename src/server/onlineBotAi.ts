@@ -158,7 +158,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     const actors = stepKey === 'werewolf' ? job.actors.slice(0, 1) : job.actors;
     const wait = (o.nightThinkMs ?? (() => 0))(Math.max(0, match.phaseEndsAt - Date.now()));
     const ask = (view: BotAiView) =>
-      void ai.decide(view, 'online', `${code}:${match.matchId}`).then((d) => {
+      void ai.decide(view, 'online', budgetOf(code, match.matchId)).then((d) => {
         if (!d || d.kind !== 'night') return;
         // Silent: a version bump mid-step would tell HTTP pollers exactly when a night bot decided.
         const changed = rooms.withLive(code, (_r, m, bridge) => applyBotAiNightDecision(m, bridge, expect, d), { silent: true });
@@ -188,6 +188,12 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
    * Staggered day votes: each bot has a slot in match.botVotePlan. At its slot the LLM is asked with the chat as it is THEN
    * (so persuasion before the slot counts); the engine casts the scripted pick if no answer arrives by the fallback time.
    */
+  /** Whose AI budget a call of this match spends (see aiRef); a match saved before aiRef keeps its old key. */
+  function budgetOf(code: string, matchId: number): { key: string; net?: string } {
+    const m = rooms.getMatchState(code);
+    return (m?.matchId === matchId && m.aiRef) || { key: `${code}:${matchId}` };
+  }
+
   function launchVotes(code: string, match: OnlineMatchState, room: RealtimeRoomState): void {
     if (match.phase !== 'day_voting' || !match.botVotePlan?.length) return;
     const on = ai.peek('online');
@@ -224,7 +230,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     if (!view) return;
     voteInflight.set(code, (voteInflight.get(code) ?? 0) + 1);
     void ai
-      .decide(view, 'online', `${code}:${expect.matchId}`)
+      .decide(view, 'online', budgetOf(code, expect.matchId))
       .then((d) => {
         if (!d || d.kind !== 'vote') return;
         // First vote only: if the fallback already voted for this bot, a late answer must not flip it (a re-think does that on purpose).
@@ -362,7 +368,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         const bot = repliers(m, 'wolf', '', true)[0];
         if (!bot) return false;
         let view: BotAiView | null = null;
-        if (ai.peek('online') === true && ai.chatAllowed?.(`${code}:${m.matchId}`) !== false) {
+        if (ai.peek('online') === true && ai.chatAllowed?.(budgetOf(code, m.matchId)) !== false) {
           view = buildOnlineBotView('chat', room, m, bot);
           view.wolfChannel = true;
         }
@@ -392,7 +398,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         // A ballot already in does not move on pack talk, so no model is asked: it might promise to.
         const current = wish ? match.dayVotes.find((v) => v.voterId === bot.id)?.targetId : undefined;
         const stuck = Boolean(wish && current && ((wish.target && wish.target !== current) || wish.spare.includes(current)));
-        const useAi = !stuck && ai.peek('online') === true && replyMayUseAi(channel, match.phase) && ai.chatAllowed?.(`${code}:${match.matchId}`, c.n) !== false;
+        const useAi = !stuck && ai.peek('online') === true && replyMayUseAi(channel, match.phase) && ai.chatAllowed?.(budgetOf(code, match.matchId), c.n) !== false;
         c.n++;
         let view: BotAiView | null = null;
         if (useAi) {
@@ -450,14 +456,15 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     if (j.view) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       d = await Promise.race([
-        ai.decide(j.view, 'online', `${code}:${j.expect.matchId}`).catch(() => null),
+        ai.decide(j.view, 'online', budgetOf(code, j.expect.matchId)).catch(() => null),
         new Promise<null>((r) => (timer = setTimeout(() => r(null), REPLY_DEADLINE_MS))),
       ]);
       clearTimeout(timer);
     }
     const said = d?.kind === 'chat' && d.vi ? d : null;
     // A canned line arrives after a moment, like somebody typing it.
-    if (!said) await pause((channel === 'main' ? 900 : 1200) + i * 1800);
+    // Words the Wolf-side net dropped still arrived from the model: the canned line must not come later than they would.
+    if (!d) await pause((channel === 'main' ? 900 : 1200) + i * 1800);
 
     let msg: RealtimeChatMessage | null = null;
     let speaker = j.bot;
@@ -560,7 +567,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       const gap = (o.paceMs?.() ?? 0) * (i + (i > 0 ? 0.5 : 0));
       voteInflight.set(code, (voteInflight.get(code) ?? 0) + 1);
       const go = () => void ai
-        .decide(j.view, 'online', `${code}:${j.expect.matchId}`)
+        .decide(j.view, 'online', budgetOf(code, j.expect.matchId))
         .then((d) => {
           if (!d || d.kind !== 'vote' || d.target === j.current) return;
           let hadVote = true;
@@ -620,7 +627,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     if (!job) return;
     const j = job as { view: BotAiView; speaker: Speaker; expect: { matchId: number; round: number }; voters: string[] };
     void ai
-      .decide(j.view, 'online', `${code}:${j.expect.matchId}`)
+      .decide(j.view, 'online', budgetOf(code, j.expect.matchId))
       .then((d) => {
         if (d && d.kind === 'chat' && d.vi) {
           postLine(code, j.expect, j.speaker, d.vi, d.en, false);
@@ -697,7 +704,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     const done = () => grillBusy.delete(code);
     const mk = (tag: string, bot: Player) => ({ id: `bot_${tag}_${expect.matchId}_${expect.round}_${n}_${bot.id}`, senderId: bot.id, senderName: bot.name });
     void ai
-      .decide(view, 'online', `${code}:${expect.matchId}`)
+      .decide(view, 'online', budgetOf(code, expect.matchId))
       .then((q) => {
         if (!q || q.kind !== 'chat' || !q.vi) return done();
         postLine(code, expect, mk('q', asker), q.vi, q.en, false);
@@ -721,7 +728,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           });
           if (!ansView) return done();
           void ai
-            .decide(ansView, 'online', `${code}:${expect.matchId}`)
+            .decide(ansView, 'online', budgetOf(code, expect.matchId))
             .then((a) => {
               if (!a || a.kind !== 'chat' || !a.vi) return;
               postLine(code, expect, mk('a', target), a.vi, a.en, false);
@@ -739,7 +746,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
                   return false;
                 });
                 if (!reactView) return;
-                void ai.decide(reactView, 'online', `${code}:${expect.matchId}`).then((r) => {
+                void ai.decide(reactView, 'online', budgetOf(code, expect.matchId)).then((r) => {
                   if (r && r.kind === 'chat' && r.vi) {
                     postLine(code, expect, mk('r', asker), r.vi, r.en, false);
                     doAct(code, expect, asker.id, r.act, r.vi);
@@ -781,7 +788,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     }
     chatInflight.add(code);
     void ai
-      .decide(view, 'online', `${code}:${expect.matchId}`)
+      .decide(view, 'online', budgetOf(code, expect.matchId))
       .then((d) => {
         if (d && d.kind === 'chat' && d.vi) {
           post(d.vi, d.en);
@@ -863,7 +870,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           if (!human || !bot) return false;
         const st = replyState.get(code) ?? { busy: false };
         replyState.set(code, st);
-        if (match.botReply?.round !== match.round) match.botReply = { round: match.round, n: 0 };
+        if (match.botReply?.round !== match.round) match.botReply = { round: match.round, n: 0, lastId: match.botReply?.lastId };
         const br = match.botReply;
         if (st.busy || br.n >= PROP_REACTIONS_PER_ROUND) return false;
         const pk = `${code}:${match.matchId}:${match.round}`;
@@ -888,7 +895,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       if (!job) return;
       const j = job as { view: BotAiView; speaker: Speaker; expect: { matchId: number; round: number } };
       void ai
-        .decide(j.view, 'online', `${code}:${j.expect.matchId}`)
+        .decide(j.view, 'online', budgetOf(code, j.expect.matchId))
         .then((d) => {
           if (d && d.kind === 'chat' && d.vi) {
             postLine(code, j.expect, j.speaker, d.vi, d.en, false);

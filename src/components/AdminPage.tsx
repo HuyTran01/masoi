@@ -63,6 +63,7 @@ const ADMIN_TEXT = {
     dailyLimitLabel: 'Lượt/ngày',
     perMatchLimitLabel: 'Lượt/ván Online',
     soloIpLimitLabel: 'Solo/mạng/ngày',
+    netLimitLabel: 'Online/mạng/ngày',
     chatLimitLabel: 'Đáp chat/vòng',
     limitHint: '0 là không giới hạn',
     capHit: {
@@ -71,6 +72,7 @@ const ADMIN_TEXT = {
       share: 'Chat hết phần của Lượt/ván Online',
       chat: 'Chạm trần Đáp chat/vòng',
       ip: 'Chạm trần Solo/mạng/ngày',
+      net: 'Chạm trần Online/mạng/ngày',
     },
     testBtn: 'Thử',
     testAria: 'Thử kết nối',
@@ -179,6 +181,7 @@ const ADMIN_TEXT = {
     dailyLimitLabel: 'Calls/day',
     perMatchLimitLabel: 'Calls/Online game',
     soloIpLimitLabel: 'Solo/network/day',
+    netLimitLabel: 'Online/network/day',
     chatLimitLabel: 'Chat replies/round',
     limitHint: '0 means no limit',
     capHit: {
@@ -187,6 +190,7 @@ const ADMIN_TEXT = {
       share: 'Chat used its share of Calls/Online game',
       chat: 'Hit Chat replies/round',
       ip: 'Hit Solo/network/day',
+      net: 'Hit Online/network/day',
     },
     testBtn: 'Test',
     testAria: 'Test connection',
@@ -267,6 +271,7 @@ interface PublicSettings {
   perMatchLimit: number;
   chatReplyLimit: number;
   soloIpDailyLimit: number;
+  netDailyLimit?: number;
 }
 interface CallLog {
   at: number;
@@ -1000,7 +1005,7 @@ function Panel({
           </Field>
           <div>
             {/* items-end: a label that wraps does not push its box out of line with the others */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 items-end gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-3 items-end gap-2">
               <Field label={t.dailyLimitLabel}>
                 <NumInput value={s.dailyLimit} min={0} max={100000} onChange={(n) => set('dailyLimit', n)} testId="admin-daily" />
               </Field>
@@ -1009,6 +1014,10 @@ function Panel({
               </Field>
               <Field label={t.soloIpLimitLabel}>
                 <NumInput value={s.soloIpDailyLimit} min={0} max={100000} onChange={(n) => set('soloIpDailyLimit', n)} testId="admin-soloip" />
+              </Field>
+              <Field label={t.netLimitLabel}>
+                {/* Unset shows what applies: a third of the daily limit. Saved only once it is edited. */}
+                <NumInput value={s.netDailyLimit ?? Math.ceil(s.dailyLimit / 3)} min={0} max={100000} onChange={(n) => (n !== (s.netDailyLimit ?? Math.ceil(s.dailyLimit / 3)) ? set('netDailyLimit', n) : undefined)} testId="admin-netlimit" />
               </Field>
               <Field label={t.chatLimitLabel}>
                 <NumInput value={s.chatReplyLimit} min={0} max={10000} onChange={(n) => set('chatReplyLimit', n)} testId="admin-chatlimit" />
