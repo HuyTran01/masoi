@@ -239,3 +239,27 @@ test('closing one news sheet never closes the one that came while it was sliding
   await page.waitForTimeout(2500);
   await expect(sheet).toHaveAttribute('data-kind', 'dusk', { timeout: 1000 });
 });
+
+// The sheet waits while somebody may still be on it. Neither of these two ends by itself, so both have a ceiling.
+for (const what of ['a narrator stuck on "speaking"', 'a mouse pointer left resting on it'] as const) {
+  test(`${what} does not hold the news sheet for ever`, async ({ browser }) => {
+    const { page, match, due } = await table(browser, DESKTOP);
+    const sheet = page.getByTestId('gm-announcement-overlay');
+    await expect(sheet).toBeHidden();
+    await page.mouse.move(1, 1);
+    // Seen on phones: the flag stays true after the voice has ended.
+    if (what.startsWith('a narrator')) await page.evaluate(() => Object.defineProperty(window.speechSynthesis, 'speaking', { get: () => true }));
+    due();
+    await expect.poll(() => match.phase).toBe('day_voting');
+    due();
+    await expect.poll(() => match.phase).toBe('night');
+    Object.assign(match, { nightSchedule: [], nightActions: {}, wolfPackPicks: {}, phaseEndsAt: Date.now() });
+    await expect.poll(() => match.phase).toBe('day_discussion');
+    match.phaseEndsAt = Date.now() + 120_000; // the vote must not be what takes the sheet away
+    await expect(sheet).toHaveAttribute('data-kind', 'dawn');
+    if (what.startsWith('a mouse')) await page.getByTestId('gm-announcement-headline').hover();
+    await page.waitForTimeout(12_000);
+    await expect(sheet).toBeVisible(); // held past the usual 8 s
+    await expect(sheet).toBeHidden({ timeout: 35_000 });
+  });
+}

@@ -28,6 +28,8 @@ interface GMAnnouncementModalProps {
 }
 
 const AUTO_COLLAPSE_MS = 8000;
+/** After this a talking narrator or a resting pointer no longer holds the sheet: both can stick with nobody there. */
+const HOLD_MAX_MS = 30_000;
 
 const TEXT = {
   vi: {
@@ -126,9 +128,13 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
   useEffect(() => {
     if (keepOpen || held) return;
     let idle = 0;
+    let open = 0;
     const id = setInterval(() => {
+      open += 500;
       const speaking = typeof window.speechSynthesis !== 'undefined' && window.speechSynthesis.speaking;
-      idle = busy.current.hover || busy.current.focus || speaking || document.hidden ? Math.min(idle, AUTO_COLLAPSE_MS / 2) : idle + 500;
+      // A key pressed in it, or a tab nobody is looking at, still holds it.
+      const waiting = busy.current.focus || document.hidden || (open < HOLD_MAX_MS && (busy.current.hover || speaking));
+      idle = waiting ? Math.min(idle, AUTO_COLLAPSE_MS / 2) : idle + 500;
       if (idle >= AUTO_COLLAPSE_MS) {
         clearInterval(id);
         onContinueRef.current();
