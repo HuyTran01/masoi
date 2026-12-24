@@ -43,6 +43,8 @@ export interface DatabaseAccountRecord {
   passwordHash: string;
   /** Session tokens signed before this are dead: the password was changed or reset. */
   passwordChangedAt?: number;
+  /** Equal to `passwordChangedAt` when sessions were closed without a new password (too many wrong ones). */
+  sessionsClosedAt?: number;
   /**
    * The owner's one-time code, while unused: signing in with it must set a new password. Kept apart from
    * `passwordHash` (locked meanwhile) so that a build which ignores these fields never takes the code for good.
@@ -343,6 +345,26 @@ function scryptAsync(password: string, salt: string, keylen: number): Promise<Bu
 export const LOCKED_PASSWORD = 'reset-pending';
 
 export const validPassword = (p: string) => p.length >= 6 && p.length <= 128;
+
+// The ones tried first. Short on purpose: repeats, runs and the account's own name are rules, not list entries.
+const COMMON_PASSWORDS = new Set(
+  (
+    '1234567890 12345678910 123123 123321 1234512345 112233 121212 123123123 147258 147258369 159753 741852963 ' +
+    'password password1 password123 passw0rd qwerty qwerty123 qwertyuiop asdfgh asdfghjkl zxcvbn zxcvbnm 1q2w3e 1q2w3e4r ' +
+    '1qaz2wsx 123qwe qwe123 abc123 123abc abcd1234 a123456 a123456789 aa123456 123456a 123456aa 123456abc iloveyou admin123 ' +
+    'matkhau matkhau1 matkhau123 anhyeuem anhyeuem123 emyeuanh emyeuanh123 yeuem123 anhnhoem vietnam vietnam123 ' +
+    'khongbiet khongcopass 12345678a masoi1 masoi123 masoi3d werewolf werewolf1'
+  ).split(' ')
+);
+
+/** Refused for a new password only: an account that already has one like this still signs in. */
+export function weakPassword(password: string, username: string): boolean {
+  const p = password.toLowerCase();
+  const steps = Array.from({ length: p.length - 1 }, (_, i) => p.charCodeAt(i + 1) - p.charCodeAt(i));
+  // one character over and over (step 0), or a run up or down (123456, fedcba)
+  const patterned = steps.every((s) => s === steps[0] && Math.abs(s) <= 1);
+  return patterned || COMMON_PASSWORDS.has(p) || (username.length >= 3 && p.includes(username.toLowerCase()));
+}
 
 /** A token signed before the account's last password change or reset is refused everywhere. */
 export const tokenOutlived = (account: Pick<DatabaseAccountRecord, 'passwordChangedAt'>, issuedAt: number) =>

@@ -4,6 +4,7 @@ import {
   verifySessionToken,
   tokenOutlived,
 } from './auth.ts';
+import { netKey } from './loginLimits.ts';
 import {
   type HostChangeInfo,
   localizeChatMessage,
@@ -1478,7 +1479,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   }
 
   function rehydrateSocket(ws: CoreSocket, att: PersistedSocketAttachment): CoreConnectionHandlers {
-    const clientIp = att.clientIp || 'unknown';
+    const clientIp = netKey(att.clientIp || 'unknown'); // a socket asleep since an older build holds the full address
     socketMeta.set(ws, newSocketMeta(clientIp));
     ipConnectionCounts.set(clientIp, (ipConnectionCounts.get(clientIp) ?? 0) + 1);
     const meta = socketMeta.get(ws)!;

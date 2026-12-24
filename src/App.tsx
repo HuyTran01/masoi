@@ -203,6 +203,9 @@ const ACTIVE_MATCH_SNAPSHOT_KEY = 'werewolf_active_match_v1';
 const AUTH_TOKEN_STORAGE_KEY = 'werewolf_auth_token';
 // The password changed under this device and it has not signed in since: "<account id> <room it was put out of>".
 const SESSION_CUT_KEY = 'werewolf_session_cut';
+/** The server ended the session: the password changed, or (`!` in the stored line) too many wrong ones. */
+const cut = (code?: string) => code === 'SESSION_REVOKED' || code === 'SESSION_CLOSED';
+const readSessionCut = () => (localStorage.getItem(SESSION_CUT_KEY) || '-').replace(/^!/, '').split(' ');
 
 interface SavedAIMatchSnapshot {
   savedAt: number;
@@ -2156,14 +2159,16 @@ export default function App() {
     storedLobbyCodeRef.current = Boolean(code);
   }, [lobbyModalState.isOpen, lobbyModalState.mode, lobbyRoomCode]);
 
-  const showSessionNotice = (passwordChanged: boolean) =>
+  const showSessionNotice = (why: 'changed' | 'closed' | 'expired') =>
     setRoomStatusNotice({
       tone: 'closed',
       expired: true,
       // No name: a display name such as "Sói …" in the middle of a match reads as a role being told.
-      text: passwordChanged
-        ? lang === 'vi' ? 'Mật khẩu của tài khoản này vừa đổi. Đăng nhập lại để chơi tiếp.' : "This account's password just changed. Sign in again to keep playing."
-        : lang === 'vi' ? 'Phiên đăng nhập đã hết hạn.' : 'Your sign-in has expired.',
+      text: {
+        changed: lang === 'vi' ? 'Mật khẩu của tài khoản này vừa đổi. Đăng nhập lại để chơi tiếp.' : "This account's password just changed. Sign in again to keep playing.",
+        closed: lang === 'vi' ? 'Nhập sai mật khẩu quá nhiều lần nên đã đăng xuất. Đăng nhập lại để chơi tiếp.' : 'Signed out after too many wrong passwords. Sign in again to keep playing.',
+        expired: lang === 'vi' ? 'Phiên đăng nhập đã hết hạn.' : 'Your sign-in has expired.',
+      }[why],
       action: {
         label: lang === 'vi' ? 'Đăng nhập' : 'Sign in',
         run: () => {
@@ -2209,16 +2214,17 @@ export default function App() {
       }
       localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
       // Kept until signed in or dismissed: a reload must not turn the owner into a guest without a word.
-      if (code === 'SESSION_REVOKED') {
+      if (cut(code)) {
         // Several hints may arrive: a later one, with the room already dropped, must not erase it.
-        const [id, had] = (localStorage.getItem(SESSION_CUT_KEY) || '-').split(' ');
+        const [id, had] = readSessionCut();
         const owner = currentUser.id.startsWith('acc_') ? currentUser.id : id;
-        localStorage.setItem(SESSION_CUT_KEY, [owner, room || (owner === id ? had : '')].filter(Boolean).join(' '));
+        const line = [owner, room || (owner === id ? had : '')].filter(Boolean).join(' ');
+        localStorage.setItem(SESSION_CUT_KEY, (code === 'SESSION_CLOSED' ? '!' : '') + line);
       }
     } catch {
       return;
     }
-    if (code === 'SESSION_REVOKED' || code === 'ACCOUNT_NOT_FOUND') dropOnlineSeat();
+    if (cut(code) || code === 'ACCOUNT_NOT_FOUND') dropOnlineSeat();
     else if (lobbyRoomCode) {
       giveUpLobbySeat();
       setLobbyModalState((s) => ({ ...s, isOpen: false })); // left open, it would seat the guest as a new host
@@ -2237,7 +2243,7 @@ export default function App() {
       setPlayers((list) => list.map((p) => (p.id === prev.id ? { ...p, id: nextUser.id, name: nextUser.name } : p)));
       return nextUser;
     });
-    showSessionNotice(code === 'SESSION_REVOKED');
+    showSessionNotice(!cut(code) ? 'expired' : code === 'SESSION_CLOSED' ? 'closed' : 'changed');
   };
 
   /**
@@ -2261,7 +2267,8 @@ export default function App() {
 
   useEffect(() => {
     try {
-      if (!authToken && localStorage.getItem(SESSION_CUT_KEY)) showSessionNotice(true);
+      const held = localStorage.getItem(SESSION_CUT_KEY);
+      if (!authToken && held) showSessionNotice(held.startsWith('!') ? 'closed' : 'changed');
     } catch {
       // ignore storage errors
     }
@@ -2281,7 +2288,7 @@ export default function App() {
   useEffect(() => {
     if (authToken) setRoomStatusNotice((n) => (n?.expired ? null : n));
     if (authToken) {
-      const [id, code] = (localStorage.getItem(SESSION_CUT_KEY) || '').split(' ');
+      const [id, code] = readSessionCut();
       localStorage.removeItem(SESSION_CUT_KEY);
       // ponytail: held in memory, so a reload after signing in forgets the offer; the room code still works.
       if (id) setRejoin(code && id === currentUser.id ? { id, code } : null);

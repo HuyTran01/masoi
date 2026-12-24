@@ -1,0 +1,131 @@
+// Sign-in limits: the network key every per-address limit counts by, the wrong-password counters (kept in the store, so
+// that they outlive a sleeping Durable Object) and the cookie of a browser that has signed in before.
+import crypto from 'node:crypto';
+import { safeEqual } from './safeEqual.ts';
+import { runWithKeyLock, type StateStore } from './stateStore.ts';
+
+/** A home gets a whole IPv6 /64, so limits count the /64. An IPv4 address written as IPv6 is that IPv4. */
+export function netKey(address: string): string {
+  if (!address.includes(':')) return address;
+  let full: string;
+  try {
+    full = new URL(`http://[${address.split('%')[0]}]`).hostname.slice(1, -1); // canonical form
+  } catch {
+    return address; // not an address, or already a key
+  }
+  const [head, tail] = full.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const g = [...left, ...Array<string>(8 - left.length - right.length).fill('0'), ...right];
+  if (g[5] === 'ffff' && g.slice(0, 5).every((x) => x === '0')) {
+    const [a, b] = [parseInt(g[6], 16), parseInt(g[7], 16)];
+    return [a >> 8, a & 255, b >> 8, b & 255].join('.');
+  }
+  return `${g.slice(0, 4).join(':')}::/64`;
+}
+
+export interface Limit {
+  key: string;
+  max: number;
+  windowMs: number;
+  /** Reaching `max` waits this long from that try; without it, until the window ends. */
+  lockMs?: number;
+}
+type Row = Record<string, { n: number; until: number }>;
+
+const COMMON = '*';
+const MAX_ENTRIES = 60; // beside the common one, so a row stays small
+
+/**
+ * Counts one try against every limit, before the password is looked at, so tries sent at once cannot slip past.
+ * `wait` > 0: refused for that many milliseconds, nothing counted or written. `last`: this try filled a limit.
+ * ponytail: the lock is per instance; two warm Netlify lambdas can each let a try through, use an atomic counter if
+ * that ever matters.
+ */
+export function takeAttempt(store: StateStore, rowKey: string, limits: Limit[], now: number): Promise<{ wait: number; last: boolean }> {
+  return runWithKeyLock(store, rowKey, async () => {
+    const row = (await store.getJSON<Row>(rowKey)) ?? {};
+    for (const [k, t] of Object.entries(row)) if (t.until <= now) delete row[k];
+    const wait = Math.max(0, ...limits.map((l) => ((row[l.key]?.n ?? 0) >= l.max ? row[l.key].until - now : 0)));
+    if (wait) return { wait, last: false };
+    let last = false;
+    for (const l of limits) {
+      const t = (row[l.key] ??= { n: 0, until: now + l.windowMs });
+      if (++t.n >= l.max) {
+        last = true;
+        if (l.lockMs) t.until = now + l.lockMs;
+      }
+    }
+    const others = Object.keys(row).filter((k) => k !== COMMON && !limits.some((l) => l.key === k));
+    if (others.length >= MAX_ENTRIES) delete row[others.sort((a, b) => row[a].until - row[b].until)[0]];
+    await store.setJSON(rowKey, row);
+    return { wait: 0, last };
+  });
+}
+
+/** The password was right: the caller's own tries are given back, to the common count as well unless it skips that. */
+export function refundAttempt(store: StateStore, rowKey: string, limits: Limit[]): Promise<void> {
+  return runWithKeyLock(store, rowKey, async () => {
+    const row = await store.getJSON<Row>(rowKey);
+    if (!row) return;
+    const own = limits.find((l) => l.key !== COMMON)!.key;
+    if (limits.some((l) => l.key === COMMON) && row[COMMON]) row[COMMON].n = Math.max(0, row[COMMON].n - (row[own]?.n ?? 0));
+    delete row[own];
+    if (Object.values(row).some((t) => t.n > 0)) await store.setJSON(rowKey, row);
+    else await store.delete(rowKey);
+  });
+}
+
+const MINUTE = 60_000;
+const netEntry = (net: string) => `n:${crypto.createHash('sha256').update(net).digest('base64url').slice(0, 16)}`;
+
+/**
+ * Sign-in, one row per account: eight tries for a network, and sixty an hour from everybody together. A browser that
+ * has signed in to this account before answers for its network only, so a crowd guessing cannot shut its owner out.
+ */
+export const accountFailsKey = (accountId: string) => `auth/fails/${accountId}`;
+export const accountLimits = (net: string, known: boolean): Limit[] => [
+  { key: netEntry(net), max: 8, windowMs: 15 * MINUTE, lockMs: 15 * MINUTE },
+  ...(known ? [] : [{ key: COMMON, max: 60, windowMs: 60 * MINUTE }]),
+];
+
+/**
+ * The current password on the change form, counted apart from sign-in: eight wrong ones end every session of the
+ * account, so whoever is guessing with a session loses it and the owner signs in again.
+ */
+export const sessionFailsKey = (accountId: string) => `auth/pwfails/${accountId}`;
+export const SESSION_LIMITS: Limit[] = [{ key: 's', max: 8, windowMs: 365 * 24 * 60 * MINUTE }];
+
+/** The admin page. A browser that has signed in before answers only for itself; all others also share one cap. */
+export const ADMIN_FAILS_KEY = 'admin/fails';
+export const adminLimits = (net: string, device: string | null): Limit[] => {
+  const own = { max: 5, windowMs: 15 * MINUTE, lockMs: 15 * MINUTE };
+  return device
+    ? [{ key: `d:${device}`, ...own }]
+    : [{ key: netEntry(net), ...own }, { key: COMMON, max: 30, windowMs: 10 * MINUTE, lockMs: 10 * MINUTE }];
+};
+
+/**
+ * "This browser has signed in before": it opens nothing, it only skips the common cap. Signed with a key of its own,
+ * for one purpose and for as long as `password` (a stored hash) stays what it is; not shaped like a session token.
+ */
+const DEVICE_MAX_AGE_SEC = 400 * 24 * 60 * 60; // the most a browser keeps one
+const cookieName = (purpose: string) => `masoi_dev_${crypto.createHash('sha256').update(purpose).digest('hex').slice(0, 12)}`;
+const deviceSig = (secret: string, purpose: string, password: string, id: string) =>
+  crypto
+    .createHmac('sha256', crypto.createHmac('sha256', secret).update('masoi-known-device-v1').digest())
+    .update(JSON.stringify([purpose, password, id]))
+    .digest('base64url');
+
+/** The device id in the request's cookie for `purpose`, or null. */
+export function readDevice(cookies: string | null | undefined, secret: string, purpose: string, password: string): string | null {
+  const m = new RegExp(`(?:^|;\\s*)${cookieName(purpose)}=d1~([\\w-]{16})~([\\w-]{43})(?:;|$)`).exec(cookies ?? '');
+  return m && safeEqual(m[2], deviceSig(secret, purpose, password, m[1])) ? m[1] : null;
+}
+
+/** The `set-cookie` value that makes this browser a known one (again). */
+export function deviceCookie(req: Request, secret: string, purpose: string, password: string, path: string): string {
+  const id = readDevice(req.headers.get('cookie'), secret, purpose, password) ?? crypto.randomBytes(12).toString('base64url');
+  const https = req.url.startsWith('https:') || req.headers.get('x-forwarded-proto') === 'https';
+  return `${cookieName(purpose)}=d1~${id}~${deviceSig(secret, purpose, password, id)}; Path=${path}; HttpOnly; SameSite=Strict; Max-Age=${DEVICE_MAX_AGE_SEC}${https ? '; Secure' : ''}`;
+}

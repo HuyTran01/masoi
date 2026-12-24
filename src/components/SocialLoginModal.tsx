@@ -9,7 +9,7 @@ import { Sheet } from './ui/Sheet';
 
 import { GOOGLE_CLIENT_ID } from '../config/google';
 import { loadAgrouAvatarConfig } from '../game/agrouMechanics';
-import { passwordChange } from '../utils/account';
+import { passwordChange, UNAUTHORIZED_EVENT } from '../utils/account';
 import { forgetGuestIdentity, markGuestsClaimed, rememberedGuestId } from '../utils/guestIdentity';
 
 interface GoogleIdApi {
@@ -270,6 +270,14 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [isSubmitting, onClose]);
 
+  /** The server writes its errors in Vietnamese; English has its own words for the ones a player must understand. */
+  const serverError = (data: { code?: string; error?: string; retryAfterSec?: number } | null, fallback: string) => {
+    if (lang === 'vi') return data?.error || fallback;
+    if (data?.code === 'TOO_MANY_ATTEMPTS') return `Too many wrong passwords. Try again in ${Math.ceil((data.retryAfterSec ?? 60) / 60)} min.`;
+    if (data?.code === 'WEAK_PASSWORD') return 'That password is too easy to guess. Choose another.';
+    return fallback;
+  };
+
   const handleLoginSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const cleanUser = username.trim().toLowerCase();
@@ -304,7 +312,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
         return;
       }
       if (!res.ok || !data?.ok || !data?.token) {
-        setValidationError((lang === 'vi' && data?.error) || st.errInvalidPassword);
+        setValidationError(serverError(data, st.errInvalidPassword));
         setIsSubmitting(false);
         return;
       }
@@ -351,9 +359,16 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
         body: JSON.stringify({ currentPassword, newPassword }),
       });
       const data = await res.json();
+      if (data?.code === 'SESSION_CLOSED') {
+        // Too many wrong ones: the server has ended the session, so this device goes the way every other one does.
+        passwordChange.busy = false;
+        window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT, { detail: authToken }));
+        onClose();
+        return;
+      }
       if (!res.ok || !data?.ok || !data?.token) {
         const english = data?.code === 'WRONG_PASSWORD' ? 'Current password is wrong.' : data?.code === 'SAME_PASSWORD' ? 'The new password must differ from the old one.' : st.errNetwork;
-        setPasswordNote({ ok: false, text: (lang === 'vi' && data?.error) || english, ...(data?.code === 'WRONG_PASSWORD' ? { at: 'current' as const } : {}) });
+        setPasswordNote({ ok: false, text: serverError(data, english), ...(data?.code === 'WRONG_PASSWORD' ? { at: 'current' as const } : {}) });
         return;
       }
       const { id, name, avatar, provider = 'account', handle = '', region, elo, matchesPlayed, wins } = currentUser;
@@ -501,7 +516,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
       });
       const data = await res.json();
       if (!res.ok || !data?.ok || !data?.token) {
-        setValidationError((lang === 'vi' && data?.error) || st.errInvalidUsername);
+        setValidationError(serverError(data, st.errInvalidUsername));
         setIsSubmitting(false);
         return;
       }

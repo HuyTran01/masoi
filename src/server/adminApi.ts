@@ -17,6 +17,17 @@ import {
 } from './auth.ts';
 import { deleteUserSocialData, isValidSocialUserId, type PresenceTracker } from './socialStore.ts';
 import type { StateStore } from './stateStore.ts';
+import {
+  ADMIN_FAILS_KEY,
+  accountFailsKey,
+  adminLimits,
+  deviceCookie,
+  readDevice,
+  refundAttempt,
+  sessionFailsKey,
+  takeAttempt,
+} from './loginLimits.ts';
+import { safeEqual } from './safeEqual.ts';
 import type { verifyGoogleIdToken } from './googleAuth.ts';
 import { sanitizeBotAiView } from '../game/botAi.ts';
 import { parseClientJson } from './names.ts';
@@ -38,11 +49,8 @@ const AUTH_KEY = 'admin/auth';
 const TOKEN_TTL_MS = 2 * 60 * 60 * 1000;
 const ADMIN_USER_ID = 'admin_root';
 const ADMIN_USERNAME = '__admin__';
-const IP_MAX_FAILS = 5;
-const IP_LOCK_MS = 15 * 60 * 1000;
-const GLOBAL_MAX_FAILS = 30;
-const GLOBAL_WINDOW_MS = 10 * 60 * 1000;
-const GLOBAL_LOCK_MS = 10 * 60 * 1000;
+/** What the admin's device cookie and its count are for (account ids start with `acc_`, so they never collide). */
+const DEVICE_PURPOSE = 'admin';
 const SOLO_RATE_LIMIT = 60; // human-like bots ask in bursts (night prefetch, votes, cross-examination)
 const SOLO_DAILY_PER_IP = 400;
 const SOLO_RATE_WINDOW_MS = 60_000;
@@ -72,14 +80,6 @@ async function readJson(req: Request): Promise<Record<string, unknown> | null> {
   } catch {
     return null;
   }
-}
-
-/** Constant-time string compare (hashes both sides first so lengths never leak). */
-export function safeEqual(a: string, b: string): boolean {
-  const k = crypto.randomBytes(16);
-  const ha = crypto.createHmac('sha256', k).update(a).digest();
-  const hb = crypto.createHmac('sha256', k).update(b).digest();
-  return crypto.timingSafeEqual(ha, hb);
 }
 
 export function maskEmail(email: string): string {
@@ -128,9 +128,6 @@ export function createAdminApi(o: {
   const now = o.now ?? Date.now;
   const env = () => o.env?.() ?? {};
   const recoveryEmail = () => (env().recoveryEmail || ADMIN_RECOVERY_EMAIL).trim().toLowerCase();
-  // ponytail: lock state is per instance memory; on Netlify (serverless) it is per warm lambda. Move to the store if abuse shows up.
-  const ipFails = new Map<string, { n: number; until: number }>();
-  const global = { n: 0, since: 0, until: 0 };
   const soloRate = new Map<string, { n: number; reset: number }>();
   const soloDaily = new Map<string, { n: number; day: string }>();
 
@@ -150,31 +147,14 @@ export function createAdminApi(o: {
     return p.iat >= (auth?.changedAt ?? 0); // password change revokes older tokens
   }
 
-  function lockedFor(ip: string): number {
-    const t = now();
-    const a = ipFails.get(ip);
-    const waits = [a && a.until > t ? a.until - t : 0, global.until > t ? global.until - t : 0];
-    return Math.max(...waits);
-  }
-  function noteFail(ip: string): void {
-    const t = now();
-    if (ipFails.size > 500) for (const [k, v] of ipFails) if (v.until < t && v.n === 0) ipFails.delete(k);
-    const a = ipFails.get(ip) ?? { n: 0, until: 0 };
-    a.n += 1;
-    if (a.n >= IP_MAX_FAILS) {
-      a.until = t + IP_LOCK_MS;
-      a.n = 0;
-    }
-    ipFails.set(ip, a);
-    if (t - global.since > GLOBAL_WINDOW_MS) {
-      global.n = 0;
-      global.since = t;
-    }
-    global.n += 1;
-    if (global.n >= GLOBAL_MAX_FAILS) {
-      global.until = t + GLOBAL_LOCK_MS;
-      global.n = 0;
-    }
+  /** Changes whenever the admin password does, which retires every device cookie. */
+  const passwordMark = async () => `${(await o.store.getJSON<{ hash?: string }>(AUTH_KEY))?.hash ?? ''}|${env().password ?? ''}`;
+  /** Counts this try before the password is checked; `wait` > 0 means refused. `right` takes the count back. */
+  async function tryAdmin(req: Request, ip: string) {
+    const device = readDevice(req.headers.get('cookie'), await o.getSessionSecret(), DEVICE_PURPOSE, await passwordMark());
+    const limits = adminLimits(ip, device);
+    const { wait } = await takeAttempt(o.store, ADMIN_FAILS_KEY, limits, now());
+    return { wait, right: () => refundAttempt(o.store, ADMIN_FAILS_KEY, limits) };
   }
   const lockedResponse = (ms: number) =>
     json({ ok: false, code: 'LOCKED', error: 'Bị khóa tạm thời.', retryAfterSec: Math.ceil(ms / 1000) }, 429);
@@ -192,7 +172,12 @@ export function createAdminApi(o: {
   async function setPassword(pw: string): Promise<void> {
     await o.store.setJSON(AUTH_KEY, { hash: await hashPasswordAsync(pw), changedAt: now() });
   }
-  const okSession = async () => json({ ok: true, token: await issueToken(), expiresInSec: TOKEN_TTL_MS / 1000 });
+  const okSession = async (req: Request) => {
+    const res = json({ ok: true, token: await issueToken(), expiresInSec: TOKEN_TTL_MS / 1000 });
+    const cookie = deviceCookie(req, await o.getSessionSecret(), DEVICE_PURPOSE, await passwordMark(), '/api/admin');
+    res.headers.append('set-cookie', cookie);
+    return res;
+  };
   const validNewPassword = (p: unknown): p is string => typeof p === 'string' && p.length >= MIN_PASSWORD && p.length <= 128;
 
   async function handle(req: Request, pathname: string, method: string, ip: string): Promise<Response | null> {
@@ -229,50 +214,48 @@ export function createAdminApi(o: {
       return json({ ok: true, configured: Boolean(auth?.hash || env().password), recoveryHint: maskEmail(recoveryEmail()) });
     }
     if (pathname === '/api/admin/login' && method === 'POST') {
-      const wait = lockedFor(ip);
-      if (wait > 0) return lockedResponse(wait);
       const body = await readJson(req);
       if (!body) return json({ ok: false, error: 'Dữ liệu không hợp lệ.' }, 400);
+      const attempt = await tryAdmin(req, ip);
+      if (attempt.wait) return lockedResponse(attempt.wait);
       if (await checkPassword(String(body.password ?? ''))) {
-        ipFails.delete(ip);
-        return okSession();
+        await attempt.right();
+        return okSession(req);
       }
-      noteFail(ip);
       return json({ ok: false, code: 'BAD_CREDENTIALS', error: 'Sai mật khẩu.' }, 401);
     }
+    // No lock here, and nothing counted: a Google ID token cannot be guessed, and this is the owner's way back in.
+    // The per-network limit in front of the Worker still applies.
     if (pathname === '/api/admin/recover' && method === 'POST') {
-      const wait = lockedFor(ip);
-      if (wait > 0) return lockedResponse(wait);
       const body = await readJson(req);
       if (!body || !validNewPassword(body.newPassword)) {
         return json({ ok: false, code: 'WEAK_PASSWORD', error: `Mật khẩu tối thiểu ${MIN_PASSWORD} ký tự.` }, 400);
       }
       const id = typeof body.idToken === 'string' ? await o.verifyGoogleToken(body.idToken) : null;
       if (!id || id.emailVerified !== true || !id.email || id.email.toLowerCase() !== recoveryEmail()) {
-        noteFail(ip);
         return json({ ok: false, code: 'NOT_OWNER', error: 'Tài khoản Google không phải email khôi phục.' }, 403);
       }
       await setPassword(body.newPassword);
-      ipFails.delete(ip);
-      return okSession();
+      await refundAttempt(o.store, ADMIN_FAILS_KEY, adminLimits(ip, null));
+      return okSession(req);
     }
 
     // ---- everything else needs an admin token ----
     if (!(await authed(req))) return json({ ok: false, code: 'UNAUTHORIZED', error: 'Cần đăng nhập admin.' }, 401);
 
     if (pathname === '/api/admin/password' && method === 'POST') {
-      const wait = lockedFor(ip);
-      if (wait > 0) return lockedResponse(wait);
       const body = await readJson(req);
       if (!body || !validNewPassword(body.newPassword)) {
         return json({ ok: false, code: 'WEAK_PASSWORD', error: `Mật khẩu tối thiểu ${MIN_PASSWORD} ký tự.` }, 400);
       }
+      const attempt = await tryAdmin(req, ip);
+      if (attempt.wait) return lockedResponse(attempt.wait);
       if (!(await checkPassword(String(body.oldPassword ?? '')))) {
-        noteFail(ip);
         return json({ ok: false, code: 'BAD_CREDENTIALS', error: 'Mật khẩu cũ không đúng.' }, 401);
       }
+      await attempt.right();
       await setPassword(body.newPassword);
-      return okSession();
+      return okSession(req);
     }
     if (pathname === '/api/admin/ai' && method === 'GET') {
       const [settings, usage] = await Promise.all([o.aiSource.getSettings(), o.aiSource.getUsage()]);
@@ -350,6 +333,8 @@ export function createAdminApi(o: {
       }));
       if (!account) return json({ ok: false, code: 'NOT_FOUND', error: 'Tài khoản không tồn tại.' }, 404);
       if (noPassword) return json({ ok: false, code: 'NO_PASSWORD', error: 'Tài khoản này đăng nhập bằng Google.' }, 400);
+      await o.store.delete(accountFailsKey(id)); // the owner's code gets the player back in at once
+      await o.store.delete(sessionFailsKey(id));
       await o.onSessionsRevoked?.(id, changedAt);
       return json({ ok: true, code, expiresAt });
     }
