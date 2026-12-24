@@ -37,9 +37,29 @@ const wolfShadow = (x: number, y: number, s: number) =>
 const longShadow = (x: number) =>
   `<g transform="translate(${x} 236) skewX(-26) scale(1 1.12)" opacity=".34">${circle(0, -128, 24, INK, 0)}${part('M-22-106L22-106L34-30L18-24L14 0H6L2-28H-6L-10 0H-18L-20-30L-34-34Z', INK, 0)}${line('M-22-92L-58-72M22-92L58-72', 9)}</g>`;
 
+/** A table that does not record votes (the moderator's) still has a village watching: backs of heads, nobody in
+ *  particular and no slips, so no number is claimed. Heads bow after a wrong one, fists rise for a wolf. */
+export const crowdBacks = (verdict: Verdict) =>
+  [34, 74, 110, 148, 252, 290, 326, 366, 54, 130, 270, 346]
+    .map((x, i) => {
+      const front = i > 7;
+      const bowed = verdict === 'wrong';
+      const y = (front ? 290 : 276) + (bowed ? 4 : 0) - (i % 3) * 2;
+      const robe = [SON, '#2f5d62', WOOD, '#6a4a7a', '#4f7a3a', '#8a3b22'][i % 6];
+      const hx = x + (bowed ? (x < 200 ? 4 : -4) : 0);
+      return (
+        (verdict === 'wolf' && i % 3 === 0 ? line(`M${x + 8} ${y}L${x + 16} ${y - 26}`, 6, INK) + circle(x + 17, y - 29, 5, '#eec596', 2) : '') +
+        part(`M${x - 20} 297Q${x - 18} ${y} ${x} ${y - 2}T${x + 20} 297Z`, robe, 2.6) +
+        circle(hx, y - 10, 10, INK, 0) +
+        (i % 3 === 1 ? part(`M${hx - 17} ${y - 12}Q${hx} ${y - 34} ${hx + 17} ${y - 12}Z`, '#d9b57a', 2.4) : '')
+      );
+    })
+    .join('');
+
 /** Every raised slip is a vote; the mayor holds two. Above six voters they stand as a crowd. */
 function Voters({ art, people, verdict, facing }: { art: StoryScene; people: StoryPerson[]; verdict: Verdict; facing: 'sides' | 'right' | 'bottom' }) {
   const voters = art.voters ?? [];
+  if (!voters.length) return <Raw m={crowdBacks(verdict)} />;
   const mood: Mood = verdict === 'wolf' ? 'kind' : verdict === 'tanner' ? 'scared' : 'angry';
   // After a wrong one, somebody cannot look.
   const mourner = verdict === 'wrong' && voters.length > 1 ? voters.find((v) => v !== art.mayor) : undefined;

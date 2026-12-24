@@ -286,6 +286,9 @@ function Composition({ art, people, seats, lang }: { art: StoryScene; people: St
           <Wolf x={126} y={124} s={0.62} rot={-10} />
         </>
       );
+    // A death with no deed: their stone under the moon.
+    case 'fell':
+      return <Composition art={{ ...art, scene: 'memorial' }} people={people} seats={to === undefined ? [] : [to]} lang={lang} />;
     case 'cast':
     case 'memorial': {
       const list = seats ?? [];
