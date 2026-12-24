@@ -21,6 +21,7 @@ import {
   Crown,
   LogIn,
   Settings,
+  Lock,
 } from 'lucide-react';
 import { RoleId, Language } from '../types/game';
 import { AGROU_BIOMES, ALL_MAP_BIOMES, isValidMapBiome, type AgrouMapBiome } from '../game/agrouMechanics';
@@ -671,6 +672,10 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         liveRoomRef.current.code === evt.code
       ) {
         launchRoomMatch(liveRoomRef.current, evt.view, evt.serverNow);
+      } else if (evt.type === 'error' && evt.codeTaken && !pendingJoinCodeRef.current && actionTabRef.current === 'create') {
+        // The code drawn for a new room is somebody's private room: draw another.
+        clearJoinTimeout();
+        setCreatedRoomId(generateRoomCode('ONL-'));
       } else if (evt.type === 'error') {
         clearJoinTimeout();
         clearStartTimeout();
@@ -991,9 +996,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         );
         const data = await res.json().catch(() => ({ exists: false }));
         if (!res.ok || !data.exists) {
-          setJoinError(
-            t.lbGMRoomNotFound(clean)
-          );
+          setJoinError(data.error ?? t.lbGMRoomNotFound(clean));
           setIsJoining(false);
           return;
         }
@@ -1096,12 +1099,19 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     handleJoinRoomSubmit(/^\d+$/.test(typed) ? `${isOnline ? 'ONL-' : 'GM-'}${typed}` : typed);
   };
 
+  const privateMark = liveRoom?.isPrivate && (
+    <span role="img" aria-label={m.privateRoom} title={m.privateRoom} data-testid="lobby-private-mark" className="inline-block align-middle mr-1.5 text-accent">
+      <Lock className="w-5 h-5" strokeWidth={2.5} aria-hidden />
+    </span>
+  );
+
   const codeBlock = (
     <div className="text-center max-sm:portrait:flex max-sm:portrait:items-center max-sm:portrait:gap-2 max-sm:portrait:text-left">
       <div className="max-sm:portrait:flex-1 max-sm:portrait:min-w-0">
         <span className="block text-caption text-fg-muted">{isGuestInOnlineRoom ? t.lbJoinedRoomCode : t.yourRoomCodeLabel}</span>
         <button type="button" title={t.copyCode} onClick={() => copyText(activeRoomCode)} className="block min-h-11 mx-auto max-sm:portrait:mx-0 cursor-pointer">
-          <span data-testid="lobby-room-code" className="block font-title text-clock max-sm:portrait:text-title leading-tight tracking-[0.1em] max-sm:portrait:tracking-[0.04em] text-accent whitespace-nowrap">
+          {privateMark}
+          <span data-testid="lobby-room-code" className="inline-block align-middle font-title text-clock max-sm:portrait:text-title leading-tight tracking-[0.1em] max-sm:portrait:tracking-[0.04em] text-accent whitespace-nowrap">
             {activeRoomCode}
           </span>
         </button>
@@ -1287,6 +1297,17 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   // Room rules stay folded: only the host can change them, guests read one summary line.
   const ruleControls = liveRoom && !isGuestInOnlineRoom && (
     <>
+          {isHost && (
+            <button type="button" role="switch" aria-checked={Boolean(liveRoom.isPrivate)} data-testid="lobby-private-switch" onClick={() => realtimeClient.updateConfig(liveRoom.code, currentUser.id, { isPrivate: !liveRoom.isPrivate })} className="w-full min-h-[48px] flex items-center justify-between gap-2 text-body font-bold cursor-pointer">
+              <span className="flex items-center gap-2">
+                <Lock className="w-5 h-5 text-accent" strokeWidth={2.5} aria-hidden />
+                {m.privateRoom}
+              </span>
+              <span className={`w-7 h-7 shrink-0 grid place-items-center rounded-cut border-2 ${liveRoom.isPrivate ? 'bg-accent border-accent text-bg' : 'border-fg-muted'}`}>
+                {liveRoom.isPrivate && <Check className="w-5 h-5" strokeWidth={3} aria-hidden />}
+              </span>
+            </button>
+          )}
           {sizePicker}
           <div data-testid="room-map-picker">
             <span className={LABEL}>{m.scene}</span>
@@ -1452,7 +1473,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
             {backBtn}
             <h3 className="sr-only">{title}</h3>
             <button type="button" title={t.copyCode} onClick={() => copyText(activeRoomCode)} className="flex-1 min-w-0 min-h-11 text-center cursor-pointer">
-              <span data-testid="lobby-room-code" className="block font-title text-name leading-tight text-accent whitespace-nowrap">
+              {privateMark}
+              <span data-testid="lobby-room-code" className="inline-block align-middle font-title text-name leading-tight text-accent whitespace-nowrap">
                 {activeRoomCode}
               </span>
               {copied && <span role="status" className="block text-xs leading-3 font-bold text-calm">{t.copiedCode}</span>}

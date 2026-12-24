@@ -131,6 +131,8 @@ export interface RealtimeRoomState {
   hostLastActiveAt?: number;
   createdAt: number;
   updatedAt: number;
+  /** Not on the open-room list and not told to friends; the code, or an invite, still opens it. */
+  isPrivate?: boolean;
 }
 
 export interface OpenRoomSummary {
@@ -822,7 +824,8 @@ export class RealtimeRoomManager {
   getOpenRoomSummary(rawCode: string): OpenRoomSummary | null {
     const room = this.rooms.get(normalizeRoomCode(rawCode));
     if (!room) return null;
-    if (this.matchStates.get(room.code)?.phase === 'game_over') return null;
+    // No summary for a private room: that is what keeps it off the list, the Hub directory and friends' screens.
+    if (room.isPrivate || this.matchStates.get(room.code)?.phase === 'game_over') return null;
     const humans = room.participants.filter((p) => !p.isBot);
     if (humans.length === 0) return null;
     const connectedHumanCount = humans.filter((p) => p.connected !== false).length;
@@ -1278,7 +1281,7 @@ export class RealtimeRoomManager {
   updateConfig(
     rawCode: string,
     requesterId: string,
-    config: { villageSize?: number; timerConfig?: Partial<RealtimeTimerConfig>; rolePool?: unknown; mapBiome?: unknown }
+    config: { villageSize?: number; timerConfig?: Partial<RealtimeTimerConfig>; rolePool?: unknown; mapBiome?: unknown; isPrivate?: unknown }
   ): { ok: true; room: RealtimeRoomState } | { ok: false; error: string } {
     const code = normalizeRoomCode(rawCode);
     const room = this.rooms.get(code);
@@ -1291,6 +1294,10 @@ export class RealtimeRoomManager {
         ok: false,
         error: 'Không thể thay đổi hoặc bắt đầu lại khi ván đấu đang diễn ra.',
       };
+    }
+    if (typeof config.isPrivate === 'boolean') {
+      if (room.status !== 'waiting') return { ok: false, error: 'Chỉ đổi được phòng riêng khi đang chờ.' };
+      room.isPrivate = config.isPrivate || undefined;
     }
     if (isValidMapBiome(config.mapBiome)) room.mapBiome = config.mapBiome;
     if ('rolePool' in config) room.rolePool = sanitizeRolePool(config.rolePool);

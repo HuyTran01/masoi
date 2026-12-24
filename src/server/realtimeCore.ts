@@ -4,7 +4,7 @@ import {
   verifySessionToken,
   tokenOutlived,
 } from './auth.ts';
-import { netKey } from './loginLimits.ts';
+import { CODE_TAKEN, CODES_LOCKED, netKey, takeCodeTry } from './loginLimits.ts';
 import {
   type HostChangeInfo,
   localizeChatMessage,
@@ -148,6 +148,10 @@ export interface RealtimeCoreOptions {
   /** Step 4 per-room DO integration hooks. */
   /** May this network open another room? A room's own server cannot count that, so the Hub does. */
   roomCreateGate?: (net: string) => Promise<boolean>;
+  /** Wrong room codes per network (takeCodeTry), in the Hub for per-room DOs; the core's own store otherwise. */
+  codeGate?: (net: string, wrong: string | null) => Promise<boolean>;
+  /** Is this code on a directory held elsewhere (per-room DOs)? Friends are only told listed codes. */
+  isExternalRoomListed?: (code: string) => boolean;
   sessionSecretProvider?: () => Promise<string>;
   /** Overrides account existence verification (e.g., GameRoom RPC to GlobalHub). */
   verifyAccountExists?: (userId: string, issuedAt: number) => Promise<boolean>;
@@ -492,6 +496,12 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   async function mayCreateRoom(net: string): Promise<boolean> {
     if (opts.roomCreateGate && net !== 'unknown' && !opts.disableRateLimits) return opts.roomCreateGate(net).catch(() => true);
     return checkWsRateBucket(wsRoomCreateRateMap, net, WS_ROOM_CREATE_LIMIT, WS_ROOM_CREATE_WINDOW_MS);
+  }
+
+  async function mayTryCode(net: string, wrong: string | null): Promise<boolean> {
+    if (opts.disableRateLimits || net === 'unknown') return true;
+    const gate = opts.codeGate ?? ((n: string, c: string | null) => takeCodeTry(opts.store, n, c, Date.now()));
+    return gate(net, wrong).catch(() => true);
   }
 
   interface SfuSessionEntry {
@@ -1332,6 +1342,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     verifyAccountExists: checkAccountExists,
     holdsGuest,
     roomCreateGate: opts.roomCreateGate,
+    codeGate: opts.codeGate,
+    isExternalRoomListed: opts.isExternalRoomListed,
     applyElo: opts.applyElo,
     listExternalOpenRooms: opts.extraOpenRoomsProvider,
     aiSource,
@@ -2310,6 +2322,24 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             // lets a closed and reopened tab, which lost the room secret, take its seat back.
             const holdsCookie = !cleanUserId.startsWith('acc_') && (await holdsGuest(cleanUserId, meta?.cookie));
             const cookieProof = alreadyParticipant && !verifiedAccountUserId && holdsCookie;
+            const seated =
+              alreadyParticipant &&
+              (roomManager.verifyPlayerSecret(code, cleanUserId, providedSecret) || verifiedAccountUserId === cleanUserId || cookieProof);
+            // A room open to all answers anybody; the limit is on finding the others by their code.
+            if (!seated && (!existingRoom || existingRoom.isPrivate)) {
+              // A private room asked for as if to create it counts as a wrong code, or that would be a way to probe.
+              const taken = msg.createIfMissing !== false && Boolean(existingRoom);
+              const wrong = taken || (msg.createIfMissing === false && !existingRoom) ? code : null;
+              if (!(await mayTryCode(meta?.clientIp || 'unknown', wrong))) {
+                sendJson(ws, { type: 'error', code: 'JOIN_REJECTED', message: CODES_LOCKED });
+                return;
+              }
+              if (taken) {
+                sendJson(ws, { type: 'error', code: 'JOIN_REJECTED', codeTaken: true, message: CODE_TAKEN });
+                return;
+              }
+              if (!socketMeta.has(ws)) return;
+            }
             if (
               alreadyParticipant &&
               roomManager.hasPlayerSecret(code, cleanUserId) &&
@@ -2541,6 +2571,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               timerConfig?: { nightActionSec?: number; dayDiscussSec?: number; dayVoteSec?: number };
               rolePool?: unknown;
               mapBiome?: unknown;
+              isPrivate?: unknown;
             };
             const res = roomManager.updateConfig(code, meta.userId!, config);
             if (!res.ok) {

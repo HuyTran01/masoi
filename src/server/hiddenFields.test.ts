@@ -14,7 +14,7 @@ import type { Player, VoteRecord } from '../types/game.ts';
 // decides whether the whole table may read it (true) or nobody may (false), and `npm test` once it is sent.
 const ROOM = {
   code: true, hostId: true, villageSize: true, timerConfig: true, status: true, participants: true, chatMessages: true,
-  votes: true, matchRoles: true, rolePool: true, mapBiome: true, version: true, lastHostChange: true,
+  votes: true, matchRoles: true, rolePool: true, mapBiome: true, isPrivate: true, version: true, lastHostChange: true,
   hostLastActiveAt: false, createdAt: true, updatedAt: true,
 } satisfies Record<keyof RealtimeRoomState, boolean>;
 const PARTICIPANT = {

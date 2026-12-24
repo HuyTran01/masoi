@@ -43,7 +43,7 @@ const MAX_ENTRIES = 60; // beside the common one, so a row stays small
  * ponytail: the lock is per instance; two warm Netlify lambdas can each let a try through, use an atomic counter if
  * that ever matters.
  */
-export function takeAttempt(store: StateStore, rowKey: string, limits: Limit[], now: number, count = true): Promise<{ wait: number; last: boolean }> {
+export function takeAttempt(store: StateStore, rowKey: string, limits: Limit[], now: number, count = true, maxEntries = MAX_ENTRIES): Promise<{ wait: number; last: boolean }> {
   return runWithKeyLock(store, rowKey, async () => {
     const row = (await store.getJSON<Row>(rowKey)) ?? {};
     for (const [k, t] of Object.entries(row)) if (t.until <= now) delete row[k];
@@ -58,7 +58,7 @@ export function takeAttempt(store: StateStore, rowKey: string, limits: Limit[], 
       }
     }
     const others = Object.keys(row).filter((k) => k !== COMMON && !limits.some((l) => l.key === k));
-    if (others.length >= MAX_ENTRIES) delete row[others.sort((a, b) => row[a].until - row[b].until)[0]];
+    if (others.length >= maxEntries) delete row[others.sort((a, b) => row[a].until - row[b].until)[0]];
     await store.setJSON(rowKey, row);
     return { wait: 0, last };
   });
@@ -80,12 +80,41 @@ export function refundAttempt(store: StateStore, rowKey: string, limits: Limit[]
 const MINUTE = 60_000;
 export const netEntry = (net: string) => `n:${crypto.createHash('sha256').update(net).digest('base64url').slice(0, 16)}`;
 
+// One row for every network, so it needs more room than the sign-in rows.
+const NETWORKS_PER_ROW = 1000;
+
 /**
- * A new Online room, 25 a minute for one network. Counted in one place: a room's own Durable Object only ever sees
- * that room. ponytail: one shared row, past 60 networks in a minute the oldest count is forgotten.
+ * A new Online room: 25 a minute and 200 an hour for one network. Counted in one place: a room's own Durable Object
+ * only ever sees that room.
  */
-export const takeRoomCreate = async (store: StateStore, net: string, now: number): Promise<boolean> =>
-  !(await takeAttempt(store, 'meta/room-creates', [{ key: netEntry(net), max: 25, windowMs: MINUTE }], now)).wait;
+export const takeRoomCreate = async (store: StateStore, net: string, now: number): Promise<boolean> => {
+  const own = netEntry(net);
+  const limits = [{ key: own, max: 25, windowMs: MINUTE }, { key: `h${own}`, max: 200, windowMs: 60 * MINUTE }];
+  return !(await takeAttempt(store, 'meta/room-creates', limits, now, true, 2 * NETWORKS_PER_ROW)).wait;
+};
+
+export const CODES_LOCKED = 'Nhập sai mã phòng quá nhiều lần. Hãy thử lại sau vài phút.';
+export const CODE_TAKEN = 'Mã phòng này đang được dùng. Hãy thử mã khác.';
+
+/**
+ * Asking by code for a room that is not open to all (private, or not there) while holding no seat in it, Online and
+ * Moderator rooms together. After 20 different wrong codes in ten minutes a network gets no more such answers until the
+ * window ends. Different codes, so that friends behind one address reloading a closed room count once.
+ * `wrong` is the code to count, null to only ask. ponytail: one row per network, left behind after its window.
+ */
+export function takeCodeTry(store: StateStore, net: string, wrong: string | null, now: number): Promise<boolean> {
+  const key = `meta/code-tries/${netEntry(net)}`;
+  return runWithKeyLock(store, key, async () => {
+    let row = await store.getJSON<{ until: number; codes: string[] }>(key);
+    if (!row || row.until <= now) row = { until: now + 10 * MINUTE, codes: [] };
+    if (row.codes.length >= 20) return false;
+    if (wrong !== null && !row.codes.includes(wrong)) {
+      row.codes.push(wrong);
+      await store.setJSON(key, row);
+    }
+    return true;
+  });
+}
 
 /**
  * Sign-in, one row per account: eight tries for a network, and sixty an hour from everybody together. A browser that

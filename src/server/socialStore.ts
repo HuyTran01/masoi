@@ -696,11 +696,22 @@ export async function removeFriend(
   }));
 }
 
+/** Which of the given room codes are on the open list (a private room never is). */
+export type ListedCodes = (codes: string[]) => Promise<Set<string>>;
+
+/** A presence code is whatever that person's client says; it is passed on only for a listed room. */
+async function hideUnlisted(people: Array<{ roomCode?: string }>, listedCodes?: ListedCodes): Promise<void> {
+  if (!listedCodes) return;
+  const listed = await listedCodes([...new Set(people.flatMap((p) => p.roomCode ?? []))]);
+  for (const p of people) if (p.roomCode && !listed.has(p.roomCode)) delete p.roomCode;
+}
+
 export async function getSocialOverview(
   store: StateStore,
   presence: PresenceTracker,
   userId: string,
-  now = Date.now()
+  now = Date.now(),
+  listedCodes?: ListedCodes
 ): Promise<SocialOverviewPayload> {
   const social = socialOf(store);
   const [friendships, requests] = await Promise.all([social.friendsOf(userId), social.pendingFor(userId)]);
@@ -729,6 +740,8 @@ export async function getSocialOverview(
       friendsSince: f.createdAt,
     });
   }
+
+  await hideUnlisted(friends, listedCodes);
 
   const statusRank: Record<PresenceStatus, number> = {
     in_lobby: 0,
@@ -766,7 +779,8 @@ export async function searchSocialPlayers(
   rawQuery: string,
   limit = 25,
   now = Date.now(),
-  publicRoomCodes: ReadonlySet<string> = new Set()
+  publicRoomCodes: ReadonlySet<string> = new Set(),
+  listedCodes?: ListedCodes
 ): Promise<SocialSearchCandidate[]> {
   const q = rawQuery.trim().replace(/^@/, '').toLowerCase();
   const cappedLimit = Math.max(1, Math.min(50, Math.round(limit)));
@@ -872,8 +886,10 @@ export async function searchSocialPlayers(
     return b.elo - a.elo || a.displayName.localeCompare(b.displayName);
   });
 
-  // Strangers never learn which private room someone sits in (friends and public lobbies are fine).
-  return candidates.slice(0, cappedLimit).map((c) => {
+  // Strangers only learn of public lobbies; friends also of public rooms in a match. A private room: nobody.
+  const page = candidates.slice(0, cappedLimit);
+  await hideUnlisted(page.filter((c) => c.relation === 'friend'), listedCodes);
+  return page.map((c) => {
     if (c.relation === 'friend') return c;
     const { lastSeenAt: _seen, roomCode, ...rest } = c;
     return roomCode && publicRoomCodes.has(roomCode) ? { ...rest, roomCode } : rest;

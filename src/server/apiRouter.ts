@@ -30,9 +30,12 @@ import {
   accountFailsKey,
   accountLimits,
   deviceCookie,
+  CODE_TAKEN,
+  CODES_LOCKED,
   NET_LIMITS,
   netFailsKey,
   netKey,
+  takeCodeTry,
   readDevice,
   refundAttempt,
   returnAttempt,
@@ -132,6 +135,10 @@ export interface ApiRouterOptions {
   holdsGuest?: (userId: string, cookie: string | undefined) => Promise<boolean>;
   /** Counts new rooms per network somewhere every room shares (per-room DOs: the Hub). */
   roomCreateGate?: (net: string) => Promise<boolean>;
+  /** Wrong room codes per network (takeCodeTry), shared by Online and Moderator rooms; `store` by default. */
+  codeGate?: (net: string, wrong: string | null) => Promise<boolean>;
+  /** Is this code on a directory held elsewhere (per-room DOs)? */
+  isExternalRoomListed?: (code: string) => boolean;
   /** Overrides match ELO persistence (e.g., GameRoom idempotent RPC to GlobalHub). */
   applyElo?: (
     roomCode: string,
@@ -680,7 +687,7 @@ export function createApiRouter(options: ApiRouterOptions) {
     );
     const summaries: OpenRoomSummary[] = [];
     for (const snap of snapshots) {
-      if (!snap || now - snap.room.updatedAt > IDLE_ROOM_TTL_MS) continue;
+      if (!snap || snap.room.isPrivate || now - snap.room.updatedAt > IDLE_ROOM_TTL_MS) continue;
       const host =
         snap.room.participants.find((p) => p.id === snap.room.hostId) || snap.room.participants[0];
       summaries.push({
@@ -697,6 +704,27 @@ export function createApiRouter(options: ApiRouterOptions) {
     }
     return mergeOpenRoomSummaries(summaries);
   }
+
+  /** Which of these room codes anybody may be told: listed (so not private) rooms only. */
+  async function listedCodes(codes: string[]): Promise<Set<string>> {
+    const listed = await Promise.all(
+      codes.map(async (code) => {
+        if (options.isExternalRoomListed?.(code)) return true;
+        if (!persistRooms) return sharedRoomManager.getOpenRoomSummary(code) !== null;
+        const snap = await store.getJSON<StoredOnlineRoomSnapshot>(roomStateKey(code));
+        return Boolean(snap && !snap.room.isPrivate);
+      })
+    );
+    return new Set(codes.filter((_, i) => listed[i]));
+  }
+
+  async function mayTryCode(net: string, wrong: string | null): Promise<boolean> {
+    if (disableRateLimits || net === 'unknown') return true;
+    const gate = options.codeGate ?? ((n: string, c: string | null) => takeCodeTry(store, n, c, Date.now()));
+    return gate(net, wrong).catch(() => true);
+  }
+  // 403, not 429: the client reads 429 as "the server is out of quota".
+  const codesLocked = () => jsonResponse({ ok: false, code: 'CODES_LOCKED', error: CODES_LOCKED }, 403);
 
   async function listGMRoomSummaries(): Promise<GMRoomSummary[]> {
     if (!persistRooms) return sharedGMManager.listRooms();
@@ -1321,7 +1349,7 @@ export function createApiRouter(options: ApiRouterOptions) {
       const denied = await guestGate(req, actor.userId, now);
       if (denied) return denied;
       const userId = actor.userId;
-      const overview = await getSocialOverview(store, presenceTracker, userId, now);
+      const overview = await getSocialOverview(store, presenceTracker, userId, now, listedCodes);
       return jsonResponse({ ok: true, ...overview, serverNow: now });
     }
 
@@ -1340,7 +1368,8 @@ export function createApiRouter(options: ApiRouterOptions) {
         q,
         Number.isFinite(limit) ? limit : 25,
         now,
-        publicRoomCodes(await listOnlineRoomSummaries())
+        publicRoomCodes(await listOnlineRoomSummaries()),
+        listedCodes
       );
       return jsonResponse({ ok: true, players, serverNow: now });
     }
@@ -1513,6 +1542,7 @@ export function createApiRouter(options: ApiRouterOptions) {
       if (method === 'GET' && tail === 'exists') {
         const { mgr } = await loadGMRoomManager(code);
         const room = mgr.getHostState(code);
+        if (!(await mayTryCode(clientIp, room ? null : code))) return codesLocked();
         if (!room) return jsonResponse({ ok: true, exists: false });
         return jsonResponse({
           ok: true,
@@ -1533,6 +1563,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         }
         const { mgr } = await loadGMRoomManager(code);
         const room = mgr.getHostState(code);
+        if (!mgr.verifyHostSecret(code, hostSecret) && !(await mayTryCode(clientIp, code))) return codesLocked();
         if (!room) return jsonResponse({ ok: false, error: 'Không tìm thấy phòng Quản Trò.' }, 404);
         if (!mgr.verifyHostSecret(code, hostSecret)) {
           return jsonResponse(
@@ -1555,6 +1586,9 @@ export function createApiRouter(options: ApiRouterOptions) {
             : undefined);
 
         const { mgr, existed } = await loadGMRoomManager(code);
+        // Somebody else's code answers differently from a free one, so it counts as a wrong code.
+        const foreign = existed && !mgr.verifyHostSecret(code, hostSecret);
+        if ((foreign || !existed) && !(await mayTryCode(clientIp, foreign ? code : null))) return codesLocked();
         if (
           !existed &&
           !disableRateLimits &&
@@ -1613,6 +1647,9 @@ export function createApiRouter(options: ApiRouterOptions) {
             ? body.playerToken.trim()
             : undefined);
         const { mgr } = await loadGMRoomManager(code);
+        if (!mgr.verifyPlayerToken(code, String(user.id || ''), playerToken) && !(await mayTryCode(clientIp, mgr.getHostState(code) ? null : code))) {
+          return codesLocked();
+        }
         const result = mgr.joinAsPlayer(
           code,
           {
@@ -1770,6 +1807,15 @@ export function createApiRouter(options: ApiRouterOptions) {
         }
         const alreadyInRoom = Boolean(existingRoom?.participants.some((p) => p.id === cleanUserId));
         const holdsCookie = !cleanUserId.startsWith('acc_') && (await holdsGuest(cleanUserId, readHeader(req, 'cookie')));
+        const seated =
+          alreadyInRoom && (mgr.verifyPlayerSecret(code, cleanUserId, providedSecret) || verifiedAccountUserId === cleanUserId || holdsCookie);
+        if (!seated && (!existingRoom || existingRoom.isPrivate)) {
+          // Same rule as the socket path (realtimeCore.ts).
+          const taken = body.createIfMissing !== false && Boolean(existingRoom);
+          const wrong = taken || (body.createIfMissing === false && !existingRoom) ? code : null;
+          if (!(await mayTryCode(clientIp, wrong))) return codesLocked();
+          if (taken) return jsonResponse({ ok: false, codeTaken: true, error: CODE_TAKEN }, 403);
+        }
         if (
           alreadyInRoom &&
           mgr.hasPlayerSecret(code, cleanUserId) &&
@@ -1868,6 +1914,9 @@ export function createApiRouter(options: ApiRouterOptions) {
         }
 
         const { mgr, existed, shardsMerged } = await loadOnlineRoomManager(code);
+        // Without a seat, all this tells is whether an unlisted code exists: a missing one counts as wrong.
+        const holdsSeat = mgr.verifyPlayerSecret(code, userId, playerSecret) || mgr.wasKickedWithSecret(code, userId, playerSecret);
+        if (!holdsSeat && (!existed || mgr.getRoom(code)?.isPrivate) && !(await mayTryCode(clientIp, existed ? null : code))) return codesLocked();
         if (!existed) {
           return jsonResponse(
             {
@@ -2004,6 +2053,9 @@ export function createApiRouter(options: ApiRouterOptions) {
         }
 
         const { mgr, existed } = await loadOnlineRoomManager(code);
+        // Without a seat, all this tells is whether an unlisted code exists: a missing one counts as wrong.
+        const holdsSeat = mgr.verifyPlayerSecret(code, userId, playerSecret) || mgr.wasKickedWithSecret(code, userId, playerSecret);
+        if (!holdsSeat && (!existed || mgr.getRoom(code)?.isPrivate) && !(await mayTryCode(clientIp, existed ? null : code))) return codesLocked();
         if (!existed) {
           return jsonResponse(
             {
@@ -2103,6 +2155,7 @@ export function createApiRouter(options: ApiRouterOptions) {
             timerConfig?: { nightActionSec?: number; dayDiscussSec?: number; dayVoteSec?: number };
             rolePool?: unknown;
             mapBiome?: unknown;
+            isPrivate?: unknown;
           };
           const res = mgr.updateConfig(code, userId, cfg);
           if (!res.ok) return jsonResponse(res, 400);

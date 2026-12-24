@@ -731,6 +731,10 @@ export class DoHubDirectoryStore {
     );
   }
 
+  has(code: string): boolean {
+    return this.sql.exec('SELECT code FROM open_rooms WHERE code=?', code).toArray().length > 0;
+  }
+
   removeOpenRoom(code: string): void {
     this.sql.exec('DELETE FROM open_rooms WHERE code=?', code);
   }

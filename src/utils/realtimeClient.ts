@@ -89,7 +89,7 @@ export type ServerWsEvent =
   | { type: 'gm:player_state'; view: GMRoomPlayerView }
   | { type: 'gm:player_removed'; code: string; seat: number }
   | { type: 'gm:room_list'; rooms: GMRoomSummary[] }
-  | { type: 'error'; message: string; code?: string; chatId?: string; lapsed?: boolean };
+  | { type: 'error'; message: string; code?: string; chatId?: string; lapsed?: boolean; codeTaken?: boolean };
 
 type EventListener = (event: ServerWsEvent) => void;
 type StatusListener = (status: 'connecting' | 'connected' | 'disconnected') => void;
@@ -1463,7 +1463,7 @@ class WerewolfRealtimeClient {
           }
           if (data?.code === 'SESSION_REVOKED') this.emit({ type: 'session:revoked' });
           const rejected = res.status >= 400 && res.status < 500;
-          this.emit({ type: 'error', message: data?.error || this.msg('join'), ...(rejected ? { code: 'JOIN_REJECTED' } : {}), ...(data?.lapsed ? { lapsed: true } : {}) });
+          this.emit({ type: 'error', message: data?.error || this.msg('join'), ...(rejected ? { code: 'JOIN_REJECTED' } : {}), ...(data?.lapsed ? { lapsed: true } : {}), ...(data?.codeTaken ? { codeTaken: true } : {}) });
           return;
         }
         this.setHttpRoomDown(false);
@@ -2035,7 +2035,7 @@ class WerewolfRealtimeClient {
   updateConfig(
     code: string,
     requesterId: string,
-    config: { villageSize?: number; timerConfig?: Partial<RealtimeTimerConfig>; rolePool?: RoleId[]; mapBiome?: AgrouMapBiome }
+    config: { villageSize?: number; timerConfig?: Partial<RealtimeTimerConfig>; rolePool?: RoleId[]; mapBiome?: AgrouMapBiome; isPrivate?: boolean }
   ) {
     this.send({ type: 'room:config', code, requesterId, config });
   }

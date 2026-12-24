@@ -5,7 +5,7 @@ import {
   tokenOutlived,
   resolveClusterSessionSecret,
 } from '../src/server/auth.ts';
-import { netKey, takeRoomCreate } from '../src/server/loginLimits.ts';
+import { netKey, takeCodeTry, takeRoomCreate } from '../src/server/loginLimits.ts';
 import { dropOnce, noteAccountRoom, type AccountRooms } from '../src/server/accountRooms.ts';
 import type { EloUpdateEntry } from '../src/server/onlineMatchEngine.ts';
 import type { AiCallLog } from '../src/server/aiService.ts';
@@ -468,6 +468,7 @@ export class GameHub extends RealtimeDurableObject {
           maxConnections: 500,
           maxConnectionsPerIp: 60,
           extraOpenRoomsProvider: this.directory ? () => this.directory!.listOpenRooms() : undefined,
+          isExternalRoomListed: (code) => Boolean(this.directory?.has(code)),
           rejectDirectRoomJoin: useRoomDo,
           onAccountRevoked: (userId, changedAt) => this.ctx.waitUntil(this.revokeInRooms(userId, changedAt)),
           ai: {
@@ -573,6 +574,11 @@ export class GameHub extends RealtimeDurableObject {
   async takeRoomCreate(net: string): Promise<boolean> {
     await this.core.ready;
     return takeRoomCreate(this.doStore, net, Date.now());
+  }
+
+  async takeCodeTry(net: string, wrong: string | null): Promise<boolean> {
+    await this.core.ready;
+    return takeCodeTry(this.doStore, net, wrong, Date.now());
   }
 
   async upsertOpenRoom(summary: OpenRoomSummary): Promise<void> {
@@ -691,6 +697,7 @@ export class GameRoom extends RealtimeDurableObject {
           verifyAccountExists: async (userId, issuedAt) => hubStub().hasAccount(userId, issuedAt, this.pinnedRoomCode),
           holdsGuest: async (userId, cookie) => hubStub().holdsGuest(userId, cookie),
           roomCreateGate: async (net) => hubStub().takeRoomCreate(net),
+          codeGate: async (net, wrong) => hubStub().takeCodeTry(net, wrong),
           sessionSecretProvider: async () => {
             const envSecret = envSessionSecret(this.env);
             if (envSecret) return envSecret;

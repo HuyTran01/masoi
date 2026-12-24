@@ -5,7 +5,7 @@ import { createRealtimeCore, type CoreSocket, type RealtimeCoreOptions } from '.
 import { mergeOpenRoomSummaries, RealtimeRoomManager, type OpenRoomSummary } from './realtimeRooms.ts';
 import { DoHubDirectoryStore } from './doStateStore.ts';
 import { createSqliteStorage } from './testSqliteStorage.ts';
-import { takeRoomCreate } from './loginLimits.ts';
+import { takeCodeTry, takeRoomCreate } from './loginLimits.ts';
 import { MemoryStateStore } from './stateStore.ts';
 import { cleanText, safeName } from './names.ts';
 
@@ -83,6 +83,10 @@ test('room creation is capped per network across rooms that each have their own 
   await other.join('MINE', 'usr_other');
   assert.equal(other.got('room:joined').length, 1, 'another network is not held back');
 
+  let later = 0;
+  for (let minute = 1; minute <= 12; minute++)
+    for (let i = 0; i < 25; i++) later += Number(await takeRoomCreate(hub, '9.9.9.9', Date.now() + minute * 61_000));
+  assert.equal(later, 200 - 25, 'and 200 an hour');
   const http = await (await newCore({ roomCreateGate })).apiRouter.handleRequest(
     new Request('http://localhost/api/rooms/HTTP1/join', { method: 'POST', body: JSON.stringify({ user: { id: 'usr_http', name: 'h' } }) }),
     { clientIp: '9.9.9.9' }
@@ -260,4 +264,111 @@ test('ELO: networks are counted when the match starts, not when it ends', () => 
     mgr.createOrJoinRoom('ELO2', { id: 'acc_p3', name: 'x', avatar: '🐺', elo: 1500 }, { net: '1.1.1.1' });
   });
   assert.ok(moved.deltas.every((d) => d !== null));
+});
+
+test('private room: off by default, only the host switches it while waiting, and it leaves every open list', () => {
+  const { mgr, join } = table();
+  assert.ok(join('usr_guest', '2.2.2.2'));
+  assert.equal(mgr.getRoom('SEAT1')!.isPrivate, undefined);
+  assert.equal(mgr.listOpenRooms().length, 1);
+  assert.equal(mgr.updateConfig('SEAT1', 'usr_guest', { isPrivate: true }).ok, false);
+  assert.ok(mgr.updateConfig('SEAT1', 'usr_host', { isPrivate: true }).ok);
+  assert.equal(mgr.getRoom('SEAT1')!.isPrivate, true);
+  assert.deepEqual(mgr.listOpenRooms(), []);
+  assert.equal(mgr.getOpenRoomSummary('SEAT1'), null, 'so the Hub directory drops it too');
+  assert.ok(join('usr_with_code', '3.3.3.3'), 'the code still opens it');
+  assert.ok(mgr.updateConfig('SEAT1', 'usr_host', { isPrivate: false }).ok);
+  assert.equal(mgr.listOpenRooms().length, 1);
+  assert.ok(mgr.fillBots('SEAT1', 'usr_host').ok);
+  assert.ok(mgr.startMatch('SEAT1', 'usr_host').ok);
+  assert.equal(mgr.updateConfig('SEAT1', 'usr_host', { isPrivate: true }).ok, false);
+});
+
+test('private room: the friends list and search hide its code', async () => {
+  const core = await newCore({ disableRateLimits: true });
+  const call = async (path: string, body?: object, cookie = '') => {
+    const res = await core.apiRouter.handleRequest(
+      new Request(`http://localhost${path}`, { ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}), headers: { cookie } }),
+      { clientIp: '1.1.1.1' }
+    );
+    return { res, json: (await res.json()) as Record<string, any> };
+  };
+  const person = async (userId: string) => {
+    const { res } = await call('/api/presence/heartbeat', { userId, displayName: userId });
+    const cookie = res.headers.get('set-cookie')!.split(';')[0];
+    return async (path: string, body?: object) => (await call(path, body, cookie)).json;
+  };
+  const me = await person('usr_me');
+  const friend = await person('usr_friend');
+  const asked = await me('/api/social/friends/request', { userId: 'usr_me', targetUserId: 'usr_friend' });
+  assert.ok(asked.ok, JSON.stringify(asked));
+  await friend('/api/social/friends/respond', { userId: 'usr_friend', requestId: asked.request.id, decision: 'accept' });
+  const host = connect(core);
+  await host.join('HIDE1', 'usr_friend');
+  await friend('/api/presence/heartbeat', { userId: 'usr_friend', displayName: 'F', status: 'in_lobby', roomCode: 'HIDE1' });
+  const seen = async () => ({
+    list: (await me('/api/social/overview?userId=usr_me')).friends[0],
+    search: (await me('/api/social/search?userId=usr_me&q=')).players[0],
+  });
+  let now = await seen();
+  assert.deepEqual([now.list.roomCode, now.search.roomCode], ['HIDE1', 'HIDE1']);
+  await host.send({ type: 'room:config', code: 'HIDE1', config: { isPrivate: true } });
+  now = await seen();
+  assert.deepEqual([now.list.roomCode, now.search.roomCode], [undefined, undefined]);
+  assert.equal(now.list.status, 'in_lobby', 'still seen to be in a room');
+  assert.deepEqual((await call('/api/rooms')).json.rooms, []);
+  core.closeAll();
+});
+
+test('wrong codes: 20 different ones per network in ten minutes, Online and Moderator alike', async () => {
+  const hub = new MemoryStateStore();
+  for (let i = 0; i < 50; i++) assert.ok(await takeCodeTry(hub, '5.5.5.5', 'DEAD', 1000), 'one dead code, asked for again and again');
+  for (let i = 0; i < 19; i++) assert.ok(await takeCodeTry(hub, '5.5.5.5', `C${i}`, 1000));
+  assert.equal(await takeCodeTry(hub, '5.5.5.5', 'NEW', 2000), false);
+  assert.equal(await takeCodeTry(hub, '5.5.5.5', null, 2000), false);
+  assert.ok(await takeCodeTry(hub, '6.6.6.6', 'NEW', 2000));
+  assert.ok(await takeCodeTry(hub, '5.5.5.5', null, 1000 + 10 * 60_000 + 1));
+
+  const core = await newCore();
+  const host = connect(core);
+  await host.join('REAL1', 'usr_host');
+  await host.send({ type: 'room:config', code: 'REAL1', config: { isPrivate: true } });
+  const open = connect(core, '2.2.2.2');
+  await open.join('OPEN1', 'usr_open');
+  const guesser = async (code: string) => {
+    const c = connect(core, '7.7.7.7');
+    await c.join(code, 'usr_guess', { createIfMissing: false });
+    return c;
+  };
+  const http = (path: string) => core.apiRouter.handleRequest(new Request(`http://localhost${path}`), { clientIp: '7.7.7.7' });
+  for (let i = 0; i < 8; i++) await guesser(`NO${i}`);
+  for (let i = 0; i < 6; i++) assert.equal((await http(`/api/gm-rooms/GM-90${i}0/exists`)).status, 200);
+  for (let i = 0; i < 6; i++) assert.equal((await http(`/api/rooms/GONE${i}/state?userId=usr_guess`)).status, 404);
+  const locked = await guesser('REAL1');
+  assert.equal(locked.got('room:joined').length, 0);
+  assert.match(String(locked.got('error')[0]?.message), /sai mã/);
+  assert.match(await (await http('/api/rooms/REAL1/state?userId=usr_guess')).text(), /sai mã/);
+  assert.match(await (await http('/api/rooms/NONE9/state?userId=usr_guess')).text(), /sai mã/, 'same answer for a code nobody has');
+  assert.equal((await http('/api/gm-rooms/GM-9999/exists')).status, 403);
+  assert.equal((await guesser('OPEN1')).got('room:joined').length, 1, 'a room on the public list still opens');
+  // Whoever already sits there is not touched.
+  const back = connect(core, '7.7.7.7');
+  await back.join('REAL1', 'usr_host', { playerSecret: host.got('room:joined')[0].playerSecret });
+  assert.equal(back.got('room:joined').length, 1);
+  core.closeAll();
+});
+
+test('private room: asking to create it from outside is refused like a wrong code', async () => {
+  const core = await newCore();
+  const host = connect(core);
+  await host.join('MINE1', 'usr_host');
+  await host.send({ type: 'room:config', code: 'MINE1', config: { isPrivate: true } });
+  const other = connect(core, '2.2.2.2');
+  await other.join('MINE1', 'usr_other'); // createIfMissing left on
+  assert.equal(other.got('room:joined').length, 0);
+  assert.equal(other.got('error')[0]?.codeTaken, true);
+  const invited = connect(core, '2.2.2.2');
+  await invited.join('MINE1', 'usr_other', { createIfMissing: false });
+  assert.equal(invited.got('room:joined').length, 1);
+  core.closeAll();
 });
