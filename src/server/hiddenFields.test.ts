@@ -49,6 +49,8 @@ const PLAYER = {
   isSpeaking: true, isMuted: true, hasUsedHeal: true, hasUsedPoison: true, hasUsedPower: true, hunterMarkId: true,
   loverId: true, protectedLastNight: true, elderLives: true, targetPlayerId: true, targetRoleId: true, hat: true,
   cloakColor: true, isMayor: true,
+  // The Game Master table's own note: no Online view has it.
+  fellWith: false,
 } satisfies Record<keyof Player, boolean>;
 const BALLOT = { voterId: true, targetId: true, auto: true } satisfies Record<keyof VoteRecord, boolean>;
 const STEP = {
@@ -65,6 +67,8 @@ const GM_PHONE = {
 } satisfies Record<keyof GMRoomPlayerView, boolean>;
 const GM_PHONE_SEAT = {
   id: true, seatNumber: true, name: true, avatar: true, roleId: true, roleSource: true, isAlive: true,
+  // Only on a dead seat's own phone, and only what the moderator read out (gmRooms.test).
+  fellWith: true,
 } satisfies Record<keyof NonNullable<GMRoomPlayerView['mySeat']>, boolean>;
 
 const allowed = (fields: Record<string, boolean>) => Object.keys(fields).filter((k) => fields[k]).sort();

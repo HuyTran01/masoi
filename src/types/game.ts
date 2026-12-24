@@ -41,6 +41,8 @@ export interface RoleDefinition {
 }
 
 export interface Player {
+  /** Game Master table only: who this one fell with, as the moderator read it out. */
+  fellWith?: string;
   id: string;
   name: string;
   avatar: string;

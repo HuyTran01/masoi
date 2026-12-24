@@ -31,6 +31,7 @@ import { UI_TEXT } from '../utils/i18n';
 import { sound } from '../utils/sound';
 import { MENU_TEXT } from '../utils/i18nMenu';
 import { joinLink } from '../utils/joinLink';
+import { fullRoomsLast, isFullRoom } from '../utils/openRooms';
 import { BiomeThumbSvg } from './BiomeThumbSvg';
 import type { PuppetCosmetics } from './village3d/puppet/puppetSpec';
 import { PlayerPortrait } from './PlayerPortrait';
@@ -1528,7 +1529,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     footer
   );
 
-  const openList = isOnline ? openRooms : openGMRooms;
+  const openList = isOnline ? fullRoomsLast(openRooms) : openGMRooms;
 
   // Folds the lobby away. Seated, it says the seat is kept, so it cannot be mistaken for "Leave".
   const backBtn =
@@ -1707,8 +1708,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                           )}
                         </span>
                         {/* A moderator room has no code here: the card screen asks its host to let us in. */}
-                        <Button disabled={isJoining || ('ref' in r ? isFullGmRoom(r) : r.status === 'in_match')} onClick={() => ('ref' in r ? askGmRoom(r) : handleJoinRoomSubmit(r.code))} className={`disabled:opacity-50 ${'ref' in r ? 'shrink-0 whitespace-nowrap' : ''}`}>
-                          {'ref' in r ? (isFullGmRoom(r) ? (lang === 'vi' ? 'Đủ người' : 'Full') : lang === 'vi' ? 'Xin vào' : 'Ask to join') : t.lbJoin}
+                        <Button disabled={isJoining || ('ref' in r ? isFullGmRoom(r) : r.status === 'in_match' || isFullRoom(r))} onClick={() => ('ref' in r ? askGmRoom(r) : handleJoinRoomSubmit(r.code))} className={`disabled:opacity-50 ${'ref' in r ? 'shrink-0 whitespace-nowrap' : ''}`}>
+                          {('ref' in r ? isFullGmRoom(r) : isFullRoom(r)) ? (lang === 'vi' ? 'Đủ người' : 'Full') : 'ref' in r ? (lang === 'vi' ? 'Xin vào' : 'Ask to join') : t.lbJoin}
                         </Button>
                       </li>
                     ))}

@@ -1628,6 +1628,12 @@ function formatNameList(names: string[], lang: Language): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
+/** The dawn board right after a death film: what the film just told its victim is not said twice. */
+export function withoutToldReason<T extends { privateNotice: string | null }>(board: T, told: string | null | undefined): T {
+  if (!told || !board.privateNotice?.includes(told)) return board;
+  return { ...board, privateNotice: board.privateNotice.replace(told, '').replace(/^\n+|\n+$/g, '') || null };
+}
+
 /**
  * Builds confidential, single-player GM whispers that ONLY the human player sees at Dawn
  * (mimicking a real-life Game Master silently tapping a player on the shoulder during the night).

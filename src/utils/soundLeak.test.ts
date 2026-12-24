@@ -171,8 +171,8 @@ test('dropMatchSounds unplugs what was booked on the SFX bus and leaves a new on
 test('closing the death film makes no sound, by itself or by a press', () => {
   const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
   const start = app.indexOf('const handleDismissNightDeathCinematic');
-  const body = app.slice(start, app.indexOf('[pendingDawnAfterDeath]);', start));
-  assert.ok(start > 0 && body.includes('setNightDeathCinematic(null)'));
+  const body = app.slice(start, app.indexOf('}, [', start)); // up to the callback's dependency list
+  assert.ok(start > 0 && body.includes('setNightDeathCinematic(null)') && body.length < 800);
   assert.doesNotMatch(body, /sound\./);
 });
 

@@ -795,7 +795,11 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
               <p data-testid="gm-player-seat-name" className="text-name font-title leading-tight break-words text-balance">
                 {mySeat ? `#${mySeat.seatNumber} ${mySeat.name}` : playerNameInput}
               </p>
-              {mySeat && !mySeat.isAlive && <p className="text-sm font-bold text-danger">{isVi ? 'Đã bị loại' : 'Eliminated'}</p>}
+              {mySeat && !mySeat.isAlive && (
+                <p data-testid="gm-player-out" className="text-sm font-bold text-danger">
+                  {mySeat.fellWith ? (isVi ? `Cùng chết theo ${mySeat.fellWith}` : `Also gone with ${mySeat.fellWith}`) : isVi ? 'Đã bị loại' : 'Eliminated'}
+                </p>
+              )}
             {playerView.result && (
               <p data-testid="gm-player-result-banner" role="status" className="font-title text-name leading-tight text-accent">
                 {

@@ -710,6 +710,31 @@ test('a phone gets the deck as dealt: counts in role order, frozen at the start,
   assert.deepEqual([...mgr.getHostState('GM-7002')!.roleDeck!].sort(), sorted);
 });
 
+test('the one who fell with a hanged player is told so on their own phone only', () => {
+  const mgr = new GMRoomManager();
+  const seats = (...dead: number[]) =>
+    ['villager', 'villager', 'werewolf', 'villager', 'villager'].map((roleId, i) => ({
+      id: `p_${i + 1}`,
+      name: `P${i + 1}`,
+      roleId: roleId as RoleId,
+      isAlive: !dead.includes(i),
+      // The host names the hanged player on whoever fell with them; here also on a living seat, which is ignored.
+      fellWith: i === 1 || i === 2 ? 'P1' : undefined,
+    }));
+  mgr.syncFromHost('GM-7101', 'host', { deckMode: 'virtual_deck', status: 'setup', seats: seats() });
+  for (const i of [1, 2, 3]) assert.ok(mgr.joinAsPlayer('GM-7101', { id: `phone${i}`, name: `Máy ${i}` }).ok);
+  mgr.syncFromHost('GM-7101', 'host', { status: 'in_match', seats: seats() });
+  mgr.syncFromHost('GM-7101', 'host', { status: 'in_match', phase: 'day', seats: seats(0, 1) });
+
+  const phones = [1, 2, 3].map((i) => mgr.getPlayerView('GM-7101', `phone${i}`)!);
+  const fallen = phones.find((v) => v.mySeat?.id === 'p_2')!;
+  assert.equal(fallen.mySeat?.fellWith, 'P1');
+  for (const other of phones.filter((v) => v !== fallen)) assert.doesNotMatch(JSON.stringify(other), /fellWith/);
+
+  mgr.syncFromHost('GM-7101', 'host', { status: 'setup', resetMatch: true });
+  assert.doesNotMatch(JSON.stringify(mgr.getHostState('GM-7101')!.seats.map((s) => s.fellWith ?? null)), /P1/);
+});
+
 test('by code, a network other than the host\'s holds 8 seats at most; the host\'s own is not counted', () => {
   const mgr = new GMRoomManager();
   const code = 'GM-5001';

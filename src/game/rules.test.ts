@@ -32,7 +32,7 @@ import { ROLES } from './roles.ts';
 import { countWolfSeats } from '../components/RoleListModal.tsx';
 import { ChatMessage, Language, Player, PropType, RoleId } from '../types/game.ts';
 import { PROP_REACTION_META, ROLE_CALLOUT_LINES } from '../utils/sound.ts';
-import {
+import { withoutToldReason,
   buildAutoGMNightSchedule,
   isPlayerAwakeForNightStep,
   findHumanNightStepIndex,
@@ -1886,4 +1886,16 @@ test('Solo: with two Tanners only the hanged one counts as a winner (vi + en)', 
   assert.equal(checkWinCondition(after, 'heir').winner, 'tanner');
   assert.deepEqual(after.filter((x) => didPlayerWin(x, 'tanner')).map((x) => x.id), ['heir']);
   for (const lang of ['vi', 'en'] as const) assert.equal(getPersonalGameOverResult(after[0], 'tanner', lang).won, false);
+});
+
+test('the dawn board after a death film does not say the film over again', () => {
+  const told = 'Đêm qua, bầy Sói đã cắn bạn.\nThủ phạm: Người Chơi #3';
+  const ghost = '👻 Bạn đã thành Hồn Ma.';
+  const board = { privateNotice: `${told}\n${ghost}`, title: 'x' };
+  assert.deepEqual(withoutToldReason(board, told), { privateNotice: ghost, title: 'x' });
+  assert.equal(withoutToldReason({ privateNotice: told }, told).privateNotice, null);
+  // No film, or a film about something else: the board keeps everything.
+  assert.equal(withoutToldReason(board, null), board);
+  assert.equal(withoutToldReason(board, 'Bạn đã cắn Lan.'), board);
+  assert.equal(withoutToldReason({ privateNotice: null }, told).privateNotice, null);
 });

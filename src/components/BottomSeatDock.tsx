@@ -398,7 +398,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
                   <span className={`inline-block animate-stamp-in rounded-cut ${voter.id === me.id ? 'outline outline-[3px] -outline-offset-1 outline-hoe' : ''}`}>{seal(voter.seatNumber)}</span>
                   {/* the chief's vote counts twice */}
                   {voter.id === mayorId && (
-                    <span data-mayor-seal className="absolute -right-3.5 -top-1.5 z-[1] rounded-cut border border-ink bg-ivory px-px text-[12px] font-bold leading-[12px] text-ink">×2</span>
+                    <span data-mayor-seal className="absolute -right-3.5 top-0 z-[1] rounded-cut border border-ink bg-ivory px-px text-[12px] font-bold leading-[12px] text-ink">×2</span>
                   )}
                 </span>
               ))}
