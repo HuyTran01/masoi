@@ -78,7 +78,7 @@ export function refundAttempt(store: StateStore, rowKey: string, limits: Limit[]
 }
 
 const MINUTE = 60_000;
-const netEntry = (net: string) => `n:${crypto.createHash('sha256').update(net).digest('base64url').slice(0, 16)}`;
+export const netEntry = (net: string) => `n:${crypto.createHash('sha256').update(net).digest('base64url').slice(0, 16)}`;
 
 /**
  * A new Online room, 25 a minute for one network. Counted in one place: a room's own Durable Object only ever sees

@@ -2324,7 +2324,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               return;
             }
 
-            // Kicked while reloading or offline: a rejoin must not seat them again (a fresh join by code still works).
+            // Kicked while reloading or offline: say so, instead of the refusal a fresh join by code gets.
             if (msg.isReconnect === true && roomManager.wasKickedWithSecret(code, cleanUserId, providedSecret)) {
               sendJson(ws, { type: 'room:kicked', code, targetId: cleanUserId, reason: 'Chủ phòng đã mời bạn ra khỏi phòng.' });
               return;
@@ -2400,6 +2400,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                 createIfMissing: msg.createIfMissing !== false,
                 avatarConfig: msg.avatarConfig,
                 lang: msg.lang === 'en' ? 'en' : msg.lang === 'vi' ? 'vi' : undefined,
+                net: meta?.clientIp,
               }
             );
 

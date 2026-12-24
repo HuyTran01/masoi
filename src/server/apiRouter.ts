@@ -1812,6 +1812,7 @@ export function createApiRouter(options: ApiRouterOptions) {
             createIfMissing: body.createIfMissing !== false,
             avatarConfig: body.avatarConfig,
             lang: body.lang === 'en' ? 'en' : body.lang === 'vi' ? 'vi' : undefined,
+            net: clientIp,
           }
         );
         if (!joinRes.ok) {

@@ -4,6 +4,7 @@ import { sanitizeRolePool } from '../game/rules.ts';
 import { isValidMapBiome, type AgrouMapBiome } from '../game/agrouMechanics.ts';
 import { canSeeWolfChat } from '../game/chatChannels.ts';
 import { POSE_KEEP_MS } from '../game/remotePoseSmoothing.ts';
+import { netEntry } from './loginLimits.ts';
 import { cleanText, safeName } from './names.ts';
 import { sanitizeAvatarConfig } from './auth.ts';
 import {
@@ -155,6 +156,9 @@ export interface StoredOnlineRoomSnapshot {
   /** Guest seats whose holder showed that id's cookie. Server only: never sent to a client. */
   provenGuests?: string[];
   nextProfiles?: Record<string, Partial<RealtimeParticipant>>;
+  /** Server only: each seat's network, and who is kept out until the room closes. */
+  seatNets?: Record<string, string>;
+  banned?: { ids: string[]; nets: string[] };
 }
 
 const DEFAULT_TIMER: RealtimeTimerConfig = {
@@ -268,6 +272,10 @@ export class RealtimeRoomManager {
   /** Names and looks changed while a match ran, by room then player: they wait for the next one. */
   private nextProfiles = new Map<string, Map<string, Partial<RealtimeParticipant>>>();
   private matchStates = new Map<string, OnlineMatchState>();
+  /** The network each seat was last taken from. Never sent to a client. */
+  private seatNets = new Map<string, Map<string, string>>();
+  /** Who the host put out; lasts as long as the room. */
+  private banned = new Map<string, { ids: Set<string>; nets: Set<string> }>();
   private playerSecrets = new Map<string, Map<string, string>>();
   private provenGuests = new Map<string, Set<string>>();
   private kickedSecrets = new Map<string, Map<string, string>>();
@@ -408,6 +416,8 @@ export class RealtimeRoomManager {
     this.rooms.delete(code);
     this.matchStates.delete(code);
     this.nextProfiles.delete(code);
+    this.seatNets.delete(code);
+    this.banned.delete(code);
     this.playerSecrets.delete(code);
     this.provenGuests.delete(code);
     this.kickedSecrets.delete(code);
@@ -701,6 +711,8 @@ export class RealtimeRoomManager {
       recentProps: props.map((p) => ({ ...p })),
       provenGuests: Array.from(this.provenGuests.get(code) ?? []),
       nextProfiles: Object.fromEntries(this.nextProfiles.get(code) ?? []),
+      seatNets: Object.fromEntries(this.seatNets.get(code) ?? []),
+      banned: { ids: [...(this.banned.get(code)?.ids ?? [])], nets: [...(this.banned.get(code)?.nets ?? [])] },
     };
   }
 
@@ -719,6 +731,8 @@ export class RealtimeRoomManager {
     this.playerSecrets.set(code, new Map(Object.entries(snapshot.playerSecrets || {})));
     this.provenGuests.set(code, new Set(snapshot.provenGuests || []));
     this.nextProfiles.set(code, new Map(Object.entries(snapshot.nextProfiles || {})));
+    this.seatNets.set(code, new Map(Object.entries(snapshot.seatNets || {})));
+    this.banned.set(code, { ids: new Set(snapshot.banned?.ids), nets: new Set(snapshot.banned?.nets) });
     this.kickedSecrets.set(code, new Map(Object.entries(snapshot.kickedSecrets || {})));
     this.lapsedSecrets.set(code, new Map(Object.entries(snapshot.lapsedSecrets || {})));
     this.recentProps.set(
@@ -912,6 +926,8 @@ export class RealtimeRoomManager {
       avatarConfig?: unknown;
       lang?: Language;
       now?: number;
+      /** The caller's network key (loginLimits netKey). */
+      net?: string;
     }
   ): { ok: true; room: RealtimeRoomState; created: boolean } | { ok: false; error: string } {
     const code = normalizeRoomCode(rawCode);
@@ -924,6 +940,11 @@ export class RealtimeRoomManager {
       options?.lang === 'en' || user.lang === 'en' ? 'en' : 'vi';
     const cleanAvatar = sanitizeAvatarConfig(options?.avatarConfig);
     const existing = this.rooms.get(code);
+    // Only ever compared, so only its hash is kept.
+    const net = options?.net && options.net !== 'unknown' ? netEntry(options.net) : undefined;
+    const noteNet = () => {
+      if (net) this.seatNets.set(code, (this.seatNets.get(code) ?? new Map<string, string>()).set(user.id, net));
+    };
     // An empty lobby coming back to life: whoever is still away gets the full limits again, counted
     // from now, or the friend arriving first would take the host's chair on the spot.
     // Joins only: a Durable Object re-attaching its sockets after hibernation must not reset the clocks.
@@ -972,6 +993,7 @@ export class RealtimeRoomManager {
       };
       this.pruneRooms(now);
       this.rooms.set(code, newRoom);
+      noteNet();
       return { ok: true, room: this.cloneRoom(newRoom), created: true };
     }
 
@@ -1009,6 +1031,7 @@ export class RealtimeRoomManager {
       }
       // Nobody is renamed during a match.
       if (!this.isActiveMatchInProgress(code, existing)) yieldBotNames(existing.participants);
+      noteNet();
       this.touchRoom(existing, now);
       return { ok: true, room: this.cloneRoom(existing), created: false };
     }
@@ -1019,6 +1042,9 @@ export class RealtimeRoomManager {
         error: `Phòng ${code} đã bắt đầu ván đấu rồi. Hãy chọn phòng đang chờ khác.`,
       };
     }
+
+    const refused = this.seatRefusal(existing, user.id, net);
+    if (refused) return { ok: false, error: refused };
 
     // If room is full of bots, evict one bot to make space for a real human joining!
     if (existing.participants.length >= existing.villageSize) {
@@ -1045,8 +1071,16 @@ export class RealtimeRoomManager {
     yieldBotNames(existing.participants);
     this.kickedSecrets.get(code)?.delete(user.id);
     this.lapsedSecrets.get(code)?.delete(user.id);
+    noteNet();
     this.touchRoom(existing, now);
     return { ok: true, room: this.cloneRoom(existing), created: false };
+  }
+
+  /** Why this person may not take a new seat here, or null. */
+  private seatRefusal(room: RealtimeRoomState, userId: string, net: string | undefined): string | null {
+    const ban = this.banned.get(room.code);
+    if (ban?.ids.has(userId) || (net && ban?.nets.has(net))) return `Chủ phòng đã mời bạn ra khỏi phòng ${room.code}.`;
+    return null;
   }
 
   leaveRoom(
@@ -1137,8 +1171,18 @@ export class RealtimeRoomManager {
     if (targetId === requesterId) {
       return { ok: false, error: 'Chủ phòng không thể tự kick chính mình.' };
     }
-    const exists = room.participants.some((p) => p.id === targetId);
-    if (!exists) return { ok: false, error: 'Người chơi không còn trong phòng.' };
+    const target = room.participants.find((p) => p.id === targetId);
+    if (!target) return { ok: false, error: 'Người chơi không còn trong phòng.' };
+    if (!target.isBot) {
+      const ban = this.banned.get(code) ?? { ids: new Set<string>(), nets: new Set<string>() };
+      ban.ids.add(targetId);
+      const nets = this.seatNets.get(code);
+      const net = nets?.get(targetId);
+      const hostNet = nets?.get(requesterId);
+      // On the host's own network (same Wi-Fi) only the id is kept, or the host's friends would be shut out too.
+      if (net && hostNet && net !== hostNet) ban.nets.add(net);
+      this.banned.set(code, ban);
+    }
 
     const oldSecret = this.playerSecrets.get(code)?.get(targetId);
     if (oldSecret) {

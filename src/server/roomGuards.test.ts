@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApiRouter } from './apiRouter.ts';
 import { createRealtimeCore, type CoreSocket, type RealtimeCoreOptions } from './realtimeCore.ts';
-import { mergeOpenRoomSummaries, type OpenRoomSummary } from './realtimeRooms.ts';
+import { mergeOpenRoomSummaries, RealtimeRoomManager, type OpenRoomSummary } from './realtimeRooms.ts';
 import { DoHubDirectoryStore } from './doStateStore.ts';
 import { createSqliteStorage } from './testSqliteStorage.ts';
 import { takeRoomCreate } from './loginLimits.ts';
@@ -139,5 +139,61 @@ test('chat: a sent line is stored cleaned, and an invisible one is not a message
   const r = core.roomManager.getRoom('CLEAN1')!;
   assert.equal(r.participants[0].name, 'Lan Anh');
   assert.deepEqual(r.chatMessages.map((m) => m.text), ['một hai']);
+  core.closeAll();
+});
+
+/** `join('usr_a', '2.2.2.2')` seats that person from that network in one room and says whether it worked. */
+function table(villageSize = 20) {
+  const mgr = new RealtimeRoomManager();
+  const join = (id: string, net: string) => mgr.createOrJoinRoom('SEAT1', { id, name: id, avatar: '🐺', elo: 1500 }, { net, villageSize }).ok;
+  join('usr_host', '1.1.1.1');
+  return { mgr, join, kick: (id: string) => assert.ok(mgr.kickParticipant('SEAT1', 'usr_host', id).ok) };
+}
+
+test('kick: the player stays out until the room closes, by id and by network', () => {
+  const { mgr, join, kick } = table();
+  assert.ok(join('usr_bad', '2.2.2.2'));
+  assert.ok(join('usr_housemate', '2.2.2.2'));
+  kick('usr_bad');
+  assert.equal(join('usr_bad', '3.3.3.3'), false, 'same id, other network');
+  assert.equal(join('usr_new', '2.2.2.2'), false, 'new id, same network');
+  assert.ok(join('usr_housemate', '2.2.2.2'), 'a seat already held is not lost');
+  assert.ok(join('usr_else', '3.3.3.3'));
+
+  assert.ok(!JSON.stringify(mgr.exportSnapshot('SEAT1')).includes('2.2.2.2'), 'networks are kept hashed');
+
+  // A server that slept and woke still remembers.
+  const woken = new RealtimeRoomManager();
+  woken.importSnapshot(JSON.parse(JSON.stringify(mgr.exportSnapshot('SEAT1'))));
+  assert.equal(woken.createOrJoinRoom('SEAT1', { id: 'usr_new', name: 'n', avatar: '🐺', elo: 1500 }, { net: '2.2.2.2' }).ok, false);
+
+  for (const id of ['usr_housemate', 'usr_else', 'usr_host']) mgr.leaveRoom('SEAT1', id);
+  assert.ok(join('usr_bad', '2.2.2.2'), 'the room closed: the code is free again');
+});
+
+test("kick: someone on the host's own network is remembered alone", () => {
+  const { join, kick } = table();
+  assert.ok(join('usr_bad', '1.1.1.1'));
+  kick('usr_bad');
+  assert.equal(join('usr_bad', '1.1.1.1'), false);
+  assert.ok(join('usr_family', '1.1.1.1'));
+});
+
+test('kick: the refusal reaches a fresh join over the socket and over HTTP', async () => {
+  const core = await newCore();
+  const host = connect(core, '1.1.1.1');
+  await host.join('OUT1', 'usr_host');
+  const bad = connect(core, '2.2.2.2');
+  await bad.join('OUT1', 'usr_bad');
+  await host.send({ type: 'room:kick', code: 'OUT1', targetId: 'usr_bad' });
+  const back = connect(core, '2.2.2.2');
+  await back.join('OUT1', 'usr_bad2');
+  assert.equal(back.got('room:joined').length, 0);
+  assert.equal(back.got('error')[0]?.code, 'JOIN_REJECTED');
+  const http = await core.apiRouter.handleRequest(
+    new Request('http://localhost/api/rooms/OUT1/join', { method: 'POST', body: JSON.stringify({ user: { id: 'usr_bad', name: 'b' } }) }),
+    { clientIp: '4.4.4.4' }
+  );
+  assert.equal(http.status, 400);
   core.closeAll();
 });
