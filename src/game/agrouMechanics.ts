@@ -926,11 +926,52 @@ export function micSessionKey(
   shellState: string,
   roomId: string,
   matchId: number | undefined,
-  channel: ReturnType<typeof resolveClientVoiceChannel> | 'locked'
+  channel: VoicePlan['session']
 ): string {
   if (shellState !== 'playing' && shellState !== 'paused' && shellState !== 'gameover') return '';
   const match = matchId ?? (prev.startsWith(`${roomId}:`) ? prev.slice(roomId.length + 1).split(':')[0] : '');
   return `${roomId}:${match}:${channel}${shellState === 'gameover' ? ':result' : ''}`;
+}
+
+/**
+ * A Wolf may hold the mic open from the village tab to the pack's (their own click), and from the pack tab into the
+ * night. Every other change of `micSessionKey` switches it off.
+ */
+export function keepsMic(prev: string, next: string): boolean {
+  if (prev === next) return true;
+  if (prev.endsWith(':living')) return next === `${prev.slice(0, -'living'.length)}wolf`;
+  return prev.endsWith(':wolf') && next === `${prev}-night`;
+}
+
+export interface VoicePlan {
+  /** What the main link joins (what every client had before the second link existed); null: none. */
+  main: 'living' | 'ghost' | 'wolf' | null;
+  /** The second link: the pack's own, or the village a ghost only listens to. */
+  side: 'wolf' | 'living' | null;
+  /** Who an open mic speaks to. */
+  audience: 'living' | 'ghost' | 'wolf' | 'locked';
+  /** Which link carries the mic; null: nowhere (never the village instead of the pack). */
+  mic: 'main' | 'side' | null;
+  /** The audience as `micSessionKey` takes it: an open mic lives on only where `keepsMic` says. */
+  session: VoicePlan['audience'] | 'wolf-night';
+}
+
+/**
+ * `inPack` follows the pack chat (a Cursed turned last night is not in it yet). `packTab`: the chat is open on the
+ * pack's tab. `linked`: the server knows the second link.
+ */
+export function voicePlan(v: { isAlive: boolean; phase: Phase; inPack: boolean; packTab: boolean; linked: boolean }): VoicePlan {
+  const night = v.phase === 'night';
+  const plan = (main: VoicePlan['main'], side: VoicePlan['side'], audience: VoicePlan['audience'], mic: VoicePlan['mic']): VoicePlan =>
+    ({ main, side, audience, mic, session: audience === 'wolf' && night ? 'wolf-night' : audience });
+  if (v.phase === 'game_over' || v.phase === 'lobby') return plan('living', null, 'living', 'main');
+  if (!v.isAlive) return plan('ghost', v.linked && !night ? 'living' : null, 'ghost', 'main');
+  if (!v.inPack) return night ? plan(null, null, 'locked', null) : plan('living', null, 'living', 'main');
+  const audience = night || v.packTab ? 'wolf' : 'living';
+  if (v.linked) return plan(night ? null : 'living', 'wolf', audience, audience === 'wolf' ? 'side' : 'main');
+  // A server from before the second link: by night its main link is the pack's, so the mic works as it always did;
+  // by day it is the village's, and the mic never leaves it for the pack.
+  return plan(night ? 'wolf' : 'living', null, audience, night || audience === 'living' ? 'main' : null);
 }
 
 /** Resolves the client voice channel; post-game ('game_over') reunites everyone in 'living'. */

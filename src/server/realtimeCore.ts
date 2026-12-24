@@ -45,6 +45,7 @@ export interface PersistedSfuSession {
   mid: string | null;
   channel: VoiceChannel;
   publishId: string | null;
+  pulled?: string[];
 }
 
 export interface PersistedSocketAttachment {
@@ -58,6 +59,8 @@ export interface PersistedSocketAttachment {
   userId?: string | null;
   authUserId?: string | null;
   voiceChannel?: VoiceChannel | null;
+  /** The second voice link (see `voiceRights`) and its SFU session. */
+  side?: { channel: VoiceChannel; sfu: PersistedSfuSession | null } | null;
   /** SFU session survives DO hibernation (the in-memory map is lost on eviction). */
   sfu?: PersistedSfuSession | null;
   presence?: {
@@ -91,6 +94,7 @@ interface SocketMeta {
   authUserId: string | null;
   presenceUserId: string | null;
   voiceChannel: VoiceChannel | null;
+  sideChannel: VoiceChannel | null;
   lastPoseAt: number;
   /** Per-connection id: rate limits keyed on it cannot be dodged by swapping userId on one socket. */
   sockKey: number;
@@ -536,7 +540,11 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     mid: string | null;
     channel: VoiceChannel;
     publishId: string | null;
+    /** Mids pulled into this session: closed with it, or a dead Wolf keeps hearing the pack. */
+    pulled?: string[];
   }
+  /** A socket holds the main voice link, plus at most one second link (see `voiceRights`). */
+  type VoiceLink = 'main' | 'side';
 
   const socketMeta = new Map<CoreSocket, SocketMeta>();
   const ipConnectionCounts = new Map<string, number>();
@@ -551,6 +559,13 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     Map<CoreSocket, { userId: string; playerToken: string; ref?: string }>
   >();
   const sfuSessions = new Map<string, Map<string, SfuSessionEntry>>();
+  const sideSessions = new Map<string, Map<string, SfuSessionEntry>>();
+  const sessionsOf = (link: VoiceLink) => (link === 'side' ? sideSessions : sfuSessions);
+  const channelOn = (meta: SocketMeta, link: VoiceLink) => (link === 'side' ? meta.sideChannel : meta.voiceChannel);
+  const setChannel = (meta: SocketMeta, link: VoiceLink, channel: VoiceChannel | null) => {
+    if (link === 'side') meta.sideChannel = channel;
+    else meta.voiceChannel = channel;
+  };
 
   function sfuFetch(path: string, method: 'POST' | 'PUT', body?: unknown): Promise<Response> {
     const sfu = opts.sfu!;
@@ -574,22 +589,31 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   /** Random, not counted: a gap in a counter would tell the village how many hidden channels published. */
   const newPublishId = () => `pub_${Date.now().toString(36)}_${Math.floor(1e8 + Math.random() * 9e8)}`;
 
-  function dropSfuSession(code: string, userId: string, bestEffortClose = true) {
-    const roomMap = sfuSessions.get(code);
+  function closeSfuTracks(sessionId: string, mids: string[]) {
+    if (!mids.length || !opts.sfu?.appId || !opts.sfu?.appSecret) return;
+    void sfuFetch(`/sessions/${encodeURIComponent(sessionId)}/tracks/close`, 'PUT', {
+      tracks: mids.map((mid) => ({ mid })),
+      force: true,
+    }).catch(() => {});
+  }
+
+  function dropSfuSession(code: string, userId: string, bestEffortClose = true, link: VoiceLink = 'main') {
+    const rooms = sessionsOf(link);
+    const roomMap = rooms.get(code);
     if (!roomMap) return;
     const entry = roomMap.get(userId);
     if (!entry) return;
     roomMap.delete(userId);
-    if (roomMap.size === 0) sfuSessions.delete(code);
+    if (roomMap.size === 0) rooms.delete(code);
     for (const s of roomSockets.get(code) ?? []) {
       if (socketMeta.get(s)?.userId === userId) syncSocketAttachment(s);
     }
-    if (bestEffortClose && entry.mid && opts.sfu?.appId && opts.sfu?.appSecret) {
-      void sfuFetch(`/sessions/${encodeURIComponent(entry.sessionId)}/tracks/close`, 'PUT', {
-        tracks: [{ mid: entry.mid }],
-        force: true,
-      }).catch(() => {});
-    }
+    if (bestEffortClose) closeSfuTracks(entry.sessionId, [...(entry.mid ? [entry.mid] : []), ...(entry.pulled ?? [])]);
+  }
+
+  function dropVoiceSessions(code: string, userId: string) {
+    dropSfuSession(code, userId, true, 'main');
+    dropSfuSession(code, userId, true, 'side');
   }
 
   function sendJson(ws: CoreSocket, payload: Record<string, unknown>) {
@@ -629,6 +653,10 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       voiceChannel: meta.voiceChannel,
       sfu:
         meta.roomCode && meta.userId ? (sfuSessions.get(meta.roomCode)?.get(meta.userId) ?? null) : null,
+      side:
+        meta.sideChannel && meta.roomCode && meta.userId
+          ? { channel: meta.sideChannel, sfu: sideSessions.get(meta.roomCode)?.get(meta.userId) ?? null }
+          : null,
       presence: meta.presencePayload ?? null,
       gmHost: meta.gmHost ?? null,
       gmPlayer: meta.gmPlayer ?? null,
@@ -740,22 +768,36 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     return Boolean(player && !player.isAlive);
   }
 
-  function allowedVoiceChannel(code: string, userId: string): VoiceChannel {
+  /**
+   * Who may be on which channel, by life, pack and phase: the one place that decides it.
+   * `main` is the link every client has always had (null: asleep). `side` is the second one: 'wolf', the pack's own
+   * for as long as a Wolf lives and is in the pack; or 'living', the village a dead player only listens to by day.
+   * Listening needs the SFU: over a mesh every living player would have to shake hands with the ghost.
+   */
+  function voiceRights(code: string, userId: string): Record<VoiceLink, VoiceChannel | null> {
     const match = roomManager.getMatchState(code);
-    if (!match || match.phase === 'game_over') return 'living';
+    if (!match || match.phase === 'game_over') return { main: 'living', side: null };
+    const asleep = match.phase === 'night';
+    const village = asleep ? null : 'living';
     const player = match.players.find((p) => p.id === userId);
-    if (!player) return 'living';
-    if (!player.isAlive) return 'ghost';
-    if (match.phase === 'night' && (player.roleId === 'werewolf' || player.roleId === 'wolf_pup')) {
-      return 'wolf';
-    }
-    return 'living';
+    if (!player) return { main: village, side: null };
+    if (!player.isAlive) return { main: 'ghost', side: opts.sfu?.appId && opts.sfu?.appSecret ? village : null };
+    return {
+      main: asleep && (player.roleId === 'werewolf' || player.roleId === 'wolf_pup') ? 'wolf' : village,
+      side: canSeeWolfChat(player) && isInPack(match, player) ? 'wolf' : null,
+    };
   }
 
-  function isVoiceChannelPermittedNow(code: string, userId: string, channel: VoiceChannel): boolean {
-    if (allowedVoiceChannel(code, userId) !== channel) return false;
-    if (channel === 'living' && roomManager.getMatchState(code)?.phase === 'night') return false;
-    return true;
+  const allowedOn = (code: string, userId: string, link: VoiceLink) => voiceRights(code, userId)[link];
+
+  /** Whether this socket is heard in `channel` (a ghost listening to the village is not). */
+  const speaksIn = (meta: SocketMeta, channel: VoiceChannel) =>
+    meta.voiceChannel === channel || (channel === 'wolf' && meta.sideChannel === 'wolf');
+
+  const hearsChannel = (meta: SocketMeta, channel: VoiceChannel) => meta.voiceChannel === channel || meta.sideChannel === channel;
+
+  function isVoiceChannelPermittedNow(code: string, userId: string, channel: VoiceChannel, link: VoiceLink = 'main'): boolean {
+    return allowedOn(code, userId, link) === channel;
   }
 
   function filterPosesForViewer(
@@ -801,11 +843,19 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   const dawnVoiceHoldMs = opts.dawnVoiceHoldMs ?? 3000;
   const dawnVoiceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-  function broadcastVoicePeers(code: string, channel: VoiceChannel) {
+  /** `only`: a ghost starting to listen gets the list alone; nothing goes to anyone who is heard in it. */
+  function broadcastVoicePeers(code: string, channel: VoiceChannel, only?: CoreSocket) {
     const match = roomManager.getMatchState(code);
     const holdMs =
       channel === 'living' && match?.phase === 'day_discussion' ? match.phaseStartedAt + dawnVoiceHoldMs - Date.now() : 0;
     if (holdMs > 0) {
+      if (only) {
+        setTimeout(() => {
+          const m = socketMeta.get(only);
+          if (m?.roomCode === code && hearsChannel(m, channel)) broadcastVoicePeers(code, channel, only);
+        }, holdMs);
+        return;
+      }
       if (!dawnVoiceTimers.has(code)) {
         dawnVoiceTimers.set(code, setTimeout(() => {
           dawnVoiceTimers.delete(code);
@@ -821,9 +871,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     const peers: Array<{ userId: string; name: string; hasAudio: boolean; publishId?: string }> = [];
     for (const sock of members) {
       const m = socketMeta.get(sock);
-      if (sock.readyState === WS_OPEN && m?.userId && m.voiceChannel === channel) {
+      if (sock.readyState === WS_OPEN && m?.userId && speaksIn(m, channel) && !peers.some((p) => p.userId === m.userId)) {
         const participant = room?.participants.find((p) => p.id === m.userId);
-        const sfuEntry = roomSfu?.get(m.userId);
+        const sfuEntry = m.voiceChannel === channel ? roomSfu?.get(m.userId) : sideSessions.get(code)?.get(m.userId);
         peers.push({
           userId: m.userId,
           name: participant?.name || 'Player',
@@ -835,9 +885,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     const seat = new Map(room?.participants.map((p, i) => [p.id, i]));
     peers.sort((a, b) => (seat.get(a.userId) ?? 0) - (seat.get(b.userId) ?? 0));
     const serialized = JSON.stringify({ type: 'room:voice_peers', code, channel, peers });
-    for (const sock of members) {
+    for (const sock of only ? [only] : members) {
       const m = socketMeta.get(sock);
-      if (sock.readyState === WS_OPEN && m?.voiceChannel === channel) {
+      if (sock.readyState === WS_OPEN && m && hearsChannel(m, channel)) {
         sock.send(serialized);
       }
     }
@@ -883,26 +933,41 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     }
   }
 
+  function dropSideLinks(code: string) {
+    for (const uid of Array.from(sideSessions.get(code)?.keys() ?? [])) dropSfuSession(code, uid, true, 'side');
+    for (const sock of roomSockets.get(code) ?? []) {
+      const m = socketMeta.get(sock);
+      if (!m?.sideChannel) continue;
+      m.sideChannel = null;
+      syncSocketAttachment(sock);
+    }
+  }
+
   function syncVoiceChannelsWithMatchState(code: string) {
     const members = roomSockets.get(code);
-    const matchPhase = roomManager.getMatchState(code)?.phase;
     const roomSfu = sfuSessions.get(code);
     if (roomSfu) {
       for (const [uid, entry] of Array.from(roomSfu.entries())) {
-        const desired = allowedVoiceChannel(code, uid);
-        if (entry.channel !== desired || (desired === 'living' && matchPhase === 'night')) {
-          dropSfuSession(code, uid, true);
-        }
+        if (entry.channel !== allowedOn(code, uid, 'main')) dropSfuSession(code, uid, true);
       }
+    }
+    // Rights lost on the second link (death, result screen, new deal) cut it at once; the client joins anew.
+    for (const [uid, entry] of Array.from(sideSessions.get(code) ?? [])) {
+      if (entry.channel !== allowedOn(code, uid, 'side')) dropSfuSession(code, uid, true, 'side');
     }
     if (!members) return;
     const dirtyChannels = new Set<VoiceChannel>();
     for (const sock of members) {
       const m = socketMeta.get(sock);
+      if (m?.userId && m.sideChannel && m.sideChannel !== allowedOn(code, m.userId, 'side')) {
+        if (m.sideChannel === 'wolf') dirtyChannels.add('wolf');
+        m.sideChannel = null;
+        syncSocketAttachment(sock);
+      }
       if (!m || !m.userId || !m.voiceChannel) continue;
-      const desiredChannel = allowedVoiceChannel(code, m.userId);
+      const desiredChannel = allowedOn(code, m.userId, 'main');
       // A sleeper has no channel. Neither has a wolf leaving the pack's: it asks to join the village like everybody.
-      if (desiredChannel === 'living' && (matchPhase === 'night' || m.voiceChannel === 'wolf')) {
+      if (!desiredChannel || (desiredChannel === 'living' && m.voiceChannel === 'wolf')) {
         const prevChannel = m.voiceChannel;
         m.voiceChannel = null;
         syncSocketAttachment(sock);
@@ -920,19 +985,12 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         dropSfuSession(code, m.userId, true);
       }
     }
-    for (const ch of dirtyChannels) {
-      if (ch === 'living' && matchPhase === 'night') continue;
-      broadcastVoicePeers(code, ch);
-    }
+    for (const ch of dirtyChannels) broadcastVoicePeers(code, ch); // by night nobody is left on the village's
   }
 
   function broadcastRoomClosed(code: string, reason: string) {
-    const roomSfu = sfuSessions.get(code);
-    if (roomSfu) {
-      for (const uid of Array.from(roomSfu.keys())) {
-        dropSfuSession(code, uid, true);
-      }
-      sfuSessions.delete(code);
+    for (const uid of new Set([...(sfuSessions.get(code)?.keys() ?? []), ...(sideSessions.get(code)?.keys() ?? [])])) {
+      dropVoiceSessions(code, uid);
     }
     const set = roomSockets.get(code);
     if (!set) return;
@@ -948,6 +1006,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         m.userId = null;
         m.authUserId = null;
         m.voiceChannel = null;
+        m.sideChannel = null;
         syncSocketAttachment(sock);
         if (uid) {
           const updatedPresence = presenceTracker.updateUserStatus(uid, {
@@ -981,6 +1040,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     type: 'room:state' | 'room:match_started',
     includeMatchView = true
   ) {
+    // A new deal keeps no pack link from the last one, even for a Wolf both times.
+    if (type === 'room:match_started') dropSideLinks(code);
     syncVoiceChannelsWithMatchState(code);
     const members = roomSockets.get(code);
     if (!members) return;
@@ -1162,7 +1223,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   }
 
   function detachKickedUserSockets(code: string, kickedId: string) {
-    dropSfuSession(code, kickedId, true);
+    dropVoiceSessions(code, kickedId);
     const set = roomSockets.get(code);
     if (!set) return;
     const affectedVoiceChannels = new Set<VoiceChannel>();
@@ -1171,10 +1232,12 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       if (m && m.userId === kickedId) {
         set.delete(sock);
         if (m.voiceChannel) affectedVoiceChannels.add(m.voiceChannel);
+        if (m.sideChannel === 'wolf') affectedVoiceChannels.add('wolf');
         m.roomCode = null;
         m.userId = null;
         m.authUserId = null;
         m.voiceChannel = null;
+        m.sideChannel = null;
         syncSocketAttachment(sock);
       }
     }
@@ -1206,13 +1269,18 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     }
 
     const prevVoiceChannel = meta.voiceChannel;
+    const wasInPack = meta.sideChannel === 'wolf';
     meta.roomCode = null;
     meta.userId = null;
     meta.authUserId = null;
     meta.voiceChannel = null;
+    meta.sideChannel = null;
     syncSocketAttachment(ws);
     if (prevVoiceChannel) {
       broadcastVoicePeers(prevCode, prevVoiceChannel);
+    }
+    if (wasInPack && prevVoiceChannel !== 'wolf') {
+      broadcastVoicePeers(prevCode, 'wolf');
     }
 
     if (prevUserId) {
@@ -1220,7 +1288,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         (s) => socketMeta.get(s)?.userId === prevUserId
       );
       if (!stillConnectedNow) {
-        dropSfuSession(prevCode, prevUserId, true);
+        dropVoiceSessions(prevCode, prevUserId);
       }
       if (!detachOptions?.isDisconnect) {
         const updatedPresence = presenceTracker.updateUserStatus(prevUserId, {
@@ -1569,6 +1637,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       authUserId: null,
       presenceUserId: null,
       voiceChannel: null,
+      sideChannel: null,
       lastPoseAt: 0,
       sockKey: ++sockKeySeq,
       msgTokens: WS_MSG_BURST,
@@ -1608,6 +1677,12 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             sfuSessions.set(code, roomSfu);
           }
           roomSfu.set(att.userId, { ...att.sfu });
+        }
+        meta.sideChannel = att.side?.channel ?? null;
+        if (att.side?.sfu?.sessionId) {
+          let roomSide = sideSessions.get(code);
+          if (!roomSide) sideSessions.set(code, (roomSide = new Map()));
+          roomSide.set(att.userId, { ...att.side.sfu });
         }
         roomManager.markParticipantConnected(code, att.userId);
         let set = roomSockets.get(code);
@@ -1787,10 +1862,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         const meta = socketMeta.get(ws);
         if (!meta || !meta.userId || meta.roomCode !== code) return;
         // Server enforces channel isolation: 'ghost' for dead players, 'wolf' for living wolves at night, else 'living'.
-        const allowedChannel = allowedVoiceChannel(code, meta.userId);
-        const matchPhase = roomManager.getMatchState(code)?.phase;
+        const allowedChannel = allowedOn(code, meta.userId, 'main');
         const prevChannel = meta.voiceChannel;
-        if (allowedChannel === 'living' && matchPhase === 'night') {
+        if (!allowedChannel) {
           meta.voiceChannel = null;
           syncSocketAttachment(ws);
           dropSfuSession(code, meta.userId, true);
@@ -1812,6 +1886,37 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         return;
       }
 
+      // The second link has its own message types: a server that does not know them ignores them, where it would read
+      // an extra field on the old ones as the village's link.
+      if (type === 'room:voice_side_join') {
+        const code = normalizeRoomCode(String(msg.code || socketMeta.get(ws)?.roomCode || ''));
+        const meta = socketMeta.get(ws);
+        if (!meta || !meta.userId || meta.roomCode !== code) return;
+        const allowed = allowedOn(code, meta.userId, 'side');
+        const prevChannel = meta.sideChannel;
+        const prevSfu = sideSessions.get(code)?.get(meta.userId);
+        if (prevSfu && prevSfu.channel !== allowed) dropSfuSession(code, meta.userId, true, 'side');
+        if (!allowed && !prevChannel) return;
+        meta.sideChannel = allowed;
+        syncSocketAttachment(ws);
+        if (prevChannel === 'wolf' && allowed !== 'wolf') broadcastVoicePeers(code, 'wolf');
+        if (allowed) broadcastVoicePeers(code, allowed, allowed === 'wolf' ? undefined : ws);
+        return;
+      }
+
+      if (type === 'room:voice_side_leave') {
+        const code = normalizeRoomCode(String(msg.code || socketMeta.get(ws)?.roomCode || ''));
+        const meta = socketMeta.get(ws);
+        if (!meta?.userId || meta.roomCode !== code) return;
+        dropSfuSession(code, meta.userId, true, 'side');
+        const prevChannel = meta.sideChannel;
+        if (!prevChannel) return;
+        meta.sideChannel = null;
+        syncSocketAttachment(ws);
+        if (prevChannel === 'wolf') broadcastVoicePeers(code, 'wolf');
+        return;
+      }
+
       if (type === 'room:voice_leave') {
         const code = normalizeRoomCode(String(msg.code || socketMeta.get(ws)?.roomCode || ''));
         const meta = socketMeta.get(ws);
@@ -1826,19 +1931,19 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         return;
       }
 
-      if (type === 'room:voice_signal') {
+      if (type === 'room:voice_signal' || type === 'room:voice_side_signal') {
         // Peer-to-peer signals are for the mesh fallback; with the SFU nobody needs another player's address.
         if (opts.sfu?.appId && opts.sfu?.appSecret) return;
         const code = normalizeRoomCode(String(msg.code || socketMeta.get(ws)?.roomCode || ''));
         const meta = socketMeta.get(ws);
-        if (!meta || !meta.userId || meta.roomCode !== code || !meta.voiceChannel) return;
+        const link: VoiceLink = type === 'room:voice_side_signal' ? 'side' : 'main';
+        if (!meta || !meta.userId || meta.roomCode !== code || !channelOn(meta, link)) return;
         const targetUserId = String(msg.targetUserId || '').trim().slice(0, 80);
         if (!targetUserId || !msg.signal || typeof msg.signal !== 'object') return;
-        const senderChannel = allowedVoiceChannel(code, meta.userId);
-        // Server-side guard: living non-wolves stay muted at night; wolves talk in 'wolf' and ghosts in 'ghost'.
-        if (senderChannel === 'living' && roomManager.getMatchState(code)?.phase === 'night') return;
-        if (meta.voiceChannel !== senderChannel) {
-          meta.voiceChannel = senderChannel;
+        const senderChannel = allowedOn(code, meta.userId, link);
+        if (!senderChannel) return; // a sleeper signals nobody
+        if (channelOn(meta, link) !== senderChannel) {
+          setChannel(meta, link, senderChannel);
           syncSocketAttachment(ws);
         }
         const members = roomSockets.get(code);
@@ -1847,8 +1952,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
           if (sock === ws || sock.readyState !== WS_OPEN) continue;
           const targetMeta = socketMeta.get(sock);
           if (!targetMeta || targetMeta.userId !== targetUserId) continue;
-          const targetAllowed = allowedVoiceChannel(code, targetUserId);
-          if (targetMeta.voiceChannel !== senderChannel || targetAllowed !== senderChannel) continue;
+          const reaches = (l: VoiceLink) => channelOn(targetMeta, l) === senderChannel && allowedOn(code, targetUserId, l) === senderChannel;
+          if (!reaches('main') && !reaches('side')) continue;
           sendJson(sock, {
             type: 'room:voice_signal',
             code,
@@ -1873,21 +1978,26 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             code,
             mode,
             iceServers,
+            links: 2,
           });
         })();
         return;
       }
 
-      if (type === 'room:sfu') {
+      if (type === 'room:sfu' || type === 'room:sfu_side') {
         const code = normalizeRoomCode(String(msg.code || ''));
         const meta = requireBoundSocket(ws, code);
         if (!meta) return;
         const userId = meta.userId!;
+        const link: VoiceLink = type === 'room:sfu_side' ? 'side' : 'main';
         const reqId = String(msg.reqId || '').slice(0, 64);
         const op = String(msg.op || '');
+        let channel: VoiceChannel | null = null;
         const sendSfuResult = (payload: Record<string, unknown>) => {
           if (!socketMeta.has(ws) || ws.readyState !== WS_OPEN) return;
-          sendJson(ws, { type: 'room:sfu_result', code, reqId, ...payload });
+          // On the second link the answer names the channel: the client publishes to the pack only when told it is one.
+          const named = link === 'side' && payload.ok ? { channel } : {};
+          sendJson(ws, { type: 'room:sfu_result', code, reqId, ...named, ...payload });
         };
 
         if (!opts.sfu?.appId || !opts.sfu?.appSecret) {
@@ -1896,28 +2006,35 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         }
 
         if (op === 'close') {
-          dropSfuSession(code, userId, true);
+          dropSfuSession(code, userId, true, link);
           sendSfuResult({ ok: true });
           return;
         }
 
-        const channel = allowedVoiceChannel(code, userId);
-        if (channel === 'living' && roomManager.getMatchState(code)?.phase === 'night') {
-          sendSfuResult({ ok: false, error: 'Ban đêm dân làng không thể dùng voice.' });
+        channel = allowedOn(code, userId, link);
+        if (!channel) {
+          sendSfuResult({ ok: false, error: link === 'main' ? 'Ban đêm dân làng không thể dùng voice.' : 'Chưa tham gia kênh voice.' });
           return;
         }
-        if (op !== 'session' && !meta.voiceChannel) {
+        if (op !== 'session' && !channelOn(meta, link)) {
           sendSfuResult({ ok: false, error: 'Chưa tham gia kênh voice.' });
           return;
         }
-        if (meta.voiceChannel && meta.voiceChannel !== channel) {
-          meta.voiceChannel = channel;
+        if (channelOn(meta, link) && channelOn(meta, link) !== channel) {
+          setChannel(meta, link, channel);
         }
+        // A ghost on the village only listens.
+        const listensOnly = link === 'side' && channel === 'living';
+        if (listensOnly && op === 'publish') {
+          sendSfuResult({ ok: false, error: 'Kênh này chỉ nghe.' });
+          return;
+        }
+        const asked = channel;
 
         void (async () => {
           try {
             if (op === 'session') {
-              dropSfuSession(code, userId, true);
+              dropSfuSession(code, userId, true, link);
               const newRes = await sfuFetch('/sessions/new', 'POST');
               if (!newRes.ok) {
                 console.warn(`[sfu] session failed status=${newRes.status}`);
@@ -1934,8 +2051,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               if (!latestMeta || latestMeta.roomCode !== code || latestMeta.userId !== userId || ws.readyState !== WS_OPEN) {
                 return;
               }
-              if (!isVoiceChannelPermittedNow(code, userId, channel)) {
-                dropSfuSession(code, userId, true);
+              if (!isVoiceChannelPermittedNow(code, userId, asked, link)) {
+                dropSfuSession(code, userId, true, link);
                 sendSfuResult({ ok: false, error: 'Kênh voice đã thay đổi hoặc bị khóa.' });
                 return;
               }
@@ -1950,7 +2067,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                 msg.mid.length > 0 &&
                 msg.mid.length <= 32;
 
-              if (hasOffer) {
+              // Only the main link publishes with its session: the pack's waits for the channel to be confirmed.
+              if (hasOffer && link === 'main') {
                 const mid = String(msg.mid);
                 const trackRes = await sfuFetch(`/sessions/${encodeURIComponent(sessionId)}/tracks/new`, 'POST', {
                   sessionDescription: { type: 'offer', sdp: sdpObj!.sdp },
@@ -1966,7 +2084,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                   tracks?: Array<{ errorCode?: string }>;
                 };
                 const afterTrackMeta = socketMeta.get(ws);
-                const stillPermitted = isVoiceChannelPermittedNow(code, userId, channel);
+                const stillPermitted = isVoiceChannelPermittedNow(code, userId, asked, link);
                 if (
                   !afterTrackMeta ||
                   afterTrackMeta.roomCode !== code ||
@@ -1979,7 +2097,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                     force: true,
                   }).catch(() => {});
                   if (!stillPermitted) {
-                    dropSfuSession(code, userId, true);
+                    dropSfuSession(code, userId, true, link);
                     sendSfuResult({ ok: false, error: 'Kênh voice đã thay đổi hoặc bị khóa.' });
                   }
                   return;
@@ -1994,28 +2112,28 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                   sfuSessions.set(code, roomMap);
                 }
                 const publishId = newPublishId();
-                roomMap.set(userId, { sessionId, trackName: userId, mid, channel, publishId });
+                roomMap.set(userId, { sessionId, trackName: userId, mid, channel: asked, publishId });
                 syncSocketAttachment(ws);
                 sendSfuResult({ ok: true, sdp: trackJson.sessionDescription });
-                if (afterTrackMeta.voiceChannel === channel) {
-                  broadcastVoicePeers(code, channel);
+                if (afterTrackMeta.voiceChannel === asked) {
+                  broadcastVoicePeers(code, asked);
                 }
                 return;
               }
 
-              let roomMap = sfuSessions.get(code);
+              let roomMap = sessionsOf(link).get(code);
               if (!roomMap) {
                 roomMap = new Map<string, SfuSessionEntry>();
-                sfuSessions.set(code, roomMap);
+                sessionsOf(link).set(code, roomMap);
               }
-              roomMap.set(userId, { sessionId, trackName: null, mid: null, channel, publishId: null });
+              roomMap.set(userId, { sessionId, trackName: null, mid: null, channel: asked, publishId: null });
               syncSocketAttachment(ws);
               sendSfuResult({ ok: true });
               return;
             }
 
-            const entry = sfuSessions.get(code)?.get(userId);
-            if (!entry || entry.channel !== channel) {
+            const entry = sessionsOf(link).get(code)?.get(userId);
+            if (!entry || entry.channel !== asked) {
               sendSfuResult({ ok: false, error: 'Chưa có phiên SFU hợp lệ.' });
               return;
             }
@@ -2041,7 +2159,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               if (!trackRes.ok) {
                 console.warn(`[sfu] publish failed status=${trackRes.status}`);
                 if (isSfuSessionGone(trackRes.status)) {
-                  dropSfuSession(code, userId, false);
+                  dropSfuSession(code, userId, false, link);
                   sendSfuResult({ ok: false, error: 'Chưa có phiên SFU hợp lệ.' });
                   return;
                 }
@@ -2053,14 +2171,14 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                 tracks?: Array<{ errorCode?: string }>;
               };
               const afterPublishMeta = socketMeta.get(ws);
-              const publishStillPermitted = isVoiceChannelPermittedNow(code, userId, channel);
+              const publishStillPermitted = isVoiceChannelPermittedNow(code, userId, asked, link);
               if (
                 !afterPublishMeta ||
                 afterPublishMeta.roomCode !== code ||
                 afterPublishMeta.userId !== userId ||
-                afterPublishMeta.voiceChannel !== channel ||
+                channelOn(afterPublishMeta, link) !== asked ||
                 ws.readyState !== WS_OPEN ||
-                sfuSessions.get(code)?.get(userId) !== entry ||
+                sessionsOf(link).get(code)?.get(userId) !== entry ||
                 !publishStillPermitted
               ) {
                 void sfuFetch(`/sessions/${encodeURIComponent(entry.sessionId)}/tracks/close`, 'PUT', {
@@ -2068,7 +2186,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                   force: true,
                 }).catch(() => {});
                 if (!publishStillPermitted) {
-                  dropSfuSession(code, userId, true);
+                  dropSfuSession(code, userId, true, link);
                   sendSfuResult({ ok: false, error: 'Kênh voice đã thay đổi hoặc bị khóa.' });
                 }
                 return;
@@ -2082,7 +2200,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               entry.publishId = newPublishId();
               syncSocketAttachment(ws);
               sendSfuResult({ ok: true, sdp: trackJson.sessionDescription });
-              broadcastVoicePeers(code, channel);
+              broadcastVoicePeers(code, asked);
               return;
             }
 
@@ -2099,27 +2217,37 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                 if (uniqueIds.length >= 25) break;
               }
 
-              const roomSfu = sfuSessions.get(code);
+              // Every mid is remembered (a forgotten one would outlive the right to hear): past the cap, start over.
+              // 500 mids are under 4 KB of the socket attachment's 16.
+              if ((entry.pulled?.length ?? 0) > 500) {
+                dropSfuSession(code, userId, true, link);
+                sendSfuResult({ ok: false, error: 'Chưa có phiên SFU hợp lệ.' });
+                return;
+              }
+
               const members = roomSockets.get(code);
               const validTargets: Array<{ userId: string; sessionId: string; trackName: string }> = [];
-              if (roomSfu && members) {
+              if (members) {
                 for (const uid of uniqueIds) {
                   if (uid === userId) continue;
-                  const target = roomSfu.get(uid);
-                  if (!target || !target.sessionId || !target.trackName) continue;
-                  if (target.channel !== channel) continue;
-                  if (allowedVoiceChannel(code, uid) !== channel) continue;
-                  const hasActiveSocketInChannel = Array.from(members).some((s) => {
-                    if (s.readyState !== WS_OPEN) return false;
-                    const tm = socketMeta.get(s);
-                    return tm?.userId === uid && tm.voiceChannel === channel;
+                  // The pack is heard from either link (older clients hold it on the main one); anything else only there.
+                  const from = (asked === 'wolf' ? (['main', 'side'] as const) : (['main'] as const)).find((l) => {
+                    const t = sessionsOf(l).get(code)?.get(uid);
+                    return (
+                      t?.sessionId &&
+                      t.trackName &&
+                      t.channel === asked &&
+                      allowedOn(code, uid, l) === asked &&
+                      Array.from(members).some((s) => {
+                        if (s.readyState !== WS_OPEN) return false;
+                        const tm = socketMeta.get(s);
+                        return tm?.userId === uid && channelOn(tm, l) === asked;
+                      })
+                    );
                   });
-                  if (!hasActiveSocketInChannel) continue;
-                  validTargets.push({
-                    userId: uid,
-                    sessionId: target.sessionId,
-                    trackName: target.trackName,
-                  });
+                  if (!from) continue;
+                  const target = sessionsOf(from).get(code)!.get(uid)!;
+                  validTargets.push({ userId: uid, sessionId: target.sessionId, trackName: target.trackName! });
                 }
               }
 
@@ -2138,7 +2266,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               if (!pullRes.ok) {
                 console.warn(`[sfu] pull failed status=${pullRes.status}`);
                 if (isSfuSessionGone(pullRes.status)) {
-                  dropSfuSession(code, userId, false);
+                  dropSfuSession(code, userId, false, link);
                   sendSfuResult({ ok: false, error: 'Chưa có phiên SFU hợp lệ.' });
                   return;
                 }
@@ -2150,18 +2278,25 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                 sessionDescription?: { type?: string; sdp?: string };
                 tracks?: Array<{ mid?: string; sessionId?: string; trackName?: string; errorCode?: string }>;
               };
+              const mids = (pullJson.tracks ?? []).flatMap((t) => (typeof t?.mid === 'string' && t.mid ? [t.mid] : []));
+              if (sessionsOf(link).get(code)?.get(userId) === entry) {
+                entry.pulled = [...(entry.pulled ?? []), ...mids];
+                syncSocketAttachment(ws);
+              } else {
+                closeSfuTracks(entry.sessionId, mids); // lost the right to hear while Cloudflare was answering
+              }
               const afterPullMeta = socketMeta.get(ws);
-              const pullStillPermitted = isVoiceChannelPermittedNow(code, userId, channel);
+              const pullStillPermitted = isVoiceChannelPermittedNow(code, userId, asked, link);
               if (
                 !afterPullMeta ||
                 afterPullMeta.roomCode !== code ||
                 afterPullMeta.userId !== userId ||
-                afterPullMeta.voiceChannel !== channel ||
+                channelOn(afterPullMeta, link) !== asked ||
                 ws.readyState !== WS_OPEN ||
                 !pullStillPermitted
               ) {
                 if (!pullStillPermitted) {
-                  dropSfuSession(code, userId, true);
+                  dropSfuSession(code, userId, true, link);
                   sendSfuResult({ ok: false, error: 'Kênh voice đã thay đổi hoặc bị khóa.' });
                 }
                 return;
@@ -2208,7 +2343,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               if (!renegRes.ok) {
                 console.warn(`[sfu] renegotiate failed status=${renegRes.status}`);
                 if (isSfuSessionGone(renegRes.status)) {
-                  dropSfuSession(code, userId, false);
+                  dropSfuSession(code, userId, false, link);
                   sendSfuResult({ ok: false, error: 'Chưa có phiên SFU hợp lệ.' });
                   return;
                 }
@@ -3153,6 +3288,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     wsRoomCreateRateMap.clear();
     wsChatRateMap.clear();
     sfuSessions.clear();
+    sideSessions.clear();
   }
 
   return {

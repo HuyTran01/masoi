@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useState } from 'react';
 import { useScrollFade } from './hud/useScrollFade';
 import type { Dispatch, SetStateAction, RefObject } from 'react';
 import { AgrouEmoteWheel } from './AgrouEmoteWheel';
-import { AgrouEmoteEvent, AgrouEmoteId, AgrouNotebookState, CAMPFIRE_ABSTAIN_ID, doubleVoterId, isVoiceMicLockedAtNight, tallyVotesWithMayor } from '../game/agrouMechanics';
+import { AgrouEmoteEvent, AgrouEmoteId, AgrouNotebookState, CAMPFIRE_ABSTAIN_ID, doubleVoterId, isVoiceMicLockedAtNight, tallyVotesWithMayor, type VoicePlan } from '../game/agrouMechanics';
 import { AutoGMNightStep } from '../game/autoGM';
 import { ROLES } from '../game/roles';
 import { buildVoteTallyEntries, witchCanPoison } from '../game/rules';
@@ -16,6 +16,7 @@ import { UseOnlineVoiceResult } from '../utils/useOnlineVoice';
 import { Armchair, Crosshair, Eye, Footprints, Heart, Loader2, MessageSquare, Mic, MicOff, PawPrint, Plus, Shield, Skull, Smartphone, SmilePlus, VenetianMask, Volume2, VolumeX, X } from 'lucide-react';
 import { RoleEmblem } from './icons/RoleEmblems';
 import { IconButton } from './ui/Button';
+import { MicAudienceMark } from './hud/MicLiveButton';
 import { Seal } from './ui/Seal';
 import { Sheet } from './ui/Sheet';
 import { drawerWidth, useHud } from './hud/HudFrame';
@@ -31,6 +32,8 @@ export interface BottomSeatDockProps {
   onReturnToSeat?: () => void;
   /** Why the mic could not open, shown beside its button. */
   micNote?: string;
+  /** Who the mic speaks to (see `voicePlan`). */
+  voiceAudience: VoicePlan['audience'];
   activeDrawer: DrawerTool;
   /** The Witch's cure choice tonight (also holds a bot Witch's pick: read it only on my own Witch turn). */
   healTargetId: string | null;
@@ -92,7 +95,7 @@ const isWolf = (p: Player) => p.roleId === 'werewolf' || p.roleId === 'wolf_pup'
 
 export function BottomSeatDock(props: BottomSeatDockProps) {
   const {
-    activeDrawer, micNote, awayIds, drawer, healTargetId, activePropTool, activeSpeakers, activeToolPopover, renderQuickFriend, onToggleWalk, walking, onReturnToSeat, cupidLovers, currentNightStep,
+    activeDrawer, voiceAudience, micNote, awayIds, drawer, healTargetId, activePropTool, activeSpeakers, activeToolPopover, renderQuickFriend, onToggleWalk, walking, onReturnToSeat, cupidLovers, currentNightStep,
     doppelgangerTargetId, gameMode, handleSelect3DPlayer, handleToggleMicSafe, handleTogglePlayerSuspectTag,
     handleTriggerEmote, handleTriggerUserSpeech, isDockCollapsed, isMicOn, isPlayerAwakeAtNight, lang,
     mayorId, me, messages, nightLocked, notebook, onlineVoice, phase, players, roomId, round, seatStripRef,
@@ -441,14 +444,14 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
     );
   };
 
-  const channel = !me.isAlive ? 'ghost' : me.isAlive && night && isWolf(me) ? 'wolf' : 'living';
+  const channel = voiceAudience === 'locked' ? 'living' : voiceAudience;
   const connecting = !micLocked && onlineVoice.isMicConnecting;
   const micOn = isMicOn && !micLocked && !connecting;
   const micLabel = connecting
     ? lang === 'vi' ? 'Đang kết nối mic...' : 'Connecting mic...'
     : micOn
-    ? h.micOff
-    : !me.isAlive
+    ? channel === 'wolf' ? `${h.micOff} (${lang === 'vi' ? 'Bầy Sói' : 'Wolf pack'})` : h.micOff
+    : channel === 'ghost'
     ? lang === 'vi' ? 'Kênh Voice Hồn Ma (Riêng)' : 'Private Ghost Voice Channel'
     : channel === 'wolf'
     ? lang === 'vi' ? 'Kênh Voice Bầy Sói (Riêng)' : 'Private Wolf Pack voice'
@@ -578,6 +581,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             ) : (
               <MicOff className="w-6 h-6" strokeWidth={2.5} aria-hidden />
             )}
+            <MicAudienceMark audience={voiceAudience} />
           </IconButton>
         )}
         {gameMode === 'gm' && (

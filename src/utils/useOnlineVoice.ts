@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { realtimeClient, type TransportMode } from './realtimeClient';
 import {
   fetchVoiceIceConfig,
@@ -13,21 +13,37 @@ export interface UseOnlineVoiceParams {
   enabled: boolean;
   onlineRoomCode: string | null;
   userPlayerId: string;
-  channel: VoiceChannelKind;
+  /** Channel of the main link; null: no link (asleep, or a Wolf at night, who holds the pack's). */
+  channel: VoiceChannelKind | null;
+  /** The second link: the pack's, or the village a ghost only listens to (see `voicePlan`). */
+  sideChannel?: 'wolf' | 'living' | null;
+  /** Which link an open mic feeds; null: neither. */
+  micLink?: 'main' | 'side' | null;
+  /** A new match builds the second link anew: the server drops it with the old deal. */
+  matchKey?: string | number;
   isMicOn: boolean;
-  isNightMuted: boolean;
-  /** Mic could not be opened (denied / busy / no device): caller must flip its mic switch off so the UI never lies. */
-  onMicFailed?: (reason: 'denied' | 'unavailable') => void;
+  /** Whether this server knows the second link. Asked again with every connection. */
+  onLinked?: (linked: boolean) => void;
+  /**
+   * The mic could not be opened (denied / busy / no device), or the pack's link could not carry it: caller must flip
+   * its mic switch off so the UI never lies.
+   */
+  onMicFailed?: (reason: 'denied' | 'unavailable' | 'link') => void;
 }
 
 export interface UseOnlineVoiceResult {
+  /** Peers of the channel the mic feeds. */
   voicePeers: VoicePeerInfo[];
+  /** Pack mates heard right now, for their speaking lights (also while their sound is held back). */
+  packSpeakers: string[];
   micLevel: number;
   isMicConnecting: boolean;
   audioBlocked: boolean;
   unlockAudio: () => void;
   mutedPeerIds: Record<string, boolean>;
   togglePeerMute: (userId: string) => void;
+  /** Stop sending to the main link now, inside the click that opens the pack tab, before anything re-renders. */
+  cutMain: () => void;
 }
 
 const MUTE_HOLD_MS = 20_000;
@@ -57,126 +73,127 @@ export function startMicMeter(analyser: AnalyserNode, onLevel: (level: number) =
   return () => window.clearInterval(id);
 }
 
-export function useOnlineVoice({
-  enabled,
-  onlineRoomCode,
-  userPlayerId,
-  channel,
-  isMicOn,
-  isNightMuted,
-  onMicFailed,
-}: UseOnlineVoiceParams): UseOnlineVoiceResult {
-  const [wsStatus, setWsStatus] = useState<'connecting' | 'connected' | 'disconnected'>(() =>
-    realtimeClient.getStatus()
-  );
-  const [transportMode, setTransportMode] = useState<TransportMode>(() =>
-    realtimeClient.getTransportMode()
-  );
-  const [voicePeers, setVoicePeers] = useState<VoicePeerInfo[]>([]);
-  const [micLevel, setMicLevel] = useState<number>(0);
-  const [isMicConnecting, setIsMicConnecting] = useState<boolean>(false);
-  const [audioBlocked, setAudioBlocked] = useState<boolean>(false);
+/** How long the pack's link may take before the mic gives up (never falling back to the village). */
+const PACK_LINK_TIMEOUT_MS = 10_000;
+/** Another voice in a private channel keeps the village low this long after its last sound. */
+const DUCK_HOLD_MS = 1200;
+const HEARD_INTERVAL_MS = 150;
 
-  const [mutedPeerIds, setMutedPeerIds] = useState<Record<string, boolean>>({});
-  const mutedPeerIdsRef = useRef<Record<string, boolean>>({});
-  const voiceMeshRef = useRef<RoomVoiceMesh | SfuVoice | null>(null);
-  const mediaStreamRef = useRef<MediaStream | null>(null);
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const stopMeterRef = useRef<(() => void) | null>(null);
-  const isOnlineWsVoice = Boolean(
-    enabled &&
-      onlineRoomCode &&
-      userPlayerId &&
-      !isNightMuted &&
-      wsStatus === 'connected' &&
-      transportMode === 'ws'
-  );
-  const isOnlineWsVoiceRef = useRef(isOnlineWsVoice);
-  isOnlineWsVoiceRef.current = isOnlineWsVoice;
+type Transport = RoomVoiceMesh | SfuVoice;
 
-  useEffect(() => realtimeClient.subscribeStatus(setWsStatus), []);
-  useEffect(() => realtimeClient.subscribeTransport(setTransportMode), []);
-  // Bumped when the room socket came back: the voice session died with the old one, build a new one.
-  const [roomEpoch, setRoomEpoch] = useState(0);
-  useEffect(() => watchRoomRebind(() => setRoomEpoch((n) => n + 1)), [onlineRoomCode]);
+/** One voice session: built for one channel, torn down with it. */
+function useVoiceLink(o: {
+  side: boolean;
+  on: boolean;
+  roomCode: string | null;
+  userId: string;
+  channel: VoiceChannelKind | null;
+  matchKey?: string | number;
+  wsStatus: string;
+  transportMode: TransportMode;
+  roomEpoch: number;
+  transport: MutableRefObject<Transport | null>;
+  stream: MutableRefObject<MediaStream | null>;
+  mutedPeers: MutableRefObject<Record<string, boolean>>;
+  silenced: MutableRefObject<boolean>;
+  onLinked: MutableRefObject<((linked: boolean) => void) | undefined>;
+  onStarted: () => void;
+  onTornDown: () => void;
+}) {
+  const [peers, setPeers] = useState<VoicePeerInfo[]>([]);
+  const [blocked, setBlocked] = useState(false);
+  const { side, on, roomCode, userId, channel, matchKey, wsStatus, transportMode, roomEpoch } = o;
 
-  // Online transport effect: joins voice channel in listen-only mode even when !isMicOn
   useEffect(() => {
-    if (
-      !enabled ||
-      !onlineRoomCode ||
-      !userPlayerId ||
-      isNightMuted ||
-      wsStatus !== 'connected' ||
-      transportMode !== 'ws'
-    ) {
-      if (voiceMeshRef.current) {
-        voiceMeshRef.current.stop();
-        voiceMeshRef.current = null;
-      }
-      setVoicePeers([]);
-      setAudioBlocked(false);
-      if (mediaStreamRef.current) setIsMicConnecting(false);
+    const { transport: ref, stream, mutedPeers, silenced } = o;
+    const teardown = () => {
+      ref.current?.stop();
+      ref.current = null;
+      setPeers([]);
+      setBlocked(false);
+    };
+    if (!on || !roomCode || !userId || !channel || wsStatus !== 'connected' || transportMode !== 'ws') {
+      teardown();
+      o.onTornDown();
       return;
     }
 
     let isCancelled = false;
     let stopAsking: (() => void) | undefined;
     // A live mic has nowhere to go until the new transport is up: show it connecting, not talking.
-    if (mediaStreamRef.current?.getAudioTracks()[0]?.enabled) setIsMicConnecting(true);
+    if (stream.current?.getAudioTracks()[0]?.enabled) o.onStarted();
 
     void (async () => {
-      const config = await fetchVoiceIceConfig(onlineRoomCode, Infinity, (cancel) => {
+      const config = await fetchVoiceIceConfig(roomCode, Infinity, (cancel) => {
         stopAsking = cancel;
       });
       if (!config || isCancelled) return;
-      const { mode, iceServers } = config;
+      const { mode, iceServers, links } = config;
+      o.onLinked.current?.(links >= 2);
+      // An older server would file a second session as the village's. A mesh gives a ghost no way to only listen.
+      if (side && (links < 2 || (channel === 'living' && mode !== 'sfu'))) return;
       const commonOptions = {
-        roomCode: onlineRoomCode,
-        localUserId: userPlayerId,
+        roomCode,
+        localUserId: userId,
         channel,
+        side,
         initialIceServers: iceServers,
-        onPeersChange: (peers: VoicePeerInfo[]) => {
-          if (!isCancelled) setVoicePeers(peers);
+        onPeersChange: (next: VoicePeerInfo[]) => {
+          if (!isCancelled) setPeers(next);
         },
-        onAudioBlockedChange: (blocked: boolean) => {
-          if (!isCancelled) setAudioBlocked(blocked);
+        onAudioBlockedChange: (next: boolean) => {
+          if (!isCancelled) setBlocked(next);
         },
       };
-      const transport =
-        mode === 'sfu' ? new SfuVoice(commonOptions) : new RoomVoiceMesh(commonOptions);
-      voiceMeshRef.current = transport;
-      for (const [uid, muted] of Object.entries(mutedPeerIdsRef.current)) {
+      const transport = mode === 'sfu' ? new SfuVoice(commonOptions) : new RoomVoiceMesh(commonOptions);
+      ref.current = transport;
+      for (const [uid, muted] of Object.entries(mutedPeers.current)) {
         if (muted) transport.setPeerMuted(uid, true);
       }
+      if (side && silenced.current) transport.setSilenced(true);
       // A soft-muted (held, disabled) stream must not be published by a freshly built transport.
-      const held = mediaStreamRef.current;
-      const initialStream =
-        held?.getAudioTracks()[0]?.enabled && isMicTrackUsable(held.getAudioTracks()[0]) ? held : null;
+      const held = stream.current;
+      const initialStream = held?.getAudioTracks()[0]?.enabled && isMicTrackUsable(held.getAudioTracks()[0]) ? held : null;
       void transport.start(initialStream).finally(() => {
-        if (!isCancelled && mediaStreamRef.current) {
-          setIsMicConnecting(false);
-        }
+        if (!isCancelled) o.onTornDown();
       });
     })();
 
     return () => {
       isCancelled = true;
       stopAsking?.();
-      if (voiceMeshRef.current) {
-        voiceMeshRef.current.stop();
-        voiceMeshRef.current = null;
-      }
-      setVoicePeers([]);
-      setAudioBlocked(false);
-      if (mediaStreamRef.current) setIsMicConnecting(false);
+      teardown();
+      o.onTornDown();
     };
-  }, [enabled, onlineRoomCode, userPlayerId, channel, isNightMuted, wsStatus, transportMode, roomEpoch]);
+  }, [on, roomCode, userId, channel, matchKey, wsStatus, transportMode, roomEpoch]);
 
-  // Local mic: first unmute acquires the stream; a mute only disables the track for MUTE_HOLD_MS so an
-  // immediate unmute is instant (no getUserMedia, no re-publish). After that, or on night/death/leave, hardware is released.
+  return { peers, blocked };
+}
+
+/**
+ * The mic as one link sends it. Each link has its own copy of the track, so what happens on the other one never
+ * changes this one's: leaving the village for the pack looks, to the village, exactly like turning the mic off.
+ * First unmute acquires the stream; a mute only disables the track for MUTE_HOLD_MS so an immediate unmute is instant
+ * (no getUserMedia, no re-publish). After that, or on night/death/leave, hardware is released.
+ */
+function useMicLane(o: {
+  isOn: boolean;
+  locked: boolean;
+  transport: MutableRefObject<Transport | null>;
+  stream: MutableRefObject<MediaStream | null>;
+  sibling: MutableRefObject<MediaStream | null>;
+  online: MutableRefObject<boolean>;
+  onFailed: MutableRefObject<((reason: 'denied' | 'unavailable') => void) | undefined>;
+}) {
+  const { isOn, locked } = o;
+  const [level, setLevel] = useState<number>(0);
+  const [connecting, setConnecting] = useState<boolean>(false);
+  const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
+  const stopMeterRef = useRef<(() => void) | null>(null);
   const holdTimerRef = useRef<number | null>(null);
+  // Bumped when the browser kills/mutes our mic track (device change, iOS interruption, tab restore): forces a clean re-acquire.
+  const [micEpoch, setMicEpoch] = useState(0);
 
   const stopMeter = useCallback(() => {
     stopMeterRef.current?.();
@@ -189,47 +206,47 @@ export function useOnlineVoice({
       holdTimerRef.current = null;
     }
     stopMeter();
-    setMicLevel(0);
-    mediaStreamRef.current?.getTracks().forEach((tr) => tr.stop());
-    mediaStreamRef.current = null;
+    setLevel(0);
+    o.stream.current?.getTracks().forEach((tr) => tr.stop());
+    o.stream.current = null;
     analyserRef.current = null;
     audioContextRef.current?.close().catch(() => {});
     audioContextRef.current = null;
-    voiceMeshRef.current?.setStream(null);
+    o.transport.current?.setStream(null);
   }, [stopMeter]);
 
   const runMeter = useCallback(() => {
     const analyser = analyserRef.current;
     if (!analyser) return;
     stopMeter();
-    stopMeterRef.current = startMicMeter(analyser, setMicLevel);
+    stopMeterRef.current = startMicMeter(analyser, setLevel);
   }, [stopMeter]);
 
   useEffect(() => releaseMic, [releaseMic]);
 
-  const onMicFailedRef = useRef(onMicFailed);
-  onMicFailedRef.current = onMicFailed;
-  // Bumped when the browser kills/mutes our mic track (device change, iOS interruption, tab restore): forces a clean re-acquire.
-  const [micEpoch, setMicEpoch] = useState(0);
+  // Silence in the same commit that turns the lane off, ahead of every effect.
+  useLayoutEffect(() => {
+    if (!isOn) o.stream.current?.getAudioTracks().forEach((tr) => (tr.enabled = false));
+  }, [isOn]);
 
   useEffect(() => {
-    if (!enabled || isNightMuted) {
+    if (locked) {
       releaseMic();
-      setIsMicConnecting(false);
+      setConnecting(false);
       return;
     }
-    let held = mediaStreamRef.current;
-    if (!isMicOn) {
-      setIsMicConnecting(false);
+    let held = o.stream.current;
+    if (!isOn) {
+      setConnecting(false);
       if (held) {
         held.getAudioTracks().forEach((tr) => (tr.enabled = false));
         stopMeter();
-        setMicLevel(0);
+        setLevel(0);
         if (holdTimerRef.current === null) {
           holdTimerRef.current = window.setTimeout(releaseMic, MUTE_HOLD_MS);
         }
       } else {
-        setMicLevel(0);
+        setLevel(0);
       }
       return;
     }
@@ -240,7 +257,7 @@ export function useOnlineVoice({
     }
     if (held) {
       const track = held.getAudioTracks()[0];
-      const transport = voiceMeshRef.current;
+      const transport = o.transport.current;
       if (isMicTrackUsable(track) && (transport?.isHealthy?.() ?? true)) {
         track.enabled = true;
         audioContextRef.current?.resume?.().catch(() => {});
@@ -248,7 +265,7 @@ export function useOnlineVoice({
         void transport?.setStream(held);
         runMeter();
         // Online with no transport yet (still asking the server): the new transport's start() clears this.
-        setIsMicConnecting(!transport && isOnlineWsVoiceRef.current);
+        setConnecting(!transport && o.online.current);
         return;
       }
       // Track ended/muted or transport unhealthy: a plain `enabled = true` would light the UI but send silence.
@@ -257,10 +274,17 @@ export function useOnlineVoice({
     }
 
     let isCancelled = false;
-    setIsMicConnecting(true);
+    setConnecting(true);
 
     void (async () => {
       let stream: MediaStream | null = null;
+      // The other link already holds the device: copy its track (asking again would cut it on iOS).
+      const lent = o.sibling.current?.getAudioTracks()[0];
+      if (lent && isMicTrackUsable(lent)) {
+        const copy = lent.clone();
+        copy.enabled = true;
+        stream = new MediaStream([copy]);
+      }
       let reason: 'denied' | 'unavailable' = 'unavailable';
       for (let attempt = 0; attempt < 2 && !stream; attempt++) {
         try {
@@ -281,15 +305,15 @@ export function useOnlineVoice({
         return; // cleanup already reset the spinner; a newer attempt may own it now
       }
       if (!stream) {
-        setMicLevel(0);
-        setIsMicConnecting(false);
-        onMicFailedRef.current?.(reason);
+        setLevel(0);
+        setConnecting(false);
+        o.onFailed.current?.(reason);
         return;
       }
-      mediaStreamRef.current = stream;
+      o.stream.current = stream;
       const track = stream.getAudioTracks()[0];
       track.onended = () => {
-        if (mediaStreamRef.current === stream) {
+        if (o.stream.current === stream) {
           releaseMic();
           setMicEpoch((n) => n + 1);
         }
@@ -311,49 +335,236 @@ export function useOnlineVoice({
         // meter is cosmetic: keep sending even if AudioContext is unavailable
       }
 
-      const transport = voiceMeshRef.current;
+      const transport = o.transport.current;
       if (transport) {
         try {
           await Promise.resolve(transport.setStream(stream));
         } finally {
-          if (!isCancelled) setIsMicConnecting(false);
+          if (!isCancelled) setConnecting(false);
         }
       } else {
-        setIsMicConnecting(isOnlineWsVoiceRef.current);
+        setConnecting(o.online.current);
       }
     })();
 
     return () => {
       isCancelled = true;
-      setIsMicConnecting(false);
+      setConnecting(false);
     };
-  }, [enabled, isMicOn, isNightMuted, micEpoch, releaseMic, runMeter, stopMeter]);
+  }, [locked, isOn, micEpoch, releaseMic, runMeter, stopMeter]);
 
-  // Returning to the tab (mobile lock screen / app switch) can leave the mic track ended or muted: re-check right away.
+  /** Returning to the tab (mobile lock screen / app switch) can leave the mic track ended or muted. */
+  const recheck = useCallback(() => {
+    const track = o.stream.current?.getAudioTracks()[0];
+    if (track && track.enabled && !isMicTrackUsable(track)) {
+      releaseMic();
+      setMicEpoch((n) => n + 1);
+    }
+  }, [releaseMic]);
+
+  return { level, connecting, setConnecting, recheck };
+}
+
+export function useOnlineVoice({
+  enabled,
+  onlineRoomCode,
+  userPlayerId,
+  channel,
+  sideChannel = null,
+  micLink = 'main',
+  matchKey,
+  isMicOn,
+  onLinked,
+  onMicFailed,
+}: UseOnlineVoiceParams): UseOnlineVoiceResult {
+  const [wsStatus, setWsStatus] = useState<'connecting' | 'connected' | 'disconnected'>(() =>
+    realtimeClient.getStatus()
+  );
+  const [transportMode, setTransportMode] = useState<TransportMode>(() =>
+    realtimeClient.getTransportMode()
+  );
+  const [mutedPeerIds, setMutedPeerIds] = useState<Record<string, boolean>>({});
+  const mutedPeerIdsRef = useRef<Record<string, boolean>>({});
+  const mainRef = useRef<Transport | null>(null);
+  const sideRef = useRef<Transport | null>(null);
+  const mainStreamRef = useRef<MediaStream | null>(null);
+  const sideStreamRef = useRef<MediaStream | null>(null);
+  const isOnlineWsVoiceRef = useRef(false);
+  isOnlineWsVoiceRef.current = Boolean(
+    enabled && onlineRoomCode && userPlayerId && wsStatus === 'connected' && transportMode === 'ws'
+  );
+  const onLinkedRef = useRef(onLinked);
+  onLinkedRef.current = onLinked;
+  const onMicFailedRef = useRef(onMicFailed);
+  onMicFailedRef.current = onMicFailed;
+
+  useEffect(() => realtimeClient.subscribeStatus(setWsStatus), []);
+  useEffect(() => realtimeClient.subscribeTransport(setTransportMode), []);
+  // Bumped when the room socket came back: the voice session died with the old one, build a new one.
+  const [roomEpoch, setRoomEpoch] = useState(0);
+  useEffect(() => watchRoomRebind(() => setRoomEpoch((n) => n + 1)), [onlineRoomCode]);
+
+  // An open village mic picks up the loudspeaker: pack mates are not played while it is open, only lit.
+  const holdPackBack = sideChannel === 'wolf' && isMicOn && micLink === 'main';
+  const holdPackRef = useRef(holdPackBack);
+  holdPackRef.current = holdPackBack;
+  useLayoutEffect(() => sideRef.current?.setSilenced(holdPackBack), [holdPackBack]);
+
+  const shared = {
+    roomCode: onlineRoomCode,
+    userId: userPlayerId,
+    wsStatus,
+    transportMode,
+    roomEpoch,
+    mutedPeers: mutedPeerIdsRef,
+    silenced: holdPackRef,
+    onLinked: onLinkedRef,
+  };
+  const mainLink = useVoiceLink({
+    ...shared,
+    side: false,
+    on: enabled,
+    channel,
+    transport: mainRef,
+    stream: mainStreamRef,
+    onStarted: () => main.setConnecting(true),
+    onTornDown: () => {
+      if (mainStreamRef.current) main.setConnecting(false);
+    },
+  });
+  const sideLink = useVoiceLink({
+    ...shared,
+    side: true,
+    on: enabled,
+    channel: sideChannel,
+    matchKey,
+    transport: sideRef,
+    stream: sideStreamRef,
+    onStarted: () => pack.setConnecting(true),
+    onTornDown: () => {
+      if (sideStreamRef.current) pack.setConnecting(false);
+    },
+  });
+
+  const main = useMicLane({
+    isOn: isMicOn && micLink === 'main',
+    locked: !enabled || !channel,
+    transport: mainRef,
+    stream: mainStreamRef,
+    sibling: sideStreamRef,
+    online: isOnlineWsVoiceRef,
+    onFailed: onMicFailedRef,
+  });
+  const pack = useMicLane({
+    isOn: isMicOn && micLink === 'side',
+    locked: !enabled || sideChannel !== 'wolf',
+    transport: sideRef,
+    stream: sideStreamRef,
+    sibling: mainStreamRef,
+    online: isOnlineWsVoiceRef,
+    onFailed: onMicFailedRef,
+  });
+
+  // The pack's mic shows connecting until its link really carries it, and gives up (mic off) if it cannot.
+  const packMic = Boolean(onlineRoomCode) && isMicOn && micLink === 'side';
+  const packMicRef = useRef(packMic);
+  packMicRef.current = packMic;
+  const [packLive, setPackLive] = useState(false);
+  useEffect(() => {
+    if (!packMic) return;
+    let waited = 0;
+    const check = () => {
+      const live = sideRef.current?.isLive() ?? false;
+      setPackLive(live);
+      if (live) waited = 0;
+      else if ((waited += 250) > PACK_LINK_TIMEOUT_MS) onMicFailedRef.current?.('link');
+    };
+    check();
+    const id = window.setInterval(check, 250);
+    return () => {
+      window.clearInterval(id);
+      setPackLive(false);
+    };
+  }, [packMic]);
+  // A dropped connection closes the pack's mic for good: it takes a press to open it again.
+  useEffect(() => {
+    if (packMicRef.current && (wsStatus !== 'connected' || transportMode !== 'ws')) onMicFailedRef.current?.('link');
+  }, [wsStatus, transportMode, roomEpoch]);
+  useEffect(
+    () =>
+      realtimeClient.subscribeRoomDown((down) => {
+        if (down && packMicRef.current) onMicFailedRef.current?.('link');
+      }),
+    [onlineRoomCode]
+  );
+
+  // With two links: light the pack mates that are heard, and lower the village under the private channel.
+  const [packSpeakers, setPackSpeakers] = useState<string[]>([]);
+  useEffect(() => {
+    if (!onlineRoomCode || !sideChannel) return;
+    const [privateRef, villageRef] = sideChannel === 'wolf' ? [sideRef, mainRef] : [mainRef, sideRef];
+    let lastHeard = 0;
+    let busy = false;
+    let stopped = false;
+    const id = window.setInterval(async () => {
+      if (busy) return;
+      busy = true;
+      const heard = (await privateRef.current?.heard().catch(() => [])) ?? [];
+      busy = false;
+      if (stopped) return;
+      if (sideChannel === 'wolf') setPackSpeakers((prev) => (prev.join() === heard.join() ? prev : heard));
+      if (holdPackRef.current) lastHeard = 0;
+      else if (heard.length) lastHeard = Date.now();
+      villageRef.current?.setDucked(Date.now() - lastHeard < DUCK_HOLD_MS);
+    }, HEARD_INTERVAL_MS);
+    return () => {
+      stopped = true;
+      window.clearInterval(id);
+      villageRef.current?.setDucked(false);
+      setPackSpeakers([]);
+    };
+  }, [onlineRoomCode, sideChannel]);
+
+  // Returning to the tab: re-check the tracks and the speakers right away.
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState !== 'visible') return;
-      const track = mediaStreamRef.current?.getAudioTracks()[0];
-      if (track && track.enabled && !isMicTrackUsable(track)) {
-        releaseMic();
-        setMicEpoch((n) => n + 1);
-      }
-      voiceMeshRef.current?.unlockAudio();
+      main.recheck();
+      pack.recheck();
+      mainRef.current?.unlockAudio();
+      sideRef.current?.unlockAudio();
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [releaseMic]);
+  }, [main.recheck, pack.recheck]);
 
   const unlockAudio = useCallback(() => {
-    voiceMeshRef.current?.unlockAudio();
+    mainRef.current?.unlockAudio();
+    sideRef.current?.unlockAudio();
   }, []);
 
   const togglePeerMute = useCallback((userId: string) => {
     const next = { ...mutedPeerIdsRef.current, [userId]: !mutedPeerIdsRef.current[userId] };
     mutedPeerIdsRef.current = next;
     setMutedPeerIds(next);
-    voiceMeshRef.current?.setPeerMuted(userId, next[userId]);
+    mainRef.current?.setPeerMuted(userId, next[userId]);
+    sideRef.current?.setPeerMuted(userId, next[userId]);
   }, []);
 
-  return { voicePeers, micLevel, isMicConnecting, audioBlocked, unlockAudio, mutedPeerIds, togglePeerMute };
+  const cutMain = useCallback(() => {
+    mainStreamRef.current?.getAudioTracks().forEach((tr) => (tr.enabled = false));
+  }, []);
+
+  const onPack = micLink === 'side';
+  return {
+    voicePeers: onPack ? sideLink.peers : mainLink.peers,
+    packSpeakers,
+    micLevel: onPack ? pack.level : main.level,
+    isMicConnecting: onPack ? pack.connecting || (packMic && !packLive) : main.connecting,
+    audioBlocked: mainLink.blocked || sideLink.blocked,
+    unlockAudio,
+    mutedPeerIds,
+    togglePeerMute,
+    cutMain,
+  };
 }

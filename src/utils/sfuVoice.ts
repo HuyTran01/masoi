@@ -2,6 +2,7 @@ import { normalizeClientCode, realtimeClient, type ServerWsEvent } from './realt
 import {
   DEFAULT_ICE_SERVERS,
   fetchVoiceIceConfig,
+  isHeard,
   RemoteAudioPlayback,
   type VoiceChannelKind,
   type VoicePeerInfo,
@@ -54,6 +55,9 @@ export class SfuVoice {
   private normalizedRoomCode: string;
   private localUserId: string;
   private channel: VoiceChannelKind;
+  private side: boolean;
+  /** Our track is published in the current session. */
+  private published = false;
   private localStream: MediaStream | null = null;
   private initialIceServers: RTCIceServer[] | null = null;
   private resolvedIceServers: RTCIceServer[] = [];
@@ -96,10 +100,13 @@ export class SfuVoice {
     roomCode: string;
     localUserId: string;
     channel: VoiceChannelKind;
+    /** The second link (see `voicePlan`): its own messages, and it publishes only once the server names the channel. */
+    side?: boolean;
     onPeersChange?: (peers: VoicePeerInfo[]) => void;
     onAudioBlockedChange?: (blocked: boolean) => void;
     initialIceServers?: RTCIceServer[];
   }) {
+    this.side = Boolean(options.side);
     this.roomCode = options.roomCode;
     this.normalizedRoomCode = normalizeClientCode(options.roomCode);
     this.localUserId = options.localUserId;
@@ -118,6 +125,29 @@ export class SfuVoice {
 
   unlockAudio(): void {
     this.audioPlayback.unlock();
+  }
+
+  setDucked(ducked: boolean): void {
+    this.audioPlayback.setDucked(ducked);
+  }
+
+  setSilenced(silenced: boolean): void {
+    this.audioPlayback.setSilenced(silenced);
+  }
+
+  /** Whether our track is really on its way. */
+  isLive(): boolean {
+    return !this.closed && this.published && this.pc?.connectionState === 'connected';
+  }
+
+  /** Who is audible right now (not counting those muted here). */
+  async heard(): Promise<string[]> {
+    const names: string[] = [];
+    for (const tr of this.pc?.getTransceivers?.() ?? []) {
+      const uid = tr.mid ? this.midToUserId.get(tr.mid) : undefined;
+      if (uid && !this.audioPlayback.isMuted(uid) && (await isHeard(tr.receiver))) names.push(uid);
+    }
+    return names;
   }
 
   private enqueueOp(fn: () => Promise<void>): Promise<void> {
@@ -221,7 +251,7 @@ export class SfuVoice {
         reject(new Error('SFU request timeout'));
       }, SFU_REQUEST_TIMEOUT_MS);
       this.pendingRequests.set(reqId, { resolve, reject, timer });
-      const sent = realtimeClient.sendSfuOp(this.roomCode, { reqId, ...payload });
+      const sent = realtimeClient.sendSfuOp(this.roomCode, { reqId, ...payload }, this.side);
       if (!sent) {
         clearTimeout(timer);
         this.pendingRequests.delete(reqId);
@@ -296,7 +326,7 @@ export class SfuVoice {
       await run(async () => {
         if (this.closed || this.pc !== pc) return;
         const audioTrack = this.localStream?.getAudioTracks()[0] ?? null;
-        if (audioTrack) {
+        if (audioTrack && !this.side) {
           const tr = pc.addTransceiver(audioTrack, { direction: 'sendonly' });
           this.sendTransceiver = tr;
           const offer = await pc.createOffer();
@@ -315,16 +345,21 @@ export class SfuVoice {
           if (this.closed || this.pc !== pc) return;
           if (res.sdp) {
             await pc.setRemoteDescription(res.sdp);
+            this.published = true;
           }
         } else {
-          await this.sendSfuRequest({ op: 'session' });
+          const res = await this.sendSfuRequest({ op: 'session' });
+          // Nothing is attached to the second link until the server says which channel it files it under.
+          if (this.side && res.channel !== this.channel) throw new Error('SFU channel not confirmed');
         }
         if (this.closed || this.pc !== pc) return;
         this.sessionReady = true;
         this.sessionAt = Date.now();
-        realtimeClient.joinVoiceChannel(this.roomCode, this.channel);
+        realtimeClient.joinVoiceChannel(this.roomCode, this.channel, this.side);
         // A listen-only session has negotiated nothing yet: its pc stays 'new' until the first pull, which is not a failure.
-        if (audioTrack) this.armWatchdog(pc);
+        if (audioTrack && !this.side) this.armWatchdog(pc);
+        const held = this.localStream?.getAudioTracks()[0];
+        if (held && this.side) await this.publishLocalTrack(held);
       });
     } catch {
       // Session init failed (timeout / SFU hiccup): never stay silently deaf, retry with backoff.
@@ -420,6 +455,7 @@ export class SfuVoice {
     const old = this.pc;
     this.pc = null;
     this.sessionReady = false;
+    this.published = false;
     this.sendTransceiver = null;
     this.midToUserId.clear();
     this.pulledPublishKeys.clear();
@@ -460,6 +496,7 @@ export class SfuVoice {
       if (this.closed || this.pc !== pc) return;
       if (res.sdp) {
         await pc.setRemoteDescription(res.sdp);
+        this.published = true;
         this.armWatchdog(pc);
       }
     } catch (err) {
@@ -731,8 +768,8 @@ export class SfuVoice {
     realtimeClient.sendSfuOp(this.roomCode, {
       reqId: `sfu_close_${++this.reqSeq}`,
       op: 'close',
-    });
-    realtimeClient.leaveVoiceChannel(this.roomCode);
+    }, this.side);
+    realtimeClient.leaveVoiceChannel(this.roomCode, this.side);
 
     if (this.unsubscribeWs) {
       this.unsubscribeWs();
