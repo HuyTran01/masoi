@@ -24,7 +24,11 @@ const CSS = `
 .gift-sheet svg{display:block;width:100%;height:100%;filter:drop-shadow(0 6px 0 rgb(0 0 0 / .35))}
 .gift-sheet{animation:gift-drop .35s cubic-bezier(.2,.9,.3,1.2) both}
 @keyframes gift-drop{from{opacity:0;transform:translateY(-24px) rotate(-2deg)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){.gift-sheet{animation:none}}
+/* One shake once the result board has stopped: the only sign that the little paper opens. Not while the board is held back. */
+.gift-nudge{animation:gift-nudge .7s ease-in-out 1.2s 1}
+.invisible .gift-nudge{animation:none}
+@keyframes gift-nudge{20%{transform:rotate(-10deg)}45%{transform:rotate(8deg)}70%{transform:rotate(-4deg)}}
+@media (prefers-reduced-motion:reduce){.gift-sheet,.gift-nudge{animation:none}}
 `;
 
 const SITE = 'ma-soi-3d.ma-soi.workers.dev';
@@ -61,7 +65,7 @@ export default function WordGift({ story, players, winner, seat, lang }: { story
         data-word={gift.key}
         aria-label={`${tx.button}: ${gift.word}`}
         onClick={() => setOpen(true)}
-        className="relative shrink-0 min-w-11 h-8 -my-1 px-1 rounded-cut border-2 border-ink cursor-pointer text-ink focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-hoe after:absolute after:inset-x-0 after:-inset-y-1.5"
+        className="gift-nudge relative shrink-0 min-w-11 h-8 -my-1 px-1 rounded-cut border-2 border-ink cursor-pointer text-ink focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-hoe after:absolute after:inset-x-0 after:-inset-y-1.5"
         style={{ background: SON }}
       >
         {mini && (

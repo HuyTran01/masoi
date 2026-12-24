@@ -11,7 +11,7 @@ import { mixHex } from '../village3d/puppet/puppetSpec';
 
 export const WORD_FONT = "'Splash', 'Protest Strike', cursive";
 export const PRINT_W = 400;
-export const PRINT_H = 530;
+export const PRINT_H = 540;
 
 /** Width and ink box of a line of text, anchored at its middle on the baseline. The default is an estimate. */
 export type Measure = (text: string, size: number, font: string, weight?: number) => { width: number; left: number; right: number; up: number; down: number };
@@ -37,12 +37,15 @@ export function wrap(text: string, max: number, size: number, measure: Measure):
 // ---------------------------------------------------------------- the brushed word
 
 // The font's own marks are hairlines that drift off their vowel: shrunk, "Tình" read as "Tinh". The word is set
-// from bare letters and every dot, hat and tone is painted on, thick and over its letter. Units: font size 100, y down.
+// from bare letters and every dot, hat, horn and tone is painted on, thick and on its letter. Units: font size 100, y down.
 const TONE = /[\u0300\u0301\u0309\u0323]/;
 const HAT = '\u0302';
+const HORN = '\u031b';
 // The tones above are what tell words apart (Phản/Phân, Cứu/Cưu): drawn larger than the dots and hats.
 const TONE_ABOVE = /[\u0300\u0301\u0309]/;
 const MARKS: Record<string, string> = {
+  // A short comma on the right shoulder: the font's long rising horn read as an acute ("Lươn" as "Luón").
+  [HORN]: fill('M-7 7Q3 4 5-3Q-1-2 0-8Q2-15 9-13Q16-9 13 0Q9 10-4 12Z', 'currentColor'),
   [HAT]: fill('M-15 5Q-8-2-2-10Q2-12 5-9Q9-2 16 3Q14 9 9 7Q4 1 1-3Q-4 3-9 9Q-15 11-15 5Z', 'currentColor'),
   '\u0301': fill('M-8 9Q-2-3 6-11Q13-14 13-7Q6 0-4 10Q-9 13-8 9Z', 'currentColor'),
   '\u0300': fill('M8 9Q2-3-6-11Q-13-14-13-7Q-6 0 4 10Q9 13 8 9Z', 'currentColor'),
@@ -53,42 +56,49 @@ const MARKS: Record<string, string> = {
 // The brush's "n" starts as tall as an "h": smaller and set apart, it reads as an "n".
 const N_SIZE = 80;
 const N_GAP = 4;
+// Room for the horn before the next letter.
+const HORN_GAP = 11;
 
 /** Where the letters and the painted marks of a word go, and the box of all its ink, from the start of its baseline. */
 export function layoutWord(word: string, measure: Measure) {
   const chars = [...word].map((char) => {
     const parts = char.normalize('NFD');
     const tone = parts.match(TONE)?.[0];
-    let plain = parts.replace(TONE, '').replace(HAT, '').normalize('NFC');
+    let plain = parts.replace(TONE, '').replace(HAT, '').replace(HORN, '').normalize('NFC');
     // The dot of an "i" is painted too, and a tone above takes its place.
     const bare = plain === 'i' && tone !== '\u0323';
     if (bare) plain = 'ı';
-    return { plain, tone, hat: parts.includes(HAT), dot: bare && !tone };
+    return { plain, tone, hat: parts.includes(HAT), horn: parts.includes(HORN), dot: bare && !tone };
   });
   const base = chars.map((c) => c.plain).join('');
+  /** Extra room before each letter. */
+  const gaps = chars.map((c, i) => (chars[i - 1]?.horn ? HORN_GAP : 0) + (c.plain === 'n' ? N_GAP : 0));
   const m = (text: string) => measure(text, 100, WORD_FONT);
   const whole = m(base);
-  const narrower = m('n').width * (1 - N_SIZE / 100) - N_GAP;
-  const narrowed = (text: string) => m(text).width - (text.split('n').length - 1) * narrower;
-  let [left, right, up, down] = [whole.left - whole.width / 2, whole.width / 2 + whole.right - (whole.width - narrowed(base)), whole.up, whole.down];
+  const shrink = m('n').width * (1 - N_SIZE / 100);
+  /** Width of the first `count` letters as set. */
+  const set = (count: number) =>
+    (count ? m(base.slice(0, count)).width : 0) - (base.slice(0, count).split('n').length - 1) * shrink + gaps.slice(0, count).reduce((a, b) => a + b, 0);
+  let [left, right, up, down] = [whole.left - whole.width / 2, whole.width / 2 + whole.right - (whole.width - set(chars.length)), whole.up, whole.down];
   const marks = chars.flatMap((c, i) => {
-    if (!c.tone && !c.hat && !c.dot) return [];
-    // The horn (ơ, ư) reaches high to one side: the mark sits over the bowl under it.
-    const bowl = m(c.plain.normalize('NFD').replace('\u031b', '').normalize('NFC'));
-    const before = i ? narrowed(base.slice(0, i)) : 0;
-    const centre = before + m(c.plain).width / 2 + (bowl.right - bowl.left) / 2;
-    const top = -bowl.up - 10;
+    if (!c.tone && !c.hat && !c.horn && !c.dot) return [];
+    const letter = m(c.plain);
+    const start = set(i) + gaps[i];
+    const centre = start + letter.width / 2 + (letter.right - letter.left) / 2;
+    const top = -letter.up - 10;
     // Over an "i" the tone stays low and left: any higher and it runs into the crossbar of the capital before it.
-    const [dx, dy] = c.hat ? [10, -17] : c.plain === 'ı' ? [1, 4] : c.tone === '\u0300' ? [14, 2] : [9, -1];
+    // A hook sits right over its letter, or it looks like the next one's; a horned letter keeps its tone off the horn.
+    const [dx, dy] = c.hat ? [10, -17] : c.plain === 'ı' ? [1, 4] : c.horn ? [-4, -3] : c.tone === '\u0309' ? [3, -1] : c.tone === '\u0300' ? [14, 2] : [9, -1];
     // The brush leans: above a letter its middle is further right, below it further left.
     return [
+      ...(c.horn ? [{ mark: HORN, x: start + letter.width / 2 + letter.right - 3, y: -letter.up + 6 }] : []),
       ...(c.hat ? [{ mark: HAT, x: centre + 5, y: top }] : []),
       ...(c.dot ? [{ mark: 'dot', x: centre + 4, y: top + 2 }] : []),
-      ...(c.tone === '\u0323' ? [{ mark: c.tone, x: centre - 6, y: bowl.down + 9 }] : c.tone ? [{ mark: c.tone, x: centre + dx, y: top + dy }] : []),
+      ...(c.tone === '\u0323' ? [{ mark: c.tone, x: centre - 6, y: letter.down + 9 }] : c.tone ? [{ mark: c.tone, x: centre + dx, y: top + dy }] : []),
     ];
   });
   for (const { x, y } of marks) [left, right, up, down] = [Math.max(left, 22 - x), Math.max(right, x + 22), Math.max(up, 24 - y), Math.max(down, y + 10)];
-  return { base, marks, left, right, up, down };
+  return { base, gaps, marks, left, right, up, down };
 }
 
 /** The word, fitted and centred into a box. */
@@ -98,14 +108,19 @@ export function BrushWord({ word, measure, x, y, w, h, max = Infinity }: { word:
   return (
     <g transform={`translate(${x + (w - (l.right - l.left) * k) / 2} ${y + (h + (l.up - l.down) * k) / 2}) scale(${k})`} color={INK} data-brush={word}>
       <text textAnchor="start" stroke="none" fontFamily={WORD_FONT} fontSize={100} fill={INK}>
-        {l.base.split('n').flatMap((piece, i) => (i ? [<tspan key={i} fontSize={N_SIZE} dx={N_GAP}>n</tspan>, piece] : [piece]))}
+        {[...l.base].map((letter, i) =>
+          letter === 'n' || l.gaps[i] ? <tspan key={i} fontSize={letter === 'n' ? N_SIZE : undefined} dx={l.gaps[i]}>{letter}</tspan> : letter,
+        )}
       </text>
       {l.marks.map(({ mark, x: mx, y: my }, i) => (
-        <g key={i} transform={TONE_ABOVE.test(mark) ? `translate(${mx} ${my - 4}) scale(1.35)` : `translate(${mx} ${my})`}>
-          {/* A rim of the paper's red round each mark: where a long stroke passes (Tình under the T) it stays its own shape. */}
-          <g color={SON} stroke={SON} strokeWidth={7} strokeLinejoin="round">
-            <Raw m={MARKS[mark].replace('stroke-width="7"', 'stroke-width="14"')} />
-          </g>
+        <g key={i} transform={TONE_ABOVE.test(mark) ? `translate(${mx} ${my - 4}) scale(${mark === '\u0309' ? 1.1 : 1.35})` : `translate(${mx} ${my})`}>
+          {/* A rim of the paper's red round each mark: where a long stroke passes (Tình under the T) it stays its own shape.
+              Not round a horn: that one is part of its letter. */}
+          {mark !== HORN && (
+            <g color={SON} stroke={SON} strokeWidth={7} strokeLinejoin="round">
+              <Raw m={MARKS[mark].replace('stroke-width="7"', 'stroke-width="14"')} />
+            </g>
+          )}
           <Raw m={MARKS[mark]} />
         </g>
       ))}
@@ -184,7 +199,7 @@ function Receiver({ person, seat, mood, x, y, s }: { person: StoryPerson; seat: 
       {person.beard && <Raw m={BEARD} />}
       <Raw m={limb(-1, A.down, robe, undefined, skin)} />
       <Raw m={limb(1, hold, robe, undefined, skin) + part('M-8 40h30l3 40h-30Z', SON, 2.6) + line('M-2 48h18M0 56h16M2 64h15', 2.2) + circle(20, 57, 8.5, skin, 2.6)} />
-      {mood === 'sleepy' && <text x="50" y="-46" fontFamily={TITLE_FONT} fontSize="30" fill={INK} stroke="none">z z</text>}
+      {mood === 'sleepy' && <text x="36" y="-40" fontFamily={TITLE_FONT} fontSize="30" fill={INK} stroke="none">z z</text>}
     </g>
   );
 }
@@ -239,19 +254,21 @@ export function WordPrint({ gift, person, seat, english, site, measure = estimat
         {/* The brush throws tails and marks far past the type's own box: the ink itself is fitted inside the gold frame. */}
         <BrushWord word={gift.word} measure={measure} x={60} y={38} w={280} h={english ? 138 : 158} max={1.4} />
         {english && <text x={200} y={192} {...text} fontFamily={BODY_FONT} fontWeight={700} fontSize={16} fill={IVORY}>{gift.meaning}</text>}
-        <Raw m={MAT} />
-        <Scholar x={132} y={321} s={0.72} />
-        <Receiver person={person} seat={seat} mood={gift.mood} x={312} y={332} s={0.7} />
-        <text x={200} y={370} {...text} fontFamily={TITLE_FONT} fontSize={nameSize} fill={INK}>{gift.name}</text>
-        <text x={200} y={390} {...text} fontFamily={BODY_FONT} fontWeight={700} fontSize={14.5} fill={SON}>{gift.role}</text>
+        <g transform="translate(0 12)">
+          <Raw m={MAT} />
+        </g>
+        <Scholar x={132} y={333} s={0.72} />
+        <Receiver person={person} seat={seat} mood={gift.mood} x={312} y={344} s={0.7} />
+        <text x={200} y={378} {...text} fontFamily={TITLE_FONT} fontSize={nameSize} fill={INK}>{gift.name}</text>
+        <text x={200} y={397} {...text} fontFamily={BODY_FONT} fontWeight={700} fontSize={14.5} fill={SON}>{gift.role}</text>
         {lines.map((l, i) => (
-          <text key={i} x={200} y={414 + i * size * 1.34} {...text} fontFamily={BODY_FONT} fontWeight={600} fontSize={size} fill={INK}>{l}</text>
+          <text key={i} x={200} y={420 + i * size * 1.34} {...text} fontFamily={BODY_FONT} fontWeight={600} fontSize={size} fill={INK}>{l}</text>
         ))}
-        <g transform={`translate(${brandX + 12} 488)`}>
+        <g transform={`translate(${brandX + 12} 492)`}>
           <Raw m={WOLF_SEAL} />
         </g>
-        <text x={brandX + 32} y={496} fontFamily={TITLE_FONT} fontSize={21} fill={INK} stroke="none">{brand}</text>
-        <text x={200} y={512} {...text} fontFamily={BODY_FONT} fontWeight={700} fontSize={12.5} fill="#6b4a32">{site}</text>
+        <text x={brandX + 32} y={499} fontFamily={TITLE_FONT} fontSize={21} fill={INK} stroke="none">{brand}</text>
+        <text x={200} y={522} {...text} fontFamily={BODY_FONT} fontWeight={700} fontSize={14} fill="#3b2614">{site}</text>
       </g>
     </svg>
   );

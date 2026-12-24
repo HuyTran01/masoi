@@ -376,6 +376,12 @@ test('the scholar gives my word on the result screen: open, send, close, and it 
   await expect(button).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId('gift-sheet')).toHaveCount(0); // never opens by itself
   const key = await button.getAttribute('data-word');
+  // One shake says it can be tapped; none for someone who asked for less motion.
+  const shake = () => button.evaluate((b) => [getComputedStyle(b).animationName, getComputedStyle(b).animationIterationCount]);
+  expect(await shake()).toEqual(['gift-nudge', '1']);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect((await shake())[0]).toBe('none');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   // The title line holds both buttons on one row, down to a 360 px phone.
   for (const width of [360, 390]) {
     await page.setViewportSize({ width, height: width === 360 ? 640 : 844 });
