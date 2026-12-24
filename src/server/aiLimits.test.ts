@@ -212,7 +212,7 @@ test('Solo per network is counted in the same row, without the address', async (
 
 test('Online: the match keeps a hash of its starter\'s network, and every call is counted on it', async () => {
   const store = new MemoryStateStore();
-  await store.setJSON('admin/ai', { ...ON, netDailyLimit: 2 });
+  await store.setJSON('admin/ai', { ...ON, netDailyLimit: 1 }); // roles are random: two calls is all some deals make
   const core = createRealtimeCore({ store, disableRateLimits: true, ai: { runWorkersAi: async () => ({ response: '{}' }) } });
   await core.ready;
   const sock = { readyState: WS_OPEN, send() {}, close() {} };
@@ -235,7 +235,7 @@ test('Online: the match keeps a hash of its starter\'s network, and every call i
   }
   mock.timers.reset();
   const u = await core.aiSource.getUsage();
-  assert.equal(u.nets?.[match.aiRef!.net!], 2);
+  assert.equal(u.nets?.[match.aiRef!.net!], 1);
   assert.ok((u.log ?? []).some((r) => r.cap === 'net'), JSON.stringify(u.log));
   core.closeAll();
 });

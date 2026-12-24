@@ -859,7 +859,7 @@ function Panel({
           </Field>
           <div>
             {/* items-end: a label that wraps does not push its box out of line with the others */}
-            <div className="grid grid-cols-2 sm:grid-cols-5 items-end gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-3 items-end gap-2">
               <Field label={t.dailyLimitLabel}>
                 <NumInput value={s.dailyLimit} min={0} max={100000} onChange={(n) => set('dailyLimit', n)} testId="admin-daily" />
               </Field>
