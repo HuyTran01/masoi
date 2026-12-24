@@ -34,16 +34,38 @@ const dataUrl = async (url: string) => {
   });
 };
 
+/** The game's fonts as data, to travel inside an SVG. */
+export async function fontFaces(extra: Array<[string, number, string, string]> = []): Promise<string> {
+  const css = await Promise.all(
+    [...FACES, ...extra].map(async ([family, weight, url, range]) => `@font-face{font-family:'${family}';font-weight:${weight};src:url(${await dataUrl(url)}) format('woff2');unicode-range:${range}}`),
+  );
+  return css.join('');
+}
+
 // WebKit refuses a canvas above about 16.7 million pixels.
 const MAX_AREA = 16_000_000;
 
+/** A self-contained SVG of the given size as a PNG, built in the browser. Nothing is uploaded. */
+export async function svgToPng(svg: string, width: number, height: number): Promise<Blob> {
+  const image = new Image();
+  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  await image.decode();
+  // ponytail: only a freak match is taller than the canvas limit; it is scaled down rather than cut.
+  const k = Math.min(1, Math.sqrt(MAX_AREA / (width * height)));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(width * k);
+  canvas.height = Math.round(height * k);
+  const ctx = canvas.getContext('2d')!;
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  // WebKit decodes fonts inside an SVG image late: draw once more after a moment.
+  await new Promise((r) => setTimeout(r, 250));
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob'))), 'image/png'));
+}
+
 export async function renderStoryPng(root: HTMLElement, data: { pages: StoryPage[]; awards: StoryAward[]; lang: Language; winnerLine: string }): Promise<Blob> {
   const vi = data.lang === 'vi';
-  const fontCss = (
-    await Promise.all(
-      FACES.map(async ([family, weight, url, range]) => `@font-face{font-family:'${family}';font-weight:${weight};src:url(${await dataUrl(url)}) format('woff2');unicode-range:${range}}`),
-    )
-  ).join('');
+  const fontCss = await fontFaces();
   await Promise.all([600, 700].map((w) => document.fonts.load(`${w} 30px 'Be Vietnam Pro'`, 'Sói đỡ')));
 
   const serializer = new XMLSerializer();
@@ -72,20 +94,7 @@ export async function renderStoryPng(root: HTMLElement, data: { pages: StoryPage
     },
   });
 
-  const image = new Image();
-  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-  await image.decode();
-  // ponytail: only a freak match is taller than the canvas limit; it is scaled down rather than cut.
-  const k = Math.min(1, Math.sqrt(MAX_AREA / (SHEET_W * height)));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(SHEET_W * k);
-  canvas.height = Math.round(height * k);
-  const ctx = canvas.getContext('2d')!;
-  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-  // WebKit decodes fonts inside an SVG image late: draw once more after a moment.
-  await new Promise((r) => setTimeout(r, 250));
-  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-  return new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob'))), 'image/png'));
+  return svgToPng(svg, SHEET_W, height);
 }
 
 /** Share sheet where the browser can share a file, otherwise a download. 'again' = the tap went stale: tap once more. */
