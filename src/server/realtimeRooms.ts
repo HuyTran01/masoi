@@ -153,6 +153,7 @@ export interface StoredOnlineRoomSnapshot {
   recentProps: RealtimePropEvent[];
   /** Guest seats whose holder showed that id's cookie. Server only: never sent to a client. */
   provenGuests?: string[];
+  nextProfiles?: Record<string, Partial<RealtimeParticipant>>;
 }
 
 const DEFAULT_TIMER: RealtimeTimerConfig = {
@@ -263,6 +264,8 @@ export class RealtimeRoomManager {
   /** Set by the realtime core when AI bots are available; null = classic rule-based bots only. */
   botAi: BotAiHooks | null = null;
   private rooms = new Map<string, RealtimeRoomState>();
+  /** Names and looks changed while a match ran, by room then player: they wait for the next one. */
+  private nextProfiles = new Map<string, Map<string, Partial<RealtimeParticipant>>>();
   private matchStates = new Map<string, OnlineMatchState>();
   private playerSecrets = new Map<string, Map<string, string>>();
   private provenGuests = new Map<string, Set<string>>();
@@ -403,6 +406,7 @@ export class RealtimeRoomManager {
   private deleteRoomInternal(code: string) {
     this.rooms.delete(code);
     this.matchStates.delete(code);
+    this.nextProfiles.delete(code);
     this.playerSecrets.delete(code);
     this.provenGuests.delete(code);
     this.kickedSecrets.delete(code);
@@ -695,6 +699,7 @@ export class RealtimeRoomManager {
       lapsedSecrets: Object.fromEntries(this.lapsedSecrets.get(code) || []),
       recentProps: props.map((p) => ({ ...p })),
       provenGuests: Array.from(this.provenGuests.get(code) ?? []),
+      nextProfiles: Object.fromEntries(this.nextProfiles.get(code) ?? []),
     };
   }
 
@@ -712,6 +717,7 @@ export class RealtimeRoomManager {
     }
     this.playerSecrets.set(code, new Map(Object.entries(snapshot.playerSecrets || {})));
     this.provenGuests.set(code, new Set(snapshot.provenGuests || []));
+    this.nextProfiles.set(code, new Map(Object.entries(snapshot.nextProfiles || {})));
     this.kickedSecrets.set(code, new Map(Object.entries(snapshot.kickedSecrets || {})));
     this.lapsedSecrets.set(code, new Map(Object.entries(snapshot.lapsedSecrets || {})));
     this.recentProps.set(
@@ -974,16 +980,26 @@ export class RealtimeRoomManager {
       return { ok: false, error: 'Mã người chơi không hợp lệ.' };
     }
     if (alreadyIdx !== -1) {
-      existing.participants[alreadyIdx] = {
-        ...existing.participants[alreadyIdx],
+      const seat = existing.participants[alreadyIdx];
+      const profile: Partial<RealtimeParticipant> = {
         name: safeName(user.name.slice(0, 40)),
-        avatar: user.avatar.slice(0, 16) || existing.participants[alreadyIdx].avatar,
-        elo: Number(user.elo) || existing.participants[alreadyIdx].elo,
+        avatar: user.avatar.slice(0, 16) || seat.avatar,
+        elo: Number(user.elo) || seat.elo,
+        ...(cleanAvatar ? { hat: cleanAvatar.hat, cloakColor: cleanAvatar.cloakColor } : {}),
+      };
+      // While a match runs the table keeps the names and looks it started with: a dead player could otherwise put
+      // words in front of the living, in a name the Game Master reads out.
+      const waiting = this.nextProfiles.get(code) ?? new Map<string, Partial<RealtimeParticipant>>();
+      const running = this.isActiveMatchInProgress(code, existing);
+      if (running) this.nextProfiles.set(code, waiting.set(user.id, profile));
+      else waiting.delete(user.id);
+      existing.participants[alreadyIdx] = {
+        ...seat,
+        ...(running ? {} : profile),
         connected: true,
         disconnectedAt: undefined,
         httpSeenAt: undefined,
-        lang: options?.lang || user.lang ? resolvedLang : existing.participants[alreadyIdx].lang || 'vi',
-        ...(cleanAvatar ? { hat: cleanAvatar.hat, cloakColor: cleanAvatar.cloakColor } : {}),
+        lang: options?.lang || user.lang ? resolvedLang : seat.lang || 'vi',
       };
       const pending = this.pendingHostTransfers.get(code);
       if (pending && pending.disconnectedHostId === user.id) {
@@ -1070,6 +1086,7 @@ export class RealtimeRoomManager {
     room.participants = room.participants.filter((p) => p.id !== userId);
     if (room.status === 'waiting') delete room.votes[userId];
     this.playerSecrets.get(code)?.delete(userId);
+    this.nextProfiles.get(code)?.delete(userId);
     this.playerPoses.get(code)?.delete(userId);
     const remainingHumans = room.participants.filter((p) => !p.isBot);
 
@@ -1277,6 +1294,8 @@ export class RealtimeRoomManager {
     }
 
     const now = options?.now ?? Date.now();
+    for (const p of room.participants) Object.assign(p, this.nextProfiles.get(code)?.get(p.id));
+    this.nextProfiles.delete(code);
     // A rematch: somebody may have come back under a bot's name while the last match was running.
     yieldBotNames(room.participants);
     const prevMatchId = this.matchStates.get(code)?.matchId ?? 0;

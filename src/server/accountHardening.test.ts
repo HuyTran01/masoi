@@ -11,7 +11,9 @@ import { isReservedName } from './names.ts';
 import { checkGuestKey } from './guestKey.ts';
 import { createRealtimeCore, WS_OPEN, type CoreSocket } from './realtimeCore.ts';
 import { MemoryStateStore } from './stateStore.ts';
-import { listMatchHistoryForUser, PresenceTracker, respondToFriendRequest, searchSocialPlayers, sendFriendRequest } from './socialStore.ts';
+import { RealtimeRoomManager } from './realtimeRooms.ts';
+import { holdInvite } from '../components/menu/IncomingInviteToast.tsx';
+import { listMatchHistoryForUser, makeFriendshipId, PresenceTracker, respondToFriendRequest, searchSocialPlayers, sendFriendRequest } from './socialStore.ts';
 
 const open = (m: GMRoomManager, code: string, net?: string, status: 'setup' | 'in_match' = 'setup') =>
   m.syncFromHost(code, 'host', { status, playerCount: 4 }, undefined, net);
@@ -320,4 +322,67 @@ test('admin recovery needs a Google sign-in from the last five minutes', async (
   assert.ok(await check(60, 300));
   assert.equal(await check(600, 300), null);
   assert.ok(await check(600), 'player sign-in keeps Google\'s own hour');
+});
+
+const seatOf = (m: RealtimeRoomManager, code: string, id: string) => m.getRoom(code)!.participants.find((p) => p.id === id)!;
+const sit = (m: RealtimeRoomManager, id: string, name: string, extra: { avatar?: string; hat?: string; elo?: number } = {}) =>
+  m.createOrJoinRoom('SEAT', { id, name, avatar: extra.avatar ?? '🐺', elo: extra.elo ?? 1500 }, { avatarConfig: { hat: extra.hat ?? 'witch', cloakColor: 1 } });
+
+test('a running match keeps every seat\'s name and look; a change waits for the next match', () => {
+  const mgr = new RealtimeRoomManager();
+  for (const id of ['usr_host', 'usr_b', 'usr_c', 'usr_d']) sit(mgr, id, id.toUpperCase());
+  assert.ok(mgr.startMatch('SEAT', 'usr_host').ok);
+  const match = mgr.getMatchState('SEAT')!;
+  match.players.find((p) => p.id === 'usr_host')!.isAlive = false;
+  const look = () => {
+    const p = seatOf(mgr, 'SEAT', 'usr_host');
+    return [p.name, p.avatar, p.hat, p.elo];
+  };
+  const before = look();
+  assert.ok(sit(mgr, 'usr_host', 'B la Soi do', { avatar: '💀', hat: 'crown', elo: 1 }).ok, 'reconnecting still works');
+  assert.deepEqual(look(), before);
+
+  // A restart of the server, or a Durable Object waking, keeps what is waiting.
+  const woken = new RealtimeRoomManager();
+  woken.importSnapshot(mgr.exportSnapshot('SEAT')!);
+
+  mgr.leaveRoom('SEAT', 'usr_host');
+  const lines = mgr.getRoom('SEAT')!.chatMessages.map((m) => m.text).join('\n');
+  assert.match(lines, /USR_HOST/);
+  assert.doesNotMatch(lines, /B la Soi do/);
+
+  woken.getMatchState('SEAT')!.phase = 'game_over';
+  assert.ok(woken.restartMatch('SEAT', 'usr_host').ok);
+  const next = seatOf(woken, 'SEAT', 'usr_host');
+  assert.deepEqual([next.name, next.avatar, next.hat, next.elo], ['B la Soi do', '💀', 'crown', 1]);
+  assert.equal(woken.getMatchState('SEAT')!.players.find((p) => p.id === 'usr_host')!.name, 'B la Soi do');
+});
+
+test('a name changed after the match ended applies at once', () => {
+  const mgr = new RealtimeRoomManager();
+  for (const id of ['usr_host', 'usr_b', 'usr_c', 'usr_d']) sit(mgr, id, id);
+  mgr.startMatch('SEAT', 'usr_host');
+  sit(mgr, 'usr_b', 'Giua Van');
+  mgr.getMatchState('SEAT')!.phase = 'game_over';
+  sit(mgr, 'usr_b', 'Sau Van');
+  mgr.restartMatch('SEAT', 'usr_host');
+  assert.equal(seatOf(mgr, 'SEAT', 'usr_b').name, 'Sau Van', 'the older, mid-match one is dropped');
+});
+
+test('somebody already at the table cannot be sent an invite to it', async () => {
+  const { store, core, socket } = await hub();
+  await store.setJSON('social/friendships', [{ id: makeFriendshipId('usr_one', 'usr_two'), userIds: ['usr_one', 'usr_two'], profiles: {}, createdAt: 0 }]);
+  const [one, two] = [socket(), socket()];
+  for (const [s, id] of [[one, 'usr_one'], [two, 'usr_two']] as const) await s.send({ type: 'room:join', code: 'TABLE', user: { id, name: id } });
+  await one.send({ type: 'friend:invite', targetUserId: 'usr_two', roomCode: 'TABLE' });
+  await wait();
+  assert.equal(invites(two).length, 0);
+  core.closeAll();
+});
+
+test('a living player in a running online match is not interrupted by an invite', () => {
+  const at = (over: Partial<Parameters<typeof holdInvite>[0]>) => holdInvite({ online: true, shell: 'playing', phase: 'night', alive: true, ...over });
+  assert.equal(at({}), true);
+  assert.equal(at({ shell: 'paused', phase: 'day_voting' }), true);
+  for (const free of [{ alive: false }, { phase: 'game_over' }, { shell: 'title' }, { shell: 'gameover' }, { online: false }]) assert.equal(at(free), false, JSON.stringify(free));
 });

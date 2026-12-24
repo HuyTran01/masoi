@@ -2180,6 +2180,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         const now = Date.now();
         if (now - (meta.lastInviteAt ?? 0) < 1500) return;
         meta.lastInviteAt = now;
+        // Nobody at this table needs asking to it, and the pop-up would let a dead player ping a living one.
+        if (roomManager.getRoom(roomCode)!.participants.some((p) => p.id === targetUserId)) return;
         const sender = roomManager.getRoom(roomCode)!.participants.find((p) => p.id === fromUserId)!;
         const invitePayload = {
           type: 'friend:invite',

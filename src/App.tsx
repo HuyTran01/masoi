@@ -5,7 +5,7 @@ import { tr } from './utils/tr';
 import { reserveSeat } from './utils/reserveSeat';
 import { heldGMTable } from './utils/gmTable';
 import { ResumeMatchBanner } from './components/menu/ResumeMatchBanner';
-import { IncomingInviteToast } from './components/menu/IncomingInviteToast';
+import { holdInvite, IncomingInviteToast } from './components/menu/IncomingInviteToast';
 import { HudFrame, ActionColumn, HudBottom } from './components/hud/HudFrame';
 import { MicLiveButton } from './components/hud/MicLiveButton';
 import { useNetDown } from './components/hud/useNetDown';
@@ -7216,7 +7216,7 @@ export default function App() {
       ? 'gameover'
       : 'day';
 
-  const inviteToast = incomingRoomInvite && (
+  const inviteToast = incomingRoomInvite && !holdInvite({ online: gameMode === 'online', shell: shellState, phase, alive: me.isAlive }) && (
     <IncomingInviteToast
       lang={lang}
       incomingRoomInvite={incomingRoomInvite}
