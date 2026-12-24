@@ -33,7 +33,7 @@ import { aiNetHash, createAiService, createLocalAiSource, type AiBudgetSource, t
 import { createOnlineBotAi, humanNightThinkMs, humanPaceMs } from './onlineBotAi.ts';
 import { REPLY_QUIET_MS } from '../game/replyLane.ts';
 import { areFriends, isValidSocialUserId, PresenceTracker, publicRoomCodes } from './socialStore.ts';
-import { buildOnlineMatchRecords, isInPack, type EloUpdateEntry, type OnlineNightActionType } from './onlineMatchEngine.ts';
+import { buildOnlineMatchRecords, isInPack, type EloUpdateEntry, type OnlineNightActionType, type OwedRating } from './onlineMatchEngine.ts';
 import { type MatchHistoryRecord } from './socialStore.ts';
 import { recordOnlineResults } from './guestClaim.ts';
 
@@ -1081,60 +1081,84 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     }
   }
 
-  // match.eloApplied only flips after the Hub RPC succeeds; failures retry from tick()/alarm with backoff.
-  const eloRetry = new Map<string, { code: string; attempts: number; nextAt: number; inFlight: boolean }>();
+  // match.eloApplied only flips once the write succeeds or is given up. The write is owed by the room with its own data
+  // (OnlineMatchState.owedRatings), so a rematch neither loses it nor leaves it due for ever.
+  // The Hub applies one match key once, so a repeat after a lost answer adds nothing.
+  const eloInFlight = new Set<string>();
+
+  const eloKey = (code: string, createdAt: number, matchId: number) => `${code}:${createdAt}:${matchId}`;
 
   function applyEloIfNeeded(code: string, eloUpdates?: EloUpdateEntry[], now = Date.now()) {
     const room = roomManager.getRoom(code);
     const match = roomManager.getMatchState(code);
-    if (!room || !match || match.phase !== 'game_over' || match.eloApplied) return;
-    const matchKey = `${code}:${room.createdAt}:${match.matchId}`;
-    const st = eloRetry.get(matchKey) ?? { code, attempts: 0, nextAt: 0, inFlight: false };
-    if (st.inFlight || now < st.nextAt) return;
-    // Legacy snapshots (no eloEntries) fall back to the stored deltas.
-    const played =
-      eloUpdates ??
-      match.eloEntries ??
-      match.players
-        .filter((p) => !p.isBot && (match.eloDeltasByPlayer?.[p.id] ?? 0) !== 0)
-        .map((p) => ({
-          userId: p.id,
-          delta: match.eloDeltasByPlayer?.[p.id] ?? 0,
-          won: (match.eloDeltasByPlayer?.[p.id] ?? 0) > 0,
-        }));
-    const entries = roomManager.writableResults(code, played);
-    if (entries.length === 0) {
-      match.eloApplied = true;
-      return;
+    if (!room || !match) return;
+    const matchKey = eloKey(code, room.createdAt, match.matchId);
+    if (match.phase === 'game_over' && !match.eloApplied && !match.owedRatings?.some((o) => o.key === matchKey)) {
+      // Legacy snapshots (no eloEntries) fall back to the stored deltas.
+      const played =
+        eloUpdates ??
+        match.eloEntries ??
+        match.players
+          .filter((p) => !p.isBot && (match.eloDeltasByPlayer?.[p.id] ?? 0) !== 0)
+          .map((p) => ({
+            userId: p.id,
+            delta: match.eloDeltasByPlayer?.[p.id] ?? 0,
+            won: (match.eloDeltasByPlayer?.[p.id] ?? 0) > 0,
+          }));
+      const entries = roomManager.writableResults(code, played);
+      if (entries.length === 0) match.eloApplied = true;
+      else {
+        const records = buildOnlineMatchRecords(match, code, entries, undefined, room.mapBiome);
+        (match.owedRatings ??= []).push({ key: matchKey, entries, records, attempts: 0, nextAt: 0 });
+      }
     }
-    const records = buildOnlineMatchRecords(match, code, entries, undefined, roomManager.getRoom(code)?.mapBiome);
-    st.inFlight = true;
-    st.attempts += 1;
-    eloRetry.set(matchKey, st);
+    for (const owed of [...(match.owedRatings ?? [])]) {
+      // Written meanwhile by the HTTP path.
+      if (owed.key === matchKey && match.eloApplied) settleRating(code, owed.key);
+      else payRating(code, owed, now);
+    }
+  }
+
+  function settleRating(code: string, key: string) {
+    const room = roomManager.getRoom(code);
+    const match = roomManager.getMatchState(code);
+    const at = match?.owedRatings?.findIndex((o) => o.key === key) ?? -1;
+    if (!room || !match || at < 0) return;
+    match.owedRatings!.splice(at, 1);
+    if (key === eloKey(code, room.createdAt, match.matchId)) match.eloApplied = true;
+    scheduleSnapshotSave();
+  }
+
+  function payRating(code: string, owed: OwedRating, now: number) {
+    if (eloInFlight.has(owed.key) || now < owed.nextAt) return;
+    const giveUp = () => {
+      console.error(`ELO write given up after ${owed.attempts} tries: ${owed.key}`);
+      settleRating(code, owed.key);
+    };
+    if (owed.attempts >= ELO_MAX_ATTEMPTS) return giveUp(); // the last answer never came back
+    // Counted and dated before the call, so both are saved and alarmed whatever happens to the answer.
+    owed.attempts += 1;
+    owed.nextAt = now + ELO_RETRY_BASE_MS * 2 ** (owed.attempts - 1);
+    eloInFlight.add(owed.key);
+    scheduleSnapshotSave();
     let p: Promise<unknown>;
     try {
       p = opts.applyElo
-        ? opts.applyElo(code, matchKey, entries, records)
-        : recordOnlineResults(opts.store, entries, records);
+        ? opts.applyElo(code, owed.key, owed.entries, owed.records)
+        : recordOnlineResults(opts.store, owed.entries, owed.records);
     } catch (err) {
       p = Promise.reject(err);
     }
     void p.then(
       () => {
-        match.eloApplied = true;
-        eloRetry.delete(matchKey);
-        scheduleSnapshotSave();
+        eloInFlight.delete(owed.key);
+        settleRating(code, owed.key);
       },
       (err) => {
+        eloInFlight.delete(owed.key);
         console.error('ELO update failed', err);
-        st.inFlight = false;
-        if (st.attempts >= ELO_MAX_ATTEMPTS) {
-          match.eloApplied = true; // give up; the Hub stays idempotent per matchKey if an operator replays it
-          eloRetry.delete(matchKey);
-        } else {
-          st.nextAt = Date.now() + ELO_RETRY_BASE_MS * 2 ** (st.attempts - 1);
-        }
-        opts.onScheduleAlarm?.();
+        if (owed.attempts >= ELO_MAX_ATTEMPTS) giveUp();
+        else opts.onScheduleAlarm?.();
       }
     );
   }
@@ -3248,7 +3272,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         if (res.hostChanged) {
           broadcastHostChanged(code, res.hostChanged);
         }
-        applyEloIfNeeded(code, res.eloUpdates);
+        applyEloIfNeeded(code, res.eloUpdates, now);
         broadcastRoomState(code, 'room:state');
         broadcastOpenRooms(code);
         scheduleSnapshotSave();
@@ -3269,9 +3293,6 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       broadcastOpenGMRooms();
     }
     await Promise.all(tasks);
-    for (const [key, st] of eloRetry) {
-      if (!roomManager.getRoom(st.code)) eloRetry.delete(key);
-    }
   }
 
   const idleSockets = () => (opts.pinnedRoomCode ? [...socketMeta].filter(([, m]) => !hasJoined(m)) : []);
@@ -3279,7 +3300,13 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   function getNextAlarmAt(now = Date.now()): number | null {
     const roomAt = roomManager.getNextTickAt(now);
     const joinAt = idleSockets().map(([, m]) => m.connectedAt + WS_JOIN_DEADLINE_MS);
-    const candidates = [roomAt, ...joinAt, gmRoomManager.getNextIdleExpiryAt(), gmRoomManager.getNextAwayAt(now), lazyFlushAt, ...Array.from(eloRetry.values(), (s) => (s.inFlight ? null : s.nextAt))].filter(
+    // Every owed write is paid, given up or gone with its room. One in flight asks for a later look, never a past one.
+    const eloAt = roomManager.listAllRoomCodes().flatMap((code) =>
+      (roomManager.getMatchState(code)?.owedRatings ?? []).map((o) =>
+        eloInFlight.has(o.key) ? Math.max(o.nextAt, now + ELO_RETRY_BASE_MS) : o.nextAt
+      )
+    );
+    const candidates = [roomAt, ...joinAt, gmRoomManager.getNextIdleExpiryAt(), gmRoomManager.getNextAwayAt(now), lazyFlushAt, ...eloAt].filter(
       (t): t is number => t !== null
     );
     return candidates.length ? Math.min(...candidates) : null;

@@ -141,6 +141,14 @@ export interface OnlineGameResult {
  * Authoritative server-only match state stored inside a room.
  * INVARIANT: NEVER serialized directly to clients; always project via `buildPlayerMatchView`.
  */
+export interface OwedRating {
+  key: string;
+  entries: EloUpdateEntry[];
+  records: Array<Omit<MatchHistoryRecord, 'id'>>;
+  attempts: number;
+  nextAt: number;
+}
+
 export interface OnlineMatchState {
   matchId: number;
   phase: Phase;
@@ -251,6 +259,8 @@ export interface OnlineMatchState {
   /** Real result per player (faction won and the human did not leave); independent of whether ELO was counted. */
   wonByPlayer?: Record<string, boolean>;
   eloApplied?: boolean;
+  /** Rating writes of this room's finished matches still to be made, carried into the next match. Server-only. */
+  owedRatings?: OwedRating[];
   /** How many different networks the human seats were on at the start. A count only, never sent to anybody. */
   humanNetworks?: number;
   /** Entries to send to the Hub; fixed at game over so retries/ticks reuse exactly the same payload. */
