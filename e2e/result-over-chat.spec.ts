@@ -262,10 +262,11 @@ for (const what of ['a narrator stuck on "speaking"', 'a mouse pointer left rest
     await expect.poll(() => match.phase).toBe('night');
     Object.assign(match, { nightSchedule: [], nightActions: {}, wolfPackPicks: {}, phaseEndsAt: Date.now() });
     await expect.poll(() => match.phase).toBe('day_discussion');
-    await expect.poll(() => match.gate, { timeout: 20_000 }).toBeFalsy(); // nobody to wait for: the hush ends it
-    match.phaseEndsAt = Date.now() + 120_000; // the vote must not be what takes the sheet away
+    // At once: with a short morning the narrator is done and the sheet would fold before the hush ends.
     await expect(sheet).toHaveAttribute('data-kind', 'dawn');
     if (what.startsWith('a mouse')) await page.getByTestId('gm-announcement-headline').hover();
+    await expect.poll(() => match.gate, { timeout: 20_000 }).toBeFalsy(); // nobody to wait for: the hush ends it
+    match.phaseEndsAt = Date.now() + 120_000; // the vote must not be what takes the sheet away
     await page.waitForTimeout(12_000);
     await expect(sheet).toBeVisible(); // held past the usual 8 s
     await expect(sheet).toBeHidden({ timeout: 35_000 });
