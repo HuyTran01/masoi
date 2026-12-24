@@ -89,13 +89,17 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
   useFocusTrap(!held, panelRef, { yieldToTyping: true });
   // Leaves as it came (art bible 5.4: in 260 ms, out 180 ms); a second tap jumps to the end.
   const leaving = useRef(false);
+  const shownId = useRef(announcement.id);
+  shownId.current = announcement.id;
   const leave = () => {
     const el = panelRef.current;
     if (leaving.current || !el?.animate || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return onContinue();
     leaving.current = true;
     const out = el.animate([{ transform: 'translateY(110%)' }], { duration: 180, easing: 'cubic-bezier(.3,0,.1,1)', fill: 'forwards' });
+    const id = announcement.id;
     out.onfinish = () => {
-      onContinue();
+      // News that came while this one slid out (same node, or this node already gone) is not what was closed.
+      if (el.isConnected && shownId.current === id) onContinue();
       // The same node may show the next announcement: let it slide in from a clean state.
       out.cancel();
       leaving.current = false;

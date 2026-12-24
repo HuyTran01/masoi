@@ -202,3 +202,40 @@ for (const [name, device] of [['phone', PHONE], ['desktop', DESKTOP]] as const) 
     expect(await focusInNews(page)).toBe(true);
   });
 }
+
+// A sheet takes 180 ms to slide out. News that arrives in that time must not be closed by the old sheet's button.
+test('closing one news sheet never closes the one that came while it was sliding out', async ({ browser }) => {
+  const { page, match, due } = await table(browser);
+  const sheet = page.getByTestId('gm-announcement-overlay');
+  const go = page.getByTestId('gm-announcement-continue-btn');
+  const night = async () => {
+    due();
+    await expect.poll(() => match.phase).toBe('day_voting');
+    due();
+    await expect.poll(() => match.phase).toBe('night');
+    Object.assign(match, { nightSchedule: [], nightActions: {}, wolfPackPicks: {}, phaseEndsAt: Date.now() + 60_000 });
+  };
+  await expect(sheet).toBeHidden();
+  await night();
+  await expect(sheet).toHaveAttribute('data-kind', 'dusk');
+  // Slow the slide so the server surely moves on during it.
+  await page.evaluate(() => {
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (this: Element, frames, options) {
+      return animate.call(this, frames, typeof options === 'object' && options.duration === 180 ? { ...options, duration: 1500 } : options);
+    };
+  });
+
+  // The dawn takes over the dusk sheet's own node.
+  await go.click();
+  due();
+  await expect.poll(() => match.phase).toBe('day_discussion');
+  await page.waitForTimeout(2500);
+  await expect(sheet).toHaveAttribute('data-kind', 'dawn', { timeout: 1000 });
+
+  // The dawn's node is taken away (the vote starts) and the dusk brings a new one.
+  await go.click();
+  await night();
+  await page.waitForTimeout(2500);
+  await expect(sheet).toHaveAttribute('data-kind', 'dusk', { timeout: 1000 });
+});
