@@ -115,7 +115,8 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
                 {isMe && <span className="sr-only">{vi ? '(bạn)' : '(you)'}</span>}
                 <span className={`block text-[13px] leading-tight font-semibold tracking-tight ${FACTION_TONE[role.faction]}`}>{shortRoleName(roleName)}</span>
                 {player.id && turnedCursedIds?.includes(player.id) && (
-                  <span className="block text-[13px] leading-tight text-fg-muted">{vi ? 'từng là Bán\u00a0Sói' : 'was the Cursed'}</span>
+                  /* on a sideways phone a third line would push the second row away: one line over the picture's foot instead */
+                  <span className="block text-[13px] leading-tight text-fg-muted [@media(max-height:500px)]:absolute [@media(max-height:500px)]:inset-x-0 [@media(max-height:500px)]:bottom-full [@media(max-height:500px)]:bg-surface/90 [@media(max-height:500px)]:!text-[11px] [@media(max-height:500px)]:whitespace-nowrap">{vi ? 'từng là Bán\u00a0Sói' : 'was the Cursed'}</span>
                 )}
               </span>
             </li>
