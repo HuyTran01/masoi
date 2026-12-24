@@ -79,7 +79,7 @@ const ADMIN_TEXT = {
     quotaNote: (count: number, dailyLimit: number) =>
       `Hạn mức ${count}${dailyLimit > 0 ? ` / ${dailyLimit}` : ''} đếm theo lô 5 lượt giữ chỗ nên thường cao hơn số lượt gọi thật.`,
     lastErrorLabel: 'Lỗi gần nhất',
-    recentLogTitle: (n: number) => `Nhật ký ${n} lượt gần nhất`,
+    recentLogTitle: (n: number) => `Nhật ký ${n} dòng gần nhất`,
     refreshAria: 'Làm mới',
     fallbackAria: 'Rơi về logic cũ',
     kindLabel: { night: 'Đêm', vote: 'Vote', chat: 'Chat' } as const,
@@ -169,7 +169,7 @@ const ADMIN_TEXT = {
     quotaNote: (count: number, dailyLimit: number) =>
       `Quota ${count}${dailyLimit > 0 ? ` / ${dailyLimit}` : ''} reserves calls in chunks of 5, so it reads higher than actual calls.`,
     lastErrorLabel: 'Last error',
-    recentLogTitle: (n: number) => `Last ${n} calls`,
+    recentLogTitle: (n: number) => `Last ${n} entries`,
     refreshAria: 'Refresh',
     fallbackAria: 'Fell back to scripted logic',
     kindLabel: { night: 'Night', vote: 'Vote', chat: 'Chat' } as const,
