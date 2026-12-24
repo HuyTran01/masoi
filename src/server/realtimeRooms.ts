@@ -377,6 +377,18 @@ export class RealtimeRoomManager {
     for (const p of room.participants) if (p.disconnectedAt !== undefined) p.disconnectedAt = now;
     room.chatMessages = room.chatMessages.map((m) => ({ ...m, past: true }));
     this.pendingHostTransfers.delete(room.code);
+    this.crownIfVacant(room, now); // left during the last night: nothing is left to hide
+  }
+
+  /**
+   * Whoever holds the crown must be in the room, or nobody can start, configure or remove anyone. Waits out a
+   * running night (see isHushed). A holder who only dropped keeps it: that is the grace timers' business.
+   */
+  private crownIfVacant(room: RealtimeRoomState, now: number): HostChangeInfo | undefined {
+    if (this.isHushed(room.code) || room.participants.some((p) => p.id === room.hostId)) return undefined;
+    this.pendingHostTransfers.delete(room.code);
+    const gone = this.matchStates.get(room.code)?.players.find((p) => p.id === room.hostId);
+    return this.promoteNextHost(room, room.hostId, gone?.name ?? 'Chủ phòng', 'left', now) ?? undefined;
   }
 
   /** This seat leaves the result screen; the others stay where they are. */
@@ -874,6 +886,8 @@ export class RealtimeRoomManager {
         }
       }
       this.reopenIfOver(room, now); // saved by a server that kept a finished room closed
+      // ...or with the crown on somebody who had already gone, whatever the room was doing.
+      if (this.crownIfVacant(room, now)) this.touchRoom(room, now);
       loaded += 1;
     }
     return loaded;
@@ -1744,19 +1758,20 @@ export class RealtimeRoomManager {
       }
     }
 
-    // 3. Pending host disconnect grace transfer
+    // 3. The holder left during a night: the crown moves now that it is day.
+    const vacated = this.crownIfVacant(room, now);
+    if (vacated) {
+      hostChanged = vacated;
+      this.touchRoom(room, now);
+      changed = true;
+    }
+
+    // Pending host disconnect grace transfer
     const pendingHost = this.pendingHostTransfers.get(code);
     if (pendingHost && now >= pendingHost.transferAt && !this.isHushed(code)) {
       this.pendingHostTransfers.delete(code);
       const currentHost = room.participants.find((p) => p.id === room.hostId);
-      if (!currentHost && room.hostId === pendingHost.disconnectedHostId) {
-        // Left during the night: the crown moves now that it is day.
-        const gone = this.matchStates.get(code)?.players.find((p) => p.id === room.hostId);
-        const promoted = this.promoteNextHost(room, room.hostId, gone?.name ?? 'Chủ phòng', 'left', now);
-        if (promoted) hostChanged = promoted;
-        this.touchRoom(room, now);
-        changed = true;
-      } else if (
+      if (
         room.status !== 'waiting' &&
         room.hostId === pendingHost.disconnectedHostId &&
         currentHost &&
