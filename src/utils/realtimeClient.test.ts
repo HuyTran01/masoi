@@ -48,7 +48,7 @@ Object.assign(globalThis, {
     clearInterval: clearTimer,
     addEventListener: (e: string, fn: (e?: { type: string }) => void) => winListeners.set(e, fn),
   },
-  document: { hidden: false, addEventListener: () => {} },
+  document: { hidden: false, addEventListener: (e: string, fn: (e?: { type: string }) => void) => winListeners.set(e, fn) },
   WebSocket: FakeSocket,
   fetch: (url: string) => fetchImpl(url),
   localStorage: { getItem: (k: string) => store.get(k) ?? null },
@@ -71,6 +71,15 @@ test('actions queued for a dead room socket never leak into the next room', () =
   next.open();
   assert.deepEqual(next.sent.map((m) => `${m.type}:${m.code}`), ['room:join:BBBB']);
   realtimeClient.leaveRoom('BBBB', 'u1');
+});
+
+test('a moderator tab that wakes on the same socket says it is back: a ping alone never reaches the server', () => {
+  realtimeClient.subscribeGMHost('GM-1111', 'sec');
+  const hub = sockets.filter((s) => s.url.endsWith('/ws')).at(-1)!;
+  hub.sent.length = 0;
+  winListeners.get('visibilitychange')!();
+  assert.ok(hub.sent.some((m) => m.type === 'gm:subscribe_host' && m.code === 'GM-1111'), JSON.stringify(hub.sent));
+  realtimeClient.unsubscribeGM();
 });
 
 test('a bot tap made while the room socket is still connecting goes out right after room:join', () => {

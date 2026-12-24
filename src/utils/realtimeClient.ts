@@ -407,6 +407,10 @@ class WerewolfRealtimeClient {
       this.forceReconnect();
       return;
     }
+    // A moderator coming back says so: a ping is answered without the server running, so it learns nothing from one.
+    if (hub.readyState === WebSocket.OPEN && this.activeGmSub?.kind === 'host') {
+      hub.send(JSON.stringify(this.toGmWsPayload(this.activeGmSub)));
+    }
     if (hub.readyState === WebSocket.OPEN && (force || Date.now() - this.lastInboundAt > STALE_MS)) {
       const before = this.lastInboundAt;
       try {
