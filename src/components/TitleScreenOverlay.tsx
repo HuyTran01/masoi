@@ -12,6 +12,7 @@ import {
   Megaphone,
   Menu,
   Mail,
+  HandHeart,
   Minus,
   Palette,
   Plus,
@@ -42,6 +43,7 @@ import { Sheet } from './ui/Sheet';
 import { lazyPanel } from './lazyPanel';
 
 const FeedbackSheet = lazyPanel(() => import('./FeedbackSheet').then((m) => m.FeedbackSheet));
+const DonateSheet = lazyPanel(() => import('./DonateSheet').then((m) => m.DonateSheet));
 
 export type GraphicsQuality = 'auto' | 'low' | 'high';
 
@@ -222,7 +224,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
 }) => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [extra, setExtra] = useState<'feedback' | null>(null);
+  const [extra, setExtra] = useState<'feedback' | 'donate' | null>(null);
   const onMinimizedChangeRef = useRef(onMinimizedChange);
   onMinimizedChangeRef.current = onMinimizedChange;
   const t = UI_TEXT[lang];
@@ -672,6 +674,10 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               <Mail className="w-5 h-5 shrink-0" aria-hidden />
               {m.feedback}
             </Button>
+            <Button data-testid="menu-donate-btn" onClick={fromMenu(() => setExtra('donate'))} className={MENU_ITEM}>
+              <HandHeart className="w-5 h-5 shrink-0" aria-hidden />
+              {m.donate}
+            </Button>
             <Button data-testid="toggle-title-menu-btn" onClick={fromMenu(onToggleMinimize)} className={MENU_ITEM}>
               <Eye className="w-5 h-5 shrink-0" aria-hidden />
               {m.viewScene}
@@ -707,6 +713,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
 
       <React.Suspense fallback={null}>
         {extra === 'feedback' && <FeedbackSheet lang={lang} where="home" onClose={() => setExtra(null)} />}
+        {extra === 'donate' && <DonateSheet lang={lang} onClose={() => setExtra(null)} />}
       </React.Suspense>
     </>
   );

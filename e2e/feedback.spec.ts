@@ -1,6 +1,7 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
+import { DONATE_ACCOUNT } from '../src/config/donate';
 
-// The suggestion box end to end (player, then /admin). The box takes 3 messages per
+// The suggestion box end to end (player, then /admin) and the donation sheet. The box takes 3 messages per
 // 10 minutes from one network, so this file needs a server with an empty box, as Playwright starts it.
 const HOSTILE = '<img src=x onerror=alert(1)> javascript:alert(2) __proto__\n\u202Eabc';
 const LONG = Array.from({ length: 12 }, (_, i) => `dòng ${i + 1}`).join('\n');
@@ -175,7 +176,7 @@ test('players send from the title and from a match; the admin reads, approves an
 
 const SIZES = [[390, 844], [390, 664], [844, 390], [667, 375], [1280, 800]];
 
-test('both menus, and the box fit every screen, in both languages', async ({ browser }) => {
+test('both menus, the box and the donation sheet fit every screen, in both languages', async ({ browser }) => {
   test.setTimeout(240_000);
   for (const lang of ['vi', 'en']) {
     const { page, context, problems } = await open(browser, 390, 844, lang);
@@ -185,12 +186,25 @@ test('both menus, and the box fit every screen, in both languages', async ({ bro
       const tag = `${lang}-${width}x${height}`;
 
       await page.getByTestId('title-menu-btn').click();
-      await expect(page.getByTestId('menu-feedback-btn')).toBeVisible();
+      await expect(page.getByTestId('menu-donate-btn')).toBeVisible();
       await shot(page, `menu-${tag}`);
       // no label spills out of its button
       const spilled = await page.getByTestId('guide-options-menu').locator('button').evaluateAll((all) => all.filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent));
       expect.soft(spilled, tag).toEqual([]);
-      for (const id of ['menu-feedback-btn']) await soft.poll(() => reachable(page, id), { message: `${tag} ${id}` }).toBe('ok');
+      for (const id of ['menu-feedback-btn', 'menu-donate-btn']) await soft.poll(() => reachable(page, id), { message: `${tag} ${id}` }).toBe('ok');
+      await page.getByTestId('menu-donate-btn').click();
+      await expect(page.getByTestId('donate-qr')).toHaveJSProperty('complete', true);
+      for (const id of ['donate-qr', 'donate-account', 'donate-save', 'donate-copy']) await soft.poll(() => reachable(page, id), { message: `${tag} ${id}` }).toBe('ok');
+      await expect(page.getByTestId('donate-account')).toHaveText(DONATE_ACCOUNT);
+      await page.getByTestId('donate-copy').click();
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(DONATE_ACCOUNT);
+      await shot(page, `donate-${tag}`);
+      const download = page.waitForEvent('download');
+      await page.getByTestId('donate-save').click();
+      expect((await download).suggestedFilename()).toBe('ung-ho-ma-soi.png');
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('donate-sheet')).toHaveCount(0);
+
       // an on-screen keyboard: what it leaves still shows the box and Send
       await openBox(page);
       await page.getByTestId('feedback-text').fill('x'.repeat(950));
