@@ -635,8 +635,8 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         }}
       />
 
-      {/* The names under the lanterns as they leave at the end. */}
-      <div ref={farewellNamesRef} data-testid="farewell-names" aria-live="polite" className="absolute inset-0 pointer-events-none" />
+      {/* The names under the lanterns as they leave at the end. Above the seat plates: a focused plate never hides. */}
+      <div ref={farewellNamesRef} data-testid="farewell-names" aria-live="polite" className="absolute inset-0 z-[11] pointer-events-none" />
 
       <Nameplates
         players={players}
