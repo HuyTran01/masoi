@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApiRouter } from './apiRouter.ts';
+import { deviceName } from '../utils/deviceName.ts';
 import { createLocalNodeStateStore, MemoryStateStore, type StateStore } from './stateStore.ts';
 
 const MIN = 60_000;
@@ -102,6 +103,17 @@ test('hostile text stays plain text; control and direction characters are remove
   assert.equal((await send('a\u202Ecba\u2066d\u200Fe\u0000f\u0007\r\ng\uD800', { ip: '198.51.100.1' })).status, 200);
   assert.equal((await send('🐺'.repeat(1000), { ip: '198.51.100.2' })).status, 200, '1000 emoji fit');
   assert.deepEqual((await admin('GET', '?status=new')).items.map((i: any) => i.text), ['🐺'.repeat(1000), 'acbadef\ng', nasty]);
+});
+
+test('every place the box opens from is accepted', async () => {
+  const { send } = setup();
+  for (const [i, where] of ['home', 'solo', 'online', 'gm'].entries()) assert.equal((await send(where, { ip: `10.9.0.${i}` }, { info: { where } })).status, 200, where);
+});
+
+test('whatever the client can put in "device" is accepted, unknown machines included', async () => {
+  const { send } = setup();
+  const uas = ['', 'curl/8', 'Mozilla/5.0 (X11; Linux x86_64) Gecko Firefox/140', 'Mozilla/5.0 (iPhone) Zalo'];
+  for (const [i, ua] of uas.entries()) assert.equal((await send(`ua ${i}`, { ip: `10.8.0.${i}` }, { info: { device: deviceName(ua) } })).status, 200, deviceName(ua));
 });
 
 test('wrong shapes are refused without a single write', async () => {

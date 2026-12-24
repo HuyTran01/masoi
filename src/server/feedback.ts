@@ -19,10 +19,10 @@ const DAY = 24 * 60 * 60_000;
 /** Declared context fields and their only accepted shapes. Nothing here can carry a role, room code or token. */
 const INFO = {
   version: /^[\w.+-]{0,40}$/,
-  device: /^[\p{L}\p{N} .·/_()-]{0,40}$/u,
+  device: /^[\p{L}\p{N} .·/_()?-]{0,40}$/u,
   screen: /^\d{2,5}x\d{2,5}$/,
   lang: /^(vi|en)$/,
-  where: /^(home|solo|online)$/,
+  where: /^(home|solo|online|gm)$/,
 };
 export type FeedbackInfo = Partial<Record<keyof typeof INFO, string>>;
 interface Item { id: string; at: number; text: string; name: string | null; info: FeedbackInfo }

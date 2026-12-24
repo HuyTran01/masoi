@@ -11,6 +11,7 @@ import {
   History,
   Megaphone,
   Menu,
+  Mail,
   Minus,
   Palette,
   Plus,
@@ -38,6 +39,9 @@ import { Button, IconButton } from './ui/Button';
 import { FactionSeal } from './art/FactionSeal';
 import { ScrollCue } from './ui/ScrollCue';
 import { Sheet } from './ui/Sheet';
+import { lazyPanel } from './lazyPanel';
+
+const FeedbackSheet = lazyPanel(() => import('./FeedbackSheet').then((m) => m.FeedbackSheet));
 
 export type GraphicsQuality = 'auto' | 'low' | 'high';
 
@@ -164,7 +168,7 @@ const NumericDraftInput: React.FC<NumericDraftInputProps> = ({
 
 const SOLO_BIOMES: AgrouMapBiome[] = ['san_dinh', 'cau_vang', 'ha_long', 'son_doong', 'hoi_an', 'forest', 'frostpeak', 'autumn'];
 
-const MENU_ITEM = '!justify-start !gap-1.5 !px-2.5 !min-h-[52px] [@media(max-height:500px)]:!min-h-[44px] text-left';
+const MENU_ITEM = '!justify-start !gap-1.5 !px-2.5 !min-h-[52px] [@media(max-height:500px)]:!min-h-[44px] [@media(max-height:500px)]:!px-1 [@media(max-height:500px)]:!gap-1 text-left';
 
 const PACES: { id: 'fast' | 'standard' | 'relaxed'; night: number; timers: CustomTimerConfig }[] = [
   { id: 'fast', night: 12, timers: { nightActionSec: 12, botStepSec: 3, dayDiscussSec: 20, dayVoteSec: 15 } },
@@ -218,6 +222,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
 }) => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [extra, setExtra] = useState<'feedback' | null>(null);
   const onMinimizedChangeRef = useRef(onMinimizedChange);
   onMinimizedChangeRef.current = onMinimizedChange;
   const t = UI_TEXT[lang];
@@ -663,6 +668,10 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               <History className="w-5 h-5 shrink-0" aria-hidden />
               {m.history}
             </Button>
+            <Button data-testid="menu-feedback-btn" onClick={fromMenu(() => setExtra('feedback'))} className={MENU_ITEM}>
+              <Mail className="w-5 h-5 shrink-0" aria-hidden />
+              {m.feedback}
+            </Button>
             <Button data-testid="toggle-title-menu-btn" onClick={fromMenu(onToggleMinimize)} className={MENU_ITEM}>
               <Eye className="w-5 h-5 shrink-0" aria-hidden />
               {m.viewScene}
@@ -695,6 +704,10 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
           </label>
         </Sheet>
       )}
+
+      <React.Suspense fallback={null}>
+        {extra === 'feedback' && <FeedbackSheet lang={lang} where="home" onClose={() => setExtra(null)} />}
+      </React.Suspense>
     </>
   );
 };

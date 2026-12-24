@@ -9,9 +9,12 @@ import { UITranslationSchema } from '../utils/i18n';
 import { sound } from '../utils/sound';
 import { tr } from '../utils/tr';
 import { MENU_TEXT } from '../utils/i18nMenu';
-import { Check, ChevronDown, ChevronRight, BookOpen, Copy, HelpCircle } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, BookOpen, Copy, HelpCircle, Mail } from 'lucide-react';
+import { lazyPanel } from './lazyPanel';
 import { Button } from './ui/Button';
 import { Sheet } from './ui/Sheet';
+
+const FeedbackSheet = lazyPanel(() => import('./FeedbackSheet').then((m) => m.FeedbackSheet));
 
 export interface PauseModalProps {
   cameraPreset: CameraViewPreset;
@@ -76,6 +79,7 @@ export function PauseModal({
   const [copied, setCopied] = React.useState(false);
   const m = MENU_TEXT[lang];
   const [confirm, setConfirm] = React.useState<'restart' | 'leave' | null>(null);
+  const [feedback, setFeedback] = React.useState(false);
   const resume = () => setShellState('playing');
   const thenResume = (action: () => void) => () => {
     action();
@@ -87,6 +91,7 @@ export function PauseModal({
   };
   const is360Active = freeLook360 || (cameraPreset !== 'first_person' && cameraPreset !== 'third_person');
   const LABEL = 'block text-body font-bold mb-1';
+  const HELP = '!flex-col !gap-0.5 !px-1 !py-1 !text-caption leading-tight';
 
   /** Square tick + label; the whole row is the switch. */
   const soundSwitch = (testId: string, label: string, on: boolean, toggle: () => void) => (
@@ -120,6 +125,15 @@ export function PauseModal({
       />
     </label>
   );
+
+  // In place of the pause sheet, not over it: the Solo match stays paused while the player writes.
+  if (feedback) {
+    return (
+      <React.Suspense fallback={null}>
+        <FeedbackSheet lang={lang} where={gameMode === 'online' ? 'online' : 'solo'} onClose={() => setFeedback(false)} />
+      </React.Suspense>
+    );
+  }
 
   return (
     <Sheet
@@ -240,14 +254,19 @@ export function PauseModal({
           </span>
         </label>
 
-        <div className="grid grid-cols-2 gap-2">
-          <Button data-testid="open-onboarding-tour-btn" className="!px-2 whitespace-nowrap" onClick={thenResume(() => setShowOnboardingTour(true))}>
+        {/* One row, icon over word: a row of its own for feedback pushed Leave off a phone screen. */}
+        <div className="grid grid-cols-3 gap-2">
+          <Button data-testid="open-onboarding-tour-btn" className={HELP} onClick={thenResume(() => setShowOnboardingTour(true))}>
             <HelpCircle className="w-5 h-5 shrink-0" strokeWidth={2.5} aria-hidden />
             {m.tutorial}
           </Button>
-          <Button data-testid="pause-open-rules-btn" className="!px-2 whitespace-nowrap" onClick={thenResume(() => setActiveDrawer('encyclopedia'))}>
+          <Button data-testid="pause-open-rules-btn" className={HELP} onClick={thenResume(() => setActiveDrawer('encyclopedia'))}>
             <BookOpen className="w-5 h-5 shrink-0" strokeWidth={2.5} aria-hidden />
             {m.rules}
+          </Button>
+          <Button data-testid="pause-feedback-btn" className={HELP} onClick={() => setFeedback(true)}>
+            <Mail className="w-5 h-5 shrink-0" strokeWidth={2.5} aria-hidden />
+            {m.feedback}
           </Button>
         </div>
 
