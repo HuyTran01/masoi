@@ -165,6 +165,7 @@ import {
   buildDawnGMAnnouncement,
   buildDuskGMAnnouncement,
   determineEndOfNightCinematic,
+  withoutToldReason,
   GMAnnouncementData,
   CustomTimerConfig,
   DEFAULT_TIMER_CONFIG,
@@ -6300,9 +6301,9 @@ export default function App() {
     if (pendingDawnAfterDeath) {
       const nextDawn = pendingDawnAfterDeath;
       setPendingDawnAfterDeath(null);
-      setGmAnnouncement(nextDawn);
+      setGmAnnouncement(withoutToldReason(nextDawn, nightDeathCinematic?.reasonText));
     }
-  }, [pendingDawnAfterDeath]);
+  }, [pendingDawnAfterDeath, nightDeathCinematic]);
 
   // Keyboard Shortcuts
   useEffect(() => {
