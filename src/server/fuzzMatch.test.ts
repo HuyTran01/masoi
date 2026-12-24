@@ -263,8 +263,11 @@ function runMatchBody(seed: number, balanced = false, chaos = false): void {
 
   // Inv 5 (cont.)
   for (const [k, ds] of nightDurations) if (ds.size > 1) fail(`step ${k} duration varies with living/dead actors: ${[...ds]}`);
-  // Inv 3: winner matches rules
-  const win = checkWinCondition(m.players, m.pendingLynchedVictimId ?? undefined);
+  // Inv 3: winner matches rules. The quiet draw counts from the public death record, which must miss nobody.
+  const deaths = m.publicLog?.deaths ?? [];
+  for (const p of m.players) if (!p.isAlive && !deaths.some((d) => d.id === p.id)) fail(`death of ${p.id} not on record`);
+  const quietFor = m.gameOverAfter === 'dusk' ? m.round - Math.max(0, ...deaths.map((d) => d.round)) : 0;
+  const win = checkWinCondition(m.players, m.pendingLynchedVictimId ?? undefined, { quietRounds: quietFor });
   assert.equal(m.gameResult?.winner, win.winner, `[seed=${seed}] winner mismatch: engine=${m.gameResult?.winner} rules=${win.winner}`);
 }
 

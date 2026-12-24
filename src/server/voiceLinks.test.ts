@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRealtimeCore, WS_OPEN, type PersistedSocketAttachment } from './realtimeCore.ts';
 import { MemoryStateStore } from './stateStore.ts';
+import { passGate } from './testGate.ts';
 
 const settle = () => new Promise((r) => setTimeout(r, 10));
 const OFFER = { type: 'offer', sdp: 'v=0\r\nm=audio 9 X 111\r\n' };
@@ -348,5 +349,79 @@ test('dawn: the village list is held for everybody, and a ghost listening adds n
   assert.deepEqual(t.c.v1.peers('living'), ['v1']);
   assert.deepEqual(t.c.g1.peers('living'), ['v1']);
   assert.equal(t.c.v1.got.filter((m) => m.type === 'room:voice_peers').length, 1);
+  t.done();
+});
+
+// Where the second link meets the wait gates, the stand-in bot and "play again".
+
+test('waiting for night is still day on the mic; the night rule comes when the gate opens', async () => {
+  const t = await table();
+  passGate(t.core.roomManager, 'LINK'); // the deal
+  await t.at('day_voting');
+  Object.assign(t.match(), { dayBotVotesComputed: true, botVotePlan: [], phaseEndsAt: Date.now() - 1 });
+  t.core.roomManager.tickRoom('LINK', Date.now());
+  assert.equal(t.match().gate?.kind, 'night');
+  await t.moved();
+  for (const id of ['v1', 'w1']) await t.c[id].talk(false);
+  const pack = async (id: string) => {
+    const res = await t.c[id].sfu(true, 'session');
+    return res.ok ? res.channel : null;
+  };
+  assert.deepEqual(t.c.v1.peers('living')!.sort(), ['v1', 'w1'], 'the village still talks, the Wolf with it');
+  assert.deepEqual([await pack('v1'), await pack('w1')], [null, 'wolf'], 'the pack tab stays shut to everyone else');
+  t.core.roomManager.tickRoom('LINK', t.match().phaseEndsAt + 1);
+  assert.equal(t.match().phase, 'night');
+  await t.moved();
+  assert.equal((await t.c.v1.talk(false)).ok, false, 'the village is asleep');
+  assert.equal((await t.c.w1.talk(false)).ok, true);
+  assert.deepEqual(t.c.w1.peers('wolf'), ['w1']);
+  t.done();
+});
+
+test('a Wolf who drops or leaves mid-match sounds to a villager like a villager who does', async () => {
+  for (const phase of ['day_discussion', 'night'] as const) {
+    for (const how of ['drop', 'leave'] as const) {
+      const run = async (goner: 'w2' | 'v2') => {
+        const t = await table();
+        await t.at(phase);
+        for (const id of ['v1', 'v2', 'w1', 'w2']) await t.c[id].talk(false);
+        for (const id of ['w1', 'w2']) await t.c[id].talk(true);
+        t.c.v1.got.length = 0;
+        if (how === 'drop') await t.c[goner].h.onClose();
+        else await t.c[goner].send({ type: 'room:leave', userId: goner });
+        await settle();
+        const heard = t.c.v1.voice().map((m) => [m.type, m.channel, m.peers?.length]);
+        const pack = t.c.w1.peers('wolf');
+        t.done();
+        return { heard, pack };
+      };
+      const wolf = await run('w2');
+      const villager = await run('v2');
+      assert.deepEqual(wolf.heard, villager.heard, `${phase} ${how}`);
+      assert.equal(wolf.heard.length > 0, phase === 'day_discussion', 'by day the village list moves; by night it has no voice');
+      assert.deepEqual(wolf.pack, ['w1'], `${phase} ${how}: the pack link is closed to the one who went`);
+    }
+  }
+});
+
+test('back in the lobby after a match: one village link for everybody, no second link, no ghosts', async () => {
+  const t = await table();
+  passGate(t.core.roomManager, 'LINK');
+  await t.at('day_voting');
+  for (const p of t.match().players) p.isAlive = p.id === 'w1' || p.id === 'v1';
+  Object.assign(t.match(), { dayVotes: [{ voterId: 'v1', targetId: 'w1' }], mayorId: 'v1', dayBotVotesComputed: true, botVotePlan: [], phaseEndsAt: Date.now() - 1 });
+  t.core.roomManager.tickRoom('LINK', Date.now());
+  assert.equal(t.match().phase, 'game_over');
+  await t.moved();
+  // w1 was hanged, w2 was a ghost, v1 survived
+  for (const id of ['w1', 'w2', 'v1']) {
+    await t.c[id].send({ type: 'room:back_to_lobby' });
+    await t.c[id].talk(false);
+  }
+  assert.deepEqual(t.c.v1.peers('living')!.sort(), ['v1', 'w1', 'w2']);
+  for (const id of ['w1', 'w2']) {
+    assert.equal((await t.c[id].sfu(true, 'session')).ok, false, `${id} keeps no second link`);
+    assert.equal(t.c[id].peers('ghost'), undefined);
+  }
   t.done();
 });

@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RealtimeRoomManager } from './realtimeRooms.ts';
+import { passGate, startPast } from './testGate.ts';
 import { buildOnlineMatchRecords, type OnlineNightActionPayload } from './onlineMatchEngine.ts';
 import { applyEloDeltaToAccount, type DatabaseAccountRecord } from './auth.ts';
 import { checkWinCondition } from '../game/rules.ts';
@@ -20,7 +21,7 @@ function start(code: string, roles: RoleId[]) {
   mgr.rng = () => 0; // the Mayor is drawn at random
   for (const id of IDS) mgr.createOrJoinRoom(code, { id, name: id.toUpperCase(), avatar: '🙂', elo: 1500 }, { villageSize: 6 });
   const customRoles = Object.fromEntries(IDS.map((id, i) => [id, roles[i]]));
-  assert.equal(mgr.startMatch(code, 'u0', { now: T0, customRoles }).ok, true);
+  assert.equal(startPast(mgr, code, 'u0', { now: T0, customRoles }).ok, true);
   return mgr;
 }
 const match = (mgr: RealtimeRoomManager, code: string) => mgr.getMatchState(code)!;
@@ -221,4 +222,65 @@ test('the scroll of a quiet draw does not say the village is empty', () => {
   }
   const empty = buildScroll(emptyStory(), players.map((p) => ({ ...p, isAlive: false })), 'draw', 'vi').pages.at(-1)!;
   assert.equal(empty.art.scene, 'end_draw');
+});
+
+// Where the quiet draw meets the wait gates and the stand-in bot.
+
+test('with the gates: the warning sits on the sheet that holds the gate, and the drawn dusk opens none', () => {
+  const mgr = new RealtimeRoomManager();
+  mgr.rng = () => 0;
+  for (const id of IDS) mgr.createOrJoinRoom('QUIET-G', { id, name: id.toUpperCase(), avatar: '🙂', elo: 1500 }, { villageSize: 6 });
+  const customRoles = Object.fromEntries(IDS.map((id, i) => [id, PLAIN[i]]));
+  assert.ok(mgr.startMatch('QUIET-G', 'u0', { now: T0, customRoles }).ok);
+  const m = () => match(mgr, 'QUIET-G');
+  /** Runs the clock to the next gate that waits (nobody presses), or to the result. */
+  const nextGate = (kind: string) => {
+    passGate(mgr, 'QUIET-G');
+    for (let i = 0; i < 60 && m().gate?.kind !== kind && m().phase !== 'game_over'; i++) mgr.tickRoom('QUIET-G', m().phaseEndsAt + 1);
+    assert.equal(m().gate?.kind, kind, `${m().phase}`);
+  };
+  nextGate('night');
+  nextGate('talk');
+  nextGate('night');
+  assert.deepEqual(m().duskAnnouncementByLang!.vi!.publicEvents, [TWO_QUIET.vi]);
+  nextGate('talk');
+  assert.deepEqual(m().dawnAnnouncementByLang!.vi!.publicEvents, [LAST_DAY.vi]);
+  passGate(mgr, 'QUIET-G');
+  for (let i = 0; i < 60 && m().phase !== 'game_over'; i++) {
+    assert.ok(!m().gate, 'no gate between the last talk and the result');
+    mgr.tickRoom('QUIET-G', m().phaseEndsAt + 1);
+  }
+  assert.equal(m().gameResult?.winner, 'draw');
+  assert.ok(!m().gate);
+});
+
+test("a stand-in Wolf's bite restarts the quiet count", () => {
+  const mgr = start('QUIET-B', PLAIN);
+  day(mgr, 'QUIET-B');
+  day(mgr, 'QUIET-B');
+  assert.equal(match(mgr, 'QUIET-B').phase, 'night');
+  mgr.leaveRoom('QUIET-B', 'u0', { now: match(mgr, 'QUIET-B').phaseStartedAt + 10 });
+  assert.equal(match(mgr, 'QUIET-B').standIn?.u0, 'left');
+  until(mgr, 'QUIET-B', 'day_discussion');
+  assert.equal(match(mgr, 'QUIET-B').players.filter((p) => !p.isAlive).length, 1, 'the bot bit');
+  assert.ok(!dawn(mgr, 'QUIET-B', 'vi').publicEvents.includes(LAST_DAY.vi));
+  day(mgr, 'QUIET-B');
+  assert.ok(!match(mgr, 'QUIET-B').gameResult);
+  assert.ok(!dusk(mgr, 'QUIET-B', 'vi').publicEvents.includes(TWO_QUIET.vi));
+});
+
+test('a quiet draw with a seat a bot covers: no points for anybody, the leaver included, and no win', () => {
+  const mgr = start('QUIET-L', PLAIN);
+  until(mgr, 'QUIET-L', 'day_voting');
+  mgr.leaveRoom('QUIET-L', 'u5', { now: match(mgr, 'QUIET-L').phaseStartedAt + 10 });
+  for (let round = 1; round <= 3; round++) {
+    until(mgr, 'QUIET-L', 'day_voting');
+    Object.assign(match(mgr, 'QUIET-L'), { dayBotVotesComputed: true, botVotePlan: [] }); // the bot abstains: a quiet day
+    day(mgr, 'QUIET-L');
+  }
+  const over = match(mgr, 'QUIET-L');
+  assert.equal(over.gameResult?.winner, 'draw');
+  assert.deepEqual(Object.values(over.eloDeltasByPlayer!), [0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(over.eloEntries!.find((e) => e.userId === 'u5'), { userId: 'u5', delta: 0, won: false, draw: true });
+  assert.ok(over.eloEntries!.every((e) => e.draw && !e.won));
 });
