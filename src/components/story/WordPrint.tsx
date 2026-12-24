@@ -102,6 +102,10 @@ export function BrushWord({ word, measure, x, y, w, h, max = Infinity }: { word:
       </text>
       {l.marks.map(({ mark, x: mx, y: my }, i) => (
         <g key={i} transform={TONE_ABOVE.test(mark) ? `translate(${mx} ${my - 4}) scale(1.35)` : `translate(${mx} ${my})`}>
+          {/* A rim of the paper's red round each mark: where a long stroke passes (Tình under the T) it stays its own shape. */}
+          <g color={SON} stroke={SON} strokeWidth={7} strokeLinejoin="round">
+            <Raw m={MARKS[mark].replace('stroke-width="7"', 'stroke-width="14"')} />
+          </g>
           <Raw m={MARKS[mark]} />
         </g>
       ))}
