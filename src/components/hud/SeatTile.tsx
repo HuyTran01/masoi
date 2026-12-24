@@ -232,7 +232,7 @@ export function SeatTile({
             data-seat-name
             className={`block w-full overflow-hidden text-center font-semibold ${single ? 'truncate' : 'line-clamp-2'} ${width >= 80 ? 'px-0.5' : width < 52 ? 'tracking-[-0.07em]' : 'tracking-tight'} ${!player.isAlive ? 'line-through' : ''}`}
             // under a phone card the name has a fixed two lines, so marks never move it
-            style={{ fontSize: nameSize, lineHeight: `${nameBand ? 12 : width >= 100 ? 18 : 14}px`, height: single ? 14 : nameBand ? 24 : undefined }}
+            style={{ fontSize: nameSize, lineHeight: `${single ? 15 : nameBand ? 12 : width >= 100 ? 18 : 14}px`, height: single ? 15 : nameBand ? 24 : undefined }}
           >
             {name}
           </span>
