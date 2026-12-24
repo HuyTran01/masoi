@@ -110,7 +110,7 @@ export function GameOverModal({
       data-testid="game-over-modal"
       className={`fixed inset-0 z-50 flex items-end sm:items-stretch sm:justify-start sm:p-6 [@media(max-height:500px)]:!justify-start [@media(max-height:500px)]:!p-2 [@media(max-height:400px)]:!py-1 pointer-events-auto${held ? ' invisible' : ''}`}
     >
-      <div className={`ui-panel ${held ? '' : 'animate-sheet-up'} ${personalResult.won ? '' : '!bg-none'} flex flex-col w-full max-h-[86dvh] overflow-hidden sm:max-h-none sm:w-[35rem] [@media(max-height:500px)]:!w-[59vw] [@media(max-height:500px)]:min-w-[min(100%,20rem)] [@media(max-height:500px)]:!max-h-none [@media(max-height:500px)]:self-stretch pb-[env(safe-area-inset-bottom)]`}>
+      <div className={`ui-panel ${held ? '' : 'animate-sheet-up'} ${personalResult.won ? '' : '!bg-none'} flex flex-col w-full max-h-[86dvh] [@media(max-height:700px)_and_(min-height:501px)]:max-sm:!max-h-[94dvh] overflow-hidden sm:max-h-none sm:w-[35rem] [@media(max-height:500px)]:!w-[59vw] [@media(max-height:500px)]:min-w-[min(100%,20rem)] [@media(max-height:500px)]:!max-h-none [@media(max-height:500px)]:self-stretch pb-[env(safe-area-inset-bottom)]`}>
         {/* Scrolling body; the buttons are a separate footer so they never sit on top of the cards. */}
         {/* Short landscape: the panel takes the left 59% so the 3D scene (winners cheering) shows on the right; one column, scrolls. */}
         {/* Sized so up to 8 role cards are all in view on a desktop and an upright phone; more than that scrolls. */}

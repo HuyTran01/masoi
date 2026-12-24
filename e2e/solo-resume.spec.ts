@@ -441,11 +441,27 @@ for (const [lang, winner] of [['vi', 'tanner'], ['en', 'werewolves']]) {
         sessionStorage.setItem('werewolf_finished_solo', done);
       },
       // seat 2 took a dead player's role: the card says it was the Doppelgänger
-      [lang, JSON.stringify({ players, gameResult, story: { v: 1, ch: [{ k: 'day', r: 1, roles: players.map((p) => p.roleId), ev: [{ t: 'heir', by: 1, role: 'villager' }] }] }, timeline: [] })]
+      [lang, JSON.stringify({ players, gameResult, story: { v: 1, ch: [{ k: 'day', r: 1, roles: players.map((p) => p.roleId), ev: [{ t: 'heir', by: 1, role: 'villager' }] }] }, timeline: [{ id: 't', phaseLabel: 'Ngày 3', tone: 'death', text: 'Bảo Châu (#6) bị treo cổ với 3 phiếu!' }] })]
     );
     await page.goto('/');
     await expect(page.getByTestId('role-reveal-roster').locator('li').filter({ hasText: lang === 'vi' ? 'từng là Nhân Bản' : 'was Doppelgänger' })).toHaveCount(1);
     await sweepSidewaysResult(page, `Solo ${lang}`);
+    // held upright on a short phone: the lower row's roles read without scrolling, clear of the fade
+    for (const [width, height] of [[390, 664], [375, 667]]) {
+      await page.setViewportSize({ width, height });
+      await expect
+        .poll(
+          () =>
+            page.getByTestId('game-over-modal').evaluate((modal) => {
+              const cards = [...modal.querySelectorAll('[data-testid="role-reveal-roster"] li')];
+              const box = cards[0].closest('.overflow-y-auto')!;
+              const fade = box.scrollHeight - box.clientHeight - box.scrollTop > 4 ? 24 : 0;
+              return Math.max(0, Math.round(cards[cards.length - 1].getBoundingClientRect().bottom - (box.getBoundingClientRect().bottom - fade)));
+            }),
+          { message: `px of the last card under the fold at ${width}x${height}` }
+        )
+        .toBe(0);
+    }
   });
 }
 
