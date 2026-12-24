@@ -218,7 +218,7 @@ export function SeatTile({
         {nameBand && strip && (
           // a reason or the pack's picks sit on the foot of the portrait, the name keeps its place;
           // on wide one-line cards the pack's numbers stack beside the face, not across it
-          <span className={`pointer-events-none absolute z-[1] rounded-cut text-center text-[12px] font-semibold leading-[12px] ${stripAt === 'full' ? 'inset-x-0 bg-ink/85 text-ivory' : `${stripAt === 'left' ? 'left-0' : 'right-0'} bg-surface/90 px-px`} ${single && stripAt === 'right' ? '[&>span]:!flex-col [&>span]:items-end' : ''}`} style={{ bottom: single && stripAt === 'right' ? 15 : 25 }}>
+          <span className={`pointer-events-none absolute z-[1] rounded-cut text-center text-[12px] font-semibold leading-[12px] ${stripAt === 'full' ? 'inset-x-0 bg-ink/85 text-ivory' : `${stripAt === 'left' ? 'left-0' : 'right-0'} bg-surface/90 px-px`} ${single && stripAt === 'right' ? '!px-0 [&>span]:!flex-col [&>span]:items-end [&>span>span]:!border [&>span>span]:!px-0' : ''}`} style={{ bottom: single && stripAt === 'right' ? 15 : 25 }}>
             {strip}
           </span>
         )}
