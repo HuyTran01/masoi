@@ -275,3 +275,14 @@ test('pages cannot be framed by another site', () => {
   for (const h of ['X-Frame-Options: DENY', 'X-Content-Type-Options: nosniff', 'Referrer-Policy: strict-origin-when-cross-origin']) assert.ok(all.includes(h), h);
 });
 
+test('a huge offset is an empty page, not an error', async () => {
+  const seen: number[] = [];
+  const store = Object.assign(new MemoryStateStore(), {
+    accounts: { query: async (o: { offset: number }) => (seen.push(o.offset), { accounts: [], total: 0 }) },
+    social: { listMatches: async (_id: string, _limit: number, offset: number) => (seen.push(offset), { records: [], total: 0 }) },
+  }) as unknown as MemoryStateStore;
+  await queryPublicAccounts(store, { offset: 1e300 });
+  await listMatchHistoryForUser(store, 'usr_me', 20, 1e300);
+  assert.ok(seen.every((n) => Number.isSafeInteger(n)), String(seen));
+});
+

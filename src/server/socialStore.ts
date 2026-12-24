@@ -919,7 +919,7 @@ export async function listMatchHistoryForUser(
   offset = 0
 ): Promise<{ records: MatchHistoryRecord[]; total: number; hasMore: boolean }> {
   const safeLimit = Math.max(1, Math.min(50, Math.round(limit)));
-  const safeOffset = Math.max(0, Math.round(offset));
+  const safeOffset = Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.round(offset)));
   const { records, total } = await socialOf(store).listMatches(ownerId, safeLimit, safeOffset);
   return { records, total, hasMore: safeOffset + records.length < total };
 }

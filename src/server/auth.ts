@@ -745,7 +745,7 @@ export async function queryPublicAccounts(
   const region = options.region;
   const sort = options.sort || 'elo';
   const limit = Math.max(1, Math.min(200, Math.round(options.limit ?? 50)));
-  const offset = Math.max(0, Math.round(options.offset ?? 0));
+  const offset = Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.round(options.offset ?? 0)));
 
   let page: DatabaseAccountRecord[];
   let total: number;
