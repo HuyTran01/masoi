@@ -99,8 +99,9 @@ test('lynched at the end with the notebook open', async ({ browser }) => {
   await expect.poll(() => match.phase).toBe('day_voting');
   match.dayVotes = match.players.filter((p) => p.isAlive && p !== me).map((p) => ({ voterId: p.id, targetId: me.id }));
   due();
-  // Nothing is touched: the dusk news closes itself.
-  await expect.poll(() => resultSeen(page), { timeout: 30_000 }).toBe(true);
+  // Nothing is touched: the dusk news closes itself. The test browser's voice really reads it (silently), and a
+  // talking narrator holds the sheet: 30 s at most, then 8 s more.
+  await expect.poll(() => resultSeen(page), { timeout: 45_000 }).toBe(true);
 });
 
 test('Solo: the vote is confirmed, the chat opened, and the match ends under it', async ({ browser }) => {
@@ -133,7 +134,7 @@ test('Solo: the vote is confirmed, the chat opened, and the match ends under it'
   if (await confirm.isVisible()) await confirm.tap();
   await page.getByTestId('hud-chat-btn').tap({ timeout: 5000 });
   await expect(page.getByTestId('chat-drawer')).toBeVisible();
-  await expect.poll(() => resultSeen(page), { timeout: 30_000 }).toBe(true);
+  await expect.poll(() => resultSeen(page), { timeout: 45_000 }).toBe(true); // the narrator holds the news, as above
 });
 
 // The news goes over the chat, not over what the player keeps above the chat.
