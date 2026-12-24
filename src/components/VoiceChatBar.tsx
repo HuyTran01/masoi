@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Ghost, Loader2, MessageSquare, Mic, MicOff, Users, Volume2, VolumeX } from 'lucide-react';
 import { Player, Language, Phase } from '../types/game';
 import { UI_TEXT } from '../utils/i18n';
+import { MENU_TEXT } from '../utils/i18nMenu';
 import { sound } from '../utils/sound';
 import { realtimeClient, type TransportMode } from '../utils/realtimeClient';
 import type { VoiceChannelKind, VoicePeerInfo } from '../utils/ghostVoiceMesh';
@@ -33,7 +34,6 @@ interface VoiceChatBarProps {
 const TEXT = {
   vi: {
     channel: { living: 'Làng', wolf: 'Bầy Sói', ghost: 'Hồn Ma' },
-    everyone: 'Cả làng nghe',
     off: 'Bật mic',
     on: 'Mic đang mở',
     connecting: 'Đang kết nối…',
@@ -57,7 +57,6 @@ const TEXT = {
   },
   en: {
     channel: { living: 'Village', wolf: 'Wolf pack', ghost: 'Ghosts' },
-    everyone: 'Whole village hears',
     off: 'Turn mic on',
     on: 'Mic is live',
     connecting: 'Connecting…',
@@ -154,7 +153,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
 
   // The pack tab is open by day: the mic is not the pack's, so warn instead of naming the village.
   const overheard = Boolean(nameChannel) && voiceChannel === 'living';
-  const channelName = overheard ? tx.everyone : tx.channel[voiceChannel];
+  const channelName = overheard ? MENU_TEXT[lang].everyoneHears : tx.channel[voiceChannel];
   const channelTone = isGhostChannel ? 'text-calm' : voiceChannel === 'wolf' || overheard ? 'text-danger' : 'text-accent';
   const otherPeers = voicePeers.filter((p) => p.userId !== userPlayerId);
   const micLabel = isNightMuted ? tx.locked : isConnecting ? tx.connecting : isMicOn ? tx.on : tx.off;

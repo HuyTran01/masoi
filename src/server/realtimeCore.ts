@@ -372,6 +372,14 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     replyQuietMs: REPLY_QUIET_MS,
     onChange(code, what) {
       scheduleSnapshotSave(true);
+      // A hibernating room flushes after socket events and alarms; a bot speaks from its own timer, after which
+      // there may be neither. This pending timer keeps the object awake until the write, one for lines close together.
+      if (opts.noSnapshotTimer) {
+        botFlushTimer ??= setTimeout(() => {
+          botFlushTimer = null;
+          void flushSnapshotsNow(true);
+        }, LAZY_SNAPSHOT_MS);
+      }
       if (what.chat) broadcastChatToRoom(code, what.chat);
       else if (what.emote) broadcastToRoom(code, { type: 'room:emote', code, event: what.emote });
       else if (what.prop) broadcastToRoom(code, { type: 'room:prop', code, event: what.prop });
@@ -431,6 +439,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   // Set by anything except plain chat/props; hibernating DOs flush these immediately, the rest waits for the alarm.
   let snapshotUrgent = false;
   let lazyFlushAt: number | null = null;
+  let botFlushTimer: ReturnType<typeof setTimeout> | null = null;
   // Sync callers (Express fs write, tests) finish before this returns; async savers (DO storage) are awaited via the promise.
   function flushSnapshotsNow(onlyIfDirty = false, urgentOnly = false): Promise<boolean> {
     if (onlyIfDirty && (!snapshotDirty || (urgentOnly && !snapshotUrgent))) return Promise.resolve(false);
@@ -3088,6 +3097,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
 
   function closeAll() {
     for (const t of dawnVoiceTimers.values()) clearTimeout(t);
+    if (botFlushTimer) clearTimeout(botFlushTimer);
+    botFlushTimer = null;
     void flushSnapshotsNow();
     if (snapshotTimer) {
       clearTimeout(snapshotTimer);
