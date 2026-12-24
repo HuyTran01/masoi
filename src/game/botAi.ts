@@ -1109,12 +1109,25 @@ function truncateChatLine(s: string, max: number): string {
   return base ? `${base}…` : `${cut}…`;
 }
 
+// A bot never reads a link back: with a scheme or www, anything with a path ("abc.xyz/qua"), or a name on a common
+// ending, also typed apart ("abc . com"). A space only AFTER the dot is a normal sentence; "3.5" and "20.30" have no letters.
+const TLD = 'com|net|org|vn|io|me|xyz|top|info|biz|app|dev|site|online|shop|store|club|vip|win|fun|live|link|click|gg|ly|tv|cc|ru|cn|tk|sh';
+const LINK_RE = new RegExp(
+  [
+    'https?:\\/\\/\\S+|www\\.\\S+',
+    '(?<![\\p{L}\\p{N}])(?:[a-z0-9-]+\\.)+[a-z]{2,}\\/\\S*',
+    `(?<![\\p{L}\\p{N}])(?:[a-z0-9-]+(?:\\.|\\s+\\.\\s*))+(?:${TLD})(?![\\p{L}\\p{N}])(?:\\/\\S*)?`,
+  ].join('|'),
+  'giu'
+);
+
 export function sanitizeChatLine(raw: unknown, view: BotAiView): string | null {
   let s = String(raw ?? '');
   const byLabel = new Map([...labelOf(view)].map(([id, l]) => [l, view.players.find((p) => p.id === id)!.name]));
   s = s.replace(/\bP(\d+)\b/g, (m) => byLabel.get(m) ?? m);
   s = s
-    .replace(/https?:\/\/\S+|www\.\S+/gi, '')
+    .replace(/[\u00ad\u200b-\u200f\u2060-\u2064\ufeff]/g, '')
+    .replace(LINK_RE, '')
     .replace(/^#+\s+/gm, '')
     .replace(/[*_`~>\[\]{}|\\«»]/g, '')
     .replace(/\s+/g, ' ')

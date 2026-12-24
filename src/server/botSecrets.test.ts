@@ -173,3 +173,10 @@ test('names and words typed by players cannot leave their quotes', () => {
   assert.equal(said(view({ kind: 'vote' }), { target: '«Chi»' })?.target, 'p4');
 });
 
+test('a bot never reads a link back, numbers and times stay', () => {
+  const clean = (s: string) => sanitizeChatLine(s, view()) ?? '';
+  for (const link of ['http://a.b/c', 'https://x.com', 'www.a.com', 'abc.xyz/nhan-qua', 'abc . com', 'abc .com', 't.me/ma_soi', 'bit.ly/abc', 'evil.example/x', 'Qua.Tang.VN', 'shop.online', 'discord.gg/x1']) {
+    assert.equal(clean(`vào ${link} nha`), 'vào nha', link);
+  }
+  for (const s of ['3.5 điểm nha', '20.30 rồi đó', 'tỉ lệ 1.5/3 thôi', 'mình nghĩ vậy. Ai đó nói đi', 'số 3, số 4... rồi sao', 'ok. Co gi dau']) assert.equal(clean(s), s);
+});
