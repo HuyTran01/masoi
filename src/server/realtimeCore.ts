@@ -59,7 +59,7 @@ export interface PersistedSocketAttachment {
   userId?: string | null;
   authUserId?: string | null;
   voiceChannel?: VoiceChannel | null;
-  /** The second voice link (see `allowedSideChannel`) and its SFU session. */
+  /** The second voice link (see `voiceRights`) and its SFU session. */
   side?: { channel: VoiceChannel; sfu: PersistedSfuSession | null } | null;
   /** SFU session survives DO hibernation (the in-memory map is lost on eviction). */
   sfu?: PersistedSfuSession | null;
@@ -539,7 +539,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     /** Mids pulled into this session: closed with it, or a dead Wolf keeps hearing the pack. */
     pulled?: string[];
   }
-  /** A socket holds the main voice link, plus at most one second link (see `allowedSideChannel`). */
+  /** A socket holds the main voice link, plus at most one second link (see `voiceRights`). */
   type VoiceLink = 'main' | 'side';
 
   const socketMeta = new Map<CoreSocket, SocketMeta>();
@@ -764,34 +764,27 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     return Boolean(player && !player.isAlive);
   }
 
-  function allowedVoiceChannel(code: string, userId: string): VoiceChannel {
-    const match = roomManager.getMatchState(code);
-    if (!match || match.phase === 'game_over') return 'living';
-    const player = match.players.find((p) => p.id === userId);
-    if (!player) return 'living';
-    if (!player.isAlive) return 'ghost';
-    if (match.phase === 'night' && (player.roleId === 'werewolf' || player.roleId === 'wolf_pup')) {
-      return 'wolf';
-    }
-    return 'living';
-  }
-
   /**
-   * The second link: 'wolf', the pack's own channel for as long as a Wolf lives and is in the pack; or 'living', the
-   * village a dead player only listens to by day. Listening needs the SFU: over a mesh every living player would
-   * have to shake hands with the ghost, and the ghost could talk back.
+   * Who may be on which channel, by life, pack and phase: the one place that decides it.
+   * `main` is the link every client has always had (null: asleep). `side` is the second one: 'wolf', the pack's own
+   * for as long as a Wolf lives and is in the pack; or 'living', the village a dead player only listens to by day.
+   * Listening needs the SFU: over a mesh every living player would have to shake hands with the ghost.
    */
-  function allowedSideChannel(code: string, userId: string): VoiceChannel | null {
+  function voiceRights(code: string, userId: string): Record<VoiceLink, VoiceChannel | null> {
     const match = roomManager.getMatchState(code);
-    if (!match || match.phase === 'game_over') return null;
+    if (!match || match.phase === 'game_over') return { main: 'living', side: null };
+    const asleep = match.phase === 'night';
+    const village = asleep ? null : 'living';
     const player = match.players.find((p) => p.id === userId);
-    if (!player) return null;
-    if (!player.isAlive) return match.phase !== 'night' && opts.sfu?.appId && opts.sfu?.appSecret ? 'living' : null;
-    return canSeeWolfChat(player) && isInPack(match, player) ? 'wolf' : null;
+    if (!player) return { main: village, side: null };
+    if (!player.isAlive) return { main: 'ghost', side: opts.sfu?.appId && opts.sfu?.appSecret ? village : null };
+    return {
+      main: asleep && (player.roleId === 'werewolf' || player.roleId === 'wolf_pup') ? 'wolf' : village,
+      side: canSeeWolfChat(player) && isInPack(match, player) ? 'wolf' : null,
+    };
   }
 
-  const allowedOn = (code: string, userId: string, link: VoiceLink) =>
-    link === 'side' ? allowedSideChannel(code, userId) : allowedVoiceChannel(code, userId);
+  const allowedOn = (code: string, userId: string, link: VoiceLink) => voiceRights(code, userId)[link];
 
   /** Whether this socket is heard in `channel` (a ghost listening to the village is not). */
   const speaksIn = (meta: SocketMeta, channel: VoiceChannel) =>
@@ -800,10 +793,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   const hearsChannel = (meta: SocketMeta, channel: VoiceChannel) => meta.voiceChannel === channel || meta.sideChannel === channel;
 
   function isVoiceChannelPermittedNow(code: string, userId: string, channel: VoiceChannel, link: VoiceLink = 'main'): boolean {
-    if (allowedOn(code, userId, link) !== channel) return false;
-    if (link === 'side') return true;
-    if (channel === 'living' && roomManager.getMatchState(code)?.phase === 'night') return false;
-    return true;
+    return allowedOn(code, userId, link) === channel;
   }
 
   function filterPosesForViewer(
@@ -951,33 +941,29 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
 
   function syncVoiceChannelsWithMatchState(code: string) {
     const members = roomSockets.get(code);
-    const matchPhase = roomManager.getMatchState(code)?.phase;
     const roomSfu = sfuSessions.get(code);
     if (roomSfu) {
       for (const [uid, entry] of Array.from(roomSfu.entries())) {
-        const desired = allowedVoiceChannel(code, uid);
-        if (entry.channel !== desired || (desired === 'living' && matchPhase === 'night')) {
-          dropSfuSession(code, uid, true);
-        }
+        if (entry.channel !== allowedOn(code, uid, 'main')) dropSfuSession(code, uid, true);
       }
     }
     // Rights lost on the second link (death, result screen, new deal) cut it at once; the client joins anew.
     for (const [uid, entry] of Array.from(sideSessions.get(code) ?? [])) {
-      if (entry.channel !== allowedSideChannel(code, uid)) dropSfuSession(code, uid, true, 'side');
+      if (entry.channel !== allowedOn(code, uid, 'side')) dropSfuSession(code, uid, true, 'side');
     }
     if (!members) return;
     const dirtyChannels = new Set<VoiceChannel>();
     for (const sock of members) {
       const m = socketMeta.get(sock);
-      if (m?.userId && m.sideChannel && m.sideChannel !== allowedSideChannel(code, m.userId)) {
+      if (m?.userId && m.sideChannel && m.sideChannel !== allowedOn(code, m.userId, 'side')) {
         if (m.sideChannel === 'wolf') dirtyChannels.add('wolf');
         m.sideChannel = null;
         syncSocketAttachment(sock);
       }
       if (!m || !m.userId || !m.voiceChannel) continue;
-      const desiredChannel = allowedVoiceChannel(code, m.userId);
+      const desiredChannel = allowedOn(code, m.userId, 'main');
       // A sleeper has no channel. Neither has a wolf leaving the pack's: it asks to join the village like everybody.
-      if (desiredChannel === 'living' && (matchPhase === 'night' || m.voiceChannel === 'wolf')) {
+      if (!desiredChannel || (desiredChannel === 'living' && m.voiceChannel === 'wolf')) {
         const prevChannel = m.voiceChannel;
         m.voiceChannel = null;
         syncSocketAttachment(sock);
@@ -995,10 +981,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         dropSfuSession(code, m.userId, true);
       }
     }
-    for (const ch of dirtyChannels) {
-      if (ch === 'living' && matchPhase === 'night') continue;
-      broadcastVoicePeers(code, ch);
-    }
+    for (const ch of dirtyChannels) broadcastVoicePeers(code, ch); // by night nobody is left on the village's
   }
 
   function broadcastRoomClosed(code: string, reason: string) {
@@ -1854,10 +1837,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         const meta = socketMeta.get(ws);
         if (!meta || !meta.userId || meta.roomCode !== code) return;
         // Server enforces channel isolation: 'ghost' for dead players, 'wolf' for living wolves at night, else 'living'.
-        const allowedChannel = allowedVoiceChannel(code, meta.userId);
-        const matchPhase = roomManager.getMatchState(code)?.phase;
+        const allowedChannel = allowedOn(code, meta.userId, 'main');
         const prevChannel = meta.voiceChannel;
-        if (allowedChannel === 'living' && matchPhase === 'night') {
+        if (!allowedChannel) {
           meta.voiceChannel = null;
           syncSocketAttachment(ws);
           dropSfuSession(code, meta.userId, true);
@@ -1885,7 +1867,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         const code = normalizeRoomCode(String(msg.code || socketMeta.get(ws)?.roomCode || ''));
         const meta = socketMeta.get(ws);
         if (!meta || !meta.userId || meta.roomCode !== code) return;
-        const allowed = allowedSideChannel(code, meta.userId);
+        const allowed = allowedOn(code, meta.userId, 'side');
         const prevChannel = meta.sideChannel;
         const prevSfu = sideSessions.get(code)?.get(meta.userId);
         if (prevSfu && prevSfu.channel !== allowed) dropSfuSession(code, meta.userId, true, 'side');
@@ -1934,9 +1916,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         const targetUserId = String(msg.targetUserId || '').trim().slice(0, 80);
         if (!targetUserId || !msg.signal || typeof msg.signal !== 'object') return;
         const senderChannel = allowedOn(code, meta.userId, link);
-        if (!senderChannel) return;
-        // Server-side guard: living non-wolves stay muted at night; wolves talk in 'wolf' and ghosts in 'ghost'.
-        if (senderChannel === 'living' && roomManager.getMatchState(code)?.phase === 'night') return;
+        if (!senderChannel) return; // a sleeper signals nobody
         if (channelOn(meta, link) !== senderChannel) {
           setChannel(meta, link, senderChannel);
           syncSocketAttachment(ws);
@@ -2008,11 +1988,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
 
         channel = allowedOn(code, userId, link);
         if (!channel) {
-          sendSfuResult({ ok: false, error: 'Chưa tham gia kênh voice.' });
-          return;
-        }
-        if (link === 'main' && channel === 'living' && roomManager.getMatchState(code)?.phase === 'night') {
-          sendSfuResult({ ok: false, error: 'Ban đêm dân làng không thể dùng voice.' });
+          sendSfuResult({ ok: false, error: link === 'main' ? 'Ban đêm dân làng không thể dùng voice.' : 'Chưa tham gia kênh voice.' });
           return;
         }
         if (op !== 'session' && !channelOn(meta, link)) {

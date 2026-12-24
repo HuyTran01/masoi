@@ -2071,7 +2071,7 @@ export default function App() {
     shellState,
     roomId,
     onlineMatchView?.matchId,
-    voice.audience === 'wolf' && phase === 'night' ? 'wolf-night' : voice.audience
+    voice.session
   );
   // Settled during render: no frame shows, and the voice hook never sees, the old choice for the new session.
   if (nextMicSession !== micSession) {
