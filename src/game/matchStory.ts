@@ -267,7 +267,7 @@ export const VERSES: Record<'vi' | 'en', Record<string, { open: [string, string]
     },
     quiet: {
       open: ['Làng kia một tối trăng lu,', 'Người người ngờ vực, mịt mù trước sau.'],
-      end: ['Ba đêm lặng ngắt như tờ,', 'Sói nằm, làng thức, đôi bờ cầm chân.'],
+      end: ['Ba đêm lặng ngắt như tờ,', 'Sói rình, làng thức, đôi bờ cầm chân.'],
     },
   },
   en: {
