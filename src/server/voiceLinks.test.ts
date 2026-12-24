@@ -425,3 +425,35 @@ test('back in the lobby after a match: one village link for everybody, no second
   }
   t.done();
 });
+
+// Morning: the Wolves watch the bite film while the gate is hushed. Nothing on the voice wire may say who does.
+test('a hushed dawn: the village voice list says nothing about who reached it late, or who was watching', async () => {
+  const run = async (wolvesLast: boolean) => {
+    const t = await table({ dawnVoiceHoldMs: 1000 });
+    const mgr = t.core.roomManager;
+    passGate(mgr, 'LINK');
+    for (let i = 0; i < 40 && t.match().phase === 'night'; i++) mgr.tickRoom('LINK', t.match().phaseEndsAt + 1);
+    assert.equal(t.match().gate?.kind, 'talk');
+    assert.ok(t.match().gate!.hushUntil, 'the morning gate is hushed');
+    Object.assign(t.match(), { phaseStartedAt: Date.now() });
+    await t.moved();
+    const living = ['v1', 'v2', 'w1', 'w2', 'g1'].filter((id) => t.player(id).isAlive);
+    const order = [...living].sort((a, b) => Number(a.startsWith('w')) - Number(b.startsWith('w')) || a.localeCompare(b));
+    if (!wolvesLast) order.reverse();
+    const listener = living.find((id) => !id.startsWith('w'))!;
+    t.c[listener].got.length = 0;
+    for (const id of order) await t.c[id].talk(false);
+    const early = t.c[listener].voice().filter((m) => m.type === 'room:voice_peers');
+    await new Promise((r) => setTimeout(r, 1100));
+    const heard = t.c[listener].voice().filter((m) => m.type === 'room:voice_peers').map((m) => m.peers.map((p: Frame) => [p.userId, p.hasAudio]));
+    t.done();
+    return { early, heard, living };
+  };
+  const first = await run(false);
+  const last = await run(true);
+  assert.deepEqual(first.early, [], 'held while some screens are still busy');
+  assert.deepEqual(last.early, []);
+  assert.equal(last.heard.length, 1, 'then everybody at once');
+  assert.deepEqual(last.heard, first.heard, 'whatever order the phones arrived in');
+  assert.equal(last.heard[0].length, last.living.length);
+});
