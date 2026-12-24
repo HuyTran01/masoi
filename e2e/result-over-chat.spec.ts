@@ -271,3 +271,17 @@ for (const what of ['a narrator stuck on "speaking"', 'a mouse pointer left rest
     await expect(sheet).toBeHidden({ timeout: 35_000 });
   });
 }
+
+test('the news sheet that holds the gate does not fold by itself', async ({ browser }) => {
+  const { page, match, due } = await table(browser);
+  due(); // to the vote
+  await expect.poll(() => match.phase).toBe('day_voting');
+  due(); // nobody voted: the table waits for its one person before night
+  await expect.poll(() => match.gate?.kind).toBe('night');
+  await expect(page.getByTestId('gm-announcement-overlay')).toBeVisible();
+  await page.waitForTimeout(45_000); // past the sheet's own ceiling, short of the gate's deadline
+  await expect(page.getByTestId('gm-announcement-overlay')).toBeVisible();
+  expect(match.gate?.kind).toBe('night');
+  await page.getByTestId('gm-announcement-continue-btn').click();
+  await expect.poll(() => match.phase).toBe('night');
+});

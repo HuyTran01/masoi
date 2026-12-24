@@ -524,13 +524,15 @@ test('result on a sideways phone shows all 8 role cards at every size (Online ho
     }
 
     // Sideways, the "was …" line lies over the add-friend disc: a tap there still reaches the disc.
+    // The line is put on the other person's card, whoever holds the room by now (the host's chair can pass on).
+    const friendId = (await guest.locator('[data-testid^="quick-friend-"]').first().getAttribute('data-testid'))!.slice('quick-friend-'.length);
     let note: 'doppel' | 'cursed' = 'doppel';
     await guest.routeWebSocket(/./, (ws) => {
       const server = ws.connectToServer();
       server.onMessage((message) =>
         ws.send(
           JSON.stringify(JSON.parse(String(message)), (_key, v) => {
-            const at = v?.gameResult && Array.isArray(v.players) ? v.players.findIndex((p: { isHost?: boolean }) => p.isHost) : -1;
+            const at = v?.gameResult && Array.isArray(v.players) ? v.players.findIndex((p: { id?: string }) => p.id === friendId) : -1;
             if (at < 0) return v;
             return note === 'doppel'
               ? { ...v, story: { v: 1, ch: [{ k: 'day', r: 1, roles: [], ev: [{ t: 'heir', by: at, role: 'villager' }] }] } }
