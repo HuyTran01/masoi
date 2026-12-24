@@ -49,17 +49,6 @@ export const cleanText = (s: string): string =>
     .replace(/(?!\n)[\p{Cc}\p{Bidi_Control}\p{Surrogate}\u200B\uFEFF]/gu, '')
     .trim();
 
-/** One network: an IPv4 address, or an IPv6 /64 (a single home gets the whole block). */
-export function networkOf(ip: string): string {
-  const v4 = /(\d+\.\d+\.\d+\.\d+)$/.exec(ip);
-  if (v4 || !ip.includes(':')) return v4?.[1] ?? ip;
-  const [head, tail] = ip.split('%')[0].toLowerCase().split('::');
-  const left = head ? head.split(':') : [];
-  const right = tail ? tail.split(':') : [];
-  const all = tail === undefined ? left : [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right];
-  return all.slice(0, 4).map((g) => (parseInt(g, 16) || 0).toString(16)).join(':');
-}
-
 export function createFeedbackApi(o: {
   store: StateStore;
   getSessionSecret: () => Promise<string>;
@@ -68,7 +57,8 @@ export function createFeedbackApi(o: {
 }) {
   const readIndex = async (): Promise<Index> => (await o.store.getJSON<Index>(INDEX)) ?? { n: 0, items: [], log: [] };
 
-  async function submit(req: Request, ip: string, now: number): Promise<Response> {
+  /** `network`: the router's `netKey` of the caller (an IPv4 address, or an IPv6 /64). */
+  async function submit(req: Request, network: string, now: number): Promise<Response> {
     // A cross-site page cannot set this header without a preflight, so it cannot spend a visitor's allowance.
     if (!req.headers.get('content-type')?.startsWith('application/json')) return bad(415);
     if (Number(req.headers.get('content-length') ?? 0) > MAX_BODY) return bad(413);
@@ -93,7 +83,7 @@ export function createFeedbackApi(o: {
     const session = token ? verifySessionToken(token, secret) : null;
     const found = session ? await findAccountById(o.store, session.userId) : null;
     const account = found && !tokenOutlived(found, session!.iat) ? found : null;
-    const s = crypto.createHmac('sha256', secret).update(`masoi-feedback-net:${networkOf(ip)}`).digest('base64url').slice(0, 22);
+    const s = crypto.createHmac('sha256', secret).update(`masoi-feedback-net:${network}`).digest('base64url').slice(0, 22);
     const h = crypto.createHash('sha256').update(`${account?.id ?? s}\n${text}`).digest('base64url').slice(0, 22);
 
     return o.withLock(async () => {

@@ -238,6 +238,8 @@ test('the pause menu keeps its button reachable on every screen', async ({ brows
       await page.keyboard.press('p');
       await page.waitForTimeout(500);
       await shot(page, `pause-${lang}-${width}x${height}`);
+      const spilled = await page.getByTestId('pause-modal').locator('button').evaluateAll((all) => all.filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent));
+      expect.soft(spilled, `${lang}-${width}x${height}`).toEqual([]);
       await page.getByTestId('pause-feedback-btn').scrollIntoViewIfNeeded();
       await soft.poll(() => reachable(page, 'pause-feedback-btn'), { message: `${lang}-${width}x${height}` }).toBe('ok');
       await soft.poll(() => reachable(page, 'pause-resume-btn'), { message: `${lang}-${width}x${height} resume` }).toBe('ok');
@@ -265,5 +267,21 @@ test('the Game Master menu opens the box too', async ({ browser }) => {
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('feedback-sheet')).toHaveCount(0);
   await expect(page.getByTestId('gm-menu-btn')).toBeVisible(); // still at the table
+  await context.close();
+});
+
+test('typing in the box never turns the camera, and Back closes it before the pause sheet', async ({ browser }) => {
+  const { page, context } = await open(browser, 1280, 800);
+  await page.goto('/');
+  for (const id of ['title-quick-play-ai-btn', 'role-card', 'role-card-enter-match-btn', 'hud-pause-btn']) await page.getByTestId(id).click();
+  await expect(page.getByTestId('pause-view-campfire')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('pause-feedback-btn').click();
+  await page.getByTestId('feedback-text').fill('');
+  await page.getByTestId('feedback-text').pressSequentially('bBb');
+  await expect(page.getByTestId('feedback-text')).toHaveValue('bBb');
+  await page.goBack();
+  await expect(page.getByTestId('feedback-sheet')).toHaveCount(0);
+  await expect(page.getByTestId('pause-modal')).toBeVisible();
+  await expect(page.getByTestId('pause-view-campfire')).toHaveAttribute('aria-pressed', 'true');
   await context.close();
 });
