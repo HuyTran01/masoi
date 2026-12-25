@@ -559,3 +559,32 @@ for (const touch of [false, true]) {
     for (const role of ['seer', 'werewolf'] as const) assert.deepEqual(await awayFrames(role, touch), villager, role);
   });
 }
+
+test('HTTP: pressing ready again changes nothing and tells nobody else', async () => {
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+  await core.ready;
+  const inbox: Record<string, any[]> = {};
+  const secret: Record<string, string> = {};
+  for (const id of ['h1', 'h2', 'h3', 'h4']) {
+    inbox[id] = [];
+    const h = core.onConnection({ readyState: WS_OPEN, send: (d: string) => inbox[id].push(JSON.parse(d)), close() {} } as CoreSocket, '10.0.1.' + id);
+    await h.onMessage(JSON.stringify({ type: 'room:join', code: 'AGAIN', user: { id, name: id }, villageSize: 4 }));
+    secret[id] = inbox[id].find((f) => f.type === 'room:joined').playerSecret;
+  }
+  const mgr = (core as any).roomManager as RealtimeRoomManager;
+  assert.ok(mgr.startMatch('AGAIN', 'h1', {}).ok);
+  const gate = mgr.getMatchState('AGAIN')!.gate!;
+  const press = async () => {
+    const res = await core.apiRouter.handleRequest(new Request('http://x/api/rooms/AGAIN/action', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'gate_ready', userId: 'h1', playerSecret: secret.h1, gate: gate.kind, round: mgr.getMatchState('AGAIN')!.round }),
+    }));
+    assert.equal(res.status, 200);
+    await new Promise((r) => setTimeout(r, 5));
+  };
+  await press();
+  for (const list of Object.values(inbox)) list.length = 0;
+  await press();
+  assert.deepEqual(['h2', 'h3', 'h4'].flatMap((id) => inbox[id].map((f) => f.type)), []);
+  core.closeAll();
+});
