@@ -16,3 +16,12 @@ test('the wolf that suggests a bite says the prey has the village’s ear, not t
   const line = scriptedWolfReply('cắn ai?', players, players[1], () => 0);
   assert.equal(line.vi, 'Tôi nghĩ nên cắn An1, nó có uy với dân, nói là dân nghe.');
 });
+
+test('the dusk headline is a sentence, with one vote in the singular', () => {
+  const players = seats(['villager', 'werewolf', 'seer', 'villager']);
+  const after = players.map((p, i) => (i === 0 ? { ...p, isAlive: false } : p));
+  const dusk = (n: number) => buildDuskGMAnnouncement({ round: 1, beforePlayers: players, afterPlayers: after, lynchedVictim: players[0], voteCounts: { p0: n }, votes: [], isTie: false, humanPlayerId: 'p1', lang: 'en' });
+  assert.equal(dusk(3).headline, 'An0 (#1) was executed with 3 votes!');
+  assert.equal(dusk(1).headline, 'An0 (#1) was executed with 1 vote!');
+  assert.doesNotMatch(dusk(1).gmQuote + dusk(1).spokenNarration, /\b1 votes\b/);
+});

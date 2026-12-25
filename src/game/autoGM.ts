@@ -1952,6 +1952,8 @@ export function enrichDuskAnnouncementVotes(
   return { ...announcement, chatMessageText, voteBreakdown: weightedEntries, votingMayorId: doubled };
 }
 
+const votesEn = (n: number) => `${n} ${n === 1 ? 'vote' : 'votes'}`;
+
 /**
  * Builds an authentic, real-life Werewolf Game Master Dusk/Vote Verdict Announcement
  * right after Day Voting concludes and before the village falls asleep for the next Night.
@@ -2024,7 +2026,7 @@ export function buildDuskGMAnnouncement(params: {
         tag =
           lang === 'vi'
             ? `⚖️ Bị treo cổ (${vCnt} phiếu)`
-            : `⚖️ Executed (${vCnt} votes)`;
+            : `⚖️ Executed (${votesEn(vCnt)})`;
       } else {
         // Strict Werewolf zero-leak rule: never announce Cupid/Lover as the cause of death publicly
         tag = lang === 'vi' ? '💀 Đã tử trận' : '💀 Eliminated';
@@ -2102,15 +2104,15 @@ export function buildDuskGMAnnouncement(params: {
     const name = lynchedVictim.name;
     headline = tr(lang, {
       vi: `${name} (#${seat}) bị treo cổ với ${count} phiếu!`,
-      en: `${name} (#${seat}) executed with ${count} votes!`,
+      en: `${name} (#${seat}) was executed with ${votesEn(count)}!`,
     });
     gmQuote = tr(lang, {
       vi: `“Hết giờ bỏ phiếu! Với ${count} phiếu bầu cao nhất, cả làng đã quyết định đưa ${name} (#${seat}) lên giá treo cổ! Màn đêm thứ ${nextRound} đang buông xuống, mời mọi người đi ngủ.”`,
-      en: `“Voting is closed! With ${count} votes, the village sends ${name} (#${seat}) to the gallows! ${aliveCount}/${totalCount} remain alive as Night ${nextRound} falls.”`,
+      en: `“Voting is closed! With ${votesEn(count)}, the village sends ${name} (#${seat}) to the gallows! ${aliveCount}/${totalCount} remain alive as Night ${nextRound} falls.”`,
     });
     spokenNarration = tr(lang, {
       vi: `Hết giờ bỏ phiếu! Với ${count} phiếu bầu, ${name} đã bị cả làng đưa lên giá treo cổ. Hiện còn ${aliveCount} người sống sót. Màn đêm thứ ${nextRound} sắp buông xuống, mời cả làng đi ngủ.`,
-      en: `Voting is closed! With ${count} votes, ${name} has been executed by the village. Close your eyes as Night ${nextRound} begins.`,
+      en: `Voting is closed! With ${votesEn(count)}, ${name} has been executed by the village. Close your eyes as Night ${nextRound} begins.`,
     });
     chatMessageText = tr(lang, {
       vi: `⚖️ [Hoàng Hôn Ngày ${round}] ${name} (#${seat}) nhận nhiều phiếu nhất (${count} phiếu) và bị treo cổ!`,
