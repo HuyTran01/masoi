@@ -341,7 +341,9 @@ export function giftFor(story: MatchStory, players: StoryPlayer[], winner: strin
     c: String(fact.count ?? ''),
   };
   // "đêm 2" in the middle of a sentence, "Đêm 2" where it starts one.
-  const text = (l ? en : vi).replace(/\{(\w)\}/g, (_, k: string, at: number, all: string) =>
+  // The number stays on its word's line: "ngày / 2 Út Lém" reads as two of her.
+  const template = (l ? en : vi).replace(/ \{d\}/g, '\u00a0{d}');
+  const text = template.replace(/\{(\w)\}/g, (_, k: string, at: number, all: string) =>
     k === 't' && at > 0 && !/[.!?] $/.test(all.slice(0, at)) ? values.t.toLowerCase() : values[k],
   );
   const word = WORDS[key];

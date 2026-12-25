@@ -58,6 +58,18 @@ test('one case per word, and every word has a case', () => {
   }
 });
 
+test('the number of the night or day never wraps away from its word', () => {
+  for (const c of CASES) {
+    for (let r = 1; r <= 20; r++) {
+      const { story, players } = build(c);
+      for (const lang of ['vi', 'en'] as const) {
+        const { line } = giftFor({ v: 1, ch: story.ch.map((x) => ({ ...x, r })) }, players, c.winner, c.seat, lang)!;
+        assert.doesNotMatch(line, /(ngày|đêm|day|night) \d/i, `${c.key}: ${line}`);
+      }
+    }
+  }
+});
+
 test('the same match always reads the same; another match may word it differently', () => {
   const { story, players } = build(CASES.find((c) => c.key === 'OAN')!);
   assert.deepEqual(giftFor(story, players, 'werewolves', 3, 'vi'), giftFor(structuredClone(story), structuredClone(players), 'werewolves', 3, 'vi'));
