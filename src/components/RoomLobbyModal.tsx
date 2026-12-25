@@ -1305,7 +1305,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
               className={`@container relative min-w-0 rounded-cut flex flex-col items-center justify-center ${
                 compact
                   ? stretchSeats ? '' : 'px-0.5 h-[88px] gap-0.5'
-                  : 'min-h-[124px] sm:min-h-[116px] max-sm:portrait:!min-h-[96px] max-sm:portrait:!py-1 [@media(max-height:500px)]:!min-h-[78px] gap-0.5 px-1 py-2 [@media(max-height:500px)]:pt-1 [@media(max-height:500px)]:pb-0'
+                  : 'min-h-[124px] sm:min-h-[116px] max-sm:portrait:!min-h-[96px] max-sm:portrait:!py-1 max-sm:portrait:!px-px [@media(max-height:500px)]:!min-h-[78px] gap-0.5 px-1 py-2 [@media(max-height:500px)]:pt-1 [@media(max-height:500px)]:pb-0'
               } ${
                 peer ? `bg-surface-2 border-2 ${isSelf ? 'border-calm' : 'border-edge'}` : 'border-2 border-dashed border-fg-muted/40 text-fg-muted'
               }`}
@@ -1320,7 +1320,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                   {/* -mt = own height + the column's gap. Narrow cards follow SeatTile: 20 px in the right corner, clear of the eyes. */}
                   {peer.away && !isSelf && isLateAway(peer.id) && <AwayMark label={m.lostLink(peer.name)} className={seatMarkClass} />}
                   {peer.reviewing && !(peer.away && isLateAway(peer.id)) && <ReviewMark label={m.viewingResult(peer.name)} className={`${seatMarkClass} self-end`} />}
-                  <span className={`pointer-events-none relative w-full text-center text-xs leading-4 font-bold ${stretchSeats ? 'shrink-0 truncate' : '[font-size:var(--word)] break-words line-clamp-2'}`} style={stretchSeats || isSelf ? undefined : ({ '--word': fitName(longestWord(peer.name), 12) } as React.CSSProperties)} title={peer.name}>
+                  <span className={`pointer-events-none relative w-full text-center text-xs tracking-tight leading-4 font-bold ${stretchSeats ? 'shrink-0 truncate' : '[font-size:var(--word)] break-words line-clamp-2'}`} style={stretchSeats || isSelf ? undefined : ({ '--word': fitName(longestWord(peer.name), 12) } as React.CSSProperties)} title={peer.name}>
                     {/* five a row: "AI Bot #15" would be cut to the same "AI Bot…" six times */}
                     {isSelf ? t.lbYou : peer.name.replace(/\s*\(Bot\)$/, '').replace(stretchSeats && effectiveSize > 12 ? /^AI (?=Bot)/ : /$^/, '')}
                   </span>
@@ -1598,11 +1598,15 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         <header className={`shrink-0 flex items-center gap-2 px-2 pt-[max(0.5rem,env(safe-area-inset-top))] max-sm:portrait:pt-2 pb-2 max-sm:portrait:pb-1 ${isJoinTab ? '[@media(max-height:260px)]:hidden' : ''}`}>
           {/* Only folds the lobby away (the room stays), so it is a back arrow, apart from "Leave" */}
           {backBtn}
-          <h3 className="flex-1 min-w-0 line-clamp-2 break-words font-title text-name max-sm:text-lead text-accent">{title}</h3>
+          <h3 className="@container flex-1 min-w-0 font-title text-name max-sm:text-lead text-accent">
+            {/* A name in the title is not broken in two on a narrow phone: smaller letters first. */}
+            <span className="block line-clamp-2 break-words max-sm:[font-size:var(--word)]" style={{ '--word': fitName(longestWord(title), 17) } as React.CSSProperties}>{title}</span>
+          </h3>
           {isInJoinedOnlineRoom && !isJoinTab && (
             <Button variant="danger" data-testid="lobby-leave-room-btn" disabled={isStarting} onClick={handleLeaveJoinedRoom} className="!px-3 !text-caption whitespace-nowrap sm:[@media(min-height:501px)]:!min-h-[48px]">
               <LogOut className="w-4 h-4" strokeWidth={2.5} aria-hidden />
-              {t.lbLeaveRoom}
+              <span className="max-[400px]:sr-only">{t.lbLeaveRoom}</span>
+              <span className="min-[401px]:hidden" aria-hidden>{m.leaveShort}</span>
             </Button>
           )}
         </header>

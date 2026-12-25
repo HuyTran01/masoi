@@ -141,3 +141,34 @@ test('a long name is read whole on a sideways phone, where the top row has room 
   expect(await label.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   await page.context().close();
 });
+
+test('a ten-letter name without a space is never broken in two in the waiting room on a narrow phone', async ({ browser }) => {
+  const host = await open(browser, '/', {}, { width: 360, height: 740 });
+  await host.evaluate(() => sessionStorage.setItem('werewolf_guest_name', 'Nguyễnhoàn'));
+  await host.reload();
+  await host.getByTestId('title-play-online-btn').click();
+  const code = (await host.getByTestId('lobby-room-code').innerText()).trim();
+  const guest = await open(browser, `/?join=${code}`, { werewolf_lang: 'en' }, { width: 360, height: 740 });
+  await expect(guest.getByTestId('lobby-seat-filled-2').first()).toBeVisible();
+  for (const page of [host, guest]) {
+    // every word of the room's title and of the seat names stays on one line
+    const broken = () =>
+      page.getByTestId('room-lobby-modal').locator('h3 > span, h3, [data-testid^="lobby-seat-filled-"] span[title]').evaluateAll((els) =>
+        els.flatMap((el) => {
+          const found: string[] = [];
+          for (const node of el.childNodes) {
+            if (node.nodeType !== Node.TEXT_NODE) continue;
+            for (const m of (node as Text).data.matchAll(/\S+/g)) {
+              const r = document.createRange();
+              r.setStart(node, m.index);
+              r.setEnd(node, m.index + m[0].length);
+              if (r.getClientRects().length > 1) found.push(`${m[0]} ${getComputedStyle(el).fontSize} in ${el.clientWidth}px`);
+            }
+          }
+          return found;
+        })
+      );
+    await expect.poll(broken).toEqual([]);
+  }
+  for (const p of [host, guest]) await p.context().close();
+});
