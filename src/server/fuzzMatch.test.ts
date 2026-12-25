@@ -307,3 +307,20 @@ test('seeded invariant fuzz: hostile input, disconnects, quits and snapshot rest
     }
   }
 });
+
+test('bot seats of one fill never share an id, even when clock and dice repeat', () => {
+  const { random } = Math;
+  const { now } = Date;
+  Date.now = () => 1_700_000_000_000;
+  Math.random = () => 0.5;
+  try {
+    const mgr = new RealtimeRoomManager();
+    assert.ok(mgr.createOrJoinRoom('DUPID', { id: 'h0', name: 'h0', avatar: '🙂', elo: 1000 }, { villageSize: 20 }).ok);
+    assert.ok(mgr.fillBots('DUPID', 'h0').ok);
+    const ids = mgr.getRoom('DUPID')!.participants.map((p) => p.id);
+    assert.equal(new Set(ids).size, ids.length);
+  } finally {
+    Math.random = random;
+    Date.now = now;
+  }
+});

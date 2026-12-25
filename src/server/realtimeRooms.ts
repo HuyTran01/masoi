@@ -1426,7 +1426,8 @@ export class RealtimeRoomManager {
     const pick = freeBotName(this.takenNames(room));
 
     room.participants.push({
-      id: `bot_lobby_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      // the seat count keeps two bots of one fill apart: same millisecond, and four random letters do collide
+      id: `bot_lobby_${Date.now().toString(36)}_${room.participants.length}_${Math.random().toString(36).slice(2, 6)}`,
       name: pick.name,
       avatar: pick.avatar,
       isHost: false,
