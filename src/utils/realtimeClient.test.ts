@@ -447,3 +447,21 @@ test('a resent rejoin that fails again waits for the next good poll and never hu
   assert.ok(hurried() <= 1, 'one socket try once it lands');
   realtimeClient.leaveRoom('QQQQ', 'u1');
 });
+
+// Runs last: the client is still on HTTP transport, as after an outage.
+test('back from HTTP, a room socket that dies before it opens still asks for the seat on the next one', async () => {
+  fetchImpl = async () => ({ status: 200, json: async () => ({ ok: true, playerSecret: 's', rooms: [] }) });
+  assert.equal(realtimeClient.getTransportMode(), 'http');
+  realtimeClient.createOrJoinRoom({ code: 'BACK', user });
+  await new Promise((r) => setImmediate(r));
+  timers.forEach((t) => (t.cleared = true));
+  winListeners.get('online')!();
+  timers.filter((t) => !t.cleared && t.ms <= 500).at(-1)!.fn();
+  sockets.at(-1)!.open(); // the probe: WebSocket works again
+  roomSockets('BACK').at(-1)!.drop(); // still flapping: the room's own socket fails the first time
+  timers.filter((t) => !t.cleared && t.ms === 1500).at(-1)!.fn();
+  const next = roomSockets('BACK').at(-1)!;
+  next.open();
+  assert.deepEqual(next.sent.map((m) => m.type), ['room:join']);
+  realtimeClient.leaveRoom('BACK', 'u1');
+});

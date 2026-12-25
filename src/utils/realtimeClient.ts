@@ -702,7 +702,8 @@ class WerewolfRealtimeClient {
             this.roomReconnectTimer = window.setTimeout(() => {
               this.roomReconnectTimer = null;
               if (this.activeRoomJoin && this.transportMode === 'ws') {
-                this.ensureRoomSocket(code, false);
+                // a seat already held (back from HTTP) still has to be asked for on the next socket
+                this.ensureRoomSocket(code, replayIfReconnect);
               }
             }, WS_INITIAL_RETRY_MS);
           }
