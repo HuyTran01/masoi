@@ -21,6 +21,8 @@ export interface ChatDrawerModalProps {
   chatBottomRef: RefObject<HTMLDivElement | null>;
   chatInput: string;
   chatNotice: string;
+  /** Pack lines not looked at yet: marked on the Wolf tab. */
+  packNew?: boolean;
   chatTab: "ghost" | "main" | "wolf";
   currentUser: UserProfileData;
   onSignIn: () => void;
@@ -68,6 +70,7 @@ export function ChatDrawerModal({
   messages,
   onRetryMessage,
   onlineVoice,
+  packNew,
   phase,
   players,
   roomId,
@@ -114,7 +117,7 @@ export function ChatDrawerModal({
           title={
             <>
               <span className="sr-only">{t.drawerChatTitle}</span>
-              <ChatTabs chatTab={chatTab} setChatTab={setChatTab} phase={phase} me={me} lang={lang} />
+              <ChatTabs chatTab={chatTab} setChatTab={setChatTab} phase={phase} me={me} lang={lang} packNew={packNew} />
             </>
           }
           closeLabel={t.closeEsc}

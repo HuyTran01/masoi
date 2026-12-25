@@ -17,6 +17,7 @@ type ChatTab = 'ghost' | 'main' | 'wolf';
 const TEXT = {
   vi: {
     tab: { main: 'Làng', wolf: 'Bầy Sói', ghost: 'Hồn Ma' },
+    packNew: 'có tin mới',
     to: { main: 'Gửi tới: Cả làng', wolf: 'Gửi tới: Bầy Sói (chỉ Sói đọc)', ghost: 'Gửi tới: Hồn Ma (người sống không thấy)' },
     write: { wolf: 'Nhắn cho bầy Sói…', ghost: 'Nhắn cho hồn ma…' },
     alone: 'Chưa có ai ở đây',
@@ -35,6 +36,7 @@ const TEXT = {
   },
   en: {
     tab: { main: 'Village', wolf: 'Wolf pack', ghost: 'Ghosts' },
+    packNew: 'new messages',
     to: { main: 'To: the village', wolf: 'To: the pack (wolves only)', ghost: 'To: ghosts (the living cannot see)' },
     write: { wolf: 'Message the pack…', ghost: 'Message the ghosts…' },
     alone: 'Nobody else is here',
@@ -61,7 +63,7 @@ const CHANNEL = {
 } as const;
 
 /** The channel tabs sit in the sheet header: one row instead of a title plus tabs. */
-export function ChatTabs({ chatTab, setChatTab, phase, me, lang }: { chatTab: ChatTab; setChatTab: (t: ChatTab) => void; phase: Phase; me: Player; lang: Language }) {
+export function ChatTabs({ chatTab, setChatTab, phase, me, lang, packNew = false }: { chatTab: ChatTab; setChatTab: (t: ChatTab) => void; phase: Phase; me: Player; lang: Language; packNew?: boolean }) {
   const tx = TEXT[lang] || TEXT.en;
   const tabs: ChatTab[] = ['main', ...(canWriteTo('wolf', me, phase) ? (['wolf'] as const) : []), ...(!me.isAlive ? (['ghost'] as const) : [])];
   return (
@@ -80,6 +82,11 @@ export function ChatTabs({ chatTab, setChatTab, phase, me, lang }: { chatTab: Ch
         >
           {CHANNEL[tab].icon}
           {tx.tab[tab]}
+          {tab === 'wolf' && packNew && (
+            <span data-testid="chat-wolf-new" className="h-2 w-2 rounded-full bg-hoe">
+              <span className="sr-only">{tx.packNew}</span>
+            </span>
+          )}
         </button>
       ))}
     </span>
