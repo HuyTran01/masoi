@@ -686,7 +686,11 @@ function runBotActionsForCurrentNightStep(
   if (step.key === 'werewolf') {
     const wish = humanWolfWish(match, ctx.chatMessages);
     // ...unless a human wolf already picked on the board: that explicit choice wins over chat.
-    if (wish && !livingHumans.some((h) => match.wolfPackPicks[h.id]?.primary)) match.nightActions.wolfTargetId = wish;
+    if (wish && !livingHumans.some((h) => match.wolfPackPicks[h.id]?.primary)) {
+      // already the second bite of an enraged pack: trade places, or only one bite is left
+      if (match.nightActions.secondWolfTargetId === wish) match.nightActions.secondWolfTargetId = match.nightActions.wolfTargetId ?? null;
+      match.nightActions.wolfTargetId = wish;
+    }
   }
 
   if (

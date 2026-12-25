@@ -349,3 +349,27 @@ test('dusk private lines: the Lover dragged down and the Doppelganger heir are t
   assert.match(notice('h1'), /Tình nhân của bạn bị treo cổ/);
   assert.match(notice('h2'), /vừa qua đời/);
 });
+
+test('an enraged pack bites two when the human Wolf only names the bot\'s second choice in the channel', () => {
+  const { random } = Math;
+  const mgr = new RealtimeRoomManager();
+  assert.ok(mgr.createOrJoinRoom('WISH', { id: 'h0', name: 'h0', avatar: '🙂', elo: 1000 }, { villageSize: 8 }).ok);
+  assert.ok(mgr.fillBots('WISH', 'h0').ok);
+  const ids = mgr.getRoom('WISH')!.participants.map((p) => p.id);
+  const customRoles = Object.fromEntries(ids.map((id, i) => [id, (i < 2 ? 'werewolf' : 'villager') as RoleId]));
+  let t = 1_700_000_000_000;
+  assert.ok(startPast(mgr, 'WISH', 'h0', { now: t, customRoles }).ok);
+  const m = mgr.getMatchState('WISH')!;
+  m.wolfPupFrenzy = true;
+  const second = m.players[3]; // with the dice held at 0 the bot takes seats 3 then 4
+  assert.ok(mgr.postChat('WISH', { id: 'w1', senderId: 'h0', senderName: 'h0', text: `cắn ${second.name}`, timestamp: t, isWolf: true }).ok);
+  Math.random = () => 0;
+  try {
+    while (mgr.getMatchState('WISH')!.phase === 'night') mgr.tickRoom('WISH', (t = Math.max(t, mgr.getMatchState('WISH')!.phaseEndsAt) + 1));
+  } finally {
+    Math.random = random;
+  }
+  const dead = mgr.getMatchState('WISH')!.players.filter((p) => !p.isAlive).map((p) => p.id);
+  assert.equal(dead.length, 2, `dead: ${dead}`);
+  assert.ok(dead.includes(second.id));
+});
