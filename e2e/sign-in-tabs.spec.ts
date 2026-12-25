@@ -122,3 +122,40 @@ test('two accounts in one browser: the older tab keeps its chair and asks as its
     await context.close();
   }
 });
+
+test('signing out leaves another account signed in over this tab where it is', async ({ browser }) => {
+  const { context, a, b } = await browserWithTwoTabs(browser);
+  try {
+    await signIn(context, a);
+    await a.getByTestId('title-play-online-btn').click();
+    await expect(a.getByTestId('lobby-leave-room-btn')).toBeVisible();
+    await a.keyboard.press('Escape'); // folded: the tab keeps its own sign-in while it holds the chair
+    const next = await newAccount(context.request, { username: `two${Date.now().toString(36)}`, password: PASSWORD, displayName: 'Nguoi Khac' });
+    await b.evaluate((t) => localStorage.setItem('werewolf_auth_token', t), next.token as string);
+    await a.getByTestId('title-profile-btn').click();
+    await a.getByRole('button', { name: 'Đăng Xuất', exact: true }).click();
+    await expect(a.getByTestId('title-login-account-btn')).toBeVisible();
+    expect(await token(a)).toBe(next.token);
+  } finally {
+    await context.close();
+  }
+});
+
+test('a reload that finds another account\'s token under this profile signs nobody out', async ({ browser }) => {
+  const { context, a, b } = await browserWithTwoTabs(browser);
+  try {
+    await b.close();
+    await signIn(context, a);
+    const next = await newAccount(context.request, { username: `two${Date.now().toString(36)}`, password: PASSWORD, displayName: 'Nguoi Khac' });
+    await a.evaluate((t) => localStorage.setItem('werewolf_auth_token', t), next.token as string);
+    await a.reload();
+    await expect(a.getByTestId('title-profile-btn')).toContainText('Nguoi Khac');
+    await a.getByTestId('title-menu-btn').click();
+    await a.getByTestId('title-friends-btn').click();
+    await expect(a.getByTestId('friends-modal')).toBeVisible();
+    await expect(a.getByTestId('room-status-notice')).toHaveCount(0);
+    expect(await token(a)).toBe(next.token);
+  } finally {
+    await context.close();
+  }
+});
