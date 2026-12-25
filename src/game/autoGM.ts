@@ -1228,7 +1228,7 @@ export function buildBotDayDiscussionLines(
               tr(lang, {
                 vi: [
                   'Đêm qua bình yên, không ai tử trận! Chắc chắn Bảo Vệ đã che chở đúng người hoặc Phù Thủy đã dùng Bình Cứu.',
-                  'Trời sáng mà đủ mặt cả làng — tin tốt đấy, nhưng đừng chủ quan vì bầy Sói vẫn đang ẩn nấp!',
+                  'Đêm qua làng không mất ai — tin tốt đấy, nhưng đừng chủ quan vì bầy Sói vẫn đang ẩn nấp!',
                   'Không có ai chết đêm qua! Có thể có phép cứu người, hoặc bầy Sói vừa va phải Già Làng hay Bán Sói rồi.',
                 ],
                 en: [

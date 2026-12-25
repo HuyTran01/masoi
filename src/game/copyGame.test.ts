@@ -77,3 +77,7 @@ test('two Seer claimers are not “all”, in either language', () => {
   const src = readFileSync('src/game/smartAI.ts', 'utf8');
   assert.doesNotMatch(src, /all claim Seer|join\(' vs '\);\n\s+const text = tr\(lang, \{\n\s+vi: `Căng thẳng/);
 });
+
+test('a quiet night after a death does not say the whole village is still here', () => {
+  assert.doesNotMatch(readFileSync('src/game/autoGM.ts', 'utf8'), /đủ mặt cả làng/);
+});
