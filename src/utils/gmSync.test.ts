@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { discussDefault, readHostRoom, type HostSide } from './gmSync';
+import { discussDefault, isOldView, readHostRoom, type HostSide } from './gmSync';
 import type { GMPlayerSeat } from '../server/gmRooms';
 import type { RoleId } from '../types/game';
 
@@ -54,4 +54,12 @@ test('once the clock has run today, landing on the usual length again does not m
   assert.equal(discussDefault(90, { seconds: 90, running: false, ran: true }, 105), 90);
   // Never run yet: this is how the table's discussion length is set.
   assert.equal(discussDefault(90, { seconds: 90, running: false, ran: false }, 105), 105);
+});
+
+test('a phone ignores a view older than the one it shows (a slow poll answering after the socket)', () => {
+  assert.equal(isOldView({ code: 'GM-1', updatedAt: 9 }, { code: 'GM-1', updatedAt: 5 }), true);
+  assert.equal(isOldView({ code: 'GM-1', updatedAt: 9 }, { code: 'GM-1', updatedAt: 9 }), false);
+  // Another room counts its own versions, and a phone showing nothing takes what comes.
+  assert.equal(isOldView({ code: 'GM-1', updatedAt: 9 }, { code: 'GM-2', updatedAt: 5 }), false);
+  assert.equal(isOldView(null, { code: 'GM-1', updatedAt: 5 }), false);
 });

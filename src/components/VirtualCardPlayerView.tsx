@@ -13,6 +13,7 @@ import { realtimeClient } from '../utils/realtimeClient';
 import type { GMRoomPlayerView, GMRoomSummary } from '../server/gmRooms';
 import { replaceUrl } from '../hooks/useBack';
 import { GM_PICK_KEY, gmRoomOwner, isFullGmRoom } from '../utils/gmTable';
+import { isOldView } from '../utils/gmSync';
 import { rollVillageName } from '../game/villageNames';
 import { RollNameButton } from './RollNameButton';
 
@@ -161,6 +162,9 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
   });
 
   const [playerView, setPlayerView] = useState<GMRoomPlayerView | null>(null);
+  /** The view on screen, for the answers that arrive before the next render. */
+  const shownRef = useRef<GMRoomPlayerView | null>(null);
+  shownRef.current = playerView;
   const [openGMRooms, setOpenGMRooms] = useState<GMRoomSummary[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
@@ -210,6 +214,8 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
 
   const applyIncomingPlayerView = useCallback(
     (nextView: GMRoomPlayerView) => {
+      if (isOldView(shownRef.current, nextView)) return;
+      shownRef.current = nextView;
       const prevMatchId = lastMatchIdRef.current;
       const matchChanged =
         Boolean(prevMatchId) &&

@@ -59,3 +59,10 @@ export function discussDefault(usual: number, clock: { seconds: number; running:
   // Set before the clock ever ran today, it is the table's discussion length; after that it is today's only.
   return !clock.ran && !clock.running && clock.seconds === usual ? next : usual;
 }
+
+type ViewStamp = { code: string; updatedAt: number };
+
+/** The same guard on a phone: its card must not fall back to a role the moderator has since replaced. */
+export function isOldView(shown: ViewStamp | null, next: ViewStamp): boolean {
+  return shown?.code === next.code && next.updatedAt < shown.updatedAt;
+}
