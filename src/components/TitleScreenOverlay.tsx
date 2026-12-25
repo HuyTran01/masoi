@@ -354,7 +354,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               </span>
             </Button>
             {!isLoggedIn && (
-              <Button data-testid="title-login-account-btn" onClick={() => openAccount('login')} className="pointer-events-auto shrink-0 !px-2 text-xs font-bold text-accent">
+              <Button data-testid="title-login-account-btn" onClick={() => openAccount('login')} className="pointer-events-auto shrink-0 !px-1 max-sm:w-14 !whitespace-normal text-xs leading-tight font-bold text-accent">
                 {t.signIn}
               </Button>
             )}

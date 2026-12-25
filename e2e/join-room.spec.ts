@@ -179,7 +179,7 @@ for (const wardrobe of [false, true]) {
 
 /** Opens the account screen from Home. */
 const account = async (page: Page) => {
-  await page.getByTestId('title-login-account-btn').click();
+  await page.getByTestId('title-profile-btn').click();
   await expect(page.getByTestId('account-auth-modal')).toBeVisible();
 };
 
@@ -193,6 +193,7 @@ for (const signsIn of [false, true]) {
     try {
       await account(guest);
       if (signsIn) {
+        await guest.getByTestId('account-tab-login').click(); // a guest's name tap lands on the profile
         await guest.getByTestId('login-username-input').fill(username);
         await guest.getByTestId('login-password-input').fill(password);
         await guest.getByTestId('login-submit-btn').click();
