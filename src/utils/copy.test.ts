@@ -16,3 +16,9 @@ test('the Mayor vote always counts twice, not only to break a tie', () => {
   assert.doesNotMatch(UI_TEXT.vi.mayorTooltip, /thế hòa/);
   assert.doesNotMatch(UI_TEXT.en.mayorTooltip, /tie/i);
 });
+
+test('one vote is singular and the vote list title is a sentence', () => {
+  assert.equal(HUD.en.votes(1, 'An'), '1 vote: An');
+  assert.equal(HUD.en.votes(2, 'An, Bo'), '2 votes: An, Bo');
+  assert.equal(HUD.en.whoVoted, 'Who chose whom');
+});
