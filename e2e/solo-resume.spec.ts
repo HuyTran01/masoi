@@ -473,14 +473,15 @@ for (const [size, lang] of [[4, 'vi'], [8, 'en'], [12, 'vi']] as const) {
 test('a picked seat in the lower row leaves the one above whole (16 players, 900x700)', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 700 });
   await startSolo(page, 'werewolf', 16);
-  const lower = page.locator('[data-testid="dock-player-bot_15"]');
+  // The last seat the pack may bite, always in the lower row: seat 16 is itself a packmate in about one deal in eight.
+  const lower = page.locator('[data-testid^="dock-player-bot_"]:not([disabled])').last();
   await expect
     .poll(async () => {
       for (const id of CLICK_THROUGH.filter((i) => i !== 'role-console-confirm-btn')) {
         const b = page.getByTestId(id).first();
         if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
       }
-      return lower.isEnabled();
+      return (await lower.count()) > 0;
     }, { timeout: 60_000, intervals: [400] })
     .toBe(true);
   await lower.click();
