@@ -158,6 +158,8 @@ test('pause stops the bots voting, resume lets them finish, leaving drops the ma
 
   await page.getByTestId('hud-pause-btn').click();
   await page.getByTestId('pause-leave-btn').click();
+  // leaving a Solo match throws it away: the question says so
+  await expect(page.getByRole('alert')).toContainText('sẽ bị bỏ');
   await page.getByRole('alert').getByRole('button').first().click();
   await expect(page.getByTestId('title-quick-play-ai-btn')).toBeVisible();
   // The Back guard entry is dropped with a history.back(): a reload in those few ms would be aborted by it.
