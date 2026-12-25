@@ -1319,8 +1319,10 @@ export function gateOpenAt(match: OnlineMatchState, ctx: Pick<MatchRoomBridge, '
     const since = ctx.disconnectedAt?.(p.id);
     if (since !== undefined) hold = Math.max(hold, since + VOTE_DROP_GRACE_MS);
   }
-  // Nobody pressed and the rest are away: the gate runs its full time, or an empty table would race through the match.
-  if (onlyAbsent && !Object.keys(match.gate?.ready ?? {}).length) return match.phaseEndsAt;
+  // Nobody pressed and the rest are away: the gate runs its full time, or an empty table would race through the
+  // match. A ghost who is connected is somebody watching: they do not sit out the time of the absent.
+  const watched = () => match.players.some((p) => !p.isAlive && !isAuto(match, p) && (ctx.isPlayerConnected?.(p.id) ?? true));
+  if (onlyAbsent && !Object.keys(match.gate?.ready ?? {}).length && !watched()) return match.phaseEndsAt;
   return Math.min(hold, match.phaseEndsAt);
 }
 

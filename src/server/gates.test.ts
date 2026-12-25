@@ -386,6 +386,40 @@ test('away: a table of nothing but away seats still takes its full time', () => 
   assert.ok(opened);
 });
 
+test('away: a ghost who is watching does not sit out the gates of the absent; a living person is told nothing more', () => {
+  const ghost = (connected: boolean) => {
+    const t = idleAtStart();
+    t.until('night');
+    // everybody alive walks away, and `b` (a villager) is dead
+    t.m().players.find((p) => p.id === 'b')!.isAlive = false;
+    for (const p of t.m().players) if (!p.isBot && p.isAlive) t.m().idle![p.id] = true;
+    delete t.m().idle!.b;
+    if (!connected) t.mgr.leaveRoom('GATE', 'b', { isDisconnect: true, now: t.m().phaseStartedAt });
+    return t;
+  };
+  const dusk = ghost(true);
+  const at = dusk.m().phaseStartedAt;
+  assert.ok(dusk.mgr.getNextTickAt(at)! <= at, 'the night gate has nobody to wait for');
+  dusk.mgr.tickRoom('GATE', at);
+  assert.equal(dusk.m().gate, null);
+  assert.equal(dusk.m().phase, 'night');
+  const morning = dusk.until('talk');
+  assert.equal(dusk.m().gate?.kind, 'talk');
+  dusk.mgr.tickRoom('GATE', morning + GATE_HUSH_MS - 1);
+  assert.equal(dusk.m().gate?.kind, 'talk', 'the hush holds');
+  dusk.mgr.tickRoom('GATE', morning + GATE_HUSH_MS);
+  assert.equal(dusk.m().gate, null);
+
+  // the ghost's link is down: an empty table still takes its time
+  const gone = ghost(false);
+  const start = gone.m().phaseStartedAt;
+  gone.mgr.tickRoom('GATE', gone.m().phaseEndsAt - 1);
+  assert.equal(gone.m().gate?.kind, 'night');
+  // and what a living person was sent while it stood is the same either way
+  const seen = (t: ReturnType<typeof ghost>) => JSON.stringify(t.view('c', start).gate);
+  assert.equal(seen(ghost(true)), seen(ghost(false)));
+});
+
 test('away: the night is as long as ever', () => {
   const full = table({ c: 'seer' });
   for (const id of ['a', 'b', 'c']) full.press(id, T0 + 30_000);
