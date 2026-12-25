@@ -769,9 +769,8 @@ export class GameRoom extends RealtimeDurableObject {
           },
           onRoomDirectoryChange: (code, summary) => {
             const rpc = summary ? hubStub().upsertOpenRoom(summary) : hubStub().removeOpenRoom(code);
-            this.ctx.waitUntil(
-              rpc.catch((err) => console.error('room directory sync failed', code, err))
-            );
+            this.ctx.waitUntil(rpc.catch(() => {})); // the core retries, then logs
+            return rpc;
           },
           onForwardUserEvent: (targetUserId, payload) => {
             this.ctx.waitUntil(

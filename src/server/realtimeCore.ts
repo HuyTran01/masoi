@@ -177,7 +177,8 @@ export interface RealtimeCoreOptions {
     entries: EloUpdateEntry[],
     matchRecords?: Array<Omit<MatchHistoryRecord, 'id'>>
   ) => Promise<void>;
-  onRoomDirectoryChange?: (code: string, summary: OpenRoomSummary | null) => void;
+  /** A rejected report is sent again (see syncDirectory). */
+  onRoomDirectoryChange?: (code: string, summary: OpenRoomSummary | null) => unknown;
   onForwardUserEvent?: (targetUserId: string, payload: Record<string, unknown>) => void;
   extraOpenRoomsProvider?: () => OpenRoomSummary[];
   pinnedRoomCode?: () => string | null;
@@ -1216,8 +1217,11 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
 
   // Each directory sync is a cross-DO RPC + SQLite write on the Hub: skip it when the summary did not change.
   const DIRECTORY_HEARTBEAT_MS = 5 * 60_000;
+  const DIRECTORY_RETRY_MS = [500, 2000, 8000];
   const reopenedListed = new Set<string>();
-  const lastSyncedDirectory = new Map<string, { sig: string; at: number }>();
+  /** What the Hub should be showing for each room; a removal is remembered too, so it is asked for once. */
+  const lastSyncedDirectory = new Map<string, { sig: string; at: number; summary: OpenRoomSummary | null }>();
+  const directorySending = new Set<string>();
 
   function syncDirectory(code: string) {
     if (!opts.onRoomDirectoryChange) return;
@@ -1228,9 +1232,33 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     const now = Date.now();
     const prev = lastSyncedDirectory.get(code);
     if (prev && prev.sig === sig && (sig === 'NULL' || now - prev.at < DIRECTORY_HEARTBEAT_MS)) return;
-    if (sig === 'NULL') lastSyncedDirectory.delete(code);
-    else lastSyncedDirectory.set(code, { sig, at: now });
-    opts.onRoomDirectoryChange(code, summary);
+    lastSyncedDirectory.set(code, { sig, at: now, summary });
+    if (!directorySending.has(code)) void sendDirectory(code);
+  }
+
+  // One report of a room at a time, the newest last: two calls in flight may arrive in either order, and a removal
+  // overtaking or trailing the listing after it would hide a public room, or keep a private one on show.
+  // ponytail: a call that never settles would hold this room's later reports until the object is rebuilt.
+  async function sendDirectory(code: string) {
+    directorySending.add(code);
+    let tried: unknown;
+    let failures = 0;
+    for (;;) {
+      const report = lastSyncedDirectory.get(code)!;
+      if (report !== tried) (tried = report), (failures = 0); // each report gets its own tries
+      try {
+        await opts.onRoomDirectoryChange!(code, report.summary);
+        if (lastSyncedDirectory.get(code) === report) break;
+      } catch (err) {
+        if (failures < DIRECTORY_RETRY_MS.length) await new Promise((r) => setTimeout(r, DIRECTORY_RETRY_MS[failures++]));
+        else if (lastSyncedDirectory.get(code) === report) {
+          console.error('room directory sync failed', code, err);
+          lastSyncedDirectory.delete(code); // the next change reports again
+          break;
+        }
+      }
+    }
+    directorySending.delete(code);
   }
 
   function broadcastOpenRooms(changedCode?: string) {

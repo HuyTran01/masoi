@@ -241,3 +241,96 @@ test('an alarm that threw does not leave the room stuck behind its old time', { 
   await send({ type: 'room:gate_ready', gate: gate.kind, round });
   assert.ok(d.alarm! >= Date.now(), `a tap set no new alarm: still ${Date.now() - d.alarm!} ms in the past`);
 });
+
+/** A room DO wired to a real Hub, whose directory calls the test can fail or hold back. */
+async function listedRoom(t: any, plan: { fail?: Record<string, number>; hold?: string } = {}) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: T0 });
+  t.mock.method(console, 'error', () => {});
+  const { GameHub, GameRoom } = await import(String(new URL('../../worker/index.ts', import.meta.url)));
+  let hub: any;
+  const calls: string[] = [];
+  let release = () => {};
+  const stub = () =>
+    new Proxy({}, {
+      get: (_t, name: string) => async (...args: unknown[]) => {
+        if (/OpenRoom/.test(name)) {
+          calls.push(name);
+          if (plan.hold === name) {
+            plan.hold = undefined;
+            await new Promise<void>((r) => (release = r));
+          }
+          if (plan.fail?.[name]) {
+            plan.fail[name]--;
+            throw new Error('rpc lost');
+          }
+        }
+        return hub.object[name](...args);
+      },
+    });
+  const env = { SESSION_SECRET: 's'.repeat(32), HUB: { idFromName: (n: string) => n, get: stub } };
+  hub = await boot(GameHub, disk(), env);
+  const sockets = [socket('10.0.0.1')];
+  const room = await boot(GameRoom, disk(), env, sockets);
+  await room.object.fetch(new Request(`http://x/api/rooms/${CODE}/state`));
+  const flush = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+  const send = async (msg: object) => {
+    await room.object.webSocketMessage(sockets[0], JSON.stringify({ code: CODE, userId: 'usr_an', ...msg }));
+    await flush();
+  };
+  const pass = async (ms: number) => {
+    for (let at = 0; at < ms; at += 500) { t.mock.timers.tick(500); await flush(); }
+  };
+  const listed = async () =>
+    (await (await hub.object.fetch(new Request('http://x/api/rooms'))).json()).rooms.some((r: any) => r.code === CODE);
+  const setPrivate = (isPrivate: boolean) => send({ type: 'room:config', requesterId: 'usr_an', config: { isPrivate } });
+  await send({ type: 'room:join', user: { id: 'usr_an', name: 'an' }, villageSize: 4 });
+  return { plan, calls, send, pass, listed, setPrivate, release: async () => { release(); await flush(); } };
+}
+
+test('a public report that fails once is sent again', { timeout: 30_000 }, async (t) => {
+  const r = await listedRoom(t);
+  await r.setPrivate(true);
+  assert.equal(await r.listed(), false);
+  r.plan.fail = { upsertOpenRoom: 1 };
+  await r.setPrivate(false);
+  await r.pass(5000);
+  assert.equal(await r.listed(), true, 'the room is public and not on the list');
+});
+
+test('a removal that fails once is sent again: a private room does not stay listed', { timeout: 30_000 }, async (t) => {
+  const r = await listedRoom(t);
+  assert.equal(await r.listed(), true);
+  r.plan.fail = { removeOpenRoom: 1 };
+  await r.setPrivate(true);
+  await r.pass(5000);
+  assert.equal(await r.listed(), false, 'a private room is still on the list');
+});
+
+test('a removal that arrives late does not take off the room made public after it', { timeout: 30_000 }, async (t) => {
+  const r = await listedRoom(t);
+  r.plan.hold = 'removeOpenRoom';
+  await r.setPrivate(true);
+  await r.setPrivate(false);
+  await r.release();
+  assert.equal(await r.listed(), true, 'the older removal won');
+});
+
+test('a Hub that stays unreachable is tried a few times only, and again at the next change', { timeout: 30_000 }, async (t) => {
+  const r = await listedRoom(t);
+  await r.setPrivate(true);
+  r.plan.fail = { upsertOpenRoom: 99 };
+  r.calls.length = 0;
+  await r.setPrivate(false);
+  await r.pass(120_000);
+  assert.equal(r.calls.length, 4, r.calls.join());
+  r.plan.fail = {};
+  await r.send({ type: 'room:add_bot', requesterId: 'usr_an' });
+  assert.equal(await r.listed(), true);
+});
+
+test('a private room asks for its removal once, however often its state goes out', { timeout: 30_000 }, async (t) => {
+  const r = await listedRoom(t);
+  await r.setPrivate(true);
+  for (let i = 0; i < 3; i++) await r.send({ type: 'room:add_bot', requesterId: 'usr_an' });
+  assert.equal(r.calls.filter((c) => c === 'removeOpenRoom').length, 1, r.calls.join());
+});
