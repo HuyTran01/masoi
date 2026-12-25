@@ -110,28 +110,34 @@ const specialPool = (n: number): RoleId[] => [
 /**
  * Every role generateBalancedRoster can really hand out from this role pool: switching one role off can leave
  * others that no balanced deal can hold. All decks are tried (at most 1024).
- * ponytail: a pool with no balanced deck at all returns every role in it (the dealer then takes the closest of
- * 300 tries, which has no fixed answer); the picker's "wolf-sided" scale speaks for that case.
+ * ponytail: where a balanced deck is missing or too rare for the dealer's 300 tries to find every time, the deal has
+ * no fixed answer, so every role in the pool is returned; the picker's "wolf-sided" scale speaks for that case.
  */
 export function dealableRoles(n: number, allowedRoles: readonly RoleId[]): Set<RoleId> {
   const ok = (r: RoleId) => dealtAtSize(n, r) && allowedRoles.includes(r);
   const special = specialPool(n).filter(ok);
   const heads = n >= 7 && ok('wolf_pup') ? (['werewolf', 'wolf_pup'] as const) : (['werewolf'] as const);
   const found = new Set<RoleId>();
+  let hit = 0; // chance that one try of the dealer draws a balanced deck
+  const choose = (m: number, k: number): number => (k ? (choose(m - 1, k - 1) * m) / k : 1);
   for (const head of heads) {
     for (let mask = 0; mask < 1 << special.length; mask++) {
       const deck: RoleId[] = Array(Math.min(bitingWolfCount(n), n)).fill('werewolf');
       deck[0] = head;
       if (deck.length < n && ok('seer')) deck.push('seer');
+      const slots = Math.min(n - deck.length, special.length);
       const picks = special.filter((_, i) => mask & (1 << i));
-      if (picks.length > n - deck.length) continue;
+      if (picks.length > slots) continue;
       deck.push(...picks);
       while (deck.length < n) deck.push('villager');
       if (rosterWolvesWinAfterCursedBite(deck) || Math.abs(rosterBalance(deck)) > BALANCE_TOLERANCE) continue;
       deck.forEach((r) => found.add(r));
+      // the dealer draws the count of specials first, then which ones
+      hit += 1 / (heads.length * (slots + 1) * choose(special.length, picks.length));
     }
   }
-  return found.size ? found : new Set(allowedRoles.filter(ok));
+  // 5% a try fails all 300 tries about twice in ten million deals
+  return hit >= 0.05 ? found : new Set(allowedRoles.filter(ok));
 }
 
 /** `tableSize` is the number of seats at the start of the match, not the number still alive. */
