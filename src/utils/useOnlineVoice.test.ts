@@ -121,7 +121,7 @@ test('a room socket that came back rebuilds voice once the server has seated us 
 });
 
 /** The hook itself, run by React with no DOM: it renders nothing, so a container that takes listeners will do. */
-async function mountVoice(t: TestContext) {
+async function mountVoice(t: TestContext, onMicFailed?: (reason: string) => void) {
   const listeners = { addEventListener() {}, removeEventListener() {} };
   Object.assign(globalThis, { window: globalThis, HTMLIFrameElement: class {}, document: { ...listeners, nodeType: 9 }, IS_REACT_ACT_ENVIRONMENT: true });
   const track = { kind: 'audio', readyState: 'live', muted: false, enabled: true, stop() {} };
@@ -151,7 +151,7 @@ async function mountVoice(t: TestContext) {
   const root = createRoot({ ...listeners, nodeType: 1, nodeName: 'DIV', tagName: 'DIV', namespaceURI: 'http://www.w3.org/1999/xhtml', ownerDocument: globalThis.document } as unknown as Element);
   const hook = { connecting: false, speakers: [] as string[] };
   const Probe = ({ isMicOn }: { isMicOn: boolean }) => {
-    const voice = useOnlineVoice({ enabled: true, onlineRoomCode: 'RM01', userPlayerId: 'me', channel: 'living', isMicOn });
+    const voice = useOnlineVoice({ enabled: true, onlineRoomCode: 'RM01', userPlayerId: 'me', channel: 'living', isMicOn, onMicFailed });
     hook.connecting = voice.isMicConnecting;
     hook.speakers = voice.speakers;
     return null;
@@ -358,6 +358,17 @@ test('a seat taken over by another tab lets go of the microphone and both voice 
   await v.say({ type: 'room:joined', code: 'RM01' }); // taken back
   await v.answer(2);
   assert.deepEqual(v.log.filter((l) => l.includes(' start ')).sort(), ['living start none', 'wolf start none']);
+  await v.unmount();
+});
+
+test('a fall back to HTTP, which carries no voice, turns the open mic off and says so', async (t) => {
+  const failed: string[] = [];
+  const v = await mountVoice(t, (reason) => failed.push(reason));
+  await v.answer();
+  await v.mic(true);
+  assert.deepEqual(failed, []);
+  await v.http();
+  assert.deepEqual(failed, ['http']);
   await v.unmount();
 });
 

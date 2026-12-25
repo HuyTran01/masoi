@@ -25,10 +25,10 @@ export interface UseOnlineVoiceParams {
   /** Whether this server knows the second link. Asked again with every connection. */
   onLinked?: (linked: boolean) => void;
   /**
-   * The mic could not be opened (denied / busy / no device), or the pack's link could not carry it: caller must flip
-   * its mic switch off so the UI never lies.
+   * The mic could not be opened (denied / busy / no device), the pack's link could not carry it, or the connection
+   * fell back to HTTP (no voice): caller must flip its mic switch off so the UI never lies.
    */
-  onMicFailed?: (reason: 'denied' | 'unavailable' | 'link') => void;
+  onMicFailed?: (reason: 'denied' | 'unavailable' | 'link' | 'http') => void;
 }
 
 export interface UseOnlineVoiceResult {
@@ -507,6 +507,11 @@ export function useOnlineVoice({
       }),
     [onlineRoomCode]
   );
+
+  // HTTP carries no voice: a mic left "on" there would look like it works.
+  useEffect(() => {
+    if (onlineRoomCode && isMicOn && transportMode === 'http') onMicFailedRef.current?.('http');
+  }, [onlineRoomCode, isMicOn, transportMode]);
 
   // Light whoever is heard on either link, and lower the village under the private channel.
   const [speakers, setSpeakers] = useState<string[]>([]);

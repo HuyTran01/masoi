@@ -2098,10 +2098,12 @@ export default function App() {
     if (!keepsMic(micSession, nextMicSession)) setIsMicOn(false);
   }
 
-  const handleMicFailed = (reason: 'denied' | 'unavailable' | 'link') => {
+  const handleMicFailed = (reason: 'denied' | 'unavailable' | 'link' | 'http') => {
     setIsMicOn(false);
     const text =
-      reason === 'link'
+      reason === 'http'
+        ? UI_TEXT[lang].voiceHttpUnavailable
+        : reason === 'link'
         ? lang === 'vi'
           ? '🎙️ Chưa nối được mic riêng của Bầy Sói, mic đã tắt.'
           : '🎙️ The pack mic could not connect, so it is off.'
