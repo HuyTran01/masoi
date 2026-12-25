@@ -108,7 +108,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   // Restore the table (host reload), seating or in play, BEFORE the first sync.
   const [stored] = useState<GMStoredGame | null>(() => loadStoredGMGame(roomId));
   const [deckMode, setDeckMode] = useState<GMDeckMode>(stored?.deckMode ?? initialDeckMode);
-  const [rolePool, setRolePool] = useState<RoleId[] | undefined>(undefined);
+  const [rolePool, setRolePool] = useState<RoleId[] | undefined>(stored?.rolePool);
   // Until one sync succeeds, a restored host may be behind: the server's names and claims win.
   const resumedRef = React.useRef<boolean>(stored !== null);
   const [seats, setSeats] = useState<GMPlayerSeat[]>(() =>
@@ -150,6 +150,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const [dayStage, setDayStage] = useState<DayStage>(stored?.dayStage ?? 'dawn');
   // What happened each night and day. Holds every secret: it leaves this device only with a result.
   const [story, setStory] = useState<MatchStory>(() => stored?.story ?? emptyStory());
+  /** The inheritance the moderator has already passed on. */
+  const [heirTold, setHeirTold] = useState<string>(stored?.heirTold ?? '');
   // "Roles in this game": 'intro' once between the deal and Night 1, 'lookup' from the menu.
   const [rolesView, setRolesView] = useState<'intro' | 'lookup' | null>(stored?.rolesView ?? null);
   // Seat roles by day: hidden again every time the day or night turns, a neighbour could read them.
@@ -162,7 +164,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const [drawerSeat, setDrawerSeat] = useState<number | null>(null);
 
   const [copyToast, setCopyToast] = useState<string>('');
-  const [hideRolesForPrivacy, setHideRolesForPrivacy] = useState<boolean>(false);
+  const [hideRolesForPrivacy, setHideRolesForPrivacy] = useState<boolean>(stored?.covered ?? false);
   const [gameResult, setGameResult] = useState<{
     isOver: boolean;
     winner: string | null;
@@ -181,6 +183,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const [syncError, setSyncError] = useState<string>('');
   const [syncRetry, setSyncRetry] = useState<number>(0);
   const releaseSeatIdsRef = React.useRef<Set<string>>(new Set());
+  /** Seats set back to "no role": said out loud to the server, which otherwise keeps a phone's own pick. */
+  const clearedRoleIdsRef = React.useRef<Set<string>>(new Set());
   const undoSnapshot = undoStack[undoStack.length - 1] ?? null;
   const [confirmReset, setConfirmReset] = useState<boolean>(false);
   // Back answers the question in the menu before it closes the menu.
@@ -191,7 +195,9 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const hostSecretRef = React.useRef<string>(hostSecret);
   const syncQueueRef = React.useRef<Promise<void>>(Promise.resolve());
   const syncInFlightCountRef = React.useRef<number>(0);
-  const pendingResetMatchRef = React.useRef<boolean>(false);
+  // "New match" the server has not heard of yet. Stored, or a reload forgets it and the server keeps the old match.
+  const pendingResetMatchRef = React.useRef<boolean>(stored?.resetOwed ?? false);
+  const [resetsHeard, setResetsHeard] = useState(0);
 
   const skipNextSyncRef = React.useRef<boolean>(false);
   const isGameStartedRef = React.useRef<boolean>(isGameStarted);
@@ -257,19 +263,35 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     });
   }, []);
 
-  const applyIncomingHostSeats = React.useCallback((incomingSeats: GMPlayerSeat[]) => {
-    if (!isGameStartedRef.current) {
-      skipNextSyncRef.current = true;
-      setSeats(incomingSeats);
-    } else {
-      skipNextSyncRef.current = true;
-      setSeats((prev) =>
-        prev.map((s) => {
-          const incoming = incomingSeats.find((inc) => inc.id === s.id);
-          return incoming ? { ...s, claimedByUserId: incoming.claimedByUserId } : s;
-        })
-      );
-    }
+  /** The last sync failed: the server's table is older than this one. */
+  const unsentRef = React.useRef<boolean>(false);
+
+  const applyIncomingHostSeats = React.useCallback((incomingSeats: GMPlayerSeat[], status: 'setup' | 'in_match') => {
+    const started = isGameStartedRef.current;
+    // A server still playing the match this table dropped holds last match's roles, which the whole village has seen.
+    const oldMatch = pendingResetMatchRef.current && status === 'in_match';
+    const behind = oldMatch || unsentRef.current;
+    // Behind: no skip, so the render below sends ours again.
+    skipNextSyncRef.current = !behind;
+    if (!started && !behind) return setSeats(incomingSeats);
+    // Otherwise only what phones did is news.
+    setSeats((prev) => {
+      const next = prev.map((s) => {
+        const inc = incomingSeats.find((x) => x.id === s.id);
+        if (!inc || releaseSeatIdsRef.current.has(s.id)) return s;
+        const joined = !started && inc.claimedByUserId && inc.claimedByUserId !== s.claimedByUserId;
+        const own = !started && !oldMatch && inc.roleSource === 'self_input' && !s.roleId;
+        return {
+          ...s,
+          claimedByUserId: inc.claimedByUserId,
+          ...(joined ? { name: inc.name } : {}),
+          ...(own ? { roleId: inc.roleId, roleSource: inc.roleSource, elderLives: inc.elderLives } : {}),
+        };
+      });
+      // A phone that found the table full added a seat of its own.
+      const added = started ? [] : incomingSeats.filter((x) => x.claimedByUserId && !prev.some((s) => s.id === x.id));
+      return [...next, ...added];
+    });
   }, []);
 
   // People asking to be let in. `until`: a request lapses here by itself, no message needed.
@@ -300,7 +322,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         const data = await res.json();
         if (!data?.ok) throw new Error(data?.error);
         takeRequests(data.requests);
-        if (accept && data.room?.seats) applyIncomingHostSeats(data.room.seats);
+        if (accept && data.room?.seats) applyIncomingHostSeats(data.room.seats, data.room.status);
       } catch {
         setSyncError(lang === 'vi' ? 'Chưa gửi được câu trả lời.' : 'Your answer did not get through.');
       } finally {
@@ -321,7 +343,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       if (evt.type === 'gm:host_requests' && evt.code === cleanCode) takeRequests(evt.requests);
       if (evt.type === 'gm:host_state' && evt.room.code === cleanCode) {
         if (syncInFlightCountRef.current > 0) return;
-        applyIncomingHostSeats(evt.room.seats);
+        applyIncomingHostSeats(evt.room.seats, evt.room.status);
       }
     });
 
@@ -341,7 +363,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         const data = await res.json();
         if (syncInFlightCountRef.current === 0 && data?.ok && data.room?.seats) {
           takeRequests(data.requests);
-          applyIncomingHostSeats(data.room.seats);
+          applyIncomingHostSeats(data.room.seats, data.room.status);
         }
       } catch {
         // ignore transient network errors
@@ -381,7 +403,11 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             ...(releaseSeatIdsRef.current.has(p.id) ? { releaseClaim: true } : {}),
           };
         })
-      : seats.map((s) => (releaseSeatIdsRef.current.has(s.id) ? { ...s, releaseClaim: true } : s));
+      : seats.map((s) => ({
+          ...s,
+          ...(releaseSeatIdsRef.current.has(s.id) ? { releaseClaim: true } : {}),
+          ...(clearedRoleIdsRef.current.has(s.id) && !s.roleId ? { roleSource: 'gm_assigned' as GMRoleSource } : {}),
+        }));
     const syncResult = isGameStarted && gameResult?.isOver ? gameResult.winner : null;
     const tale = syncResult && story.ch.length
       ? { story, cast: players.map((p) => ({ name: calledName(lang, players, p.id), roleId: p.roleId, isAlive: p.isAlive })) }
@@ -396,6 +422,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       if (secret) headers['x-gm-host-secret'] = secret;
       const shouldResetMatch = pendingResetMatchRef.current;
       const releasedIds = Array.from(releaseSeatIdsRef.current);
+      const clearedIds = Array.from(clearedRoleIdsRef.current);
       syncInFlightCountRef.current += 1;
       try {
         const res = await fetch(`/api/gm-rooms/${encodeURIComponent(cleanCode)}/sync`, {
@@ -418,9 +445,14 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           }),
         });
         const data = await res.json().catch(() => null);
+        unsentRef.current = !data?.ok;
         if (data?.ok) {
-          if (shouldResetMatch) pendingResetMatchRef.current = false;
+          if (shouldResetMatch) {
+            pendingResetMatchRef.current = false;
+            setResetsHeard((n) => n + 1);
+          }
           releasedIds.forEach((id) => releaseSeatIdsRef.current.delete(id));
+          clearedIds.forEach((id) => clearedRoleIdsRef.current.delete(id));
           if (resumedRef.current) {
             resumedRef.current = false;
             if (!isGameStartedRef.current && data.room?.seats) adoptServerClaims(data.room.seats);
@@ -444,6 +476,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           }
         }
       } catch {
+        unsentRef.current = true;
         if (!cancelled) setSyncError(lang === 'vi' ? 'Mất kết nối máy chủ phòng.' : 'Lost connection to the room server.');
       } finally {
         syncInFlightCountRef.current = Math.max(0, syncInFlightCountRef.current - 1);
@@ -484,12 +517,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     try {
       sessionStorage.setItem(
         GM_GAME_KEY(roomId.trim().toUpperCase()),
-        JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, deckMode, nightActions, undoStack, story, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, timerRunning: isTimerRunning, discussSec: customDiscussDefaultSec, votes, rolesView, gameId, deck: cards, deckEdited: cardsEdited, blind })
+        JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, deckMode, nightActions, undoStack, story, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, timerRunning: isTimerRunning, discussSec: customDiscussDefaultSec, votes, rolesView, gameId, deck: cards, deckEdited: cardsEdited, blind, heirTold, rolePool, covered: hideRolesForPrivacy, resetOwed: pendingResetMatchRef.current })
       );
     } catch {
       // ignore quota/private mode
     }
-  }, [roomId, deckMode, players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, isTimerRunning, customDiscussDefaultSec, votes, rolesView, gameId, cards, cardsEdited, blind, story]);
+  }, [roomId, deckMode, players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, isTimerRunning, customDiscussDefaultSec, votes, rolesView, gameId, cards, cardsEdited, blind, story, rolePool, hideRolesForPrivacy, resetsHeard, heirTold]);
 
   // The moderator sits with the players: taps at night must not be audible.
   useEffect(() => {
@@ -497,8 +530,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     return () => sound.setNight(false);
   }, [currentPhase]);
 
-  const triggerRoleVoice = (roleId: RoleId) => {
-    sound.playRoleCallout(roleId, lang);
+  const triggerRoleVoice = (roleId: RoleId, line?: string) => {
+    sound.playRoleCallout(roleId, lang, line);
   };
 
   const joinUrl =
@@ -541,6 +574,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     setUndoStack([]);
     setStory(emptyStory());
     setConfirmReset(false);
+    setIsTimerRunning(false);
     setLynchCascadeBanner(null);
     setLastNightSummary([]);
     setLastNightResult(null);
@@ -676,7 +710,9 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     const updated = seats
       .filter((_, i) => i !== index)
       .map((s, idx) => ({ ...s, seatNumber: idx + 1 }));
-    setSeats(updated);
+    if (deckMode !== 'virtual_deck') return setSeats(updated);
+    const roles = generateBalancedRoster(updated.length, undefined, Math.random, rolePool);
+    setSeats(updated.map((s, i) => ({ ...s, roleId: roles[i] || 'villager', roleSource: 'auto_dealt', elderLives: roles[i] === 'elder' ? 2 : undefined })));
   };
 
   const handleUpdatePlayerName = (index: number, nextName: string) => {
@@ -687,6 +723,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
   const handleUpdateRole = (index: number, newRole: RoleId | '') => {
     setSetupWarning('');
+    if (newRole === '') clearedRoleIdsRef.current.add(seats[index].id);
+    else clearedRoleIdsRef.current.delete(seats[index].id);
     setSeats((prev) =>
       prev.map((s, idx) =>
         idx === index
@@ -754,6 +792,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     setElderSealActive(false);
     setUndoStack([]);
     setStory(emptyStory());
+    setHeirTold('');
     setConfirmReset(false);
     setNightActions({
       wolfTargetId: null,
@@ -837,6 +876,14 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
   const safeNightStepIndex = Math.min(nightStep, Math.max(0, nightSteps.length - 1));
   const activeNightStep = nightSteps[safeNightStepIndex];
+  // Inherited last night or by yesterday's hanging. Nothing the village hears says so: they are told while every eye is
+  // shut, on a screen of its own, so that nobody called later can read it.
+  const heirs = story.ch
+    .filter((c) => c.r === roundNumber - 1)
+    .flatMap((c) => c.ev)
+    .flatMap((e) => (e.t === 'heir' && players[e.by]?.isAlive ? [{ ...e, player: players[e.by] }] : []));
+  const heirKey = heirs.map((h) => `${roundNumber}:${h.by}:${h.role}`).join();
+  const heirPending = currentPhase === 'night' && !lynchCascadeBanner && heirKey !== '' && heirTold !== heirKey;
 
   const captureUndoSnapshot = (label: string): GMUndoSnapshot => ({
     label,
@@ -909,6 +956,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     mvpLabel: string
   ) => {
     setGameResult({ ...winCheck, mvp: mvpLabel });
+    setIsTimerRunning(false);
     sound.playGavel(); // the moderator is a spectator
     if (winCheck.winner !== 'draw') confetti(VICTORY_CONFETTI);
   };
@@ -1032,6 +1080,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
   const handleNextNight = (options?: { preserveLynchBanner?: boolean }) => {
     sound.playNightBell();
+    setIsTimerRunning(false);
     setVotes([]);
     if (!options?.preserveLynchBanner) {
       setLynchCascadeBanner(null);
@@ -1070,7 +1119,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const stepName = lynchCascadeBanner
     ? vi ? 'Treo cổ' : 'Execution'
     : currentPhase === 'night'
-      ? activeNightStep && roleName(activeNightStep.roleId, lang)
+      ? heirPending ? (vi ? 'Báo riêng' : 'Quietly') : activeNightStep && roleName(activeNightStep.roleId, lang)
       : { dawn: vi ? 'Công bố' : 'Dawn', talk: vi ? 'Bàn luận' : 'Talk', vote: vi ? 'Bỏ phiếu' : 'Vote' }[dayStage];
   const title = rolesView
     ? vi ? 'Vai trong ván này' : 'Roles in this game'
@@ -1093,7 +1142,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       : lynchCascadeBanner
         ? lynchCascadeBanner
         : currentPhase === 'night'
-          ? activeNightStep?.say
+          ? heirPending ? (vi ? 'Cả làng nhắm mắt.' : 'Everyone, eyes closed.') : activeNightStep?.say
           : dayStage === 'dawn'
             ? dawnLine(lang, lastNightResult, players)
             : vi ? 'Cả làng đang bàn và bỏ phiếu.' : 'The village is talking and voting.';
@@ -1105,12 +1154,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
   // By night every seat carries its role and the called ones light up; by day only on request.
   const nightNow = currentPhase === 'night' && !lynchCascadeBanner;
-  const called = nightNow && activeNightStep ? calledSeats(activeNightStep.roleId, players) : null;
+  const called = nightNow && !heirPending && activeNightStep ? calledSeats(activeNightStep.roleId, players) : null;
   const seatRole = (p: Player): SeatRole | null =>
     isGameStarted && !over && (nightNow || peekRoles) && !(discovering && blind.includes(p.id) && p.roleId === 'villager')
       ? { role: p.roleId, called: called?.has(p.id) ? (activeNightStep.isFakeCallout ? 'hollow' : 'live') : undefined }
       : null;
-  useShowCalled(`${rolesView} ${hideRolesForPrivacy} ${currentPhase} ${roundNumber} ${safeNightStepIndex} ${lynchCascadeBanner}`);
+  useShowCalled(`${rolesView} ${hideRolesForPrivacy} ${currentPhase} ${roundNumber} ${safeNightStepIndex} ${lynchCascadeBanner} ${heirPending}`);
   const rolesButton = (
     <Button
       data-testid="gm-roles-btn"
@@ -1303,6 +1352,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               <p className="text-fg-muted [@media(max-height:500px)]:text-caption">{gameResult?.reason}</p>
             </div>
             {lynchCascadeBanner && <p className="font-bold first-letter:uppercase">{lynchCascadeBanner}</p>}
+            {/* Ended by the night: the village is only now opening its eyes and has not heard who died. */}
+            {currentPhase === 'day' && dayStage === 'dawn' && lastNightResult && <p className="font-bold">{dawnLine(lang, lastNightResult, players)}</p>}
             {/* Full role reveal roster at match end (BUG-24) */}
             <RoleRevealRoster players={players} headerAction={<StoryButton story={story} players={asCalled(players)} winner={gameResult?.winner ?? 'draw'} lang={lang} />} turnedCursedIds={players.filter((p) => p.roleId === 'werewolf' && seats.some((s) => s.id === p.id && s.roleId === 'cursed')).map((p) => p.id)} lang={lang} scroll={false} compact copiedIds={players.filter((p) => p.roleId !== 'doppelganger' && seats.some((s) => s.id === p.id && s.roleId === 'doppelganger')).map((p) => p.id)} />
           </div>
@@ -1328,6 +1379,33 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             </>
           }
         />
+      ) : heirPending ? (
+        <Stage
+          testId="gm-heir-screen"
+          players={players}
+          lang={lang}
+          state={(p) => ({ chosen: heirs.some((h) => h.player.id === p.id) })}
+          read={
+            <div data-phase="day" className="ui-panel !bg-none !bg-paper px-3 py-2 text-center space-y-1 shadow-[0_6px_0_rgb(0_0_0/.45)]">
+              <p className={READ_TEXT}>“{vi ? 'Cả làng nhắm mắt.' : 'Everyone, eyes closed.'}”</p>
+              {heirs.map((h) => (
+                <p key={h.by} data-testid="gm-heir-note" className="font-bold text-accent text-balance">
+                  {vi
+                    ? `Chạm vai ghế ${h.by + 1}, báo riêng: Nhân Bản ${h.player.name} giờ là ${roleName(h.role, lang)}.`
+                    : `Tap seat ${h.by + 1} and tell them quietly: the Doppelgänger ${h.player.name} is now the ${roleName(h.role, lang)}.`}
+                </p>
+              ))}
+            </div>
+          }
+          footer={
+            <>
+              {undoButton}
+              <PrimaryCta data-testid="gm-heir-done" onClick={() => setHeirTold(heirKey)}>
+                {vi ? 'Đã báo' : 'Told'}
+              </PrimaryCta>
+            </>
+          }
+        />
       ) : currentPhase === 'night' ? (
         activeNightStep && (
           <GmNight
@@ -1348,7 +1426,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               setNightActions((prev) => withoutSelfTarget(prev, role, id));
             }}
             // The role lines of the night powers; a seat-finding call just reads its own sentence.
-            onPlayCallout={(id) => (FIND_ONLY.includes(id) ? void sound.speakLocalized(activeNightStep.say, lang) : triggerRoleVoice(id))}
+            onPlayCallout={(id) =>
+              FIND_ONLY.includes(id)
+                ? void sound.speakLocalized(activeNightStep.say, lang)
+                // The Witch's own line offers the poison, which a small table's first night keeps locked.
+                : triggerRoleVoice(id, id === 'witch' && !witchCanPoison(roundNumber, players.length) ? activeNightStep.say : undefined)
+            }
             onResolve={handleResolveNight}
             undoCount={undoStack.length}
             onUndo={handleUndoLastStep}
@@ -1368,8 +1451,9 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           running={isTimerRunning}
           onRunning={setIsTimerRunning}
           onSeconds={(s) => {
+            // Set before the clock ever ran today, it is the table's discussion length; after that it is today's only.
+            if (!isTimerRunning && timerSeconds === customDiscussDefaultSec) setCustomDiscussDefaultSec(s);
             setTimerSeconds(s);
-            setCustomDiscussDefaultSec(s);
           }}
           votes={votes}
           onVotes={setVotes}

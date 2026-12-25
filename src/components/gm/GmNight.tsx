@@ -155,8 +155,11 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
         setActions((prev) => {
           let wolf = prev.wolfTargetId;
           let second = prev.secondWolfTargetId;
-          if (wolf === p.id) wolf = null;
-          else if (second === p.id) second = null;
+          if (wolf === p.id) {
+            // With two bites the other one moves up: the button must never say "Bite nobody" while one still dies.
+            wolf = second;
+            second = null;
+          } else if (second === p.id) second = null;
           else if (!wolf) wolf = p.id;
           else if (frenzy && !second) second = p.id;
           else wolf = p.id;
@@ -210,16 +213,21 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
         return {
           marks,
           // Her own seat opens only to heal herself.
-          locked: !bitten(p.id) && (poisonUsed || poisonBarred || p.roleId === 'witch'),
+          locked: !bitten(p.id) && actions.witchHealTargetId !== p.id && (poisonUsed || poisonBarred || p.roleId === 'witch'),
           pressed: actions.witchHealTargetId === p.id || actions.witchPoisonTargetId === p.id,
         };
       };
       // Tapping the bitten seat heals, tapping anyone else poisons.
       onPick = (p) => {
+        // A second tap on the healed seat only ever takes the heal back, even once the bite is gone.
+        if (actions.witchHealTargetId === p.id) {
+          setActions((prev) => ({ ...prev, witchHealTargetId: null }));
+          return;
+        }
         if (bitten(p.id)) {
           setActions((prev) => ({
             ...prev,
-            witchHealTargetId: prev.witchHealTargetId === p.id ? null : p.id,
+            witchHealTargetId: p.id,
             witchPoisonTargetId: prev.witchPoisonTargetId === p.id ? null : prev.witchPoisonTargetId,
           }));
           return;
@@ -248,7 +256,12 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
         ...stamp('guard', () => actions.guardTargetId === p.id, p),
         ...(p.protectedLastNight ? { locked: true, note: vi ? 'Đêm trước' : 'Last night' } : {}),
       });
-      onPick = (p) => toggle('guardTargetId', p.id);
+      // A heal chosen for a bite this shield now stops would sit there, and tapping it off would poison them.
+      onPick = (p) =>
+        setActions((prev) => {
+          const guardTargetId = prev.guardTargetId === p.id ? null : p.id;
+          return { ...prev, guardTargetId, witchHealTargetId: prev.witchHealTargetId === guardTargetId ? null : prev.witchHealTargetId };
+        });
       break;
     case 'hunter':
       seat = (p) => ({ ...stamp('aim', () => actions.hunterTargetId === p.id, p), locked: own(p) });

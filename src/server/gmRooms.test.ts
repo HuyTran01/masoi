@@ -745,6 +745,7 @@ test('by code, a network other than the host\'s holds 8 seats at most; the host\
   for (let i = 1; i < 8; i++) assert.ok(join(`s${i}`, 'stranger').ok);
   const ninth = join('s8', 'stranger');
   assert.ok(!ninth.ok && ninth.code === 'NETWORK_SEATS');
+  assert.ok(!ninth.ok && ninth.ask, 'and may ask the moderator instead');
   assert.equal(mgr.getHostState(code)!.seats.length, 8, 'the table grew to 8 and stopped');
   assert.ok(first.ok && join('s0', 'stranger', first.playerToken).ok, 'coming back to a held seat is not a new one');
   for (let i = 0; i < 10; i++) assert.ok(join(`h${i}`, 'home').ok);
@@ -815,4 +816,30 @@ test('the moderator who signs in or out keeps the table: the secret proves it, a
   for (const wrong of [undefined, 'not-the-secret']) {
     assert.equal(mgr.syncFromHost('GM-2002', 'acc_other', { seats }, wrong).ok, false);
   }
+});
+
+test('a "new match" that arrives together with the started match starts it for the phones too', () => {
+  const mgr = new GMRoomManager();
+  const seats = (role: 'seer' | 'witch', alive = true) =>
+    Array.from({ length: 4 }, (_, i) => ({ id: `p_${i + 1}`, name: `P${i + 1}`, roleId: i ? ('villager' as const) : role, isAlive: i ? true : alive }));
+  mgr.syncFromHost('GM-7201', 'host', { deckMode: 'virtual_deck', status: 'setup', seats: seats('seer') });
+  assert.ok(mgr.joinAsPlayer('GM-7201', { id: 'phone', name: 'P1' }).ok);
+  mgr.syncFromHost('GM-7201', 'host', { status: 'in_match', seats: seats('seer', false), result: 'villagers' });
+  const first = mgr.getHostState('GM-7201')!.matchId;
+
+  // The reset sync was lost: the next one carries it along with the new deal.
+  const out = mgr.syncFromHost('GM-7201', 'host', { status: 'in_match', phase: 'night', resetMatch: true, seats: seats('witch'), result: null });
+  assert.ok(out.ok);
+  const view = mgr.getPlayerView('GM-7201', 'phone')!;
+  assert.equal(view.status, 'in_match');
+  assert.equal(view.mySeat?.roleId, 'witch');
+  assert.equal(view.result, null);
+  assert.equal(view.roleDeck?.includes('witch'), true, 'the new deck, not the last one');
+  assert.equal(view.roleDeck?.includes('seer'), false);
+  assert.notEqual(out.ok && out.room.matchId, first);
+
+  // It can also arrive after somebody of the new match has died: they stay dead on their phone.
+  const late = mgr.syncFromHost('GM-7201', 'host', { status: 'in_match', phase: 'day', resetMatch: true, seats: seats('witch', false) });
+  assert.ok(late.ok);
+  assert.equal(mgr.getPlayerView('GM-7201', 'phone')!.mySeat?.isAlive, false);
 });

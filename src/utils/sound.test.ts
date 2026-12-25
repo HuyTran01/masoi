@@ -529,3 +529,14 @@ test('a long narrator line becomes short captions that keep every word in order'
   assert.equal(chunks.join(' '), line);
   assert.deepEqual(captionChunks('Trời tối rồi.'), ['Trời tối rồi.']);
 });
+
+test('a role callout given its own line says that line, not the role\'s', () => {
+  const heard: string[] = [];
+  const stop = sound.onMutedLine((line) => heard.push(line));
+  const wasMuted = sound.getMuted();
+  if (!wasMuted) sound.toggleMute();
+  sound.playRoleCallout('witch', 'vi', 'Cứu người này không?');
+  assert.deepEqual(heard, ['Cứu người này không?']);
+  if (sound.getMuted() !== wasMuted) sound.toggleMute();
+  stop();
+});

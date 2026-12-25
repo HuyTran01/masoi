@@ -756,6 +756,8 @@ export class GMRoomManager {
         : existing?.status || 'setup';
 
     const isReset = Boolean(payload.resetMatch);
+    // A host that could not reach us when it pressed "new match" sends the reset along with the started match.
+    const backToSetup = isReset && payload.status !== 'in_match';
     if (existing?.status === 'in_match' && payload.status === 'setup' && !isReset) {
       return { ok: false, error: 'Ván đang diễn ra — không thể đặt lại về chuẩn bị.', code: 'MATCH_IN_PROGRESS' };
     }
@@ -770,10 +772,10 @@ export class GMRoomManager {
           : 'night'
         : 'setup';
 
-    const nextResult: GMResult = isReset
+    const nextResult: GMResult = backToSetup
       ? null
       : payload.result === undefined
-      ? existing?.result ?? null
+      ? (isReset ? null : existing?.result ?? null)
       : VALID_RESULTS.has(payload.result as string)
       ? payload.result
       : null;
@@ -847,11 +849,11 @@ export class GMRoomManager {
           avatar: faceOf(incoming.avatar || prev?.avatar || SEAT_AVATARS[idx % SEAT_AVATARS.length]),
           roleId: safeRoleId,
           roleSource,
-          isAlive: isReset ? true : incoming.isAlive !== undefined ? Boolean(incoming.isAlive) : prev?.isAlive ?? true,
+          isAlive: backToSetup ? true : incoming.isAlive !== undefined ? Boolean(incoming.isAlive) : prev?.isAlive ?? true,
           claimedByUserId: incoming.releaseClaim ? null : preservedClaim,
           elderLives:
             safeRoleId === 'elder'
-              ? isReset
+              ? backToSetup
                 ? 2
                 : typeof incoming.elderLives === 'number'
                 ? incoming.elderLives
@@ -909,16 +911,16 @@ export class GMRoomManager {
       matchId: nextMatchId,
       hostId: existing?.hostId || cleanHostId,
       deckMode,
-      status: isReset ? 'setup' : status,
-      round: isReset ? 1 : round,
-      phase: isReset ? 'setup' : phase,
+      status: backToSetup ? 'setup' : status,
+      round: backToSetup ? 1 : round,
+      phase: backToSetup ? 'setup' : phase,
       result: nextResult,
       // Gone the moment the result is taken back (undo, new match); a sync that says nothing of the result keeps it.
-      tale: nextResult && status === 'in_match' && !isReset ? cleanTale(payload.tale) ?? (payload.result === undefined ? existing?.tale : undefined) : undefined,
+      tale: nextResult && status === 'in_match' ? cleanTale(payload.tale) ?? (payload.result === undefined ? existing?.tale : undefined) : undefined,
       seats: nextSeats,
       roleDeck:
-        status === 'in_match' && !isReset
-          ? (existing?.roleDeck ?? deckOf(payload.deck?.length ? payload.deck : nextSeats.map((s) => s.roleId)))
+        status === 'in_match' && !backToSetup
+          ? ((!isReset && existing?.roleDeck) || deckOf(payload.deck?.length ? payload.deck : nextSeats.map((s) => s.roleId)))
           : undefined,
       createdAt: existing?.createdAt || now,
       updatedAt: now,
@@ -1036,7 +1038,8 @@ export class GMRoomManager {
     if (net && net !== this.nets.get(code)) {
       const taken = room.seats.filter((s) => s.claimedByUserId && this.claimNets.get(code)?.get(s.claimedByUserId) === net).length;
       if (taken >= MAX_SEATS_PER_GUEST_NETWORK) {
-        return { ok: false, code: 'NETWORK_SEATS', error: `Mạng này đã giữ ${taken} ghế trong phòng.` };
+        // Not a dead end: a whole table on one Wi-Fi the moderator is not on is let in by the moderator, one by one.
+        return { ok: false, code: 'NETWORK_SEATS', error: `Mạng này đã giữ ${taken} ghế trong phòng.`, ask: this.summaryOf(room, this.refs.get(code)!) };
       }
     }
     const tookSeat = () => {

@@ -2026,10 +2026,12 @@ class SoundEngine {
    */
   public playRoleCallout(
     roleId: RoleId,
-    lang: Language = 'vi'
+    lang: Language = 'vi',
+    /** Said instead of the role's own line. */
+    line?: string
   ): { quote: string; sfxLabel: string; musicTitle: string } {
     const info = ROLE_CALLOUT_LINES[roleId] || ROLE_CALLOUT_LINES.villager;
-    const localizedQuote = info.quotes[lang] || info.quote;
+    const localizedQuote = line ?? (info.quotes[lang] || info.quote);
 
     if (this.canPlaySfx()) {
       const callouts: Record<RoleId, () => void> = {
