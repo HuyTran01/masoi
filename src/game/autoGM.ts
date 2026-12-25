@@ -1808,7 +1808,7 @@ export function buildDawnGMAnnouncement(params: {
         '“Trời đã sáng rồi! Mời cả làng mở mắt dậy. Tin vui cho ngôi làng: đêm qua là một đêm hoàn toàn bình yên, KHÔNG có ai thiệt mạng cả! Mời mọi người bắt đầu thảo luận.”';
       spokenNarration = `Trời đã sáng rồi! Mời cả làng mở mắt dậy. Đêm qua là một đêm bình yên, không có ai thiệt mạng cả! Hiện tại vẫn còn ${aliveCount} người sống sót. Mời mọi người bắt đầu thảo luận.`;
       chatMessageText = `☀️ [Sáng Ngày ${round}] Trời đã sáng! Đêm qua là một đêm bình yên — KHÔNG có ai tử trận (${aliveCount}/${totalCount} còn sống).`;
-      dayBarSummary = 'Đêm qua bình yên — Không có ai chết';
+      dayBarSummary = 'Đêm qua bình yên — không có ai chết';
     } else if (victims.length === 1) {
       const v = victims[0];
       headline = `Đêm qua, ${v.name} (#${v.seatNumber}) đã thiệt mạng!`;

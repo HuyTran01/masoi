@@ -249,7 +249,7 @@ export function scriptedPackDayReply(wish: { name: string; spare: boolean; agree
   const pool: Line[] = !wish
     ? [
         { vi: 'Mình nghe đây. Chốt giúp một tên để bỏ phiếu cho gọn.', en: 'I am listening. Name one so we vote cleanly.' },
-        { vi: 'Cứ bám theo người dân đang nghi, mình đừng ra mặt trước.', en: 'Ride whoever the village suspects; let us not lead it.' },
+        { vi: 'Cứ bám theo ai dân đang nghi, mình đừng ra mặt trước.', en: 'Ride whoever the village suspects; let us not lead it.' },
         { vi: 'Đừng bỏ phiếu giống hệt nhau, dân để ý đó.', en: 'Do not vote in lockstep, people notice.' },
         { vi: 'Ừ, nói ngoài làng cẩn thận, đừng bênh nhau lộ liễu.', en: 'Yeah, careful out there, no obvious defending each other.' },
       ]

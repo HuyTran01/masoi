@@ -518,7 +518,7 @@ export function resolveNightActions(
       logicExplanations.push({
         badge: tr('💚 Cứu Sống (Phù Thủy)', '💚 Saved (Witch)'),
         title: tr(`${savedPlayer.name} bị Ma Sói cắn nhưng được Phù Thủy cứu sống`, `${savedPlayer.name} is bitten but saved by the Witch`),
-        detail: tr(`${savedPlayer.name} bị Đàn Sói cắn trúng (không có Bảo Vệ đỡ), nhưng Phù Thủy đã quyết định tung Bình Cứu Sống (1 lần/ván) → ${savedPlayer.name} hồi sinh an toàn.`, `${savedPlayer.name} was bitten (no shield), but the Witch used the healing potion (once per match) → ${savedPlayer.name} survives.`),
+        detail: tr(`${savedPlayer.name} bị Đàn Sói cắn trúng (không có Bảo Vệ đỡ), nhưng Phù Thủy đã quyết định tung Bình Cứu Sống (1 lần/ván) → ${savedPlayer.name} sống sót an toàn.`, `${savedPlayer.name} was bitten (no shield), but the Witch used the healing potion (once per match) → ${savedPlayer.name} survives.`),
         category: 'saved',
       });
     }
@@ -569,7 +569,7 @@ export function resolveNightActions(
       const wasAlsoGuarded = guardedId === poisoned.id;
       const poisonDetail = wasAlsoGuarded
         ? tr(`${poisoned.name} (${ROLES[poisoned.roleId].name.vi}) bị Phù Thủy quăng Bình Độc. Dù người này có Khiên Bảo Vệ đêm qua, độc dược của Phù Thủy xuyên qua mọi lớp bảo vệ → Tử vong.`, `${poisoned.name} (${ROLES[poisoned.roleId].name.en}) was hit by the Witch's poison. The Bodyguard's shield does not stop poison → dies.`)
-        : tr(`${poisoned.name} (${ROLES[poisoned.roleId].name.vi}) bị Phù Thủy chỉ định ném Bình Độc (xuyên qua khiên Bảo Vệ và xuyên qua 2 mạng Già Làng) → Tử vong ngay trong đêm.`, `${poisoned.name} (${ROLES[poisoned.roleId].name.en}) was hit by the Witch's poison (it goes through the shield and through the Elder's two lives) → dies this night.`);
+        : tr(`${poisoned.name} (${ROLES[poisoned.roleId].name.vi}) bị Phù Thủy chỉ định ném Bình Độc (độc xuyên mọi bảo vệ) → Tử vong ngay trong đêm.`, `${poisoned.name} (${ROLES[poisoned.roleId].name.en}) was hit by the Witch's poison (it beats every protection) → dies this night.`);
       addVictimReason(poisoned.id, tr('🧪 Trúng Bình Độc Phù Thủy', '🧪 Poisoned by the Witch'), poisonDetail, {
         causeType: 'witch_poison',
         killerId: witchPlayer?.id ?? null,
@@ -644,7 +644,7 @@ export function resolveNightActions(
         logicExplanations.push({
           badge: tr('🪞 Kế Thừa Nhân Bản', '🪞 Doppelgänger Inherits'),
           title: tr(`Nhân Bản ${doppel.name} hóa thành ${ROLES[victim.roleId].name.vi}`, `Doppelgänger ${doppel.name} becomes the ${ROLES[victim.roleId].name.en}`),
-          detail: tr(`Do mục tiêu hình mẫu ${victim.name} đã chết đêm qua, ${doppel.name} chính thức nhận vai ${ROLES[victim.roleId].name.vi} (với đầy đủ bình thuốc/quyền năng mới) từ vòng này.`, `Their model ${victim.name} died last night, so ${doppel.name} takes the ${ROLES[victim.roleId].name.en} role (with fresh potions and powers) from this round.`),
+          detail: tr(`Do hình mẫu ${victim.name} đã chết đêm qua, ${doppel.name} chính thức nhận vai ${ROLES[victim.roleId].name.vi} (với đầy đủ bình thuốc/quyền năng mới) từ vòng này.`, `Their model ${victim.name} died last night, so ${doppel.name} takes the ${ROLES[victim.roleId].name.en} role (with fresh potions and powers) from this round.`),
           category: 'special',
         });
       }
@@ -656,7 +656,7 @@ export function resolveNightActions(
           killedPlayerIds.add(lover.id);
           toProcess.push(lover.id);
           summary.push(tr(`💔 Tình nhân ${lover.name} không chịu nổi nỗi đau mất ${victim.name} nên đã quyên sinh!`, `💔 ${lover.name} could not bear losing ${victim.name} and died of a broken heart!`));
-          const loverReason = tr(`${lover.name} (${ROLES[lover.roleId].name.vi}) không bị Sói cắn hay trúng độc trực tiếp, nhưng vì được Cupid ghép đôi Tình Nhân với ${victim.name} (đã tử vong đêm qua) nên phải quyên sinh chết theo luật dây chuyền.`, `${lover.name} (${ROLES[lover.roleId].name.en}) was not bitten or poisoned, but Cupid paired them with ${victim.name} (who died last night), so they die too.`);
+          const loverReason = tr(`${lover.name} (${ROLES[lover.roleId].name.vi}) không bị Sói cắn hay trúng độc trực tiếp, nhưng vì được Cupid ghép đôi Tình Nhân với ${victim.name} (đã tử vong đêm qua) nên chết theo.`, `${lover.name} (${ROLES[lover.roleId].name.en}) was not bitten or poisoned, but Cupid paired them with ${victim.name} (who died last night), so they die too.`);
           addVictimReason(lover.id, tr(`💔 Quyên sinh theo Tình Nhân (${victim.name})`, `💔 Died with their Lover (${victim.name})`), loverReason, {
             causeType: 'cupid_lover',
             killerId: victim.id,

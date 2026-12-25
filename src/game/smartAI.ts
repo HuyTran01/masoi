@@ -1597,7 +1597,7 @@ export function generateScheduledDiscussionBeats(
       realSeerAccusedId = target.id;
       adjustPublicSuspicion(brain, target.id, CLAIM_SUSPICION);
       const text = tr(lang, {
-        vi: `Tôi lên vai luôn: tôi là Tiên Tri thật! Đêm qua tôi đã soi ${target.name} và kết quả là MA SÓI — đề nghị cả làng treo cổ ${target.name} ngay hôm nay!`,
+        vi: `Tôi nói luôn: tôi là Tiên Tri thật! Đêm qua tôi đã soi ${target.name} và kết quả là MA SÓI — đề nghị cả làng treo cổ ${target.name} ngay hôm nay!`,
         en: `Stepping forward now: I am the real Seer! I inspected ${target.name} and saw WEREWOLF — we must vote ${target.name} out today!`,
       });
       pushBeat(botSeer, text, {
@@ -1870,8 +1870,8 @@ export function generateScheduledDiscussionBeats(
         .filter(Boolean)
         .join(' vs ');
       const text = tr(lang, {
-        vi: `Căng thẳng tột độ rồi: ${names} cùng nhận Tiên Tri! Chắc chắn 1 trong 2 là Ma Sói giả danh — hôm nay phải soi cực kỹ!`,
-        en: `Huge clash: ${names} are BOTH claiming Seer! One of them is 100% a lying Wolf — focus the vote right here!`,
+        vi: `Căng thẳng tột độ rồi: ${names} cùng nhận Tiên Tri! Chỉ 1 người thật thôi — hôm nay phải soi cực kỹ!`,
+        en: `Huge clash: ${names} all claim Seer! Only one of them is real — focus the vote right here!`,
       });
       pushBeat(reactor, text);
     }
@@ -1982,8 +1982,8 @@ export function generateGallowsDefenseBeat(
     claimedRole = leader.roleId;
     const roleLabel = ROLES[leader.roleId].name[lang] || ROLES[leader.roleId].name.vi;
     text = tr(lang, {
-      vi: `Bình tĩnh đã! Tôi là ${roleLabel} đang âm thầm giữ mạng cho làng — mất tôi đêm nay bầy Sói sẽ làm loạn mất!`,
-      en: `Hold on! I’m the ${roleLabel} keeping this village alive — losing me tonight hands the game to the Wolves!`,
+      vi: `Bình tĩnh đã! Tôi là ${roleLabel} đang âm thầm giữ mạng cho làng — mất tôi hôm nay bầy Sói sẽ làm loạn mất!`,
+      en: `Hold on! I’m the ${roleLabel} keeping this village alive — losing me today hands the game to the Wolves!`,
     });
   } else {
     // One pool for wolves and villagers alike: role-specific wording would give the role away.
@@ -2815,8 +2815,8 @@ export function generateHumanChatResponses(
           tr(lang, {
             vi:
               round <= 1
-                ? 'Vòng 1 ít dữ kiện thì bỏ phiếu trắng (Skip) cũng an toàn, nhưng ai nghi ai cứ nói trước để mai còn đối chiếu.'
-                : 'Nếu cứ skip mãi là mất nhịp vào tay Sói đấy! Ít nhất hôm nay nên kiểm tra 1 ghế đáng nghi.',
+                ? 'Vòng 1 ít dữ kiện thì bỏ phiếu trắng cũng an toàn, nhưng ai nghi ai cứ nói trước để mai còn đối chiếu.'
+                : 'Nếu cứ bỏ trắng mãi là mất nhịp vào tay Sói đấy! Ít nhất hôm nay nên kiểm tra 1 ghế đáng nghi.',
             en:
               round <= 1
                 ? 'Skipping Day 1 is fair with thin clues, as long as everyone leaves a read for tomorrow.'

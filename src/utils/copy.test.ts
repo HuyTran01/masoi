@@ -70,3 +70,13 @@ test('English lines are grammatical, singulars included', () => {
     ['src/components/story/giftWord.ts', /\{c\} fingers pointed|\{c\} người chỉ tay/],
   ]), []);
 });
+
+test('Vietnamese lines read like Vietnamese', () => {
+  assert.deepEqual(gone([
+    ['src/game/smartAI.ts', /Chắc chắn 1 trong 2|One of them is 100%|mất tôi đêm nay|losing me tonight|Tôi lên vai|\(Skip\)|cứ skip/],
+    ['src/game/chatChannels.ts', /người dân đang nghi/],
+    ['src/game/autoGM.ts', /bình yên — Không/],
+    ['src/game/roles.ts', /Chỉ xuống|Sói chúa|trùng lặp|Phù thủy|già làng/],
+    ['src/game/rules.ts', /hồi sinh an toàn|mục tiêu hình mẫu|quyên sinh chết|xuyên qua 2 mạng Già Làng/],
+  ]), []);
+});

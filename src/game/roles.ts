@@ -38,7 +38,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
       en: 'Wakes up each night with fellow wolves to eliminate an innocent villager. Pretends to be peaceful by day.',
     },
     instructions: {
-      vi: 'Thức dậy cùng bầy, chọn mục tiêu bằng ám hiệu không phát ra tiếng động. Tránh tấn công trùng lặp người được bảo vệ nếu đoán được.',
+      vi: 'Thức dậy cùng bầy, chọn mục tiêu bằng ám hiệu không phát ra tiếng động. Đoán được ai đang được che thì đừng cắn.',
       en: 'Wake with the pack, agree silently on your target, and mislead the village during day vote.',
     },
     guideForNewbie: {
@@ -62,7 +62,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
       en: 'Each night, checks one player to discover whether they belong to the Villagers or Werewolves.',
     },
     instructions: {
-      vi: 'Quản trò gọi: Tiên Tri thức dậy, chọn 1 người. Quản trò ra dấu (Ngón tay cái lên = Dân, Chỉ xuống = Sói).',
+      vi: 'Quản trò gọi: Tiên Tri thức dậy, chọn 1 người. Quản trò ra dấu (ngón cái lên = Dân, xuống = Sói).',
       en: 'When summoned, point to a target. Game Master signals: Thumbs up = Good, Thumbs down = Wolf.',
     },
     guideForNewbie: {
@@ -110,7 +110,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
       en: 'Holds two potent potions: 1 Elixir of Life to save a wolf victim, and 1 Poison bottle to eliminate anyone.',
     },
     instructions: {
-      vi: 'Quản trò thông báo nạn nhân bị sói cắn. Phù thủy quyết định có dùng bình cứu không, và có dùng bình độc với ai không.',
+      vi: 'Quản trò thông báo nạn nhân bị sói cắn. Phù Thủy quyết định có dùng bình cứu không, và có dùng bình độc với ai không.',
       en: 'Game Master reveals who wolves attacked. Decide whether to use Heal potion or Poison potion.',
     },
     guideForNewbie: {
@@ -230,7 +230,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
       en: 'Tough veteran. Survives the first werewolf bite (requires 2 attacks to die). If lynched by villagers, all villagers lose powers!',
     },
     instructions: {
-      vi: 'Không thức ban đêm. Quản trò ghi nhớ già làng còn 2 mạng đối với sói cắn.',
+      vi: 'Không thức ban đêm. Quản trò ghi nhớ Già Làng còn 2 mạng đối với sói cắn.',
       en: 'No active night call. Has 2 lives specifically against werewolf bites.',
     },
     guideForNewbie: {
@@ -306,7 +306,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
       en: 'Does not wake at night. Discern who your wolf allies are and mislead village lynch votes.',
     },
     guideForNewbie: {
-      vi: 'Sẵn sàng hy sinh chịu chết thay cho Sói chúa nếu điều đó giữ an toàn cho đàn sói.',
+      vi: 'Sẵn sàng hy sinh chịu chết thay cho bầy Sói nếu điều đó giữ an toàn cho đàn sói.',
       en: 'Be willing to take the fall if it protects real wolves and secures majority victory.',
     },
     icon: 'drama',
