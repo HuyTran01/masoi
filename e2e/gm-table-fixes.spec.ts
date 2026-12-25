@@ -186,3 +186,24 @@ test('a heal chosen before the Bodyguard changed their mind is dropped', async (
   await expect(host.getByRole('status').filter({ hasText: 'Đã chọn cứu' })).toHaveCount(0);
   expect((await stored(host)).nightActions.witchHealTargetId).toBeNull();
 });
+
+test('a reload keeps the role pool the moderator chose, and the covered screen', async ({ page: host }) => {
+  await openPanel(host);
+  await tap(host, 'gm-menu-btn');
+  await host.waitForTimeout(600);
+  await tap(host, 'gm-deck-toggle');
+  const pool = host.getByTestId('role-pool-picker');
+  const seer = pool.locator('button[aria-pressed]').filter({ hasText: 'Tiên Tri' });
+  await seer.click();
+  await expect(seer).toHaveAttribute('aria-pressed', 'false');
+  await closeMenu(host);
+  await host.reload();
+  await tap(host, 'gm-menu-btn');
+  await tap(host, 'gm-deck-toggle');
+  await expect(seer).toHaveAttribute('aria-pressed', 'false');
+  await closeMenu(host);
+  await start(host);
+  await tap(host, 'gm-privacy-shield-btn');
+  await host.reload();
+  await expect(host.getByTestId('gm-cover')).toBeVisible();
+});

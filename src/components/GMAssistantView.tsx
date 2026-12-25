@@ -107,7 +107,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   // Restore the table (host reload), seating or in play, BEFORE the first sync.
   const [stored] = useState<GMStoredGame | null>(() => loadStoredGMGame(roomId));
   const [deckMode, setDeckMode] = useState<GMDeckMode>(stored?.deckMode ?? initialDeckMode);
-  const [rolePool, setRolePool] = useState<RoleId[] | undefined>(undefined);
+  const [rolePool, setRolePool] = useState<RoleId[] | undefined>(stored?.rolePool);
   // Until one sync succeeds, a restored host may be behind: the server's names and claims win.
   const resumedRef = React.useRef<boolean>(stored !== null);
   const [seats, setSeats] = useState<GMPlayerSeat[]>(() =>
@@ -161,7 +161,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const [drawerSeat, setDrawerSeat] = useState<number | null>(null);
 
   const [copyToast, setCopyToast] = useState<string>('');
-  const [hideRolesForPrivacy, setHideRolesForPrivacy] = useState<boolean>(false);
+  const [hideRolesForPrivacy, setHideRolesForPrivacy] = useState<boolean>(stored?.covered ?? false);
   const [gameResult, setGameResult] = useState<{
     isOver: boolean;
     winner: string | null;
@@ -488,7 +488,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     try {
       sessionStorage.setItem(
         GM_GAME_KEY(roomId.trim().toUpperCase()),
-        JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, deckMode, nightActions, undoStack, story, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, timerRunning: isTimerRunning, discussSec: customDiscussDefaultSec, votes, rolesView, gameId, deck: cards, deckEdited: cardsEdited, blind, resetOwed: pendingResetMatchRef.current })
+        JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, deckMode, nightActions, undoStack, story, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, timerRunning: isTimerRunning, discussSec: customDiscussDefaultSec, votes, rolesView, gameId, deck: cards, deckEdited: cardsEdited, blind, rolePool, covered: hideRolesForPrivacy, resetOwed: pendingResetMatchRef.current })
       );
     } catch {
       // ignore quota/private mode
