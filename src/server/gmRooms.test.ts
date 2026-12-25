@@ -785,3 +785,21 @@ test('a table of twenty seats with every name box empty is dealt twenty differen
     assert.ok(names.every((a, i) => names.every((b, j) => i === j || !readsAlike(a, b))), names.join(', '));
   }
 });
+
+test('a phone that comes back keeps the village name it was given, after the other holder has gone', () => {
+  const mgr = new GMRoomManager();
+  const created = mgr.syncFromHost('GM-6003', 'host_1', { deckMode: 'virtual_deck', status: 'setup', playerCount: 6 });
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  const names = () => mgr.getHostState('GM-6003')!.seats.map((s) => s.name);
+  const [first, second] = names();
+  assert.equal(mgr.joinAsPlayer('GM-6003', { id: 'u_a', name: first }).ok, true);
+  const b = mgr.joinAsPlayer('GM-6003', { id: 'u_b', name: first });
+  assert.equal(b.ok, true);
+  // The moderator renames the first seat, then the second phone reloads and asks under the name it drew.
+  const seats = mgr.getHostState('GM-6003')!.seats.map((s, i) => (i === 0 ? { ...s, name: 'Lan' } : s));
+  mgr.syncFromHost('GM-6003', 'host_1', { deckMode: 'virtual_deck', status: 'setup', seats }, created.hostSecret);
+  assert.equal(names()[0], 'Lan');
+  assert.equal(mgr.joinAsPlayer('GM-6003', { id: 'u_b', name: first }, { playerToken: b.ok ? b.playerToken : '' }).ok, true);
+  assert.equal(names()[1], second);
+});

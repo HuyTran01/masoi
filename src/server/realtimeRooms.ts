@@ -37,6 +37,8 @@ import {
 export interface RealtimeParticipant {
   id: string;
   name: string;
+  /** What they asked to be called, when the seat was given something else. Never sent. */
+  askedName?: string;
   avatar: string;
   isHost: boolean;
   isBot?: boolean;
@@ -596,7 +598,10 @@ export class RealtimeRoomManager {
     }
     // Server bookkeeping: when somebody last acted would show whose turn they used.
     delete cloned.hostLastActiveAt;
-    for (const p of cloned.participants) delete p.httpSeenAt;
+    for (const p of cloned.participants) {
+      delete p.httpSeenAt;
+      delete p.askedName;
+    }
 
     const viewer = viewerId && match ? match.players.find((p) => p.id === viewerId) : undefined;
     if (cloned.reviewing) {
@@ -1137,13 +1142,15 @@ export class RealtimeRoomManager {
     if (alreadyIdx !== -1) {
       const seat = existing.participants[alreadyIdx];
       const wanted = safeName(user.name.slice(0, 40));
-      const held = this.nextProfiles.get(code)?.get(user.id)?.name ?? seat.name;
-      const taken = this.takenNames(existing, user.id);
-      // Coming back under the same name keeps the number the seat was given, or the name drawn in its place.
-      const keeps = held !== wanted && (nameKey(held.replace(/ \d+$/, '')) === nameKey(wanted) ||
-        (isVillageName(wanted) && isVillageName(held) && [...taken].some((t) => readsAlike(t, wanted))));
+      const prior = { ...seat, ...this.nextProfiles.get(code)?.get(user.id) };
+      const held = prior.name;
+      // Coming back under the same name keeps what the seat was given for it: a number, or a name drawn in its
+      // place, even after whoever had the one asked for has gone.
+      const keeps = held !== wanted && (nameKey(prior.askedName ?? '') === nameKey(wanted) || nameKey(held.replace(/ \d+$/, '')) === nameKey(wanted));
+      const name = keeps ? held : numbered(wanted, this.takenNames(existing, user.id));
       const profile: Partial<RealtimeParticipant> = {
-        name: keeps ? held : numbered(wanted, taken),
+        name,
+        askedName: name === wanted ? undefined : wanted,
         avatar: user.avatar ? faceOf(user.avatar) : seat.avatar,
         elo: Number(user.elo) || seat.elo,
         ...(cleanAvatar ? { hat: cleanAvatar.hat, cloakColor: cleanAvatar.cloakColor } : {}),
@@ -1194,9 +1201,12 @@ export class RealtimeRoomManager {
       }
     }
 
+    const asked = safeName(user.name.slice(0, 40));
+    const given = numbered(asked, this.takenNames(existing));
     existing.participants.push({
       id: user.id,
-      name: numbered(safeName(user.name.slice(0, 40)), this.takenNames(existing)),
+      name: given,
+      ...(given === asked ? {} : { askedName: asked }),
       avatar: faceOf(user.avatar),
       isHost: false,
       isBot: false,

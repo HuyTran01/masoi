@@ -1012,7 +1012,9 @@ export class GMRoomManager {
           target.avatar = cleanAvatar;
         }
       } else {
-        existingSeat.name = seatName(room, existingSeat, cleanName);
+        // A seated phone cannot rename itself: asking again with its drawn name keeps the one the seat was given.
+        const given = isVillageName(cleanName) && isVillageName(existingSeat.name);
+        if (!given) existingSeat.name = seatName(room, existingSeat, cleanName);
         existingSeat.avatar = cleanAvatar;
       }
       room.updatedAt = now;

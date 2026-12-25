@@ -22,7 +22,7 @@ const ROOM = {
 } satisfies Record<keyof RealtimeRoomState, boolean>;
 const PARTICIPANT = {
   id: true, name: true, avatar: true, isHost: true, isBot: true, elo: true, joinedAt: true, connected: true,
-  disconnectedAt: true, httpSeenAt: false, lang: true, hat: true, cloakColor: true,
+  disconnectedAt: true, httpSeenAt: false, askedName: false, lang: true, hat: true, cloakColor: true,
 } satisfies Record<keyof RealtimeParticipant, boolean>;
 const CHAT = {
   id: true, senderId: true, senderName: true, text: true, textEn: false, timestamp: true, isGhost: true, isWolf: true, isSystem: true,
