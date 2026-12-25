@@ -402,3 +402,19 @@ test('lost, died while away, then left for good: the lost-link mark goes, withou
   assert.equal(m().shownOut?.p2, undefined);
   assert.equal(notices().length, said);
 });
+
+test('dead while away: their own board is still there after the day has moved on, and only theirs', () => {
+  const { mgr, m, until, drop, rejoin } = table({ p1: 'werewolf' });
+  until(() => m().phase === 'day_voting' && !m().gate);
+  const t = m().phaseStartedAt + 100;
+  drop('p2', t);
+  for (const id of ['p1', 'p3', 'p4']) assert.ok(mgr.castVote('OUT', id, 'p2', t + 1).ok);
+  until(() => m().phase === 'day_voting' && m().round === 2 && !m().gate);
+  rejoin('p2', m().phaseStartedAt);
+  const news = (id: string) => mgr.getMatchViewForUser('OUT', id, m().phaseStartedAt)!.myDeathNews;
+  assert.equal(mgr.getMatchViewForUser('OUT', 'p2', m().phaseStartedAt)!.announcement, null, 'the day has moved on');
+  assert.equal(news('p2')?.kind, 'dusk');
+  assert.ok(news('p2')!.victims.some((v) => v.id === 'p2'));
+  assert.match(news('p2')!.privateNotice!, /pháp trường/);
+  assert.equal(news('p3'), undefined, 'the living get nothing');
+});

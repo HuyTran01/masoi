@@ -191,6 +191,8 @@ export interface OnlineMatchState {
   dawnAnnouncementByLang?: Partial<Record<Language, GMAnnouncementData>>;
   duskAnnouncement: GMAnnouncementData | null;
   duskAnnouncementByLang?: Partial<Record<Language, GMAnnouncementData>>;
+  /** Per dead person, the board that told of their death as they would have read it. */
+  deathNews?: Record<string, Record<'vi' | 'en', GMAnnouncementData>>;
   announcementDismissedAt?: number;
   deathCinematicByPlayer: Record<string, NightDeathCinematicState | null>;
   deathCinematicByPlayerByLang?: Partial<Record<Language, Record<string, NightDeathCinematicState | null>>>;
@@ -306,6 +308,8 @@ export interface OnlinePlayerMatchView {
   outs?: Record<string, OutKind>;
   dayVotedHumanCount: number;
   announcement: GMAnnouncementData | null;
+  /** Dead viewers only, while the match runs: for the page that was away when it was posted. */
+  myDeathNews?: GMAnnouncementData;
   deathCinematic: NightDeathCinematicState | null;
   ghostNightState: GhostNightSpectatorView | null;
   gameResult: {
@@ -1108,6 +1112,7 @@ function finalizeDawn(
   ctx.clearLivingPoses?.();
   syncVotesMap(match, ctx);
   enterGate(match, ctx, 'talk', now);
+  keepDeathNews(match, beforePlayers);
   return undefined;
 }
 
@@ -1271,7 +1276,18 @@ function finalizeDusk(
   match.botVotePlan = [];
   match.botDayLines = undefined;
   enterGate(match, ctx, 'night', now);
+  keepDeathNews(match, beforePlayers);
   return undefined;
+}
+
+/** Called once the board is up: whoever it has just declared dead keeps their copy after the day moves on. */
+function keepDeathNews(match: OnlineMatchState, beforePlayers: Player[]): void {
+  for (const p of match.players) {
+    if (p.isBot || p.isAlive || !beforePlayers.find((b) => b.id === p.id)?.isAlive) continue;
+    const vi = buildPersonalizedAnnouncement(match, p.id, p, 'vi');
+    const en = buildPersonalizedAnnouncement(match, p.id, p, 'en');
+    if (vi && en) (match.deathNews ??= {})[p.id] = { vi, en };
+  }
 }
 
 /** Real people a gate waits for: every one of them at the deal, the living ones later. */
@@ -2623,6 +2639,9 @@ export function buildPlayerMatchView(
     dayReadyRequiredCount,
     dayVotedHumanCount,
     announcement,
+    ...(viewer && !viewer.isAlive && match.phase !== 'game_over' && match.deathNews?.[viewerId]
+      ? { myDeathNews: match.deathNews[viewerId][lang === 'en' ? 'en' : 'vi'] }
+      : {}),
     deathCinematic: deathCinematic ? { ...deathCinematic } : null,
     ghostNightState,
     roleDeck: [...(match.roleDeck ?? [])],

@@ -41,6 +41,8 @@ const VIEW = {
   packLocked: false,
   // Only while a gate waits (counts, and after a lynch who is still reading): see gates.test.ts.
   gate: false,
+  // Only a dead viewer, their own board: see gates.test.ts.
+  myDeathNews: false,
   // Only once somebody is out, as told by day: see standIn.test.ts.
   outs: false,
 } satisfies Record<keyof OnlinePlayerMatchView, boolean>;

@@ -740,6 +740,8 @@ export default function App() {
   const onlineGateRef = useRef<{ kind: 'start' | 'night' | 'talk'; mine: boolean | null; round: number } | null>(null);
   const lastOnlineStepKeyRef = useRef<string>('');
   const lastSeenAnnouncementKeyRef = useRef<string>('');
+  /** The death board brought back for a player who was away: the phase moving on does not fold it. */
+  const deathNewsIdRef = useRef('');
   const lastSeenCinematicKeyRef = useRef<string>('');
   /** Online: server time by which the dawn's film and poster should be over (0: no dawn on screen). */
   const dawnReadUntilRef = useRef(0);
@@ -3317,12 +3319,12 @@ export default function App() {
       if (prevGate && !view.gate) {
         if (prevGate.kind !== 'talk') {
           // The night began.
-          setGmAnnouncement((a) => (a?.kind === 'dusk' ? null : a));
+          setGmAnnouncement((a) => (a?.kind === 'dusk' && a.id !== deathNewsIdRef.current ? null : a));
           setShowMyRoleModal(false);
           setIsRoleCardInitialOpen(false);
         } else if (prevGate.mine !== null) {
           // The talk began: the morning news too, also one still waiting behind a death film.
-          setGmAnnouncement((a) => (a?.kind === 'dawn' ? null : a));
+          setGmAnnouncement((a) => (a?.kind === 'dawn' && a.id !== deathNewsIdRef.current ? null : a));
           setPendingDawnAfterDeath(null);
         }
       }
@@ -3581,7 +3583,7 @@ export default function App() {
       }
       setGmAnnouncement((prev) => {
         if (!prev) return null;
-        if (keepEndFilm) return prev;
+        if (keepEndFilm || prev.id === deathNewsIdRef.current) return prev;
         if (prev.kind === 'dawn' && view.phase !== 'day_discussion') return null;
         if (prev.kind === 'dusk' && view.gate?.kind !== 'night' && (view.phase === 'day_discussion' || view.phase === 'day_voting')) {
           return null;
@@ -3642,6 +3644,25 @@ export default function App() {
           );
         }
         appendAnnouncementToNotebook(ann);
+      }
+
+      // Dead, and the board that said how never reached this player (away, reload): put it up, once.
+      // ponytail: once per device; another phone or cleared storage shows it again.
+      const news = view.myDeathNews;
+      if (news && !document.hidden) {
+        const seenKey = `werewolf_death_news_${view.matchId}_${myId}`;
+        const onScreen = view.announcement?.kind === news.kind && view.announcement.round === news.round && !lateDawn && !oldVerdict;
+        let seen = false;
+        try {
+          seen = localStorage.getItem(seenKey) === '1';
+          localStorage.setItem(seenKey, '1');
+        } catch {
+          // ignore
+        }
+        if (!seen && !onScreen) {
+          deathNewsIdRef.current = news.id;
+          setGmAnnouncement(news);
+        }
       }
 
       if (
@@ -3748,7 +3769,7 @@ export default function App() {
       if (document.hidden || !dawnReadUntilRef.current || Date.now() + onlineClockOffsetRef.current <= dawnReadUntilRef.current) return;
       setNightDeathCinematic(null);
       setPendingDawnAfterDeath(null);
-      setGmAnnouncement((a) => (a?.kind === 'dawn' ? null : a));
+      setGmAnnouncement((a) => (a?.kind === 'dawn' && a.id !== deathNewsIdRef.current ? null : a));
     };
     document.addEventListener('visibilitychange', onBack);
     return () => document.removeEventListener('visibilitychange', onBack);
@@ -5373,7 +5394,7 @@ export default function App() {
 
   // A verdict no gate holds (the match ended on it) still folds by itself, whatever is going on: narration, a resting
   // pointer, a private note (kept in the notebook). The result waits for it.
-  const verdictUngated = gameMode === 'online' && gmAnnouncement?.kind === 'dusk' && !onlineMatchView?.gate;
+  const verdictUngated = gameMode === 'online' && gmAnnouncement?.kind === 'dusk' && !onlineMatchView?.gate && gmAnnouncement.id !== deathNewsIdRef.current;
   useEffect(() => {
     if (!verdictUngated) return;
     const id = window.setTimeout(() => setGmAnnouncement(null), ANNOUNCEMENT_GRACE_MS);
