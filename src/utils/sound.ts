@@ -502,6 +502,13 @@ class SoundEngine {
       try {
         const ctx = new AudioCtxClass();
         this.ctx = ctx;
+        // What was booked before a lock or a call would ring out on unlocking, on this device alone. The clock stands
+        // still meanwhile, so drop it when the context stops and again when it comes back (the first start is neither).
+        let started = false;
+        ctx.onstatechange = () => {
+          if (started || ctx.state !== 'running') this.dropBookedSfx();
+          started = true;
+        };
 
         const masterGain = ctx.createGain();
         masterGain.gain.setValueAtTime(this.isMuted ? 0.0001 : 1.0, ctx.currentTime);
@@ -752,6 +759,10 @@ class SoundEngine {
   /** A match was left or restarted: silence what it had booked ahead (a death toll, the narrator). Loops live on the BGM bus. */
   public dropMatchSounds(): void {
     this.cancelSpeech();
+    this.dropBookedSfx();
+  }
+
+  private dropBookedSfx(): void {
     if (!this.ctx || !this.sfxBus || !this.masterGain) return;
     this.sfxBus.disconnect();
     this.sfxSend?.disconnect();

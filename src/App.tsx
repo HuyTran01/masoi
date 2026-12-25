@@ -3617,7 +3617,8 @@ export default function App() {
       if (stepChanged) {
         if (view.phase === 'night' && view.currentNightStep) {
           // The first night has no previous phase to change from.
-          const nightFalls = phaseChanged || prevGate?.kind === 'start' || (prevPhase === null && view.round === 1 && view.nightStepIndex === 0);
+          // Back in a later step, this device knocks like every other one.
+          const nightFalls = view.nightStepIndex === 0 && (phaseChanged || prevGate?.kind === 'start' || (prevPhase === null && view.round === 1));
           const calledRole = view.currentNightStep.roleId;
           onBeat(() => {
             if (nightFalls) sound.playNightBell();
@@ -3697,6 +3698,8 @@ export default function App() {
       // A page that has just loaded into the night saw this verdict before the reload: no poster, falling puppet or
       // sound over its turn, only the notebook line. By day and at the end the poster still opens.
       const oldVerdict = prevPhase === null && view.phase === 'night' && view.announcement?.kind === 'dusk';
+      // Back in a later step of the night: the table heard the dusk long ago. The poster still opens, without its voice.
+      const toldBefore = view.phase === 'night' && view.nightStepIndex > 0;
       // Reloaded behind a gate after pressing on: the news was read, only the waiting button comes back.
       const readAlready = prevPhase === null && view.gate?.mine === true;
 
@@ -3722,10 +3725,10 @@ export default function App() {
           const ann = view.announcement;
           if (!lateDawn && !readAlready) {
             setPendingDawnAfterDeath(ann);
-            onBeat(() =>
+            if (!toldBefore) onBeat(() =>
               sound.playGMAnnouncement(ann.kind, ann.victims.length > 0, ann.spokenNarration, curLang)
             );
-            if (view.deathCinematic.mode === 'victim_death' && !late) sound.playGhostWail(7.6);
+            if (view.deathCinematic.mode === 'victim_death' && !late && !toldBefore) sound.playGhostWail(7.6);
           }
           appendAnnouncementToNotebook(ann);
         }
@@ -3734,7 +3737,7 @@ export default function App() {
         const ann = view.announcement;
         if (!oldVerdict && !lateDawn && !readAlready) {
           setGmAnnouncement(ann);
-          onBeat(() =>
+          if (!toldBefore) onBeat(() =>
             sound.playGMAnnouncement(ann.kind, ann.victims.length > 0, ann.spokenNarration, curLang)
           );
         }
@@ -6881,7 +6884,9 @@ export default function App() {
           handleTriggerEmote(evt.event.emote, evt.event.playerId, evt.event);
         }
       } else if (evt.type === 'room:prop' && targetCode && evt.code === targetCode) {
-        if (isOnlineSessionActive && evt.event.fromPlayerId !== currentUserRef.current.id) {
+        // One that arrives old (a frozen page, a room read again over HTTP) would sound on this device alone.
+        const age = Date.now() + onlineClockOffsetRef.current - evt.event.timestamp;
+        if (isOnlineSessionActive && evt.event.fromPlayerId !== currentUserRef.current.id && age < LATE_SOUND_MS) {
           handleThrowProp(
             evt.event.fromPlayerId,
             evt.event.targetPlayerId,

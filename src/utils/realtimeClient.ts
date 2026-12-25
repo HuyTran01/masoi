@@ -1516,7 +1516,7 @@ class WerewolfRealtimeClient {
         if (this.seenEmoteIds.size > 500) this.seenEmoteIds.clear();
         this.seenEmoteIds.add(ev.id);
         // Only fresh ones: replaying an old emote on every poll/join would make avatars dance again.
-        if (Date.now() - ev.timestamp < 4000) this.emit({ type: 'room:emote', code: room.code, event: ev });
+        if (serverNow - ev.timestamp < 4000) this.emit({ type: 'room:emote', code: room.code, event: ev });
       }
     }
 
