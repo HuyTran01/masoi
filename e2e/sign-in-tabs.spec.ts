@@ -112,7 +112,7 @@ test('two accounts in one browser: the older tab keeps its chair and asks as its
     await a.keyboard.press('Escape'); // folded: the chair is kept
     const next = await newAccount(context.request, { username: `two${Date.now().toString(36)}`, password: PASSWORD, displayName: 'Nguoi Khac' });
     await b.evaluate((t) => localStorage.setItem('werewolf_auth_token', t), next.token as string);
-    const history = a.waitForResponse((res) => res.url().includes('/api/social/history'));
+    const history = a.waitForResponse((res) => res.url().includes('/api/matches/history'));
     await a.getByTestId('title-menu-btn').click();
     await a.getByTestId('menu-history-btn').click();
     expect((await history).status()).toBe(200);
