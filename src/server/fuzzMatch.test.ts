@@ -324,3 +324,28 @@ test('bot seats of one fill never share an id, even when clock and dice repeat',
     Date.now = now;
   }
 });
+
+test('dusk private lines: the Lover dragged down and the Doppelganger heir are told what really happened', () => {
+  const mgr = new RealtimeRoomManager();
+  const ids = ['h0', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7'];
+  for (const id of ids) assert.ok(mgr.createOrJoinRoom('DUSKS', { id, name: id, avatar: '🙂', elo: 1000 }, { villageSize: 8 }).ok);
+  const customRoles: Record<string, RoleId> = { h0: 'villager', h1: 'villager', h2: 'doppelganger', h3: 'cupid', h4: 'werewolf', h5: 'werewolf', h6: 'villager', h7: 'villager' };
+  let t = 1_700_000_000_000;
+  assert.ok(startPast(mgr, 'DUSKS', 'h0', { now: t, customRoles }).ok);
+  const m = () => mgr.getMatchState('DUSKS')!;
+  const tick = () => mgr.tickRoom('DUSKS', (t = Math.max(t, m().phaseEndsAt) + 1));
+  while (m().phase === 'night') {
+    const key = m().nightSchedule[m().nightStepIndex].key;
+    if (key === 'cupid') assert.ok(mgr.submitNightAction('DUSKS', 'h3', { actionType: 'cupid_link', targetId: 'h0', secondTargetId: 'h1' }, t).ok);
+    if (key === 'doppelganger') assert.ok(mgr.submitNightAction('DUSKS', 'h2', { actionType: 'doppelganger_pick', targetId: 'h1' }, t).ok);
+    tick();
+  }
+  tick(); // talk is over
+  assert.equal(m().phase, 'day_voting');
+  for (const id of ids) if (id !== 'h0') mgr.castVote('DUSKS', id, 'h0', t);
+  tick();
+  const notice = (id: string) => mgr.getMatchViewForUser('DUSKS', id, t)!.announcement!.privateNotice!;
+  assert.match(notice('h0'), /tại pháp trường/);
+  assert.match(notice('h1'), /Tình nhân của bạn bị treo cổ/);
+  assert.match(notice('h2'), /vừa qua đời/);
+});

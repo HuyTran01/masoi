@@ -2168,7 +2168,13 @@ export function buildDuskGMAnnouncement(params: {
 
   const beforeMe = beforePlayers.find((p) => p.id === humanPlayerId);
   let privateNotice: string | null = null;
-  if (beforeMe?.isAlive && isHumanDead) {
+  if (beforeMe?.isAlive && isHumanDead && lynchedVictim && lynchedVictim.id !== humanPlayerId) {
+    // only the Lover link drags a second person down by day
+    privateNotice = tr(lang, {
+      vi: '👻 Tình nhân của bạn bị treo cổ, bạn chết theo. Từ giờ bạn là Hồn Ma — hãy giữ im lặng ở kênh chung và quan sát cuộc chơi.',
+      en: '👻 Your Lover was executed and you died with them. You are now a Ghost Soul — stay silent in public chat and watch the match.',
+    });
+  } else if (beforeMe?.isAlive && isHumanDead) {
     privateNotice =
       tr(lang, {
         vi: '👻 Bạn đã bị loại tại pháp trường! Từ giờ bạn là Hồn Ma — hãy giữ im lặng ở kênh chung và quan sát cuộc chơi.',
@@ -2178,8 +2184,8 @@ export function buildDuskGMAnnouncement(params: {
     const newRoleName = ROLES[afterMe.roleId].name[lang] || ROLES[afterMe.roleId].name.vi;
     privateNotice =
       tr(lang, {
-        vi: `🪞 Mật báo Quản Trò: Hình mẫu của bạn vừa bị treo cổ — bạn chính thức kế thừa thân phận ${newRoleName}!`,
-        en: `🪞 Secret GM Tap: Your role model was just executed — you have inherited the ${newRoleName} role!`,
+        vi: `🪞 Mật báo Quản Trò: Hình mẫu của bạn vừa qua đời — bạn chính thức kế thừa thân phận ${newRoleName}!`,
+        en: `🪞 Secret GM Tap: Your role model just died — you have inherited the ${newRoleName} role!`,
       });
   }
 
