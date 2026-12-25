@@ -127,9 +127,10 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
               </span>
               <span className="@container relative block py-0.5 [@media(max-height:400px)]:py-0 border-t-2 border-ink text-center leading-tight">
                 {/* On the picture's bottom corner at every size: beside the name it cut ten-letter names on a sideways
-                    phone, where the "was" line lies on it and lets the tap through. */}
+                    phone, where the "was" line lies on it and lets the tap through. The shortest screens' picture is so
+                    low that the disc would reach the seat number: it steps aside there. */}
                 {addable && (
-                  <span className="absolute left-0 bottom-full flex">{renderAction!(player.id!)}</span>
+                  <span className="absolute left-0 bottom-full flex [@media(max-height:360px)]:left-6">{renderAction!(player.id!)}</span>
                 )}
                 {/* The moderator's cards are never truncated: a long name takes a second line. A word is never broken in
                     two: the letters shrink until the longest one fits (the whole name on a sideways phone's one line).
