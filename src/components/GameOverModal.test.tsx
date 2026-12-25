@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { renderToStaticMarkup } from 'react-dom/server';
 import React from 'react';
 import { GameOverModal } from './GameOverModal';
+import { VICTORY_CONFETTI } from './RoleRevealRoster';
 import { UI_TEXT } from '../utils/i18n';
 import type { Player } from '../types/game';
 
@@ -22,4 +23,8 @@ test('a seat a bot held to the end, its side winning: the side is the headline, 
   assert.equal(held.match(/Phe Dân thắng/g)!.length, 1);
   assert.match(held, /Máy chơi hộ tới hết ván: không tính thắng/);
   assert.match(shown({ won: false }), /Bạn thua/, 'a plain loss reads as before');
+});
+
+test('victory confetti stays off for players who asked for reduced motion', () => {
+  assert.equal(VICTORY_CONFETTI.disableForReducedMotion, true);
 });
