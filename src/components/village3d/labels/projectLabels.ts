@@ -20,7 +20,7 @@ const hoverUntil = new Map<string, number>();
 function hudRects(w: number, h: number, phase: string): Rect[] {
   const key = `${w}x${h}|${phase}|${Math.floor(performance.now() / 1000)}`;
   if (key !== hud.key) {
-    const rects = Array.from(document.querySelectorAll<HTMLElement>('.pointer-events-auto:not(.invisible)'), (el) => el.getBoundingClientRect())
+    const rects = Array.from(document.querySelectorAll<HTMLElement>('.pointer-events-auto:not(.invisible), [data-testid="moon-dial"]'), (el) => el.getBoundingClientRect())
       .filter((r) => r.width > 0 && r.height > 0 && r.width * r.height < w * h * 0.5)
       .map((r) => ({ x: r.left, y: r.top, w: r.width, h: r.height }));
     hud = { key, rects };
