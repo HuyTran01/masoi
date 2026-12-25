@@ -85,6 +85,8 @@ interface RoomLobbyModalProps {
   onLeaveRoom?: () => void;
   /** Room to take the seat back in after a page reload (equals initialJoinCode then). */
   restoreRoomCode?: string | null;
+  /** A new value each time the app asks for the lobby: the same code asked twice must be joined twice. */
+  openRequest?: object;
   /** A seat we held is gone: a reload restore refused, or kicked / closed while the modal was folded. */
   onRestoreFailed?: (why: 'kicked' | 'closed', reason?: string) => void;
   /** Host's own Title-screen map: used only when CREATING a room; the room's map then wins for everyone. */
@@ -250,6 +252,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   onLiveRoomCodeChange,
   onLeaveRoom,
   restoreRoomCode,
+  openRequest,
   onRestoreFailed,
   mapBiome,
   onRoomBiomeChange,
@@ -523,6 +526,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     initialMode,
     initialJoinCode,
     isOpen,
+    openRequest,
     fetchOpenOnlineRooms,
     fetchOpenGMRooms,
     clearStartTimeout,

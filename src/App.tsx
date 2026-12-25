@@ -2436,8 +2436,14 @@ export default function App() {
   /** Playing anything else gives the waiting-room chair back first, or its host could deal us into a match. */
   const giveUpLobbySeat = () => {
     if (!lobbyRoomCode) return;
-    realtimeClient.leaveRoom(lobbyRoomCode, currentUser.id);
-    setRoomStatusNotice({ tone: 'host', text: MENU_TEXT[lang].leftRoom(lobbyRoomCode) });
+    // Taken over by another tab: the chair is that tab's now, so nothing is left to give back or to report.
+    if (roomSuperseded) {
+      setRoomSuperseded(false);
+      realtimeClient.forgetSeat();
+    } else {
+      realtimeClient.leaveRoom(lobbyRoomCode, currentUser.id);
+      setRoomStatusNotice({ tone: 'host', text: MENU_TEXT[lang].leftRoom(lobbyRoomCode) });
+    }
     setLobbyRoomCode(null);
     setRestoreRoomCode(null);
     setLobbyResetKey((k) => k + 1);
@@ -3969,6 +3975,10 @@ export default function App() {
       leaveMatch();
       if (gameMode === 'ai_practice') setSavedMatchSnapshot(loadSavedAIMatchSnapshot());
     }
+    // These sheets sit above the lobby: left open, the room just joined is hidden behind them.
+    setShowFriendsModal(false);
+    setShowProfileModal(false);
+    setShowAvatarLocker(false);
     setIsMicOn(false); // joining that room leaves this one before roomId changes
     setLobbyJoinCode(code);
     setLobbyModalState({ isOpen: true, mode: 'online' });
@@ -4078,6 +4088,7 @@ export default function App() {
 
       if (nextMode === 'online') {
         leftRoomCodeRef.current = null;
+        setRestoreRoomCode(null); // answered: a lobby opened later must not treat it as still being fetched back
         setActiveOnlineRoomCode(effectiveRoomCode);
         onlineClockOffsetRef.current = 0;
         onlinePhaseEndsAtRef.current = 0;
@@ -6953,10 +6964,12 @@ export default function App() {
           });
         }
       } else if (
-        evt.type === 'room:kicked' &&
         isOnlineSessionActive &&
-        evt.targetId === currentUserRef.current.id
+        ((evt.type === 'room:kicked' && evt.targetId === currentUserRef.current.id) ||
+          // The chair was given away while this device was asleep: the screen on show belongs to no seat any more.
+          (evt.type === 'error' && evt.lapsed))
       ) {
+        if (evt.type === 'error') realtimeClient.forgetSeat();
         setActiveOnlineRoomCode(null);
         lastRoleCardMatchIdRef.current = 0;
         remotePlayerPosesRef.current = {};
@@ -6967,10 +6980,10 @@ export default function App() {
         setRoomStatusNotice({
           tone: 'closed',
           text:
-            evt.reason ||
-            (lang === 'vi'
-              ? 'Chủ phòng đã mời bạn ra khỏi phòng.'
-              : 'You were removed from the room by the host.'),
+            evt.type === 'error'
+              ? MENU_TEXT[lang].seatExpired(targetCode)
+              : evt.reason ||
+                (lang === 'vi' ? 'Chủ phòng đã mời bạn ra khỏi phòng.' : 'You were removed from the room by the host.'),
         });
       } else if (
         evt.type === 'error' &&
@@ -8099,13 +8112,16 @@ export default function App() {
         lang={lang}
         initialMode={lobbyModalState.mode}
         initialJoinCode={lobbyJoinCode}
+        openRequest={lobbyModalState}
         onlineFriends={(friendsOverview?.friends ?? []).filter((f) => f.status !== 'offline')}
         renderQuickFriend={renderQuickFriend}
         onLeaveRoom={dropRoomNews}
         onLiveRoomCodeChange={(code, seats) => {
           setLobbyRoomCode(code);
           setLobbySeats(seats);
-          if (code) joinLinkFlow.seated();
+          if (!code) return;
+          setRestoreRoomCode(null); // answered, as above
+          joinLinkFlow.seated();
         }}
         restoreRoomCode={restoreRoomCode}
         onRestoreFailed={(why, reason) => {
