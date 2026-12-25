@@ -30,6 +30,7 @@ const _currentLookAt = new THREE.Vector3(0, 1.25, -1.2);
 const _earPos = new THREE.Vector3();
 const _earFwd = new THREE.Vector3();
 const _earUp = new THREE.Vector3();
+const EAR_GLIDE_MS = 900;
 
 /** Death cinematic, blindfold, title, first/third person and campfire orbit cameras + spatial audio listener. */
 export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType<typeof createFpvRig>) {
@@ -720,12 +721,25 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
     } else camera.setViewOffset(w, h, 0, pan, w, h);
   };
 
+  // Night and day swap where a living player hears from: the ear walks there, a jump would be heard.
+  let earAtSeat = false;
+  let earMovedAt = -Infinity;
+  const earFrom = { pos: new THREE.Vector3(), fwd: new THREE.Vector3(), up: new THREE.Vector3() };
   const syncAudioListener = (
-    { st, activeBiomeKey, isDay, isNightBlindfolded, isDirectLook, isUserGhost, mySeatNow }: Frame,
+    { st, me, activeBiomeKey, isDay, isNightBlindfolded, isDirectLook, isUserGhost, mySeatNow }: Frame,
     nowMs: number
   ) => {
     // Update 3D Spatial Audio Listener at ~18 Hz (every 55ms) with zero-GC scratch vectors
     if (nowMs - lastSpatialAudioSync >= 55) {
+      // Online only: against the bots nobody sits beside you, so the ear stays with the camera there.
+      const atSeat = sound.isOnlineNight() && st.phase === 'night' && !st.isTitleScreen && Boolean(me?.isAlive && mySeatNow);
+      if (atSeat !== earAtSeat && lastSpatialAudioSync > 0) {
+        earFrom.pos.copy(_earPos); // what was last heard
+        earFrom.fwd.copy(_earFwd);
+        earFrom.up.copy(_earUp);
+        earMovedAt = nowMs;
+      }
+      earAtSeat = atSeat;
       lastSpatialAudioSync = nowMs;
       if (isUserGhost && mySeatNow) {
         _earPos.set(mySeatNow.ghostPos.x, mySeatNow.ghostPos.y + 1.0, mySeatNow.ghostPos.z);
@@ -736,6 +750,23 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
       }
       _earFwd.set(0, 0, -1).transformDirection(camera.matrixWorld);
       _earUp.set(0, 1, 0).transformDirection(camera.matrixWorld);
+      // At night every living player hears from the sleeping spot, awake or not, whatever the view: a camera that
+      // pulls out on your turn made the fire 8 dB quieter, and the player beside you heard who was up.
+      if (atSeat) {
+        const { x, z } = mySeatNow!.homePos;
+        const r = Math.hypot(x, z) || 1;
+        const k = Math.min(6.4, r) / r; // the blindfold camera's spot
+        _earPos.set(x * k, 1.62, z * k);
+        _earFwd.set(-x, 0, -z).normalize();
+        _earUp.set(0, 1, 0);
+      }
+      const left = 1 - (nowMs - earMovedAt) / EAR_GLIDE_MS;
+      if (left > 0) {
+        const t = left * left * (3 - 2 * left);
+        _earPos.lerp(earFrom.pos, t);
+        _earFwd.lerp(earFrom.fwd, t).normalize();
+        _earUp.lerp(earFrom.up, t).normalize();
+      }
       sound.updateSpatialFrame({
         x: _earPos.x,
         y: _earPos.y,
