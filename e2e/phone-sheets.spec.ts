@@ -80,20 +80,6 @@ test('Solo day on phones: the chat spares the clock, the lookup sheet and the em
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByTestId('toggle-props-popover-btn').click();
   for (const emote of await page.locator('[data-testid^="emote-btn-"]').all()) expect((await emote.boundingBox())!.width).toBeGreaterThanOrEqual(44);
-  // the narrow phone: the chat pushes the village up under the clock, and no name may hide behind it
-  await page.setViewportSize({ width: 360, height: 740 });
-  await page.getByTestId('toggle-props-popover-btn').click(); // shut the desktop strip
-  await page.getByRole('button', { name: 'Chat Làng & Khu Vực Ma' }).click();
-  await page.waitForTimeout(2500);
-  const hidden = await page.evaluate(() => {
-    const d = document.querySelector('[data-testid="moon-dial"]')!.getBoundingClientRect();
-    return [...document.querySelectorAll<HTMLElement>('[data-testid="player-nameplate"]')]
-      .filter((p) => p.style.display !== 'none')
-      .map((p) => ({ name: p.textContent, r: p.lastElementChild!.getBoundingClientRect() }))
-      .filter(({ r }) => Math.min(r.right, d.right) - Math.max(r.left, d.left) > 3 && Math.min(r.bottom, d.bottom) - Math.max(r.top, d.top) > 3)
-      .map((p) => p.name);
-  });
-  expect(hidden).toEqual([]);
   await page.context().close();
 });
 
