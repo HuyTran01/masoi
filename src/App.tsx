@@ -196,7 +196,7 @@ import { UI_TEXT } from './utils/i18n';
 import { MENU_TEXT } from './utils/i18nMenu';
 import { sound } from './utils/sound';
 import { addMatchHistory } from './utils/storage';
-import { appliedResultKey, countOnlineResult, tokenUserId, saveOutfitToAccount, syncOutfit, UNAUTHORIZED_EVENT, passwordChange } from './utils/account';
+import { appliedResultKey, countOnlineResult, holdTabToken, tokenUserId, saveOutfitToAccount, syncOutfit, UNAUTHORIZED_EVENT, passwordChange } from './utils/account';
 import { ACTIVE_ONLINE_ROOM_KEY, CLAIMED_KEY, dropClaimedTabGuest, keepsGuestCookie, newGuestId, rememberGuestName } from './utils/guestIdentity';
 import { pausableTimeout } from './utils/pausableTimeout';
 import confetti from 'canvas-confetti';
@@ -452,6 +452,7 @@ export default function App() {
       return null;
     }
   });
+  holdTabToken(authToken);
   const [activeToolPopover, setActiveToolPopover] = useState<'none' | 'props'>('none');
   const [virtualCardRoomId, setVirtualCardRoomId] = useState<string>(() => {
     const params = new URLSearchParams(window.location.search);
@@ -2380,7 +2381,8 @@ export default function App() {
     if (!held || passwordChange.busy) return;
     const room = currentRoom(); // read now: a refused re-join clears it before the answer is back
     const stored = localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
-    if (stored && stored !== held) return setAuthToken(stored);
+    // Renewed elsewhere: take that one. Somebody else's is not ours to take while we are being asked about ours.
+    if (stored && stored !== held && tokenUserId(stored) === tokenUserId(held)) return setAuthToken(stored);
     fetch('/api/accounts/me', { headers: { Authorization: `Bearer ${held}` } })
       .then(async (res) => {
         const gone = res.status === 401 || res.status === 404;

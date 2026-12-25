@@ -1,13 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DEFAULT_AGROU_AVATAR, type AgrouAvatarConfig } from '../game/agrouMechanics';
 
-export const authHeaders = (): Record<string, string> => {
+/** This tab's own sign-in. Storage is shared: another tab may have put somebody else's there, or taken ours out. */
+let tabToken: string | null | undefined; // undefined: nothing said yet, storage is all there is
+export const holdTabToken = (token: string | null) => void (tabToken = token);
+export const currentToken = (): string | null => {
+  if (tabToken !== undefined) return tabToken;
   try {
-    const token = localStorage.getItem('werewolf_auth_token');
-    return token ? { authorization: `Bearer ${token}` } : {};
+    return localStorage.getItem('werewolf_auth_token');
   } catch {
-    return {};
+    return null;
   }
+};
+
+export const authHeaders = (): Record<string, string> => {
+  const token = currentToken();
+  return token ? { authorization: `Bearer ${token}` } : {};
 };
 
 /** While this device is changing its password the old token is already dead: a 401 for it means nothing. */

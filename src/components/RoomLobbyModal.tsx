@@ -2,6 +2,7 @@ import RolePoolPicker from './RolePoolPicker';
 import { fitName, longestWord } from './RoleRevealRoster';
 import { ALL_ROLE_IDS } from '../game/rules';
 import React, { useState, useEffect, useRef, useCallback, useSyncExternalStore } from 'react';
+import { currentToken } from '../utils/account';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useBack } from '../hooks/useBack';
 import {
@@ -157,13 +158,7 @@ const subscribeSideways = (onChange: () => void) => {
 const useSideways = () => useSyncExternalStore(subscribeSideways, () => Boolean(window.matchMedia?.(SIDEWAYS).matches), () => false);
 const NUMBER = 'bg-bg border-2 border-fg-muted rounded-cut text-center text-base font-bold text-fg [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none';
 
-function getStoredAuthToken(): string | undefined {
-  try {
-    return localStorage.getItem('werewolf_auth_token') || undefined;
-  } catch {
-    return undefined;
-  }
-}
+const getStoredAuthToken = (): string | undefined => currentToken() || undefined;
 
 interface NumericDraftInputProps
   extends Omit<

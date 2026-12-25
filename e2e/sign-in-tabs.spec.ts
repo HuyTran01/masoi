@@ -96,3 +96,23 @@ test('another account signed in over this one is followed, not signed out', asyn
     await context.close();
   }
 });
+
+test('two accounts in one browser: the older tab keeps its chair and asks as itself', async ({ browser }) => {
+  const { context, a, b } = await browserWithTwoTabs(browser);
+  try {
+    await signIn(context, a);
+    await a.getByTestId('title-play-online-btn').click();
+    await expect(a.getByTestId('lobby-leave-room-btn')).toBeVisible();
+    await a.keyboard.press('Escape'); // folded: the chair is kept
+    const next = await newAccount(context.request, { username: `two${Date.now().toString(36)}`, password: PASSWORD, displayName: 'Nguoi Khac' });
+    await b.evaluate((t) => localStorage.setItem('werewolf_auth_token', t), next.token as string);
+    const history = a.waitForResponse((res) => res.url().includes('/api/social/history'));
+    await a.getByTestId('title-menu-btn').click();
+    await a.getByTestId('menu-history-btn').click();
+    expect((await history).status()).toBe(200);
+    await expect(a.getByTestId('title-profile-btn')).toContainText('Hai Tab');
+    expect(await token(a)).toBe(next.token);
+  } finally {
+    await context.close();
+  }
+});

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mergeHistory, sideResult } from './matchHistory.ts';
 import { buildOnlineMatchRecords } from '../server/onlineMatchEngine.ts';
 import { buildMatchHistoryEntry } from '../server/socialStore.ts';
-import { appliedResultKey, changedFields, countOnlineResult, syncOutfit, tokenUserId } from './account.ts';
+import { appliedResultKey, authHeaders, changedFields, countOnlineResult, holdTabToken, syncOutfit, tokenUserId } from './account.ts';
 import { signSessionToken } from '../server/auth.ts';
 import { DEFAULT_AGROU_AVATAR } from '../game/agrouMechanics.ts';
 import type { GameHistoryRecord } from '../types/game.ts';
@@ -81,4 +81,11 @@ test('saving a profile sends only what was changed, so an old name is not writte
   const opened = { displayName: 'Ten Cu', avatar: '🐺', region: 'VN' };
   assert.deepEqual(changedFields(opened, { ...opened, avatar: '🦊' }), { avatar: '🦊' });
   assert.deepEqual(changedFields(opened, { ...opened }), {});
+});
+
+test('a request carries this tab\'s own sign-in, whatever another tab has put in storage', () => {
+  holdTabToken('mine.sig');
+  assert.deepEqual(authHeaders(), { authorization: 'Bearer mine.sig' });
+  holdTabToken(null); // a guest tab sends nobody's
+  assert.deepEqual(authHeaders(), {});
 });
