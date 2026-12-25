@@ -2003,8 +2003,11 @@ export function createApiRouter(options: ApiRouterOptions) {
         const seated =
           alreadyInRoom && (mgr.verifyPlayerSecret(code, cleanUserId, providedSecret) || verifiedAccountUserId === cleanUserId || holdsCookie);
         if (!seated && (await gameClosed())) return closedResponse();
+        // Same rules as the socket path (realtimeCore.ts).
+        if (!alreadyInRoom && existingRoom && !existingRoom.isPrivate && body.createIfMissing === true) {
+          return jsonResponse({ ok: false, codeTaken: true, error: CODE_TAKEN }, 403);
+        }
         if (!seated && (!existingRoom || existingRoom.isPrivate)) {
-          // Same rule as the socket path (realtimeCore.ts).
           const taken = body.createIfMissing !== false && Boolean(existingRoom);
           const wrong = taken || (body.createIfMissing === false && !existingRoom) ? code : null;
           if (!(await mayTryCode(clientIp, wrong))) return codesLocked();

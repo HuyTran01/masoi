@@ -2599,6 +2599,12 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               sendJson(ws, { type: 'error', code: GAME_CLOSED, message: GAME_CLOSED_TEXT });
               return;
             }
+            // A client draws a new room's code itself: a draw that landed on an open room is taken, not an invitation
+            // into it. No guess was made, so nothing is counted. (`?join=` and the room list send `false`.)
+            if (!alreadyParticipant && existingRoom && !existingRoom.isPrivate && msg.createIfMissing === true) {
+              sendJson(ws, { type: 'error', code: 'JOIN_REJECTED', codeTaken: true, message: CODE_TAKEN });
+              return;
+            }
             // A room open to all answers anybody; the limit is on finding the others by their code.
             if (!seated && (!existingRoom || existingRoom.isPrivate)) {
               // A private room asked for as if to create it counts as a wrong code, or that would be a way to probe.

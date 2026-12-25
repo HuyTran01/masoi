@@ -640,7 +640,7 @@ class WerewolfRealtimeClient {
             JSON.stringify({
               type: 'room:join',
               ...this.activeRoomJoin,
-              createIfMissing: false,
+              createIfMissing: this.stillCreating(),
               isReconnect: true,
               ...(secret ? { playerSecret: secret } : {}),
             })
@@ -1915,8 +1915,8 @@ class WerewolfRealtimeClient {
     this.activeRoomJoin = { ...this.activeRoomJoin, avatarConfig };
     const { code, user } = this.activeRoomJoin;
     const secret = this.getPlayerSecret(code, user.id);
-    // Never makes a room, and somebody kicked in the meantime is told so instead of being seated again.
-    this.send({ type: 'room:join', ...this.activeRoomJoin, createIfMissing: false, isReconnect: true, ...(secret ? { playerSecret: secret } : {}) });
+    // Once seated it never makes a room, and somebody kicked in the meantime is told so instead of being seated again.
+    this.send({ type: 'room:join', ...this.activeRoomJoin, createIfMissing: this.stillCreating(), isReconnect: true, ...(secret ? { playerSecret: secret } : {}) });
   }
 
   /** Our display name changed: the seat we hold is told, and a later re-join carries the new one. */
@@ -1925,7 +1925,7 @@ class WerewolfRealtimeClient {
     if (!held || held.user.id !== userId || held.user.name === name) return;
     this.activeRoomJoin = { ...held, user: { ...held.user, name } };
     const secret = this.getPlayerSecret(held.code, userId);
-    this.send({ type: 'room:join', ...this.activeRoomJoin, createIfMissing: false, isReconnect: true, ...(secret ? { playerSecret: secret } : {}) });
+    this.send({ type: 'room:join', ...this.activeRoomJoin, createIfMissing: this.stillCreating(), isReconnect: true, ...(secret ? { playerSecret: secret } : {}) });
   }
 
   /** Forget `activeRoomJoin` for `rawCode` and go back to the seat held before it, if any. */
@@ -1985,7 +1985,16 @@ class WerewolfRealtimeClient {
     // Ask for the seat again: the server may already have put the old token out of the room (password changed).
     if (!stale) return;
     const secret = this.getPlayerSecret(active!.code, active!.user.id);
-    this.send({ type: 'room:join', ...active!, createIfMissing: false, isReconnect: true, ...(secret ? { playerSecret: secret } : {}) });
+    this.send({ type: 'room:join', ...active!, createIfMissing: this.stillCreating(), isReconnect: true, ...(secret ? { playerSecret: secret } : {}) });
+  }
+
+  /**
+   * A replay of the held join asks for what was first asked. A create that no seat has answered yet stays a create,
+   * so a code somebody else holds comes back "taken"; as a join it would sit us down in their room.
+   */
+  private stillCreating(): boolean {
+    const held = this.activeRoomJoin;
+    return Boolean(held?.createIfMissing) && this.seatedCode !== normalizeClientCode(held!.code);
   }
 
   createOrJoinRoom(params: RoomJoinParams) {
