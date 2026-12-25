@@ -193,6 +193,7 @@ test('the Doppelganger\'s news comes back after the hanging is undone and made a
   await host.getByRole('button', { name: /^Hoàn tác/ }).click();
   await expect(move(host)).toBeVisible();
   await expect(host.getByTestId('gm-heir-note')).toHaveCount(0);
+  await tap(host, 'gm-menu-btn');
   await host.getByRole('button', { name: /^Hoàn tác/ }).click(); // and back before the hanging
   await seat(host, 2).click();
   await tap(host, 'gm-execute-lynch-btn');
