@@ -517,25 +517,18 @@ function normalizeChatLineKey(text: string): string {
   return text.toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
-function claimUniqueRoundLine(
+export function claimUniqueRoundLine(
   brain: AIMatchBrain,
   round: number,
   candidates: string[],
-  lang: Language,
   rng: () => number
 ): string {
   if (!brain.usedChatLinesByRound) brain.usedChatLinesByRound = {};
   const used = brain.usedChatLinesByRound[round] ?? [];
   const usedSet = new Set(used.map(normalizeChatLineKey));
   const fresh = candidates.filter((c) => !usedSet.has(normalizeChatLineKey(c)));
-  let chosen = fresh.length > 0 ? pickFrom(fresh, rng) : pickFrom(candidates, rng);
-  if (usedSet.has(normalizeChatLineKey(chosen))) {
-    const suffix =
-      lang === 'vi'
-        ? ` (Ngày ${round}, lượt ${used.length + 1})`
-        : ` (Day ${round}, note #${used.length + 1})`;
-    chosen = `${chosen}${suffix}`;
-  }
+  // ponytail: once every candidate is used a line repeats; write more candidates if it is heard too often.
+  const chosen = pickFrom(fresh.length > 0 ? fresh : candidates, rng);
   brain.usedChatLinesByRound[round] = [...used, chosen];
   return chosen;
 }
@@ -1460,7 +1453,7 @@ export function generateScheduledDiscussionBeats(
     text: string,
     extra?: { claimedRole?: RoleId; targetId?: string; checkResult?: 'wolf' | 'good' }
   ) => {
-    const uniqueText = claimUniqueRoundLine(brain, round, [text], lang, rng);
+    const uniqueText = claimUniqueRoundLine(brain, round, [text], rng);
     usedSpeakers.add(speaker.id);
     brain.spokenCounts[speaker.id] = (brain.spokenCounts[speaker.id] ?? 0) + 1;
     recordPublicChatMessage(brain, {
@@ -2330,7 +2323,7 @@ export function generateHumanChatResponses(
     delayMs: number,
     extra?: { claimedRole?: RoleId; targetId?: string; checkResult?: 'wolf' | 'good'; statedSuspectId?: string }
   ) => {
-    const text = claimUniqueRoundLine(brain, round, candidates, lang, rng);
+    const text = claimUniqueRoundLine(brain, round, candidates, rng);
     used.add(bot.id);
     brain.spokenCounts[bot.id] = (brain.spokenCounts[bot.id] ?? 0) + 1;
     recordPublicChatMessage(brain, {

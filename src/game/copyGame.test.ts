@@ -5,7 +5,7 @@ import { ROLES } from './roles';
 import { checkWinCondition, resolveNightActions } from './rules';
 import { scriptedWolfReply } from './chatChannels';
 import { buildDuskGMAnnouncement } from './autoGM';
-import { createAIMatchBrain, generateScheduledDiscussionBeats } from './smartAI';
+import { claimUniqueRoundLine, createAIMatchBrain, generateScheduledDiscussionBeats } from './smartAI';
 import { CAMPFIRE_ABSTAIN_ID } from './agrouMechanics';
 
 const seats = (roles: RoleId[]): Player[] => roles.map((roleId, i) => ({ id: `p${i}`, name: `An${i}`, avatar: '🧑', roleId, isAlive: true, isBot: i > 0 }) as Player);
@@ -38,7 +38,7 @@ test('the Elder and the Doppelgänger cards say what the game does', () => {
   assert.doesNotMatch(ROLES.doppelganger.description.vi, /người mẫu/);
   assert.match(ROLES.doppelganger.description.vi, /1 người làm mẫu/);
   const players = seats(['doppelganger', 'seer', 'werewolf', 'villager']);
-  const night = resolveNightActions(players, { doppelgangerTargetId: 'p1' } as never, 1);
+  const night = resolveNightActions(players, { doppelgangerTargetId: 'p1' } as never, { roundNumber: 1 });
   const detail = JSON.stringify(night.result.logicExplanations);
   assert.doesNotMatch(detail, /trạng thái kỹ năng|and their state/);
 });
@@ -53,4 +53,11 @@ test('a bot never says a blank voter chose somebody', () => {
   }
   assert.ok(said.some((t) => t.includes('Lật lại lịch sử phiếu')), 'the vote log line was spoken');
   assert.deepEqual(said.filter((t) => t.includes('Lật lại lịch sử phiếu') && !t.includes('đã bỏ phiếu trắng')), []);
+});
+
+test('a bot that has run out of fresh lines repeats one without a turn counter', () => {
+  const brain = createAIMatchBrain(seats(['villager', 'werewolf']), 'classic_deduction', 'p0', () => 0);
+  const say = () => claimUniqueRoundLine(brain, 2, ['Còn chưa rõ ai là Sói.'], () => 0);
+  say();
+  assert.equal(say(), 'Còn chưa rõ ai là Sói.');
 });
