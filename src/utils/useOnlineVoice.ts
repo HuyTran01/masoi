@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
-import { realtimeClient, type TransportMode } from './realtimeClient';
+import { normalizeClientCode, realtimeClient, type TransportMode } from './realtimeClient';
 import {
   fetchVoiceIceConfig,
   RoomVoiceMesh,
@@ -25,17 +25,17 @@ export interface UseOnlineVoiceParams {
   /** Whether this server knows the second link. Asked again with every connection. */
   onLinked?: (linked: boolean) => void;
   /**
-   * The mic could not be opened (denied / busy / no device), or the pack's link could not carry it: caller must flip
-   * its mic switch off so the UI never lies.
+   * The mic could not be opened (denied / busy / no device), the pack's link could not carry it, or the connection
+   * fell back to HTTP (no voice): caller must flip its mic switch off so the UI never lies.
    */
-  onMicFailed?: (reason: 'denied' | 'unavailable' | 'link') => void;
+  onMicFailed?: (reason: 'denied' | 'unavailable' | 'link' | 'http') => void;
 }
 
 export interface UseOnlineVoiceResult {
   /** Peers of the channel the mic feeds. */
   voicePeers: VoicePeerInfo[];
-  /** Pack mates heard right now, for their speaking lights (also while their sound is held back). */
-  packSpeakers: string[];
+  /** Everyone heard right now on either link, for their speaking lights (also while their sound is held back). */
+  speakers: string[];
   micLevel: number;
   isMicConnecting: boolean;
   audioBlocked: boolean;
@@ -366,7 +366,7 @@ function useMicLane(o: {
 }
 
 export function useOnlineVoice({
-  enabled,
+  enabled: asked,
   onlineRoomCode,
   userPlayerId,
   channel,
@@ -390,6 +390,16 @@ export function useOnlineVoice({
   const mainStreamRef = useRef<MediaStream | null>(null);
   const sideStreamRef = useRef<MediaStream | null>(null);
   const isOnlineWsVoiceRef = useRef(false);
+  // Another tab of this player took the seat: this one lets go of the mic and both links until it takes it back.
+  const [elsewhere, setElsewhere] = useState(false);
+  useEffect(() => {
+    setElsewhere(false);
+    return realtimeClient.subscribe((evt) => {
+      if (evt.type !== 'room:superseded' && evt.type !== 'room:joined') return;
+      if (normalizeClientCode(evt.code) === normalizeClientCode(onlineRoomCode ?? '')) setElsewhere(evt.type === 'room:superseded');
+    });
+  }, [onlineRoomCode]);
+  const enabled = asked && !elsewhere;
   isOnlineWsVoiceRef.current = Boolean(
     enabled && onlineRoomCode && userPlayerId && wsStatus === 'connected' && transportMode === 'ws'
   );
@@ -498,30 +508,43 @@ export function useOnlineVoice({
     [onlineRoomCode]
   );
 
-  // With two links: light the pack mates that are heard, and lower the village under the private channel.
-  const [packSpeakers, setPackSpeakers] = useState<string[]>([]);
+  // HTTP carries no voice: a mic left "on" there would look like it works.
   useEffect(() => {
-    if (!onlineRoomCode || !sideChannel) return;
+    if (onlineRoomCode && isMicOn && transportMode === 'http') onMicFailedRef.current?.('http');
+  }, [onlineRoomCode, isMicOn, transportMode]);
+
+  // Light whoever is heard on either link, and lower the village under the private channel.
+  const [speakers, setSpeakers] = useState<string[]>([]);
+  useEffect(() => {
+    if (!onlineRoomCode) return;
     const [privateRef, villageRef] = sideChannel === 'wolf' ? [sideRef, mainRef] : [mainRef, sideRef];
-    let lastHeard = 0;
+    const heardAt = new Map<string, number>(); // user id -> last time heard: a pause between words keeps the light
+    let lastPrivate = 0;
     let busy = false;
     let stopped = false;
     const id = window.setInterval(async () => {
       if (busy) return;
       busy = true;
-      const heard = (await privateRef.current?.heard().catch(() => [])) ?? [];
+      const [own, other] = await Promise.all(
+        [privateRef, villageRef].map(async (ref) => (await ref.current?.heard().catch(() => [])) ?? [])
+      );
       busy = false;
       if (stopped) return;
-      if (sideChannel === 'wolf') setPackSpeakers((prev) => (prev.join() === heard.join() ? prev : heard));
-      if (holdPackRef.current) lastHeard = 0;
-      else if (heard.length) lastHeard = Date.now();
-      villageRef.current?.setDucked(Date.now() - lastHeard < DUCK_HOLD_MS);
+      const now = Date.now();
+      for (const uid of [...own, ...other]) heardAt.set(uid, now);
+      for (const [uid, at] of heardAt) if (now - at >= DUCK_HOLD_MS) heardAt.delete(uid);
+      const lit = [...heardAt.keys()].sort();
+      setSpeakers((prev) => (prev.join() === lit.join() ? prev : lit));
+      if (!sideChannel) return;
+      if (holdPackRef.current) lastPrivate = 0;
+      else if (own.length) lastPrivate = now;
+      villageRef.current?.setDucked(now - lastPrivate < DUCK_HOLD_MS);
     }, HEARD_INTERVAL_MS);
     return () => {
       stopped = true;
       window.clearInterval(id);
       villageRef.current?.setDucked(false);
-      setPackSpeakers([]);
+      setSpeakers([]);
     };
   }, [onlineRoomCode, sideChannel]);
 
@@ -555,12 +578,17 @@ export function useOnlineVoice({
     mainStreamRef.current?.getAudioTracks().forEach((tr) => (tr.enabled = false));
   }, []);
 
+  // An open mic with no way to the room is not talking: show it connecting until the link is back.
+  const [roomDown, setRoomDown] = useState(false);
+  useEffect(() => realtimeClient.subscribeRoomDown(setRoomDown), [onlineRoomCode]);
+  const cutOff = Boolean(onlineRoomCode) && isMicOn && (wsStatus !== 'connected' || roomDown);
+
   const onPack = micLink === 'side';
   return {
     voicePeers: onPack ? sideLink.peers : mainLink.peers,
-    packSpeakers,
+    speakers,
     micLevel: onPack ? pack.level : main.level,
-    isMicConnecting: onPack ? pack.connecting || (packMic && !packLive) : main.connecting,
+    isMicConnecting: cutOff || (onPack ? pack.connecting || (packMic && !packLive) : main.connecting),
     audioBlocked: mainLink.blocked || sideLink.blocked,
     unlockAudio,
     mutedPeerIds,
