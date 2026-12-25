@@ -250,6 +250,10 @@ interface SavedAIMatchSnapshot {
   preferredStoryline?: StorylineId;
   aiBrain?: AIMatchBrain | null;
   cursedWolfSince?: Record<string, number>;
+  /** The roles as dealt: a turned Cursed or a Doppelganger's heir must not show after a reload. */
+  roleDeck?: RoleId[];
+  seerTargetTonightId?: string | null;
+  botWitchActed?: boolean;
   dawnKilledNames?: string[];
   dawnKilledIds?: string[];
   eventBanner: string;
@@ -6146,6 +6150,9 @@ export default function App() {
         phase,
         round,
         nightStepIndex,
+        roleDeck: soloRoleDeck,
+        seerTargetTonightId,
+        botWitchActed: botWitchActedTonightRef.current,
         timerSeconds: countdown.get(),
         mayorId,
         wolfPupFrenzy,
@@ -6185,7 +6192,8 @@ export default function App() {
     }
     };
     // Phase/round/step changes, every ballot and a verdict are saved right away; other state changes are debounced.
-    const phaseKey = `${phase}|${round}|${nightStepIndex}|${pendingNightTransition ? 'verdict' : ''}|${pendingSoloFinish ? 'finished' : ''}|${votes.map((v) => v.voterId + v.targetId).join()}`;
+    const nightKey = [tonightWolfVictimId, secondWolfTargetId, guardTargetTonightId, hunterTargetTonightId, witchHealTargetTonightId, witchPoisonTargetId, seerTargetTonightId, hasInspectedTonight, doppelgangerTargetId, cupidLovers].join();
+    const phaseKey = `${nightKey}|${phase}|${round}|${nightStepIndex}|${pendingNightTransition ? 'verdict' : ''}|${pendingSoloFinish ? 'finished' : ''}|${votes.map((v) => v.voterId + v.targetId).join()}`;
     if (phaseKey !== lastSnapshotPhaseKeyRef.current) {
       lastSnapshotPhaseKeyRef.current = phaseKey;
       save();
@@ -6221,6 +6229,8 @@ export default function App() {
     witchHealTargetTonightId,
     witchPoisonTargetId,
     hasInspectedTonight,
+    seerTargetTonightId,
+    soloRoleDeck,
     seerInspectResult,
     knownWolfIds,
     villageSize,
@@ -6245,10 +6255,8 @@ export default function App() {
         : savedMatchSnapshot.witchSaveUsedTonight
         ? savedMatchSnapshot.tonightWolfVictimId
         : null;
-    // shortcut: snapshot omits potion-skip flag, add to SavedAIMatchSnapshot if needed.
-    botWitchActedTonightRef.current = Boolean(
-      restoredWitchHeal || savedMatchSnapshot.witchPoisonTargetId
-    );
+    botWitchActedTonightRef.current =
+      savedMatchSnapshot.botWitchActed ?? Boolean(restoredWitchHeal || savedMatchSnapshot.witchPoisonTargetId);
     const resumedMe =
       savedMatchSnapshot.players.find((p) => p.id === currentUser.id) ||
       savedMatchSnapshot.players[0];
@@ -6309,7 +6317,8 @@ export default function App() {
     setKnownWolfIds(
       Array.isArray(savedMatchSnapshot.knownWolfIds) ? savedMatchSnapshot.knownWolfIds : []
     );
-    setSoloRoleDeck(savedMatchSnapshot.players.map((p) => p.roleId));
+    setSoloRoleDeck(savedMatchSnapshot.roleDeck?.length ? savedMatchSnapshot.roleDeck : savedMatchSnapshot.players.map((p) => p.roleId));
+    setSeerTargetTonightId(savedMatchSnapshot.seerTargetTonightId ?? null);
     setVillageSize(savedMatchSnapshot.villageSize || savedMatchSnapshot.players.length);
     setPreferredRole(savedMatchSnapshot.preferredRole || 'random');
     if (savedMatchSnapshot.preferredStoryline) {
