@@ -730,9 +730,21 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
           roomCode: user.roomCode ?? null,
         })
       : presenceTracker.markWsConnected(user);
+    showBusiest(user.userId);
     if (updated) {
       broadcastPresence();
     }
+  }
+
+  /** One account on two devices: friends see the busiest of them, not whichever spoke last. */
+  function showBusiest(userId: string) {
+    const rank = { online: 0, in_lobby: 1, in_match: 2 };
+    let best: NonNullable<PersistedSocketAttachment['presence']> | undefined;
+    for (const sock of userSockets.get(userId) ?? []) {
+      const p = socketMeta.get(sock)?.presencePayload;
+      if (p && (!best || rank[p.status ?? 'online'] > rank[best.status ?? 'online'])) best = p;
+    }
+    if (best) presenceTracker.updateUserStatus(userId, { status: best.status ?? 'online', roomCode: best.roomCode ?? null });
   }
 
   function unbindSocketPresence(ws: CoreSocket) {
@@ -748,6 +760,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       if (set.size === 0) userSockets.delete(prevUid);
     }
     const updated = presenceTracker.markWsDisconnected(prevUid);
+    showBusiest(prevUid); // what is left, if anything
     if (updated) {
       broadcastPresence();
     }
@@ -1755,6 +1768,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       }
       set.add(ws);
       presenceTracker.markWsConnected(att.presence);
+      showBusiest(att.presence.userId);
     }
 
     if (att.gmHost?.code && gmRoomManager.verifyHostSecret(att.gmHost.code, att.gmHost.hostSecret)) {

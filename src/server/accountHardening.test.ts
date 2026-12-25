@@ -595,3 +595,24 @@ test('rename: the account\'s other devices are told, so their next save does not
   assert.ok(other.sent.some((m) => m.type === 'friend:updated' && m.reason === 'profile'));
   core.closeAll();
 });
+
+test('one account on two devices: friends see the room one of them holds, until that one is gone', async () => {
+  const { core, api, socket } = await hub();
+  const reg = (await api('/api/accounts/register', { username: 'haimay2', password: 'kho-doan-7421', displayName: 'Hai May' })).data;
+  const id = reg.account.id;
+  const identify = async (s: ReturnType<typeof socket>, more: object = {}) =>
+    s.send({ type: 'presence:identify', user: { userId: id, displayName: 'Hai May', avatar: 'x', ...more }, authToken: reg.token }).then(wait);
+  const seen = () => [core.presenceTracker.getPresence(id)?.status, core.presenceTracker.getPresence(id)?.roomCode];
+  const [phone, laptop] = [socket(), socket()];
+  await identify(phone, { status: 'in_lobby', roomCode: 'PHONE' });
+  await identify(laptop, { status: 'online' });
+  assert.deepEqual(seen(), ['in_lobby', 'PHONE'], 'the idle laptop hides nothing');
+  await identify(laptop, { status: 'in_lobby', roomCode: 'LAPTOP' });
+  await identify(phone, { status: 'online' });
+  assert.deepEqual(seen(), ['in_lobby', 'LAPTOP']);
+  await laptop.close();
+  assert.deepEqual(seen(), ['online', undefined], 'a closed device leaves no room behind');
+  await phone.close();
+  assert.equal(seen()[0], 'offline');
+  core.closeAll();
+});
