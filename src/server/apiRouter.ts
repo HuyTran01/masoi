@@ -98,8 +98,9 @@ import {
 export interface ApiRouterHooks {
   onRoomMutated?: (
     code: string,
-    kind: 'state' | 'match_started' | 'kicked' | 'chat' | 'prop' | 'emote' | 'votes' | 'deleted',
+    kind: 'state' | 'match_started' | 'kicked' | 'chat' | 'prop' | 'emote' | 'votes' | 'deleted' | 'night_pick',
     extra?: {
+      nightPick?: { userId: string; actionType: string };
       kickedId?: string;
       message?: RealtimeChatMessage;
       propEvent?: RealtimePropEvent;
@@ -2210,7 +2211,12 @@ export function createApiRouter(options: ApiRouterOptions) {
           playerPoses[uid] = pose;
         }
         const roomVersion = sanitizedRoom.version ?? 0;
+        // Night picks move without a version bump (nothing may move mid-step): whoever is shown them, the pack
+        // and the ghosts, gets the whole answer.
+        const nightView = afterMatch?.phase === 'night' ? mgr.getMatchViewForUser(code, userId, now) : null;
         const isUnchanged =
+          !nightView?.wolfPackPicks &&
+          !nightView?.ghostNightState &&
           !shardsMerged &&
           !tickRes.changed &&
           // Pack and ghost lines do not move the version; the sanitized room holds them only for their readers.
@@ -2556,7 +2562,9 @@ export function createApiRouter(options: ApiRouterOptions) {
           beforePhase === 'night' &&
           afterMatch?.phase === 'night' &&
           afterMatch.nightStepIndex === beforeStep;
-        if (!isSilentMidStepNightAction && !hushedGatePress) {
+        if (isSilentMidStepNightAction) {
+          hooks?.onRoomMutated?.(code, 'night_pick', { nightPick: { userId, actionType: String(body.actionType) } });
+        } else if (!hushedGatePress) {
           hooks?.onRoomMutated?.(code, hookKind, hookExtra);
         }
 

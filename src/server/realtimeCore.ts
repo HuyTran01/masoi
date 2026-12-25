@@ -938,6 +938,28 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     }
   }
 
+  /** A pick or confirm inside a night step: only the actor, the living pack (wolf picks) and the ghosts hear of it. */
+  function sendNightPick(code: string, actorId: string, actionType: string) {
+    const members = roomSockets.get(code);
+    const match = roomManager.getMatchState(code);
+    if (!members || !match) return;
+    const now = Date.now();
+    const isWolfPick = actionType === 'wolf_bite' || actionType === 'wolf_second_bite';
+    for (const sock of members) {
+      if (sock.readyState !== WS_OPEN) continue;
+      const uid = socketMeta.get(sock)?.userId ?? null;
+      if (!uid) continue;
+      const viewer = match.players.find((p) => p.id === uid);
+      const isActor = uid === actorId;
+      const isLivingWolfPackmate =
+        isWolfPick && Boolean(viewer && viewer.isAlive && (viewer.roleId === 'werewolf' || viewer.roleId === 'wolf_pup'));
+      const isDeadGhost = Boolean(viewer && !viewer.isAlive);
+      if (!isActor && !isLivingWolfPackmate && !isDeadGhost) continue;
+      const view = roomManager.getMatchViewForUser(code, uid, now);
+      if (view) sendJson(sock, { type: 'room:match_state', code, view, serverNow: now });
+    }
+  }
+
   function dropSideLinks(code: string) {
     for (const uid of Array.from(sideSessions.get(code)?.keys() ?? [])) dropSfuSession(code, uid, true, 'side');
     for (const sock of roomSockets.get(code) ?? []) {
@@ -1563,6 +1585,10 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         }
         if (extra?.hostChanged) {
           broadcastHostChanged(code, extra.hostChanged);
+        }
+        if (kind === 'night_pick' && extra?.nightPick) {
+          sendNightPick(code, extra.nightPick.userId, extra.nightPick.actionType);
+          return;
         }
         if (kind === 'kicked' && extra?.kickedId) {
           broadcastToRoom(code, {
@@ -2960,32 +2986,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               afterMatch.nightStepIndex === prevStep
             ) {
               // C-2 anti-leak: mid-step night picks/confirm_done MUST NOT broadcast room:state to sleeping villagers
-              const members = roomSockets.get(code);
-              if (members) {
-                const now = Date.now();
-                const isWolfPick =
-                  actionType === 'wolf_bite' || actionType === 'wolf_second_bite';
-                for (const sock of members) {
-                  if (sock.readyState !== WS_OPEN) continue;
-                  const uid = socketMeta.get(sock)?.userId ?? null;
-                  if (!uid) continue;
-                  const viewer = afterMatch.players.find((p) => p.id === uid);
-                  const isActor = uid === meta.userId;
-                  const isLivingWolfPackmate =
-                    isWolfPick &&
-                    Boolean(
-                      viewer &&
-                        viewer.isAlive &&
-                        (viewer.roleId === 'werewolf' || viewer.roleId === 'wolf_pup')
-                    );
-                  const isDeadGhost = Boolean(viewer && !viewer.isAlive);
-                  if (!isActor && !isLivingWolfPackmate && !isDeadGhost) continue;
-                  const view = roomManager.getMatchViewForUser(code, uid, now);
-                  if (view) {
-                    sendJson(sock, { type: 'room:match_state', code, view, serverNow: now });
-                  }
-                }
-              }
+              sendNightPick(code, meta.userId!, actionType);
             } else {
               broadcastRoomState(code, 'room:state');
             }

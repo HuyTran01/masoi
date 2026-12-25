@@ -2123,3 +2123,37 @@ test('a phone the moderator takes off is told at once, or on reconnect, with its
   assert.deepEqual(await waitForMessage(connect().sent, (m) => m.type === 'gm:player_removed'), told);
   core.closeAll();
 });
+
+test('a wolf on the HTTP fallback and one on the socket see each other\'s pick, and nobody else is told', async () => {
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+  await core.ready;
+  const clients = ['w1', 'w2', 'v1', 'v2', 'v3', 'v4'].map((id) => {
+    const m = makeMockSocket();
+    return { id, ...m, h: core.onConnection(m.sock, '127.0.0.1') };
+  });
+  const secrets: string[] = [];
+  for (const c of clients) {
+    c.h.onMessage(JSON.stringify({ type: 'room:join', code: 'HWOLF', user: { id: c.id, name: c.id }, villageSize: 6 }));
+    secrets.push(String((await waitForMessage(c.sent, (m) => m.type === 'room:joined')).playerSecret));
+  }
+  const customRoles = Object.fromEntries(clients.map((c) => [c.id, c.id.startsWith('w') ? 'werewolf' as const : 'villager' as const]));
+  assert.equal(startPast(core.roomManager, 'HWOLF', 'w1', { customRoles }).ok, true);
+  const http = async (path: string, body?: object) =>
+    (await core.apiRouter.handleRequest(new Request(`http://localhost/api/rooms/HWOLF/${path}`, {
+      headers: { 'content-type': 'application/json', 'x-room-player-secret': secrets[1] },
+      ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+    }))).json() as Promise<any>;
+  const version = core.roomManager.getRoom('HWOLF')!.version!;
+  for (const c of clients) c.sent.length = 0;
+
+  assert.equal((await http('action', { userId: 'w2', action: 'night_action', actionType: 'wolf_bite', targetId: 'v1' })).ok, true);
+  const pushed = clients[0].sent.filter((m) => m.type === 'room:match_state') as any[];
+  assert.equal(pushed.at(-1)?.view.wolfPackPicks?.w2?.primary, 'v1', 'the socket wolf is not told');
+  for (const c of clients.slice(2)) assert.deepEqual(c.sent, [], `${c.id} must hear nothing`);
+
+  clients[0].h.onMessage(JSON.stringify({ type: 'room:night_action', code: 'HWOLF', action: { actionType: 'wolf_bite', targetId: 'v2' } }));
+  await new Promise((r) => setTimeout(r, 20));
+  const poll = await http(`state?userId=w2&sinceVersion=${version}&since=${Date.now()}`);
+  assert.equal(poll.matchView?.wolfPackPicks?.w1?.primary, 'v2', 'the HTTP wolf keeps being told nothing changed');
+  core.closeAll();
+});
