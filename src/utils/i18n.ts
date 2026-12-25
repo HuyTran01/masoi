@@ -310,7 +310,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     storylineLabel: 'Kịch bản AI',
     skipCutsceneBtn: 'Bỏ qua ⏭',
     ghostActorAllDead: '💀 Người giữ vai này đã tử trận',
-    voiceHttpUnavailable: 'Voice chưa hỗ trợ trên máy chủ hiện tại (chế độ HTTP)',
+    voiceHttpUnavailable: 'Kết nối này chưa dùng được mic',
     ghostActorPowerSpent: '💤 Vai này còn sống nhưng đã hết quyền năng hoặc đang bị phong ấn đêm nay',
   },
   en: {
@@ -461,7 +461,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     skipCutsceneBtn: 'Skip ⏭',
     ghostActorAllDead: '💀 All holders of this role have fallen',
     ghostActorPowerSpent: '💤 Alive, but power is already spent or sealed tonight',
-    voiceHttpUnavailable: "Voice isn't available on this server (HTTP mode)",
+    voiceHttpUnavailable: "Voice doesn't work on this connection",
   },
 };
 
