@@ -153,6 +153,18 @@ test('English emote labels stay inside their tiles on a 360 phone', async ({ bro
   await page.context().close();
 });
 
+test('English wardrobe: no hat name spills out of its card on a desktop', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('werewolf_lang', 'en'));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await page.getByTestId('title-menu-btn').click();
+  await page.getByTestId('open-avatar-locker-btn').click();
+  await expect(page.locator('[data-testid^="locker-hat-"]').first()).toBeVisible();
+  const spilled = await page.locator('[data-testid^="locker-hat-"] > span:last-of-type').evaluateAll((spans) =>
+    spans.filter((s) => s.scrollHeight > s.clientHeight + 1 || s.getBoundingClientRect().bottom > s.parentElement!.getBoundingClientRect().bottom).map((s) => s.textContent));
+  expect(spilled).toEqual([]);
+});
+
 test('menus on a phone: hold to change the table size, tap the code to copy, friends update by themselves', async ({ browser }) => {
   test.setTimeout(150_000);
   let page = await open(browser, 390, 844);
