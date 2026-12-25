@@ -180,6 +180,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const [syncError, setSyncError] = useState<string>('');
   const [syncRetry, setSyncRetry] = useState<number>(0);
   const releaseSeatIdsRef = React.useRef<Set<string>>(new Set());
+  /** Seats set back to "no role": said out loud to the server, which otherwise keeps a phone's own pick. */
+  const clearedRoleIdsRef = React.useRef<Set<string>>(new Set());
   const undoSnapshot = undoStack[undoStack.length - 1] ?? null;
   const [confirmReset, setConfirmReset] = useState<boolean>(false);
   // Back answers the question in the menu before it closes the menu.
@@ -382,7 +384,11 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             ...(releaseSeatIdsRef.current.has(p.id) ? { releaseClaim: true } : {}),
           };
         })
-      : seats.map((s) => (releaseSeatIdsRef.current.has(s.id) ? { ...s, releaseClaim: true } : s));
+      : seats.map((s) => ({
+          ...s,
+          ...(releaseSeatIdsRef.current.has(s.id) ? { releaseClaim: true } : {}),
+          ...(clearedRoleIdsRef.current.has(s.id) && !s.roleId ? { roleSource: 'gm_assigned' as GMRoleSource } : {}),
+        }));
     const syncResult = isGameStarted && gameResult?.isOver ? gameResult.winner : null;
     const tale = syncResult && story.ch.length
       ? { story, cast: players.map((p) => ({ name: calledName(lang, players, p.id), roleId: p.roleId, isAlive: p.isAlive })) }
@@ -397,6 +403,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       if (secret) headers['x-gm-host-secret'] = secret;
       const shouldResetMatch = pendingResetMatchRef.current;
       const releasedIds = Array.from(releaseSeatIdsRef.current);
+      const clearedIds = Array.from(clearedRoleIdsRef.current);
       syncInFlightCountRef.current += 1;
       try {
         const res = await fetch(`/api/gm-rooms/${encodeURIComponent(cleanCode)}/sync`, {
@@ -425,6 +432,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             setResetsHeard((n) => n + 1);
           }
           releasedIds.forEach((id) => releaseSeatIdsRef.current.delete(id));
+          clearedIds.forEach((id) => clearedRoleIdsRef.current.delete(id));
           if (resumedRef.current) {
             resumedRef.current = false;
             if (!isGameStartedRef.current && data.room?.seats) adoptServerClaims(data.room.seats);
@@ -694,6 +702,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
   const handleUpdateRole = (index: number, newRole: RoleId | '') => {
     setSetupWarning('');
+    if (newRole === '') clearedRoleIdsRef.current.add(seats[index].id);
+    else clearedRoleIdsRef.current.delete(seats[index].id);
     setSeats((prev) =>
       prev.map((s, idx) =>
         idx === index

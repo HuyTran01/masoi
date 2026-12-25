@@ -217,3 +217,20 @@ test('a small table\'s first night never voices the Witch\'s offer to poison', a
   await expect.poll(() => host.evaluate(() => (window as unknown as { __audio: { speech: { text: string }[] } }).__audio.speech.map((s) => s.text).join('|'))).toContain('Cứu người này không?');
   expect(await host.evaluate(() => JSON.stringify((window as unknown as { __audio: unknown }).__audio))).not.toMatch(/taste poison|nếm độc|thuốc độc|cauldron/i);
 });
+
+test('a moderator can clear a card a phone picked by mistake', async ({ page: host, browser }) => {
+  await openPanel(host);
+  await tap(host, 'gm-menu-btn');
+  await tap(host, 'gm-mode-physical-cards-btn');
+  await closeMenu(host);
+  await tap(host, 'gm-add-phones-btn');
+  const phone = await phoneAt(browser, await codeOf(host), 'Huy');
+  await phone.getByTestId('self-role-option-seer').click();
+  await phone.getByTestId('gm-submit-self-role-btn').click();
+  await openSeats(host);
+  const select = host.getByTestId('gm-seat-card-1').locator('select');
+  await expect(select).toHaveValue('seer');
+  await select.selectOption('');
+  await expect(phone.getByTestId('gm-self-role-input-panel')).toBeVisible();
+  await expect(select).toHaveValue('');
+});
