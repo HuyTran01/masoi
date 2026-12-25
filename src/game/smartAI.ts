@@ -1747,15 +1747,13 @@ export function generateScheduledDiscussionBeats(
       const votedForObj = prevVote
         ? players.find((p) => p.id === prevVote.targetId)
         : null;
-      const votedName = votedForObj
-        ? votedForObj.name
-        : tr(lang, {
-          vi: 'mục tiêu lệch nhịp',
-          en: 'an off-wagon target',
-        });
+      const voted = tr(lang, {
+        vi: votedForObj ? `đã bỏ phiếu cho ${votedForObj.name}` : 'đã bỏ phiếu trắng',
+        en: votedForObj ? `voted for ${votedForObj.name}` : 'voted blank',
+      });
       const voteText = tr(lang, {
-        vi: `Lật lại lịch sử phiếu Ngày ${prevSnapshot.round}: ${prevVoteTarget.name} đã bỏ phiếu cho ${votedName} — hành động đó rất đáng nghi!`,
-        en: `Checking Day ${prevSnapshot.round}’s vote log: ${prevVoteTarget.name} voted for ${votedName} — that vote trail looks very suspicious!`,
+        vi: `Lật lại lịch sử phiếu Ngày ${prevSnapshot.round}: ${prevVoteTarget.name} ${voted} — hành động đó rất đáng nghi!`,
+        en: `Checking Day ${prevSnapshot.round}’s vote log: ${prevVoteTarget.name} ${voted} — that vote trail looks very suspicious!`,
       });
       crossText =
         lang === 'vi'

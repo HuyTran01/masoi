@@ -42,3 +42,15 @@ test('the Elder and the Doppelgänger cards say what the game does', () => {
   const detail = JSON.stringify(night.result.logicExplanations);
   assert.doesNotMatch(detail, /trạng thái kỹ năng|and their state/);
 });
+
+test('a bot never says a blank voter chose somebody', () => {
+  const players = seats(['villager', 'villager', 'villager', 'villager', 'villager', 'werewolf']);
+  const said: string[] = [];
+  for (let seed = 1; seed <= 40; seed++) {
+    const brain = createAIMatchBrain(players, 'classic_deduction', 'p0', seeded(seed));
+    brain.voteHistory.push({ round: 1, votes: players.map((p) => ({ voterId: p.id, targetId: CAMPFIRE_ABSTAIN_ID })), lynchedId: null });
+    for (const beat of generateScheduledDiscussionBeats(brain, { players, round: 2, lang: 'vi', killedNames: [], rng: seeded(seed) })) said.push(beat.text);
+  }
+  assert.ok(said.some((t) => t.includes('Lật lại lịch sử phiếu')), 'the vote log line was spoken');
+  assert.deepEqual(said.filter((t) => t.includes('Lật lại lịch sử phiếu') && !t.includes('đã bỏ phiếu trắng')), []);
+});
