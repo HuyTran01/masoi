@@ -100,6 +100,40 @@ export const inRandomDeal = (tableSize: number, role: RoleId, soloDefault = fals
   (tableSize >= 7 || (role !== 'tanner' && role !== 'wolf_pup')) &&
   (tableSize >= 8 || role !== 'traitor' || (soloDefault && tableSize === 7));
 
+/** The special roles the random dealer draws from at this size (before any role pool). */
+const specialPool = (n: number): RoleId[] => [
+  'bodyguard', 'witch', 'hunter', 'cupid', 'elder', 'cursed', 'doppelganger',
+  ...(n >= 7 ? (['tanner'] as const) : []),
+  ...(n >= 8 ? (['traitor'] as const) : []),
+];
+
+/**
+ * Every role generateBalancedRoster can really hand out from this role pool: switching one role off can leave
+ * others that no balanced deal can hold. All decks are tried (at most 1024).
+ * ponytail: a pool with no balanced deck at all returns every role in it (the dealer then takes the closest of
+ * 300 tries, which has no fixed answer); the picker's "wolf-sided" scale speaks for that case.
+ */
+export function dealableRoles(n: number, allowedRoles: readonly RoleId[]): Set<RoleId> {
+  const ok = (r: RoleId) => dealtAtSize(n, r) && allowedRoles.includes(r);
+  const special = specialPool(n).filter(ok);
+  const heads = n >= 7 && ok('wolf_pup') ? (['werewolf', 'wolf_pup'] as const) : (['werewolf'] as const);
+  const found = new Set<RoleId>();
+  for (const head of heads) {
+    for (let mask = 0; mask < 1 << special.length; mask++) {
+      const deck: RoleId[] = Array(Math.min(bitingWolfCount(n), n)).fill('werewolf');
+      deck[0] = head;
+      if (deck.length < n && ok('seer')) deck.push('seer');
+      const picks = special.filter((_, i) => mask & (1 << i));
+      if (picks.length > n - deck.length) continue;
+      deck.push(...picks);
+      while (deck.length < n) deck.push('villager');
+      if (rosterWolvesWinAfterCursedBite(deck) || Math.abs(rosterBalance(deck)) > BALANCE_TOLERANCE) continue;
+      deck.forEach((r) => found.add(r));
+    }
+  }
+  return found.size ? found : new Set(allowedRoles.filter(ok));
+}
+
 /** `tableSize` is the number of seats at the start of the match, not the number still alive. */
 export const witchCanPoison = (round: number, tableSize: number) => round > 1 || tableSize > SMALL_TABLE;
 
@@ -132,10 +166,7 @@ export function generateBalancedRoster(
 
   const n = playerCount;
   const wolves = bitingWolfCount(n);
-  const pool: RoleId[] = ['bodyguard', 'witch', 'hunter', 'cupid', 'elder', 'cursed', 'doppelganger'];
-  if (n >= 7) pool.push('tanner');
-  if (n >= 8) pool.push('traitor');
-  const allowedPool = pool.filter(ok);
+  const allowedPool = specialPool(n).filter(ok);
 
   let best: RoleId[] = [];
   let bestAbs = Infinity;

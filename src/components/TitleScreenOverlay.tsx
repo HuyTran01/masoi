@@ -598,7 +598,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 {m.extra}
               </summary>
               <div className="space-y-4 pt-1">
-                {onChangeRolePool && <RolePoolPicker solo value={rolePool} onChange={onChangeRolePool} lang={lang} playerCount={villageSize} />}
+                {onChangeRolePool && <RolePoolPicker solo={preferredRole === 'random' && preferredStoryline === 'random_dramatic'} value={rolePool} onChange={onChangeRolePool} lang={lang} playerCount={villageSize} />}
                 {onChangePreferredStoryline && (
                   <label className="block">
                     <span className={LABEL}>{t.storylineLabel}</span>
