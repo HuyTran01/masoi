@@ -7900,7 +7900,7 @@ export default function App() {
         />
       )}
       {isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId) && shellState !== 'title' && (isNightBlindfolded || hudHidden || showRoleList || shellState === 'paused' || (isNotebookOpen && window.innerWidth < 640)) && (
-        <MicLiveButton lang={lang} audience={voice.audience} connecting={onlineVoice.isMicConnecting} onMute={handleToggleMicSafe} />
+        <MicLiveButton lang={lang} audience={voice.audience} connecting={onlineVoice.isMicConnecting} quiet={isNightBlindfolded} onMute={handleToggleMicSafe} />
       )}
       {shellState !== 'title' && (
         <HudFrame reserveBadge={RESERVE_NETLIFY_BADGE} hidden={hudHidden}>

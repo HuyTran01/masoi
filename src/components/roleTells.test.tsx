@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { GameTopHud } from './GameTopHud';
 import { RoleCardModal } from './RoleCardModal';
 import { ChatTabs } from './hud/ChatPanel';
+import { MicLiveButton } from './hud/MicLiveButton';
 import { badgeLines } from '../game/chatChannels';
 import type { ChatMessage, Player, RoleId } from '../types/game';
 
@@ -35,4 +36,12 @@ test('new pack lines are marked on the Wolf tab inside the open chat', () => {
   const tabs = (packNew: boolean) => renderToStaticMarkup(<ChatTabs chatTab="main" setChatTab={() => {}} phase="day_discussion" me={seat('werewolf')} lang="vi" packNew={packNew} />);
   assert.ok(!tabs(false).includes('chat-wolf-new'));
   assert.match(tabs(true), /data-testid="chat-wolf-tab-btn"(?:(?!<\/button>).)*chat-wolf-new/);
+});
+
+test('on the blindfold, a Wolf mic stays still and plain so a neighbour does not spot it', () => {
+  const still = renderToStaticMarkup(<MicLiveButton lang="vi" audience="wolf" quiet onMute={() => {}} />);
+  assert.ok(!still.includes('animate-pulse') && !still.includes('animate-spin') && !still.includes('mic-audience'));
+  const awake = renderToStaticMarkup(<MicLiveButton lang="vi" audience="wolf" onMute={() => {}} />);
+  assert.match(awake, /animate-pulse/);
+  assert.match(awake, /data-testid="mic-audience" data-audience="wolf"/);
 });
