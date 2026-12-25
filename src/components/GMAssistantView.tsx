@@ -545,6 +545,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     setUndoStack([]);
     setStory(emptyStory());
     setConfirmReset(false);
+    setIsTimerRunning(false);
     setLynchCascadeBanner(null);
     setLastNightSummary([]);
     setLastNightResult(null);
@@ -915,6 +916,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     mvpLabel: string
   ) => {
     setGameResult({ ...winCheck, mvp: mvpLabel });
+    setIsTimerRunning(false);
     sound.playGavel(); // the moderator is a spectator
     if (winCheck.winner !== 'draw') confetti(VICTORY_CONFETTI);
   };
@@ -1038,6 +1040,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
   const handleNextNight = (options?: { preserveLynchBanner?: boolean }) => {
     sound.playNightBell();
+    setIsTimerRunning(false);
     setVotes([]);
     if (!options?.preserveLynchBanner) {
       setLynchCascadeBanner(null);
@@ -1371,9 +1374,9 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           seconds={timerSeconds}
           running={isTimerRunning}
           onRunning={setIsTimerRunning}
-          onSeconds={(s) => {
+          onSeconds={(s, everyDay) => {
             setTimerSeconds(s);
-            setCustomDiscussDefaultSec(s);
+            if (everyDay) setCustomDiscussDefaultSec(s);
           }}
           votes={votes}
           onVotes={setVotes}

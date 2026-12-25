@@ -137,3 +137,19 @@ test('removing a seat deals the smaller table again', async ({ page: host }) => 
   expect(roles).not.toContain('cupid');
   expect(roles).not.toContain('hunter');
 });
+
+test('the discussion clock stops when the night falls, and +15 on a running clock stays today', async ({ page: host }) => {
+  await openPanel(host);
+  await deal(host, ['werewolf', 'seer', 'villager', 'villager', 'villager', 'villager', 'villager']);
+  await start(host);
+  await finishNight(host);
+  await tap(host, 'gm-to-talk-btn');
+  const usual = (await stored(host)).discussSec;
+  await tap(host, 'gm-timer-btn');
+  await host.getByRole('button', { name: '+15' }).click();
+  expect((await stored(host)).discussSec).toBe(usual);
+  await tap(host, 'gm-to-vote-btn');
+  await tap(host, 'gm-skip-lynch-btn');
+  await expect(move(host)).toBeVisible();
+  expect((await stored(host)).timerRunning).toBe(false);
+});
