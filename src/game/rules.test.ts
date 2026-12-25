@@ -22,6 +22,8 @@ import {
   ROLE_BALANCE,
   BALANCE_TOLERANCE,
   getDyingWolfVictimsForWitch,
+  inRandomDeal,
+  ALL_ROLE_IDS,
   resolveNightActions,
   tallyVotes,
 } from './rules.ts';
@@ -1921,4 +1923,20 @@ test('[Solo pack] bot packmates bite what the human Wolf leaves open, as Online 
   const alone = [p('me', 'werewolf'), p('w2', 'werewolf', false), p('v1', 'villager')];
   assert.deepEqual(fillPackBites(alone, 'me', none, { frenzy: true, rng }), none);
   assert.deepEqual(fillPackBites(table, 'v1', none, { frenzy: true, rng }), none);
+});
+
+test('[Dusk notice] a Lover dragged down is not told they were hanged; an heir is not told the model was', () => {
+  const p = (id: string, roleId: RoleId, extra: Partial<Player> = {}): Player => ({ id, name: id, avatar: '🙂', roleId, isAlive: true, ...extra });
+  const table = [p('a', 'villager', { loverId: 'b' }), p('b', 'villager', { loverId: 'a' }), p('d', 'doppelganger', { targetPlayerId: 'b' }), p('w', 'werewolf'), p('v', 'villager')];
+  const after = applyDayLynch(table, 'a').updatedPlayers;
+  const notice = (humanPlayerId: string) =>
+    buildDuskGMAnnouncement({ round: 1, beforePlayers: table, afterPlayers: after, lynchedVictim: table[0], voteCounts: { a: 3 }, isTie: false, humanPlayerId, lang: 'vi' }).privateNotice ?? '';
+  assert.match(notice('a'), /tại pháp trường/);
+  assert.match(notice('b'), /Tình nhân của bạn bị treo cổ/);
+  assert.doesNotMatch(notice('d'), /treo cổ/);
+});
+
+test('[Role pool] a small table says which roles its random deal leaves out', () => {
+  assert.deepEqual(ALL_ROLE_IDS.filter((r) => !inRandomDeal(6, r)).sort(), ['cupid', 'hunter', 'tanner', 'traitor', 'wolf_pup']);
+  for (let i = 0; i < 300; i++) assert.ok(generateBalancedRoster(6).every((r) => inRandomDeal(6, r)));
 });

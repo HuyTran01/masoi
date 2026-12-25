@@ -90,6 +90,10 @@ const SMALL_TABLE = 6;
 /** Is this role dealt (or allowed as a preference) at this table size? */
 export const dealtAtSize = (tableSize: number, role: RoleId) => tableSize > SMALL_TABLE || (role !== 'cupid' && role !== 'hunter');
 
+/** May a random deal hold this role? (Below 7 seats the Tanner, Wolf Pup and Traitor are not in the draw either.) */
+export const inRandomDeal = (tableSize: number, role: RoleId) =>
+  dealtAtSize(tableSize, role) && (tableSize > SMALL_TABLE || (role !== 'tanner' && role !== 'wolf_pup' && role !== 'traitor'));
+
 /** `tableSize` is the number of seats at the start of the match, not the number still alive. */
 export const witchCanPoison = (round: number, tableSize: number) => round > 1 || tableSize > SMALL_TABLE;
 
@@ -332,7 +336,7 @@ export function resolveNightActions(
       logicExplanations.push({
         badge: tr('🪞 Nhân Bản', '🪞 Doppelgänger'),
         title: tr(`${doppel.name} chọn hình mẫu ${target.name}`, `${doppel.name} picks ${target.name} as their model`),
-        detail: tr(`Nếu ${target.name} (${ROLES[target.roleId].name.vi}) chết ở bất kỳ vòng nào, ${doppel.name} sẽ lập tức kế thừa vai trò và toàn bộ trạng thái kỹ năng của vai đó.`, `If ${target.name} (${ROLES[target.roleId].name.en}) dies in any round, ${doppel.name} immediately inherits that role with all of its powers and their state.`),
+        detail: tr(`Nếu ${target.name} (${ROLES[target.roleId].name.vi}) chết ở bất kỳ vòng nào, ${doppel.name} sẽ lập tức kế thừa vai trò đó với quyền năng còn mới.`, `If ${target.name} (${ROLES[target.roleId].name.en}) dies in any round, ${doppel.name} immediately inherits that role with fresh powers.`),
         category: 'info',
       });
     }
