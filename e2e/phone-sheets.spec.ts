@@ -43,7 +43,7 @@ test('Solo day on phones: the chat spares the clock, the lookup sheet and the em
   // the dawn board may still be up
   for (const id of ['night-death-continue-btn', 'gm-announcement-continue-btn']) await page.getByTestId(id).first().click({ timeout: 2000 }).catch(() => {});
 
-  for (const [width, height] of [[390, 844], [844, 390], [667, 375]]) {
+  for (const [width, height] of [[390, 844], [844, 390], [667, 375], [768, 1024]]) {
     await page.setViewportSize({ width, height });
     const size = `${width}x${height}`;
 
@@ -51,7 +51,11 @@ test('Solo day on phones: the chat spares the clock, the lookup sheet and the em
     await page.waitForTimeout(600);
     const sheet = await box(page, 'agrou-notebook-drawer');
     if (width < 640) expect(sheet.height, size).toBeLessThanOrEqual(height * 0.6 + 1);
-    else expect(sheet.x, size).toBeGreaterThanOrEqual(width / 2);
+    else {
+      expect(sheet.x, size).toBeGreaterThanOrEqual(width / 2);
+      const dial = await box(page, 'moon-dial');
+      expect(dial.x + dial.width, `${size} lookup sheet over the clock`).toBeLessThanOrEqual(sheet.x);
+    }
     await page.getByRole('button', { name: 'Đóng nhật ký' }).click();
 
     await page.getByTestId('toggle-props-popover-btn').click();
