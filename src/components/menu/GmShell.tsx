@@ -113,8 +113,8 @@ export function GmShell({
     <div
       data-testid={isHostShell ? 'gm-host-standalone-shell' : 'gm-player-standalone-shell'}
       data-phase="night"
-      // Held sideways, the notch is on one side: the whole table keeps clear of both.
-      className="h-dvh w-screen flex flex-col bg-bg text-fg pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
+      // Held sideways, the notch is on one side: the player's phone keeps clear of both (the host's table does it itself).
+      className={`h-dvh w-screen flex flex-col bg-bg text-fg ${isHostShell ? '' : 'pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]'}`}
     >
       {isHostShell ? (
         <GMAssistantView
