@@ -117,3 +117,27 @@ test('a name changed in the waiting room is the one everybody gets, drawn again 
   assert.equal(nameOf('p2'), 'Huy');
   apart();
 });
+
+test('reconnecting under the name the seat holds never renames it, whatever others are called', () => {
+  const mgr = new RealtimeRoomManager();
+  const join = (id: string, name: string) => mgr.createOrJoinRoom('NAMES', { id, name, avatar: '🙂', elo: 1500 }, { villageSize: 6, now: T0 });
+  join('a', 'Cu Tèo');
+  join('b', 'Cu Tèo 2'); // typed by hand: it reads like the village name
+  join('a', 'Cu Tèo');
+  assert.deepEqual(mgr.getRoom('NAMES')!.participants.map((p) => p.name), ['Cu Tèo', 'Cu Tèo 2']);
+});
+
+test('a drawn name given up during a match is not owed back after the server reloads', () => {
+  const t = playing(); // p1 holds "Cu Tèo", p2 asked for it and was given another
+  assert.ok(t.join('p2', t.at(), 'Nam').ok);
+  const mgr = new RealtimeRoomManager();
+  mgr.importSnapshot(JSON.parse(JSON.stringify(t.mgr.exportSnapshot('NAMES'))));
+  mgr.getMatchState('NAMES')!.phase = 'game_over';
+  mgr.getRoom('NAMES')!.status = 'waiting';
+  assert.ok(startPast(mgr, 'NAMES', 'p1', { now: T0 }).ok);
+  mgr.getMatchState('NAMES')!.phase = 'game_over';
+  mgr.getRoom('NAMES')!.status = 'waiting';
+  mgr.leaveRoom('NAMES', 'p1', { now: T0 + 1 });
+  assert.ok(mgr.createOrJoinRoom('NAMES', { id: 'p2', name: 'Cu Tèo', avatar: '🙂', elo: 1500 }, { now: T0 + 2 }).ok);
+  assert.equal(mgr.getRoom('NAMES')!.participants.find((p) => p.id === 'p2')!.name, 'Cu Tèo');
+});

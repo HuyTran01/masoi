@@ -304,3 +304,22 @@ for (const [name, lose] of [
     assert.ok(events.some((e) => (e as { codeTaken?: boolean }).codeTaken), 'the screen is told to draw another code');
   });
 }
+
+test('over HTTP, the maker of a room takes a swept chair back instead of being told the code is taken', async () => {
+  const code = 'MAKER';
+  const make = { code, user: user('me'), createIfMissing: true };
+  online = true;
+  realtimeClient.createOrJoinRoom(make);
+  await runTimers();
+  await peer('10.0.2.1').send({ type: 'room:join', code, user: user('stays') });
+  core.roomManager.leaveRoom(code, 'me'); // the chair is gone, as after three minutes away
+  assert.deepEqual(everyone(code), ['stays']);
+  events.length = 0;
+  // What the fallback does when the phone wakes: it sends the join it was holding, create flag and all.
+  await (realtimeClient as unknown as { joinRoomHttp(p: typeof make): Promise<void> }).joinRoomHttp(make);
+  await settle();
+  assert.deepEqual(events.filter((e) => e.type === 'error'), []);
+  assert.ok(everyone(code).includes('me'), 'no chair again');
+  realtimeClient.leaveRoom(code, 'me');
+  await runTimers();
+});

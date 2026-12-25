@@ -1476,6 +1476,8 @@ class WerewolfRealtimeClient {
           this.setPlayerSecret(code, params.user.id, data.playerSecret);
         }
         if (!this.isCurrentRoom(code)) return;
+        // A create resent by the seat's own maker after the chair was swept: the room is theirs to walk back into.
+        if (data?.codeTaken && this.seatedCode === code) return void this.joinRoomHttp({ ...params, createIfMissing: false }, resend);
         if (!data?.ok) {
           if (data?.kicked) {
             this.activeRoomJoin = null;

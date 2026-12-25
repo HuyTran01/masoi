@@ -1149,10 +1149,12 @@ export class RealtimeRoomManager {
       // Coming back under the same name keeps what the seat was given for it: a number, or a name drawn in its
       // place, even after whoever had the one asked for has gone.
       const keeps = held !== wanted && (nameKey(prior.askedName ?? '') === nameKey(wanted) || nameKey(held.replace(/ \d+$/, '')) === nameKey(wanted));
-      const name = keeps ? held : numbered(wanted, this.takenNames(existing, user.id));
+      // Asking for the very name the seat holds changes nothing, however much it reads like somebody else's.
+      const name = keeps || held === wanted ? held : numbered(wanted, this.takenNames(existing, user.id));
       const profile: Partial<RealtimeParticipant> = {
         name,
-        askedName: name === wanted ? undefined : wanted,
+        // '' and not undefined: a pending profile goes through JSON, which drops the key and leaves the old one on the seat.
+        askedName: name === wanted ? '' : wanted,
         avatar: user.avatar ? faceOf(user.avatar) : seat.avatar,
         elo: Number(user.elo) || seat.elo,
         ...(cleanAvatar ? { hat: cleanAvatar.hat, cloakColor: cleanAvatar.cloakColor } : {}),
