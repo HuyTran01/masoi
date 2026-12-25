@@ -323,6 +323,25 @@ const MODE_LABEL = { solo: 'Solo', online: 'Online' } as const;
 const formatClock = (t: number, lang: AdminLang) =>
   new Date(t).toLocaleTimeString(lang === 'en' ? 'en-US' : 'vi-VN', { hour12: false });
 
+/** The server writes its errors in Vietnamese; the English panel words them by code (or by the refused field). */
+const ENGLISH_ERRORS: Record<string, string> = {
+  BAD_CREDENTIALS: 'Wrong password.',
+  UNAUTHORIZED: 'Please sign in again.',
+  WEAK_PASSWORD: 'The password needs 10 to 128 characters.',
+  NOT_OWNER: 'That Google account is not the recovery email.',
+  INVALID_NAME: 'That name cannot be used (2 to 40 characters).',
+  INVALID_ID: 'Invalid account id.',
+  NOT_FOUND: 'That account does not exist.',
+  NO_PASSWORD: 'This account signs in with Google.',
+  baseUrl: 'Invalid URL (needs https://… or http://localhost).',
+  model: 'The model name is missing.',
+  provider: 'Invalid provider.',
+  apiKeyRequired: 'Changing the Base URL needs the API key typed again (or clear the saved one).',
+};
+export function adminErrorText(data: { code?: string; field?: string; error?: string }, lang: AdminLang): string | undefined {
+  return (lang === 'en' && data.error && ENGLISH_ERRORS[data.field ?? data.code ?? '']) || data.error;
+}
+
 async function api<T = any>(path: string, token: string | null, method = 'GET', body?: unknown): Promise<{ status: number; data: T }> {
   let res: Response;
   try {
@@ -341,6 +360,7 @@ async function api<T = any>(path: string, token: string | null, method = 'GET', 
   } catch {
     // non-JSON error page
   }
+  if (data?.error) data.error = adminErrorText(data, readInitialAdminLang());
   return { status: res.status, data };
 }
 
@@ -413,6 +433,22 @@ function PasswordInput({
   );
 }
 
+/** The model box when the provider changes: neither side can run the other's model id (Workers AI's start with @cf/). */
+export function modelForProvider(next: 'openai' | 'workers_ai', model: string): string {
+  const workers = model.startsWith('@cf/');
+  return next === 'openai' ? (workers ? '' : model) : workers ? model : WORKERS_AI_DEFAULT_MODEL;
+}
+
+/** The per-network box: back at the default it showed while unset, it stays unset and keeps following the daily limit. */
+export const netFieldValue = (n: number, atFocus: number | undefined, daily: number): number | undefined =>
+  atFocus === undefined && n === Math.ceil(daily / 3) ? undefined : n;
+
+/** A box left blank keeps what it held when entered: saved as 0 it would lift the limit. */
+export function numberOnBlur(draft: string, before: number, min: number, max?: number): number {
+  const n = draft === '' ? before : Number(draft);
+  return Math.max(min, max !== undefined ? Math.min(max, n) : n);
+}
+
 function NumInput({
   value,
   min = 0,
@@ -427,6 +463,7 @@ function NumInput({
   testId?: string;
 }) {
   const [draft, setDraft] = useState(String(value));
+  const before = useRef(value);
   useEffect(() => {
     setDraft(String(value));
   }, [value]);
@@ -436,6 +473,9 @@ function NumInput({
       type="text"
       inputMode="numeric"
       value={draft}
+      onFocus={() => {
+        before.current = value;
+      }}
       onChange={(e) => {
         const cleaned = e.target.value.replace(/\D+/g, '').replace(/^0+(?=\d)/, '');
         setDraft(cleaned);
@@ -446,7 +486,7 @@ function NumInput({
         }
       }}
       onBlur={() => {
-        const n = draft === '' ? min : Math.max(min, max !== undefined ? Math.min(max, Number(draft)) : Number(draft));
+        const n = numberOnBlur(draft, before.current, min, max);
         setDraft(String(n));
         onChange(n);
       }}
@@ -758,6 +798,7 @@ function Panel({
     } else setLoadFailed(true);
   }, [token, onLogout]);
   // Once per mount: a new token (password change) must not reload over unsaved form edits.
+  const netAtFocus = useRef<number | undefined>(undefined);
   useEffect(() => void load(), []);
   // Live view of the call log: refresh only the usage block so unsaved form edits are never overwritten.
   const loadUsage = useCallback(async () => {
@@ -837,12 +878,14 @@ function Panel({
     setBusy('pw');
     const r = await api('/api/admin/password', token, 'POST', { oldPassword: pw.old, newPassword: pw.next });
     setBusy('');
+    if (r.status === 401 && r.data?.code === 'UNAUTHORIZED') return onLogout();
     setTab('ai'); // the result note lives on that tab
     if (r.data?.token) {
       onNewToken(r.data.token);
       setPw({ open: false, old: '', next: '' });
       setNote({ kind: 'ok', text: t.passwordChanged });
-    } else setNote({ kind: 'err', text: r.data?.error || t.errorShort });
+    } else if (r.status === 429) setNote({ kind: 'err', text: t.lockedRetry(Math.ceil((r.data?.retryAfterSec ?? 60) / 60)) });
+    else setNote({ kind: 'err', text: r.data?.error || t.errorShort });
   };
 
   return (
@@ -939,15 +982,7 @@ function Panel({
                 value={s.provider}
                 onChange={(e) => {
                   const next = e.target.value as PublicSettings['provider'];
-                  const nextModel =
-                    next === 'openai'
-                      ? s.model === WORKERS_AI_DEFAULT_MODEL
-                        ? ''
-                        : s.model
-                      : !s.model || s.model === 'gpt-4o-mini'
-                        ? WORKERS_AI_DEFAULT_MODEL
-                        : s.model;
-                  setS({ ...s, provider: next, model: nextModel });
+                  setS({ ...s, provider: next, model: modelForProvider(next, s.model) });
                 }}
                 data-testid="admin-provider"
               >
@@ -1017,7 +1052,9 @@ function Panel({
               </Field>
               <Field label={t.netLimitLabel}>
                 {/* Unset shows what applies: a third of the daily limit. Saved only once it is edited. */}
-                <NumInput value={s.netDailyLimit ?? Math.ceil(s.dailyLimit / 3)} min={0} max={100000} onChange={(n) => (n !== (s.netDailyLimit ?? Math.ceil(s.dailyLimit / 3)) ? set('netDailyLimit', n) : undefined)} testId="admin-netlimit" />
+                <div onFocus={() => (netAtFocus.current = s.netDailyLimit)}>
+                  <NumInput value={s.netDailyLimit ?? Math.ceil(s.dailyLimit / 3)} min={0} max={100000} onChange={(n) => set('netDailyLimit', netFieldValue(n, netAtFocus.current, s.dailyLimit))} testId="admin-netlimit" />
+                </div>
               </Field>
               <Field label={t.chatLimitLabel}>
                 <NumInput value={s.chatReplyLimit} min={0} max={10000} onChange={(n) => set('chatReplyLimit', n)} testId="admin-chatlimit" />

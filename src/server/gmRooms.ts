@@ -726,7 +726,8 @@ export class GMRoomManager {
 
     const now = Date.now();
     const existing = this.rooms.get(code);
-    if (existing && existing.hostId !== cleanHostId) {
+    // The table's secret says who runs it, whatever id the device goes by now (a sign-in or sign-out changes it).
+    if (existing && existing.hostId !== cleanHostId && !this.verifyHostSecret(code, hostSecret)) {
       return {
         ok: false,
         error: 'Chỉ Quản Trò tạo phòng mới có quyền chỉnh sửa cấu hình phòng này.',

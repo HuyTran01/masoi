@@ -400,6 +400,8 @@ export function createAiService(o: {
   runWorkersAi?: WorkersAiRun;
   fetchImpl?: typeof fetch;
   now?: () => number;
+  /** Units claimed at a time. 1 where the service lives for one request (Netlify), or the rest of a chunk is lost. */
+  chunk?: number;
 }) {
   const now = o.now ?? Date.now;
   let cfg: AiSettings | null = null;
@@ -486,7 +488,7 @@ export function createAiService(o: {
       // and only a claim that grants nothing means a limit is really reached.
       for (let i = 0; i < 6 && pool(key).left <= 0; i++) {
         const seen = pool(key).grants;
-        const stop = await refresh(CLAIM_CHUNK, who);
+        const stop = await refresh(o.chunk ?? CLAIM_CHUNK, who);
         if (!cfg || !cfg.enabled || !cfg[mode]) return { why: 'off' };
         const p = pool(key);
         if (p.left <= 0 && p.grants === seen) {

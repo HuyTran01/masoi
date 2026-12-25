@@ -107,7 +107,8 @@ interface SocketMeta {
   actAt: number;
   poseFlipAt: number;
   poseFlipCount: number;
-  lastInviteAt?: number;
+  /** When each friend was last asked over, on this socket. */
+  lastInviteAt?: Map<string, number>;
   clientIp: string;
   connectedAt: number;
   /** Last message from this socket; unset until one arrives. */
@@ -182,7 +183,7 @@ export interface RealtimeCoreOptions {
   extraOpenRoomsProvider?: () => OpenRoomSummary[];
   pinnedRoomCode?: () => string | null;
   /** Sessions were revoked: rooms held elsewhere (per-room DOs) have to hear it too. */
-  onAccountRevoked?: (userId: string, changedAt: number) => void;
+  onAccountRevoked?: (userId: string, changedAt: number, release?: boolean) => void;
   rejectDirectRoomJoin?: boolean;
   /** Bot AI: budget source (defaults to the store; per-room DOs claim from the Hub), Workers AI binding, admin secrets. */
   ai?: { source?: AiBudgetSource; runWorkersAi?: WorkersAiRun; adminEnv?: () => AdminEnv };
@@ -211,7 +212,7 @@ export interface RealtimeCoreHandle {
   broadcastOpenRooms(changedCode?: string): void;
   deliverUserEvent(targetUserId: string, payload: Record<string, unknown>): Promise<void>;
   /** Puts the account's older sessions out of every room this core holds. */
-  revokeAccount(userId: string, changedAt: number): Promise<void>;
+  revokeAccount(userId: string, changedAt: number, release?: boolean): Promise<void>;
   closeAll(): void;
   ready: Promise<void>;
 }
@@ -729,9 +730,25 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
           roomCode: user.roomCode ?? null,
         })
       : presenceTracker.markWsConnected(user);
+    showBusiest(user.userId);
     if (updated) {
       broadcastPresence();
     }
+  }
+
+  /** A socket silent this long is taken for dead (hidden tabs ping once a minute); it speaks for nobody. */
+  const PRESENCE_SILENT_MS = 90_000;
+  /** One account on two devices: friends see the busiest of them, not whichever spoke last. */
+  function showBusiest(userId: string) {
+    const rank = { online: 0, in_lobby: 1, in_match: 2 };
+    let best: NonNullable<PersistedSocketAttachment['presence']> | undefined;
+    for (const sock of userSockets.get(userId) ?? []) {
+      const seen = lastSeen(sock); // 0: nothing known yet
+      if (seen && Date.now() - seen > PRESENCE_SILENT_MS) continue;
+      const p = socketMeta.get(sock)?.presencePayload;
+      if (p && (!best || rank[p.status ?? 'online'] > rank[best.status ?? 'online'])) best = p;
+    }
+    if (best) presenceTracker.updateUserStatus(userId, { status: best.status ?? 'online', roomCode: best.roomCode ?? null });
   }
 
   function unbindSocketPresence(ws: CoreSocket) {
@@ -747,6 +764,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       if (set.size === 0) userSockets.delete(prevUid);
     }
     const updated = presenceTracker.markWsDisconnected(prevUid);
+    showBusiest(prevUid); // what is left, if anything
     if (updated) {
       broadcastPresence();
     }
@@ -1496,7 +1514,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
    * Their room secret dies and their sockets close; the seat waits like after a dropped link, so the owner's device,
    * holding a new token, takes it back.
    */
-  async function revokeAccount(userId: string, changedAt: number): Promise<void> {
+  async function revokeAccount(userId: string, changedAt: number, release?: boolean): Promise<void> {
     revokedAt.set(userId, Math.max(changedAt, revokedAt.get(userId) ?? 0));
     const codes = new Set(roomManager.seatedRooms(userId));
     for (const [code, set] of roomSockets) if ([...set].some((s) => socketMeta.get(s)?.userId === userId)) codes.add(code);
@@ -1514,6 +1532,13 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             void detachSocketFromRoom(sock, { isDisconnect: true }); // not awaited: it queues on the lock we hold
             sendJson(sock, { type: 'session:revoked' }); // the screen drops the table it is showing
             sock.close();
+          }
+          const left = release ? roomManager.releaseWaitingSeat(code, userId) : undefined;
+          if (left) {
+            changed = true;
+            if (left.hostChanged) broadcastHostChanged(code, left.hostChanged);
+            broadcastRoomState(code, 'room:state');
+            broadcastOpenRooms(code);
           }
         })
       )
@@ -1615,14 +1640,14 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         broadcastGMRoomUpdates(code, onlyRequests);
         if (!onlyRequests) broadcastOpenGMRooms();
       },
-      onSessionsRevoked(userId, changedAt) {
+      onSessionsRevoked(userId, changedAt, release) {
         // The refresh this asks for answers 401 to a device still on an old token, which then signs itself out.
         sendToUser(userId, { type: 'friend:updated', reason: 'session' });
         for (const sock of [...(userSockets.get(userId) ?? [])]) unbindSocketPresence(sock);
         // Rooms afterwards: the answer that carries the new token goes out first, so the device that asked for this
         // comes back to its seat with it.
-        setTimeout(() => void revokeAccount(userId, changedAt).catch((err) => console.error('revoke failed', err)), 0);
-        opts.onAccountRevoked?.(userId, changedAt);
+        setTimeout(() => void revokeAccount(userId, changedAt, release).catch((err) => console.error('revoke failed', err)), 0);
+        opts.onAccountRevoked?.(userId, changedAt, release);
       },
       onSocialEvent(targetUserIds, payload) {
         for (const uid of targetUserIds) {
@@ -1754,6 +1779,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       }
       set.add(ws);
       presenceTracker.markWsConnected(att.presence);
+      showBusiest(att.presence.userId);
     }
 
     if (att.gmHost?.code && gmRoomManager.verifyHostSecret(att.gmHost.code, att.gmHost.hostSecret)) {
@@ -2475,8 +2501,12 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
           return;
         }
         const now = Date.now();
-        if (now - (meta.lastInviteAt ?? 0) < 1500) return;
-        meta.lastInviteAt = now;
+        // Per friend: two friends asked one after the other must both hear it.
+        // ponytail: kept for the life of the socket; bounded by WS message limits.
+        const asked = (meta.lastInviteAt ??= new Map());
+        if (now - (asked.get(targetUserId) ?? 0) < 1500) return;
+        if (asked.size > 100) asked.clear();
+        asked.set(targetUserId, now);
         // Nobody at this table needs asking to it, and the pop-up would let a dead player ping a living one.
         if (roomManager.getRoom(roomCode)!.participants.some((p) => p.id === targetUserId)) return;
         const sender = roomManager.getRoom(roomCode)!.participants.find((p) => p.id === fromUserId)!;

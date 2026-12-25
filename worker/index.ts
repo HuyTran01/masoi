@@ -506,7 +506,7 @@ export class GameHub extends RealtimeDurableObject {
           extraOpenRoomsProvider: this.directory ? () => this.directory!.listOpenRooms() : undefined,
           isExternalRoomListed: (code) => Boolean(this.directory?.has(code)),
           rejectDirectRoomJoin: useRoomDo,
-          onAccountRevoked: (userId, changedAt) => this.ctx.waitUntil(this.revokeInRooms(userId, changedAt)),
+          onAccountRevoked: (userId, changedAt, release) => this.ctx.waitUntil(this.revokeInRooms(userId, changedAt, release)),
           ai: {
             runWorkersAi: workersAiRunner(this.env),
             adminEnv: () => ({ password: this.env.ADMIN_PASSWORD, recoveryEmail: this.env.ADMIN_RECOVERY_EMAIL }),
@@ -556,10 +556,10 @@ export class GameHub extends RealtimeDurableObject {
   }
 
   /** One room that does not answer gets a second try, then a log line. */
-  private async revokeInRoom(userId: string, code: string, changedAt: number): Promise<boolean> {
+  private async revokeInRoom(userId: string, code: string, changedAt: number, release?: boolean): Promise<boolean> {
     const room = this.env.ROOM;
     if (!room || this.env.ROOM_DO === '0') return true;
-    const tell = () => room.get(room.idFromName(code), { locationHint: 'apac' }).revokeAccount(userId, changedAt);
+    const tell = () => room.get(room.idFromName(code), { locationHint: 'apac' }).revokeAccount(userId, changedAt, release);
     return tell()
       .catch(tell)
       .then(
@@ -569,12 +569,12 @@ export class GameHub extends RealtimeDurableObject {
   }
 
   /** Tells every room this account sat in lately. */
-  private async revokeInRooms(userId: string, changedAt: number): Promise<void> {
+  private async revokeInRooms(userId: string, changedAt: number, release?: boolean): Promise<void> {
     const rooms = (await this.ctx.storage.get<AccountRooms>(`acc_rooms:${userId}`)) ?? {};
     await Promise.all(
       Object.entries(rooms)
         .filter(([, until]) => until > Date.now())
-        .map(([code]) => this.revokeInRoom(userId, code, changedAt))
+        .map(([code]) => this.revokeInRoom(userId, code, changedAt, release))
     );
   }
 
@@ -785,9 +785,9 @@ export class GameRoom extends RealtimeDurableObject {
   }
 
   /** The hub's call when an account's sessions are revoked (RPC). */
-  async revokeAccount(userId: string, changedAt: number): Promise<void> {
+  async revokeAccount(userId: string, changedAt: number, release?: boolean): Promise<void> {
     await this.core.ready;
-    await this.core.revokeAccount(userId, changedAt);
+    await this.core.revokeAccount(userId, changedAt, release);
     this.alarmDirty = false;
     await this.syncAlarm(false); // the seat's grace timer
   }

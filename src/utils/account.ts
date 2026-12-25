@@ -1,13 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DEFAULT_AGROU_AVATAR, type AgrouAvatarConfig } from '../game/agrouMechanics';
 
-export const authHeaders = (): Record<string, string> => {
+/** This tab's own sign-in. Storage is shared: another tab may have put somebody else's there, or taken ours out. */
+let tabToken: string | null | undefined; // undefined: nothing said yet, storage is all there is
+export const holdTabToken = (token: string | null) => void (tabToken = token);
+export const currentToken = (): string | null => {
+  if (tabToken !== undefined) return tabToken;
   try {
-    const token = localStorage.getItem('werewolf_auth_token');
-    return token ? { authorization: `Bearer ${token}` } : {};
+    return localStorage.getItem('werewolf_auth_token');
   } catch {
-    return {};
+    return null;
   }
+};
+
+export const authHeaders = (): Record<string, string> => {
+  const token = currentToken();
+  return token ? { authorization: `Bearer ${token}` } : {};
 };
 
 /** While this device is changing its password the old token is already dead: a 401 for it means nothing. */
@@ -60,6 +68,26 @@ export function countOnlineResult<T extends { elo: number; matchesPlayed?: numbe
     wins: (user.wins || 0) + (result.myWon ? 1 : 0),
   };
 }
+
+/** The fields the player changed. A device that slept holds old values and must not write them back. */
+export const changedFields = <T extends object>(opened: T, now: T): Partial<T> =>
+  Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== opened[k as keyof T])) as Partial<T>;
+
+/** Whose sign-in a token is. Read only to compare: the server is who verifies it. */
+export function tokenUserId(token: string): string {
+  try {
+    return String(JSON.parse(atob(token.split('.')[0].replace(/-/g, '+').replace(/_/g, '/'))).userId ?? '');
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * "This result is counted on this device". The end time is in the key: room codes come round again, and each room
+ * counts its matches from 1.
+ */
+export const appliedResultKey = (code: string, matchId: number, endedAt: number | undefined, userId: string) =>
+  `werewolf_applied_${code}_${matchId}_${endedAt ?? ''}_${userId}`;
 
 type Outfit = Pick<AgrouAvatarConfig, 'hat' | 'cloakColor' | 'titleId'>;
 

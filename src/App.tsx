@@ -197,7 +197,7 @@ import { UI_TEXT } from './utils/i18n';
 import { MENU_TEXT } from './utils/i18nMenu';
 import { sound } from './utils/sound';
 import { addMatchHistory } from './utils/storage';
-import { countOnlineResult, saveOutfitToAccount, syncOutfit, UNAUTHORIZED_EVENT, passwordChange } from './utils/account';
+import { appliedResultKey, countOnlineResult, holdTabToken, tokenUserId, saveOutfitToAccount, syncOutfit, UNAUTHORIZED_EVENT, passwordChange } from './utils/account';
 import { ACTIVE_ONLINE_ROOM_KEY, CLAIMED_KEY, dropClaimedTabGuest, keepsGuestCookie, newGuestId, rememberGuestName } from './utils/guestIdentity';
 import { pausableTimeout } from './utils/pausableTimeout';
 import confetti from 'canvas-confetti';
@@ -463,6 +463,7 @@ export default function App() {
       return null;
     }
   });
+  holdTabToken(authToken);
   const [activeToolPopover, setActiveToolPopover] = useState<'none' | 'props'>('none');
   const [virtualCardRoomId, setVirtualCardRoomId] = useState<string>(() => {
     const params = new URLSearchParams(window.location.search);
@@ -2239,6 +2240,10 @@ export default function App() {
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key === CLAIMED_KEY) swapClaimedGuestRef.current();
+      if (e.key === AUTH_TOKEN_STORAGE_KEY) {
+        signInMovedRef.current = true;
+        followSignInRef.current();
+      }
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -2299,6 +2304,51 @@ export default function App() {
     setShellState('title');
   };
 
+  /** Without a token the server rejects the account id, so this tab carries on as its own guest, from zero. */
+  const carryOnAsGuest = () => {
+    const guest = getOrCreateTabGuestIdentity(true);
+    setCurrentUser((prev) => {
+      if (prev.provider === 'guest' || !prev.provider) return prev;
+      const nextUser: UserProfileData = { ...prev, id: guest.id, name: guest.defaultName, avatar: '🐺', provider: 'guest', handle: '', elo: 1620, matchesPlayed: 0, wins: 0 };
+      try {
+        localStorage.setItem('werewolf_user', JSON.stringify(nextUser));
+      } catch {
+        // ignore
+      }
+      setPlayers((list) => list.map((p) => (p.id === prev.id ? { ...p, id: nextUser.id, name: nextUser.name } : p)));
+      return nextUser;
+    });
+  };
+
+  // Another tab of this browser signed in, out, or as somebody else: follow, once no table is held under this one.
+  const signInMovedRef = useRef(false);
+  const followSignInRef = useRef(() => {});
+  followSignInRef.current = () => {
+    // A lobby that is opening (back from a result, or by a code) holds a seat before it can say which.
+    const atTable = lobbyRoomCode || (lobbyModalState.isOpen && lobbyModalState.mode === 'online') || activeOnlineRoomCodeRef.current || (authToken && bootRoomRef.current && bootRoomRef.current === readActiveOnlineRoomCode());
+    if (!signInMovedRef.current || shellState !== 'title' || atTable) return;
+    signInMovedRef.current = false;
+    let stored: string | null;
+    try {
+      stored = localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+    } catch {
+      return; // storage blocked: nothing is shared
+    }
+    if (stored === authToken) return;
+    // Signed out, or somebody else: a guest first, so nothing asks about the old id with the new token (that 401
+    // would end the new sign-in in every tab).
+    if (!stored || tokenUserId(stored) !== currentUser.id) {
+      carryOnAsGuest();
+      setShowProfileModal(false); // its form still holds the old name and face
+    }
+    setAuthToken(stored);
+    if (stored) return;
+    // Not a plain sign-out over there: this tab says why, like the one that was told.
+    const cutBy = localStorage.getItem(SESSION_CUT_KEY);
+    if (cutBy) showSessionNotice(cutBy.startsWith('!') ? 'closed' : cutBy.startsWith('#') ? 'locked' : 'changed');
+  };
+  useEffect(() => followSignInRef.current(), [shellState, lobbyRoomCode, lobbyModalState.isOpen]);
+
   /**
    * The sign-in is over: say so, and carry on as this tab's guest, from zero. `code` is why, from `/api/accounts/me`:
    * a changed password or a deleted account also ends whatever this device holds online.
@@ -2313,7 +2363,6 @@ export default function App() {
         setAuthToken(stored); // renewed or signed in again in another tab: carry on with that one
         return;
       }
-      localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
       // Kept until signed in or dismissed: a reload must not turn the owner into a guest without a word.
       if (cut(code)) {
         // Several hints may arrive: a later one, with the room already dropped, must not erase it.
@@ -2322,6 +2371,8 @@ export default function App() {
         const line = [owner, room || (owner === id ? had : '')].filter(Boolean).join(' ');
         localStorage.setItem(SESSION_CUT_KEY, (CUT_MARK[code!] ?? '') + line);
       }
+      // After the reason: another tab reads it the moment the token goes.
+      localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
     } catch {
       return;
     }
@@ -2331,19 +2382,7 @@ export default function App() {
       setLobbyModalState((s) => ({ ...s, isOpen: false })); // left open, it would seat the guest as a new host
     }
     setAuthToken(null);
-    // Without a token the server rejects the account id, so fall back to this tab's guest identity.
-    const guest = getOrCreateTabGuestIdentity(true);
-    setCurrentUser((prev) => {
-      if (prev.provider === 'guest' || !prev.provider) return prev;
-      const nextUser: UserProfileData = { ...prev, id: guest.id, name: guest.defaultName, avatar: '🐺', provider: 'guest', handle: '', elo: 1620, matchesPlayed: 0, wins: 0 };
-      try {
-        localStorage.setItem('werewolf_user', JSON.stringify(nextUser));
-      } catch {
-        // ignore
-      }
-      setPlayers((list) => list.map((p) => (p.id === prev.id ? { ...p, id: nextUser.id, name: nextUser.name } : p)));
-      return nextUser;
-    });
+    carryOnAsGuest();
     showSessionNotice(!cut(code) ? 'expired' : code === 'SESSION_CLOSED' ? 'closed' : code === 'ACCOUNT_LOCKED' ? 'locked' : 'changed');
   };
 
@@ -2357,7 +2396,8 @@ export default function App() {
     if (!held || passwordChange.busy) return;
     const room = currentRoom(); // read now: a refused re-join clears it before the answer is back
     const stored = localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
-    if (stored && stored !== held) return setAuthToken(stored);
+    // Renewed elsewhere: take that one. Somebody else's is not ours to take while we are being asked about ours.
+    if (stored && stored !== held && tokenUserId(stored) === tokenUserId(held)) return setAuthToken(stored);
     fetch('/api/accounts/me', { headers: { Authorization: `Bearer ${held}` } })
       .then(async (res) => {
         const gone = res.status === 401 || res.status === 404;
@@ -2452,7 +2492,7 @@ export default function App() {
         ? gameMode === 'online'
           ? 'in_match'
           : 'online'
-        : lobbyModalState.isOpen && lobbyModalState.mode === 'online'
+        : lobbyRoomCode && lobbyModalState.mode === 'online' // a folded waiting room keeps the seat
         ? 'in_lobby'
         : 'online';
     const activeCode =
@@ -2535,6 +2575,11 @@ export default function App() {
     authToken,
     refreshFriendsOverview,
   ]);
+
+  // Already in the room it asks to: the invite has been answered, however the player got there.
+  useEffect(() => {
+    if (lobbyRoomCode && incomingRoomInvite?.roomCode === lobbyRoomCode) setIncomingRoomInvite(null);
+  }, [lobbyRoomCode, incomingRoomInvite]);
 
   // Global subscription for live friend presence updates, friend requests & room invitations
   useEffect(() => {
@@ -3235,6 +3280,9 @@ export default function App() {
     if (g?.kind === kind && g.round === ofRound && g.mine === false) realtimeClient.sendGateReady(activeOnlineRoomCodeRef.current || roomId, kind, g.round);
   };
 
+  const appliedKeyOf = (view: OnlinePlayerMatchView) =>
+    appliedResultKey(activeOnlineRoomCodeRef.current || roomId, view.matchId, view.gameResult?.endedAt, currentUserRef.current.id);
+
   // Authoritatively reconcile client 3D state from a server-sanitized OnlinePlayerMatchView
   const applyOnlineMatchView = useCallback(
     (view: OnlinePlayerMatchView, serverNow?: number) => {
@@ -3582,7 +3630,7 @@ export default function App() {
       let gameOverAlreadyShown = false;
       try {
         gameOverAlreadyShown =
-          localStorage.getItem(`werewolf_applied_${activeOnlineRoomCodeRef.current || roomId}_${view.matchId}_${currentUserRef.current.id}`) === '1';
+          localStorage.getItem(appliedKeyOf(view)) === '1';
       } catch {
         // ignore
       }
@@ -3674,8 +3722,8 @@ export default function App() {
         lastSeenGameOverMatchIdRef.current !== view.matchId
       ) {
         lastSeenGameOverMatchIdRef.current = view.matchId;
-        // once per matchId+room, persisted so a reload on game-over cannot re-apply ELO/history
-        const appliedKey = `werewolf_applied_${activeOnlineRoomCodeRef.current || roomId}_${view.matchId}_${currentUserRef.current.id}`;
+        // once per match+room, persisted so a reload on game-over cannot re-apply ELO/history
+        const appliedKey = appliedKeyOf(view);
         let alreadyApplied = false;
         try {
           alreadyApplied = localStorage.getItem(appliedKey) === '1';
@@ -8337,7 +8385,7 @@ export default function App() {
         activeOnlineRoomCode={
           gameMode === 'online' && shellState !== 'title'
             ? activeOnlineRoomCodeRef.current || roomId
-            : null
+            : lobbyRoomCode // the folded waiting room on the title screen
         }
         overview={friendsOverview}
         onRefreshOverview={refreshFriendsOverview}

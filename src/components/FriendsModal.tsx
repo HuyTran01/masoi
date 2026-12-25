@@ -284,7 +284,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     if (!activeOnlineRoomCode) return;
     sound.playCardFlip();
     onInviteFriendToRoom(friendUserId, activeOnlineRoomCode);
-    setInvitedIds((prev) => ({ ...prev, [friendUserId]: true }));
+    setInvitedIds((prev) => ({ ...prev, [`${activeOnlineRoomCode} ${friendUserId}`]: true }));
     setNotice({
       tone: 'ok',
       text:
@@ -382,9 +382,9 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                         </Button>
                       )}
                       {activeOnlineRoomCode && f.status !== 'offline' && f.roomCode !== activeOnlineRoomCode && (
-                        <Button disabled={Boolean(invitedIds[f.userId])} onClick={() => handleInviteFriend(f.userId)} className="!px-3">
+                        <Button disabled={Boolean(invitedIds[`${activeOnlineRoomCode} ${f.userId}`])} onClick={() => handleInviteFriend(f.userId)} className="!px-3">
                           <Send className="w-5 h-5" strokeWidth={2.5} aria-hidden />
-                          {invitedIds[f.userId] ? m.invited : m.invite}
+                          {invitedIds[`${activeOnlineRoomCode} ${f.userId}`] ? m.invited : m.invite}
                         </Button>
                       )}
                       <IconButton label={`${m.unfriend}: ${f.displayName}`} onClick={() => setRemovingId(f.userId)}>

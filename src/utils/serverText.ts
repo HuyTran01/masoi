@@ -183,6 +183,8 @@ const ACCOUNT_EN: Record<string, string> = {
   RATE_LIMITED: 'Too many tries. Wait a minute.',
   CONFLICT: 'The password was just changed somewhere else.',
   ACCOUNT_NOT_FOUND: 'Account not found.',
+  QUOTA_EXCEEDED: 'The server has reached today’s limit. Please try again tomorrow.',
+  BUSY: 'The server is busy. Try again in a few minutes.',
 };
 
 type AccountRefusal = { code?: string; error?: string; retryAfterSec?: number; otherDevice?: boolean } | null;

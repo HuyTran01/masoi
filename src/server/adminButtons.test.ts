@@ -186,3 +186,45 @@ test('a rename takes a string and nothing else', async () => {
   assert.equal((await login(api, 'lan_anh')).data.account.displayName, 'Lan Anh');
   core.closeAll();
 });
+
+test('a limit box left blank keeps its old number, since 0 would lift the limit', async () => {
+  const { numberOnBlur } = await import('../components/AdminPage.tsx');
+  assert.equal(numberOnBlur('', 600, 0, 100000), 600);
+  assert.equal(numberOnBlur('', 6, 1, 15), 6);
+  assert.equal(numberOnBlur('0', 600, 0, 100000), 0); // typed on purpose
+  assert.equal(numberOnBlur('99', 6, 1, 15), 15);
+});
+
+test('the English admin panel words a refusal in English, and the Vietnamese one keeps the server\'s', async () => {
+  const { adminErrorText } = await import('../components/AdminPage.tsx');
+  const wrong = { code: 'BAD_CREDENTIALS', error: 'Sai mật khẩu.' };
+  assert.equal(adminErrorText(wrong, 'en'), 'Wrong password.');
+  assert.equal(adminErrorText(wrong, 'vi'), 'Sai mật khẩu.');
+  assert.match(adminErrorText({ code: 'BAD_FIELD', field: 'baseUrl', error: 'URL không hợp lệ' }, 'en')!, /Invalid URL/);
+  assert.equal(adminErrorText({ error: 'connect ECONNREFUSED' }, 'en'), 'connect ECONNREFUSED'); // the provider's own words
+});
+
+test('English sign-in and sign-up refusals say what is actually wrong', async () => {
+  const { accountError } = await import('../utils/serverText.ts');
+  const fallback = 'Username must be 3–32 characters';
+  for (const [code, words] of [['USERNAME_TAKEN', /taken/], ['INVALID_DISPLAY_NAME', /display name/i], ['CODE_EXPIRED', /expired/], ['RATE_LIMITED', /Wait/]] as const) {
+    assert.match(accountError('en', { code, error: 'tiếng Việt' }, fallback), words, code);
+  }
+  assert.equal(accountError('vi', { code: 'USERNAME_TAKEN', error: 'Tên đã có' }, fallback), 'Tên đã có');
+  assert.match(accountError('en', { code: 'INVALID_USERNAME' }, fallback), /Username must be 3–32/);
+});
+
+test('switching the AI provider does not keep a model the new one cannot run', async () => {
+  const { modelForProvider } = await import('../components/AdminPage.tsx');
+  assert.match(modelForProvider('workers_ai', 'gpt-4.1'), /^@cf\//);
+  assert.equal(modelForProvider('workers_ai', '@cf/meta/llama'), '@cf/meta/llama');
+  assert.equal(modelForProvider('openai', '@cf/meta/llama'), '');
+  assert.equal(modelForProvider('openai', 'gpt-4.1'), 'gpt-4.1');
+});
+
+test('the per-network box typed back to its default stays unset', async () => {
+  const { netFieldValue } = await import('../components/AdminPage.tsx');
+  assert.equal(netFieldValue(200, undefined, 600), undefined);
+  assert.equal(netFieldValue(150, undefined, 600), 150);
+  assert.equal(netFieldValue(200, 50, 600), 200);
+});

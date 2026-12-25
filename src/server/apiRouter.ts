@@ -52,7 +52,7 @@ import { createAdminApi, type AdminEnv } from './adminApi.ts';
 import { createFeedbackApi } from './feedback.ts';
 import { aiNetHash, createAiService, createLocalAiSource, type AiService, type LocalAiSource } from './aiService.ts';
 import { readEnv, runWithKeyLock } from './stateStore.ts';
-import { cleanText, displayNameFor, faceOf, isReservedName, parseClientJson, safeName } from './names.ts';
+import { cleanText, displayNameFor, faceOf, parseClientJson, safeName } from './names.ts';
 import { GAME_CLOSED, GAME_CLOSED_TEXT, readClosed } from './gameClosed.ts';
 import {
   type HostChangeInfo,
@@ -115,8 +115,11 @@ export interface ApiRouterHooks {
   /** The moderator's presence moved. `back`: the table is on the list again. */
   onGMHostSeen?: (code: string, back: boolean) => Promise<void>;
   onSocialEvent?: (targetUserIds: string[], payload: Record<string, unknown>) => void;
-  /** The account's older tokens just died: tell its connected devices, and put them out of its rooms. */
-  onSessionsRevoked?: (userId: string, changedAt: number) => void;
+  /**
+   * The account's older tokens just died: tell its connected devices, and put them out of its rooms.
+   * `release`: signed out everywhere, so a waiting-room chair is given up instead of kept for a return.
+   */
+  onSessionsRevoked?: (userId: string, changedAt: number, release?: boolean) => void;
 }
 
 export interface ApiRouterOptions {
@@ -307,7 +310,7 @@ export function createApiRouter(options: ApiRouterOptions) {
     store,
     getSessionSecret,
     aiSource,
-    ai: options.ai ?? createAiService({ source: aiSource }),
+    ai: options.ai ?? createAiService({ source: aiSource, chunk: isNetlify ? 1 : undefined }),
     workersAiAvailable: Boolean(options.workersAiAvailable),
     // Recovery takes over /admin, so a game sign-in token from earlier in the hour will not do.
     verifyGoogleToken: options.verifyGoogleToken ?? ((t) => verifyGoogleIdToken(t, undefined, undefined, undefined, 300)),
@@ -396,8 +399,8 @@ export function createApiRouter(options: ApiRouterOptions) {
    * A live process (Express, Worker) puts the sessions out itself. Where rooms only exist in the store (Netlify) their
    * seat secrets are replaced here. A room that cannot be written must not undo the password change.
    */
-  async function revokeSessions(userId: string, changedAt: number): Promise<void> {
-    hooks?.onSessionsRevoked?.(userId, changedAt);
+  async function revokeSessions(userId: string, changedAt: number, release?: boolean): Promise<void> {
+    hooks?.onSessionsRevoked?.(userId, changedAt, release);
     if (!persistRooms) return;
     try {
       const codes = (await store.listKeys('rooms/')).filter((k) => k.endsWith('/state')).map((k) => k.split('/')[1]);
@@ -405,7 +408,9 @@ export function createApiRouter(options: ApiRouterOptions) {
         const rotate = () =>
           runWithRoomLock(code, async () => {
             const { mgr } = await loadOnlineRoomManager(code);
-            if (mgr.rotatePlayerSecret(code, userId)) await saveOnlineRoomManager(mgr, code);
+            const rotated = mgr.rotatePlayerSecret(code, userId);
+            const released = release && mgr.releaseWaitingSeat(code, userId);
+            if (rotated || released) await saveOnlineRoomManager(mgr, code);
           });
         await rotate()
           .catch(rotate)
@@ -1296,7 +1301,7 @@ export function createApiRouter(options: ApiRouterOptions) {
       }
       const at = Date.now();
       await withAccountsLock(() => endAccountSessions(store, session.userId, at));
-      await revokeSessions(session.userId, at);
+      await revokeSessions(session.userId, at, true);
       return jsonResponse({ ok: true });
     }
 
@@ -1408,11 +1413,16 @@ export function createApiRouter(options: ApiRouterOptions) {
         );
       }
 
+      // A name that may not be used is said, not silently dropped. The name already held stays as it is.
+      const wanted = typeof body.displayName === 'string' && body.displayName.trim() !== owner?.displayName ? body.displayName : undefined;
+      const newName = wanted === undefined ? undefined : displayNameFor(wanted);
+      if (newName === null) {
+        return jsonResponse({ ok: false, code: 'INVALID_DISPLAY_NAME', error: 'Tên hiển thị phải từ 2–40 ký tự và không được giả làm Quản Trò / hệ thống.' }, 400);
+      }
+
       const updatedAccount = await withAccountsLock(() =>
         updateAccountById(store, session.userId, (current) => {
-          if (typeof body.displayName === 'string' && body.displayName.trim().length >= 2 && !isReservedName(body.displayName)) {
-            current.displayName = safeName(body.displayName, current.displayName).slice(0, 40);
-          }
+          if (newName) current.displayName = newName;
           if (typeof body.avatar === 'string' && body.avatar.trim().length >= 1) {
             current.avatar = faceOf(body.avatar);
           }
@@ -1449,6 +1459,8 @@ export function createApiRouter(options: ApiRouterOptions) {
         );
       }
 
+      // A second device must hear of it, or its next save writes the old name back.
+      if (newName) hooks?.onSocialEvent?.([updatedAccount.id], { type: 'friend:updated', reason: 'profile' });
       presenceTracker.updateUserStatus(
         updatedAccount.id,
         {

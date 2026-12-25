@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mergeHistory, sideResult } from './matchHistory.ts';
 import { buildOnlineMatchRecords } from '../server/onlineMatchEngine.ts';
 import { buildMatchHistoryEntry } from '../server/socialStore.ts';
-import { countOnlineResult, syncOutfit } from './account.ts';
+import { appliedResultKey, authHeaders, changedFields, countOnlineResult, holdTabToken, syncOutfit, tokenUserId } from './account.ts';
+import { signSessionToken } from '../server/auth.ts';
 import { DEFAULT_AGROU_AVATAR } from '../game/agrouMechanics.ts';
 import type { GameHistoryRecord } from '../types/game.ts';
 import type { MatchHistoryRecord } from '../server/socialStore.ts';
@@ -62,4 +63,29 @@ test('a draw with no points at stake reads as a draw, not as a loss', () => {
   assert.equal(sideResult({ won: false, eloDelta: 0 }), 'draw', 'a rated draw written before the flag');
   assert.equal(sideResult({ won: false, eloDelta: -14 }), 'lost');
   assert.equal(sideResult({ won: true, eloDelta: 0, unrated: true }), 'won');
+});
+
+test('a later room that draws the same code is not mistaken for a result already counted', () => {
+  const first = appliedResultKey('ONL-1234', 1, 1_000, 'acc_a');
+  assert.notEqual(appliedResultKey('ONL-1234', 1, 9_000, 'acc_a'), first);
+  assert.equal(appliedResultKey('ONL-1234', 1, 1_000, 'acc_a'), first); // the reload of that same result
+});
+
+test('a token says whose it is, so a tab can tell a renewed sign-in from somebody else\'s', () => {
+  const token = signSessionToken({ userId: 'acc_abc', username: 'abc' }, 's'.repeat(32));
+  assert.equal(tokenUserId(token), 'acc_abc');
+  assert.equal(tokenUserId('junk'), '');
+});
+
+test('saving a profile sends only what was changed, so an old name is not written back', () => {
+  const opened = { displayName: 'Ten Cu', avatar: '🐺', region: 'VN' };
+  assert.deepEqual(changedFields(opened, { ...opened, avatar: '🦊' }), { avatar: '🦊' });
+  assert.deepEqual(changedFields(opened, { ...opened }), {});
+});
+
+test('a request carries this tab\'s own sign-in, whatever another tab has put in storage', () => {
+  holdTabToken('mine.sig');
+  assert.deepEqual(authHeaders(), { authorization: 'Bearer mine.sig' });
+  holdTabToken(null); // a guest tab sends nobody's
+  assert.deepEqual(authHeaders(), {});
 });

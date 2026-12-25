@@ -150,6 +150,32 @@ test('room invites reach friends only, from the seat that browser really holds',
   core.closeAll();
 });
 
+test('room invites: asking two friends one after the other reaches both, one friend is not pestered', async () => {
+  const { store, core, socket } = await hub();
+  const [a, b, c] = ['usr_host', 'usr_first', 'usr_second'];
+  const jar: Record<string, string> = {};
+  for (const id of [a, b, c]) jar[id] = await claimed(store, id);
+  const presence = new PresenceTracker();
+  for (const id of [b, c]) {
+    presence.markWsConnected({ userId: id, displayName: id, avatar: 'x' });
+    const asked = await sendFriendRequest(store, presence, { sender: { userId: a, displayName: 'A', avatar: 'x' }, targetUserId: id });
+    await respondToFriendRequest(store, { userId: id, requestId: asked.ok ? asked.request.id : '', decision: 'accept' });
+  }
+  const identify = async (id: string) => {
+    const s = socket(jar[id]);
+    await s.send({ type: 'presence:identify', user: { userId: id, displayName: id, avatar: 'x' } });
+    return s;
+  };
+  const [first, second] = [await identify(b), await identify(c)];
+  const host = socket(jar[a]);
+  await host.send({ type: 'room:join', code: 'PARTY', user: { id: a, name: 'A' } });
+  for (const target of [b, c, b]) await host.send({ type: 'friend:invite', targetUserId: target, roomCode: 'PARTY' });
+  await wait();
+  assert.equal(invites(first).length, 1);
+  assert.equal(invites(second).length, 1);
+  core.closeAll();
+});
+
 test('names: look-alikes of the game master are refused, ordinary names are not', () => {
   for (const n of ['Quản\u200bTrò', 'Quản Trò'.normalize('NFD'), 'Quản_Trị Viên', 'Admin', 'admin123', 'S\u0443stem', '\u3164\u3164\u3164', '\u200b\u200b', 'abc\u202Egnùh', 'Ｓｙｓｔｅｍ']) {
     assert.equal(isReservedName(n), true, JSON.stringify(n));
@@ -543,5 +569,85 @@ test('no door takes words or direction marks as a face', async () => {
   const joined = await api('/api/gm-rooms/GM-FACE/join', { user: { id: 'usr_j', name: 'J', avatar: WORDS } });
   assert.ok(gm.hostSecret && joined.ok !== undefined);
   assert.ok(core.gmRoomManager.exportSnapshot('GM-FACE')!.room.seats.every((s) => !s.avatar.includes('GAME')), 'moderator join');
+  core.closeAll();
+});
+
+test('rename: a refused name is an error, not a silent success that keeps the old one', async () => {
+  const { core, api } = await hub();
+  const reg = (await api('/api/accounts/register', { username: 'doiten', password: 'kho-doan-7421', displayName: 'Ten Cu' })).data;
+  const rename = (displayName: string) => api('/api/accounts/update', { displayName }, { authorization: `Bearer ${reg.token}` });
+  for (const bad of ['Quản Trò', 'Admin Huy', 'x', '   ']) {
+    const r = await rename(bad);
+    assert.equal(r.status, 400, JSON.stringify(bad));
+    assert.equal(r.data.code, 'INVALID_DISPLAY_NAME');
+  }
+  assert.equal((await rename('Ten Moi')).data.account.displayName, 'Ten Moi');
+  core.closeAll();
+});
+
+test('rename: the account\'s other devices are told, so their next save does not write the old name back', async () => {
+  const { core, api, socket } = await hub();
+  const reg = (await api('/api/accounts/register', { username: 'haimay', password: 'kho-doan-7421', displayName: 'Ten Cu' })).data;
+  const other = socket();
+  await other.send({ type: 'presence:identify', user: { userId: reg.account.id, displayName: 'Ten Cu', avatar: 'x' }, authToken: reg.token });
+  await api('/api/accounts/update', { displayName: 'Ten Moi' }, { authorization: `Bearer ${reg.token}` });
+  await wait();
+  assert.ok(other.sent.some((m) => m.type === 'friend:updated' && m.reason === 'profile'));
+  core.closeAll();
+});
+
+test('one account on two devices: friends see the room one of them holds, until that one is gone', async () => {
+  const { core, api, socket } = await hub();
+  const reg = (await api('/api/accounts/register', { username: 'haimay2', password: 'kho-doan-7421', displayName: 'Hai May' })).data;
+  const id = reg.account.id;
+  const identify = async (s: ReturnType<typeof socket>, more: object = {}) =>
+    s.send({ type: 'presence:identify', user: { userId: id, displayName: 'Hai May', avatar: 'x', ...more }, authToken: reg.token }).then(wait);
+  const seen = () => [core.presenceTracker.getPresence(id)?.status, core.presenceTracker.getPresence(id)?.roomCode];
+  const [phone, laptop] = [socket(), socket()];
+  await identify(phone, { status: 'in_lobby', roomCode: 'PHONE' });
+  await identify(laptop, { status: 'online' });
+  assert.deepEqual(seen(), ['in_lobby', 'PHONE'], 'the idle laptop hides nothing');
+  await identify(laptop, { status: 'in_lobby', roomCode: 'LAPTOP' });
+  await identify(phone, { status: 'online' });
+  assert.deepEqual(seen(), ['in_lobby', 'LAPTOP']);
+  await laptop.close();
+  assert.deepEqual(seen(), ['online', undefined], 'a closed device leaves no room behind');
+  await phone.close();
+  assert.equal(seen()[0], 'offline');
+  core.closeAll();
+});
+
+test('a device that went silent mid-match does not keep its account "in a match"', async (t) => {
+  const { core, api, socket } = await hub();
+  const reg = (await api('/api/accounts/register', { username: 'haimay3', password: 'kho-doan-7421', displayName: 'Hai May' })).data;
+  const id = reg.account.id;
+  const identify = async (s: ReturnType<typeof socket>, more: object) =>
+    s.send({ type: 'presence:identify', user: { userId: id, displayName: 'Hai May', avatar: 'x', ...more }, authToken: reg.token }).then(wait);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const [dead, back] = [socket(), socket()];
+  await identify(dead, { status: 'in_match', roomCode: 'LOST' });
+  t.mock.timers.tick(120_000);
+  await identify(back, { status: 'online' });
+  assert.equal(core.presenceTracker.getPresence(id)?.status, 'online');
+  core.closeAll();
+});
+
+test('signed out everywhere gives a waiting-room chair up; a password change keeps it for the return', async () => {
+  const { core, api, socket } = await hub();
+  const reg = (await api('/api/accounts/register', { username: 'matmay', password: 'kho-doan-7421', displayName: 'Mat May' })).data;
+  const id = reg.account.id;
+  const phone = socket();
+  await phone.send({ type: 'room:join', code: 'CHAIR', user: { id, name: 'Mat May' }, authToken: reg.token });
+  const friend = socket();
+  await friend.send({ type: 'room:join', code: 'CHAIR', user: { id: 'usr_ban_cung_phong', name: 'BAN' } });
+  const changed = await api('/api/accounts/password', { currentPassword: 'kho-doan-7421', newPassword: 'kho-doan-9999' }, { authorization: `Bearer ${reg.token}` });
+  assert.equal(changed.status, 200);
+  await new Promise((r) => setTimeout(r, 50));
+  const seats = () => core.roomManager.seatedRooms(id);
+  assert.deepEqual(seats(), ['CHAIR']);
+  await api('/api/accounts/logout-all', {}, { authorization: `Bearer ${changed.data.token}` });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(seats(), []);
+  assert.ok(friend.sent.some((m) => m.type === 'room:host_changed'), 'the new host is told');
   core.closeAll();
 });

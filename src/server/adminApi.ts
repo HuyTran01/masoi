@@ -241,7 +241,7 @@ export function createAdminApi(o: {
     if (pathname === '/api/admin/recover' && method === 'POST') {
       const body = await readJson(req);
       if (!body || !validNewPassword(body.newPassword)) {
-        return json({ ok: false, code: 'WEAK_PASSWORD', error: `Mật khẩu tối thiểu ${MIN_PASSWORD} ký tự.` }, 400);
+        return json({ ok: false, code: 'WEAK_PASSWORD', error: `Mật khẩu cần từ ${MIN_PASSWORD} đến 128 ký tự.` }, 400);
       }
       const id = typeof body.idToken === 'string' ? await o.verifyGoogleToken(body.idToken) : null;
       if (!id || id.emailVerified !== true || !id.email || id.email.toLowerCase() !== recoveryEmail()) {
@@ -259,7 +259,7 @@ export function createAdminApi(o: {
     if (pathname === '/api/admin/password' && method === 'POST') {
       const body = await readJson(req);
       if (!body || !validNewPassword(body.newPassword)) {
-        return json({ ok: false, code: 'WEAK_PASSWORD', error: `Mật khẩu tối thiểu ${MIN_PASSWORD} ký tự.` }, 400);
+        return json({ ok: false, code: 'WEAK_PASSWORD', error: `Mật khẩu cần từ ${MIN_PASSWORD} đến 128 ký tự.` }, 400);
       }
       const attempt = await tryAdmin(req, ip);
       if (attempt.wait) return lockedResponse(attempt.wait);
