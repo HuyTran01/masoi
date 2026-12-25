@@ -9,16 +9,19 @@ export const ALARM_FAST_WAKES = 5;
 export const countStuckWake = (stuck: number, nextAt: number | null, now: number): number =>
   nextAt !== null && nextAt <= now ? stuck + 1 : 0;
 
+const ALARM_LOST_MS = 5000;
+
 /** Soonest the next alarm may fire, in ms from now: 50, then 1 s, 2 s, 4 s ... up to a minute. */
 export const alarmDelay = (stuck: number): number =>
   stuck <= ALARM_FAST_WAKES ? 50 : Math.min(60_000, 1000 * 2 ** (stuck - ALARM_FAST_WAKES - 1));
 
 /**
  * The alarm to set for work due at `nextAt`, given the one standing: only a sooner time (or a first one) is worth its
- * storage row. An alarm that fires early sets the next one itself.
+ * storage row. An alarm that fires early sets the next one itself. One long overdue did not fire (`alarm()` threw and
+ * Cloudflare is waiting to retry, still reporting the old time), so it counts as none.
  */
 export const earlierAlarm = (current: number | null, nextAt: number | null, now: number, stuck: number): number | null => {
   if (nextAt === null) return null;
   const target = Math.max(now + alarmDelay(stuck), nextAt);
-  return current === null || current - target > 500 ? target : null;
+  return current === null || now - current > ALARM_LOST_MS || current - target > 500 ? target : null;
 };

@@ -200,3 +200,44 @@ test('a room that sleeps or dies at any moment keeps ballots, chat and the one r
   }
   assert.equal(d.pushedBack, 0, 'an alarm that already stands earlier is not written again');
 });
+
+test('an alarm that threw does not leave the room stuck behind its old time', { timeout: 30_000 }, async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: T0 });
+  t.mock.method(console, 'error', () => {});
+  const { GameHub, GameRoom } = await import(String(new URL('../../worker/index.ts', import.meta.url)));
+  let hub: any;
+  const env = { SESSION_SECRET: 's'.repeat(32), HUB: { idFromName: (n: string) => n, get: () => hub.object } };
+  hub = await boot(GameHub, disk(), env);
+  const d = disk();
+  const sockets = [socket('10.0.0.1')];
+  const room = await boot(GameRoom, d, env, sockets);
+  await room.object.fetch(new Request(`http://x/api/rooms/${CODE}/state`));
+  const send = async (msg: object) => {
+    await room.object.webSocketMessage(sockets[0], JSON.stringify({ code: CODE, ...msg }));
+    await settle(room.waits);
+  };
+  await send({ type: 'room:join', user: { id: 'usr_an', name: 'an' }, villageSize: 4 });
+  await send({ type: 'room:fill_bots' });
+  await send({ type: 'room:start' });
+  const due = d.alarm!;
+  assert.ok(due > T0, JSON.stringify(sockets[0].got.filter((m) => m.type === 'error')));
+
+  // The wake fails once; until Cloudflare retries, getAlarm() still answers the time that has passed.
+  t.mock.timers.tick(due - Date.now());
+  const tick = t.mock.method(room.object.core, 'tick', async () => { throw new Error('boom'); });
+  await assert.rejects(room.object.alarm(), /boom/);
+  tick.mock.restore();
+  assert.equal(d.alarm, due);
+
+  // A room rebuilt around an alarm that is due leaves it to fire.
+  for (const late of [1000, 60_000]) {
+    t.mock.timers.setTime(due + late);
+    await boot(GameRoom, d, env, sockets);
+    assert.equal(d.alarm, due, `rebuilt ${late} ms late`);
+  }
+
+  const { gate, round } = room.object.core.roomManager.getMatchState(CODE);
+  assert.ok(gate, 'the match opens on a gate to press');
+  await send({ type: 'room:gate_ready', gate: gate.kind, round });
+  assert.ok(d.alarm! >= Date.now(), `a tap set no new alarm: still ${Date.now() - d.alarm!} ms in the past`);
+});

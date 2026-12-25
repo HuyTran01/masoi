@@ -277,6 +277,8 @@ abstract class RealtimeDurableObject extends DurableObject<Env> {
       if (!fromConstructor && current !== null) await this.ctx.storage.deleteAlarm();
       return;
     }
+    // Never clobber an already-due alarm during wake-from-hibernation constructor setup.
+    if (fromConstructor && current !== null && current <= Date.now()) return;
     // An alarm already due no later than this one stays: it wakes, finds nothing to do and sets the next.
     const target = earlierAlarm(current, nextAt, Date.now(), woke ? this.stuckWakes : 0);
     if (target !== null) await this.ctx.storage.setAlarm(target);
