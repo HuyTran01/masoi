@@ -335,6 +335,31 @@ test("DoStateStore accountsBackend 'kv' keeps legacy accounts/list array", async
 
 import { DoHubDirectoryStore } from './doStateStore.ts';
 
+test('the Hub does not rewrite an unchanged open room, and still lists it after sleeping and for its whole life', () => {
+  const { storage, db } = createSqliteStorage();
+  const written = () => (db.prepare('SELECT total_changes() AS n').get() as { n: number }).n;
+  const t0 = Date.now();
+  const min = 60_000;
+  const room = (updatedAt: number, playerCount = 2) => ({ code: 'SAME', hostName: 'A', playerCount, humanCount: 1, connectedHumanCount: 1, villageSize: 8, status: 'waiting' as const, createdAt: t0, updatedAt });
+  new DoHubDirectoryStore(storage).upsertOpenRoom(room(t0));
+  // A Hub that slept: a new object over the same tables.
+  const woke = new DoHubDirectoryStore(storage);
+  const before = written();
+  woke.upsertOpenRoom(room(t0 + min));
+  woke.upsertOpenRoom(room(t0 + 9 * min));
+  assert.equal(written(), before, 'only the stamp moved');
+  woke.upsertOpenRoom(room(t0 + 9 * min, 3));
+  assert.equal(written(), before + 1);
+  assert.equal(woke.listOpenRooms(t0 + 9 * min)[0].playerCount, 3);
+  woke.upsertOpenRoom(room(t0 + 19 * min, 3));
+  assert.equal(written(), before + 2, 'the stamp is refreshed now and then');
+  // Last heard from at t0 + 28 min without a rewrite: still listed two hours after that.
+  woke.upsertOpenRoom(room(t0 + 28 * min, 3));
+  assert.equal(written(), before + 2);
+  assert.equal(woke.listOpenRooms(t0 + 148 * min).length, 1);
+  assert.equal(woke.listOpenRooms(t0 + 150 * min).length, 0);
+});
+
 test('DoHubDirectoryStore tracks open rooms, prunes TTL, and deduplicates ELO by matchKey', async () => {
   const { storage, store } = await (async () => {
     const { store: s, storage: st } = await makeSqliteStore();

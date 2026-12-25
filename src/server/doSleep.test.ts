@@ -1,0 +1,336 @@
+// The real Durable Object classes (worker/index.ts) over an in-memory disk: a room that sleeps or dies suddenly
+// between any two events keeps every ballot and line and is rated once. Also: rows are not written for nothing.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { createSqliteStorage } from './testSqliteStorage.ts';
+
+registerHooks({
+  resolve: (specifier, context, next) =>
+    specifier === 'cloudflare:workers'
+      ? { url: 'data:text/javascript,export class DurableObject{constructor(ctx,env){this.ctx=ctx;this.env=env}}', shortCircuit: true }
+      : next(specifier, context),
+});
+(globalThis as any).WebSocketRequestResponsePair = class {};
+
+const CODE = 'ONL-SLEEP';
+const T0 = 1_800_000_000_000;
+
+/** What survives an instance: the tables, the keys and the alarm. */
+function disk() {
+  const { storage } = createSqliteStorage() as any;
+  const { put, delete: del } = storage;
+  const d = {
+    alarm: null as number | null,
+    /** setAlarm calls that only pushed a standing alarm back: a row each, for nothing. */
+    pushedBack: 0,
+    storage: Object.assign(storage, {
+      put: async (a: any, b?: unknown) => { for (const [k, v] of typeof a === 'string' ? [[a, b]] : Object.entries(a)) await put(k, v); },
+      delete: async (a: string | string[]) => { for (const k of [a].flat()) await del(k); return true; },
+      deleteAll: async () => assert.fail('the room is still in use'),
+      getAlarm: async () => d.alarm,
+      setAlarm: async (at: number) => { if (d.alarm !== null && at > d.alarm) d.pushedBack++; d.alarm = at; },
+      deleteAlarm: async () => { d.alarm = null; },
+    }),
+  };
+  return d;
+}
+
+function socket(ip: string) {
+  let attachment: unknown = { clientIp: ip };
+  const got: any[] = [];
+  return {
+    got,
+    readyState: 1,
+    send: (raw: string) => void got.push(JSON.parse(raw)),
+    close() { this.readyState = 3; },
+    serializeAttachment: (a: unknown) => void (attachment = structuredClone(a)),
+    deserializeAttachment: () => structuredClone(attachment),
+  };
+}
+
+const settle = async (waits: Promise<unknown>[]) => {
+  while (waits.length) await Promise.allSettled(waits.splice(0));
+  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+};
+
+async function boot(Class: any, d: ReturnType<typeof disk>, env: object, sockets: ReturnType<typeof socket>[] = []) {
+  const waits: Promise<unknown>[] = [];
+  let ready: Promise<unknown> = Promise.resolve();
+  const ctx = {
+    storage: d.storage,
+    id: { toString: () => CODE },
+    getWebSockets: () => sockets.filter((s) => s.readyState === 1),
+    getWebSocketAutoResponseTimestamp: () => null,
+    setWebSocketAutoResponse() {},
+    blockConcurrencyWhile: (fn: () => Promise<unknown>) => (ready = fn()),
+    waitUntil: (p: Promise<unknown>) => void waits.push(p),
+  };
+  const object = new Class(ctx, env);
+  await ready;
+  return { object, waits };
+}
+
+test('a room that sleeps or dies at any moment keeps ballots, chat and the one rating', { timeout: 60_000 }, async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: T0 });
+  // A computed name keeps the Cloudflare types of the worker out of the app's type check.
+  const { GameHub, GameRoom } = await import(String(new URL('../../worker/index.ts', import.meta.url)));
+  const names = ['anna', 'binh', 'chi_', 'dung'];
+  let hub: any;
+  let room: any;
+  const env = {
+    SESSION_SECRET: 's'.repeat(32),
+    HUB: { idFromName: (n: string) => n, get: () => hub.object },
+    ROOM: { idFromName: (n: string) => n, get: () => room.object },
+  };
+  hub = await boot(GameHub, disk(), env);
+
+  const call = async (path: string, body?: object, token?: string) =>
+    (await hub.object.fetch(new Request(`http://x${path}`, {
+      method: body ? 'POST' : 'GET',
+      headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: body && JSON.stringify(body),
+    }))).json();
+  const people: Array<{ id: string; token: string; secret?: string }> = [];
+  for (const n of names) {
+    const r = await call('/api/accounts/register', { username: n, password: 'secret-pw-123', displayName: n });
+    assert.ok(r.account, JSON.stringify(r));
+    people.push({ id: r.account.id, token: r.token });
+  }
+
+  const d = disk();
+  let sockets: ReturnType<typeof socket>[] = [];
+  const send = async (seat: number, msg: object) => {
+    await room.object.webSocketMessage(sockets[seat], JSON.stringify({ code: CODE, ...msg }));
+    await settle(room.waits);
+  };
+  const join = async () => {
+    for (const [i, p] of people.entries()) {
+      await send(i, { type: 'room:join', user: { id: p.id, name: names[i] }, authToken: p.token, playerSecret: p.secret, villageSize: 4 });
+      const joined = sockets[i].got.find((m) => m.type === 'room:joined');
+      assert.ok(joined, JSON.stringify(sockets[i].got.filter((m) => m.type === 'error')));
+      p.secret = joined.playerSecret ?? p.secret;
+    }
+  };
+  const connect = async () => {
+    sockets = people.map((_, i) => socket(`10.0.0.${i + 1}`));
+    room = await boot(GameRoom, d, env, sockets);
+    await room.object.fetch(new Request(`http://x/api/rooms/${CODE}/state`)); // names the room, as the upgrade does
+  };
+
+  let cuts = 0;
+  /** Every other time the object only sleeps (sockets stay); otherwise it dies and everybody connects again. */
+  const cut = async () => {
+    if (cuts++ % 2 === 0) room = await boot(GameRoom, d, env, sockets);
+    else {
+      for (const s of sockets) s.readyState = 3;
+      await connect();
+      await join();
+    }
+  };
+  /** Lets the time pass, firing the alarm as Cloudflare would. */
+  const pass = async (ms: number) => {
+    const until = Date.now() + ms;
+    while (d.alarm !== null && d.alarm <= until) {
+      t.mock.timers.tick(Math.max(0, d.alarm - Date.now()));
+      d.alarm = null;
+      await room.object.alarm();
+      await settle(room.waits);
+    }
+    t.mock.timers.tick(Math.max(0, until - Date.now()));
+  };
+  const match = () => room.object.core.roomManager.getMatchState(CODE);
+  const lines = () => room.object.core.roomManager.getRoom(CODE).chatMessages.map((m: any) => m.text);
+
+  await connect();
+  await join();
+  await send(0, { type: 'room:start' });
+  assert.ok(match(), JSON.stringify(sockets[0].got.filter((m) => m.type === 'error')));
+  await cut();
+  const wolf = people.find((p) => match().players.find((x: any) => x.id === p.id).roleId === 'werewolf')!.id;
+
+  const said: string[] = [];
+  const voted = new Set<number>();
+  for (let step = 0; step < 300 && match().phase !== 'game_over'; step++) {
+    const { phase, round, gate } = match();
+    const alive: string[] = match().players.filter((p: any) => p.isAlive).map((p: any) => p.id);
+    const seats = people.map((p, i) => ({ ...p, i })).filter((p) => alive.includes(p.id));
+    if (!gate && phase === 'day_discussion' && !said.some((l) => l.startsWith(`ngày ${round} `))) {
+      for (const [n, p] of seats.slice(0, 2).entries()) {
+        const text = `ngày ${round} dòng ${n}`;
+        // The second line lands while an alarm due sooner than its write is standing.
+        if (n) d.alarm = Math.min(d.alarm ?? Infinity, Date.now() + 1000);
+        await send(p.i, { type: 'room:chat', message: { id: `${p.id}-${round}`, text } });
+        said.push(text);
+        await pass(3500); // a line is written a moment later, together with whatever else was said
+        await cut();
+        assert.deepEqual(said.filter((l) => !lines().includes(l)), [], 'chat lost');
+      }
+    }
+    if (!gate && phase === 'day_voting' && !voted.has(round)) {
+      voted.add(round);
+      const cast: string[] = [];
+      // The last ballot closes the vote, so it is checked through the result instead.
+      for (const p of seats) {
+        const targetId = round === 1 ? '__CAMPFIRE_ABSTAIN__' : p.id === wolf ? alive.find((id) => id !== wolf)! : wolf;
+        await send(p.i, { type: 'room:vote', voterId: p.id, targetId });
+        cast.push(`${p.id}>${targetId}`);
+        await cut();
+        if (match().phase !== 'day_voting') break;
+        const held = match().dayVotes.map((v: any) => `${v.voterId}>${v.targetId}`);
+        assert.deepEqual(cast.filter((v) => !held.includes(v)), [], 'ballot lost');
+      }
+    }
+    await pass(Math.max(1000, (d.alarm ?? Date.now()) - Date.now()));
+    if (step % 3 === 0) await cut();
+  }
+  assert.equal(match().phase, 'game_over', `stuck in ${match().phase} r${match().round}`);
+  assert.ok(said.length > 0 && voted.size > 0 && cuts > 8, 'the test never reached a day');
+  await pass(60_000);
+  await cut();
+  await pass(600_000);
+  for (const p of people) {
+    const { records } = await call(`/api/matches/history?userId=${p.id}`, undefined, p.token);
+    assert.equal(records.length, 1, 'the match is written exactly once');
+  }
+  for (const p of people) {
+    const { account } = await call('/api/accounts/me', undefined, p.token);
+    assert.equal(account.matchesPlayed, 1);
+    assert.notEqual(account.elo, 1500);
+  }
+  assert.equal(d.pushedBack, 0, 'an alarm that already stands earlier is not written again');
+});
+
+test('an alarm that threw does not leave the room stuck behind its old time', { timeout: 30_000 }, async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: T0 });
+  t.mock.method(console, 'error', () => {});
+  const { GameHub, GameRoom } = await import(String(new URL('../../worker/index.ts', import.meta.url)));
+  let hub: any;
+  const env = { SESSION_SECRET: 's'.repeat(32), HUB: { idFromName: (n: string) => n, get: () => hub.object } };
+  hub = await boot(GameHub, disk(), env);
+  const d = disk();
+  const sockets = [socket('10.0.0.1')];
+  const room = await boot(GameRoom, d, env, sockets);
+  await room.object.fetch(new Request(`http://x/api/rooms/${CODE}/state`));
+  const send = async (msg: object) => {
+    await room.object.webSocketMessage(sockets[0], JSON.stringify({ code: CODE, ...msg }));
+    await settle(room.waits);
+  };
+  await send({ type: 'room:join', user: { id: 'usr_an', name: 'an' }, villageSize: 4 });
+  await send({ type: 'room:fill_bots' });
+  await send({ type: 'room:start' });
+  const due = d.alarm!;
+  assert.ok(due > T0, JSON.stringify(sockets[0].got.filter((m) => m.type === 'error')));
+
+  // The wake fails once; until Cloudflare retries, getAlarm() still answers the time that has passed.
+  t.mock.timers.tick(due - Date.now());
+  const tick = t.mock.method(room.object.core, 'tick', async () => { throw new Error('boom'); });
+  await assert.rejects(room.object.alarm(), /boom/);
+  tick.mock.restore();
+  assert.equal(d.alarm, due);
+
+  // A room rebuilt around an alarm that is due leaves it to fire.
+  for (const late of [1000, 60_000]) {
+    t.mock.timers.setTime(due + late);
+    await boot(GameRoom, d, env, sockets);
+    assert.equal(d.alarm, due, `rebuilt ${late} ms late`);
+  }
+
+  const { gate, round } = room.object.core.roomManager.getMatchState(CODE);
+  assert.ok(gate, 'the match opens on a gate to press');
+  await send({ type: 'room:gate_ready', gate: gate.kind, round });
+  assert.ok(d.alarm! >= Date.now(), `a tap set no new alarm: still ${Date.now() - d.alarm!} ms in the past`);
+});
+
+/** A room DO wired to a real Hub, whose directory calls the test can fail or hold back. */
+async function listedRoom(t: any, plan: { fail?: Record<string, number>; hold?: string } = {}) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: T0 });
+  t.mock.method(console, 'error', () => {});
+  const { GameHub, GameRoom } = await import(String(new URL('../../worker/index.ts', import.meta.url)));
+  let hub: any;
+  const calls: string[] = [];
+  let release = () => {};
+  const stub = () =>
+    new Proxy({}, {
+      get: (_t, name: string) => async (...args: unknown[]) => {
+        if (/OpenRoom/.test(name)) {
+          calls.push(name);
+          if (plan.hold === name) {
+            plan.hold = undefined;
+            await new Promise<void>((r) => (release = r));
+          }
+          if (plan.fail?.[name]) {
+            plan.fail[name]--;
+            throw new Error('rpc lost');
+          }
+        }
+        return hub.object[name](...args);
+      },
+    });
+  const env = { SESSION_SECRET: 's'.repeat(32), HUB: { idFromName: (n: string) => n, get: stub } };
+  hub = await boot(GameHub, disk(), env);
+  const sockets = [socket('10.0.0.1')];
+  const room = await boot(GameRoom, disk(), env, sockets);
+  await room.object.fetch(new Request(`http://x/api/rooms/${CODE}/state`));
+  const flush = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+  const send = async (msg: object) => {
+    await room.object.webSocketMessage(sockets[0], JSON.stringify({ code: CODE, userId: 'usr_an', ...msg }));
+    await flush();
+  };
+  const pass = async (ms: number) => {
+    for (let at = 0; at < ms; at += 500) { t.mock.timers.tick(500); await flush(); }
+  };
+  const listed = async () =>
+    (await (await hub.object.fetch(new Request('http://x/api/rooms'))).json()).rooms.some((r: any) => r.code === CODE);
+  const setPrivate = (isPrivate: boolean) => send({ type: 'room:config', requesterId: 'usr_an', config: { isPrivate } });
+  await send({ type: 'room:join', user: { id: 'usr_an', name: 'an' }, villageSize: 4 });
+  return { plan, calls, send, pass, listed, setPrivate, release: async () => { release(); await flush(); } };
+}
+
+test('a public report that fails once is sent again', { timeout: 30_000 }, async (t) => {
+  const r = await listedRoom(t);
+  await r.setPrivate(true);
+  assert.equal(await r.listed(), false);
+  r.plan.fail = { upsertOpenRoom: 1 };
+  await r.setPrivate(false);
+  await r.pass(5000);
+  assert.equal(await r.listed(), true, 'the room is public and not on the list');
+});
+
+test('a removal that fails once is sent again: a private room does not stay listed', { timeout: 30_000 }, async (t) => {
+  const r = await listedRoom(t);
+  assert.equal(await r.listed(), true);
+  r.plan.fail = { removeOpenRoom: 1 };
+  await r.setPrivate(true);
+  await r.pass(5000);
+  assert.equal(await r.listed(), false, 'a private room is still on the list');
+});
+
+test('a removal that arrives late does not take off the room made public after it', { timeout: 30_000 }, async (t) => {
+  const r = await listedRoom(t);
+  r.plan.hold = 'removeOpenRoom';
+  await r.setPrivate(true);
+  await r.setPrivate(false);
+  await r.release();
+  assert.equal(await r.listed(), true, 'the older removal won');
+});
+
+test('a Hub that stays unreachable is tried a few times only, and again at the next change', { timeout: 30_000 }, async (t) => {
+  const r = await listedRoom(t);
+  await r.setPrivate(true);
+  r.plan.fail = { upsertOpenRoom: 99 };
+  r.calls.length = 0;
+  await r.setPrivate(false);
+  await r.pass(120_000);
+  assert.equal(r.calls.length, 4, r.calls.join());
+  r.plan.fail = {};
+  await r.send({ type: 'room:add_bot', requesterId: 'usr_an' });
+  assert.equal(await r.listed(), true);
+});
+
+test('a private room asks for its removal once, however often its state goes out', { timeout: 30_000 }, async (t) => {
+  const r = await listedRoom(t);
+  await r.setPrivate(true);
+  for (let i = 0; i < 3; i++) await r.send({ type: 'room:add_bot', requesterId: 'usr_an' });
+  assert.equal(r.calls.filter((c) => c === 'removeOpenRoom').length, 1, r.calls.join());
+});

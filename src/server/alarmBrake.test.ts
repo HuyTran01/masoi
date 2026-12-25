@@ -70,6 +70,8 @@ test('bot work only ever brings the alarm forward, and not for a half second', (
   assert.equal(earlierAlarm(T0 + 7000, T0 + 60_000, T0, 0), null, 'later: the old alarm wakes and moves itself');
   assert.equal(earlierAlarm(T0 + 7400, T0 + 7000, T0, 0), null);
   assert.equal(earlierAlarm(T0 + 60_000, null, T0, 0), null);
+  assert.equal(earlierAlarm(T0 - 4000, T0 - 4000, T0, 0), null, 'just overdue: about to fire');
+  assert.equal(earlierAlarm(T0 - 6000, T0 - 6000, T0, 0), T0 + 50, 'long overdue: it never fired, set again');
   assert.equal(earlierAlarm(T0 + 60_000, T0, T0, ALARM_FAST_WAKES + 1), T0 + alarmDelay(ALARM_FAST_WAKES + 1), 'a braked room stays braked');
 });
 

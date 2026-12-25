@@ -698,6 +698,9 @@ interface OpenRoomRow extends Record<string, SqlValue> {
   json: string;
 }
 
+/** An unchanged open-room row is rewritten only this often, to keep its stamp alive. */
+const OPEN_ROOM_REFRESH_MS = 10 * 60_000;
+
 /**
  * GlobalHub SQLite directory: caches open room summaries pushed by GameRoom DOs
  * and enforces match-level idempotency (`elo_applied`) for ELO updates.
@@ -725,9 +728,13 @@ export class DoHubDirectoryStore {
     return this.storage.transactionSync ? this.storage.transactionSync(fn) : fn();
   }
 
+  /** Writes only what a list reader can see change: every written row counts against the day's quota. */
   upsertOpenRoom(summary: OpenRoomSummary): void {
     this.sql.exec(
-      'INSERT OR REPLACE INTO open_rooms (code, updated_at, json) VALUES (?, ?, ?)',
+      `INSERT INTO open_rooms (code, updated_at, json) VALUES (?, ?, ?)
+       ON CONFLICT(code) DO UPDATE SET updated_at = excluded.updated_at, json = excluded.json
+       WHERE excluded.updated_at - open_rooms.updated_at >= ${OPEN_ROOM_REFRESH_MS}
+          OR json_remove(excluded.json, '$.updatedAt') <> json_remove(open_rooms.json, '$.updatedAt')`,
       summary.code,
       summary.updatedAt,
       JSON.stringify(summary)
@@ -742,7 +749,8 @@ export class DoHubDirectoryStore {
     this.sql.exec('DELETE FROM open_rooms WHERE code=?', code);
   }
 
-  listOpenRooms(now = Date.now(), ttlMs = 2 * 60 * 60 * 1000): OpenRoomSummary[] {
+  /** The stamp of an unchanged row may lag by the refresh window, so the sweep waits that much longer. */
+  listOpenRooms(now = Date.now(), ttlMs = 2 * 60 * 60 * 1000 + OPEN_ROOM_REFRESH_MS): OpenRoomSummary[] {
     this.sql.exec('DELETE FROM open_rooms WHERE updated_at < ?', now - ttlMs);
     const rows = this.sql
       .exec<OpenRoomRow>(
