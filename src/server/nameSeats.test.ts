@@ -72,7 +72,7 @@ test('a lost link, a bot on the seat and the way back: the same name all along',
   assert.equal(t.seat('p2'), t.drawn);
   // What the village is told names the seat, not what the phone asked for.
   const told = () => t.room().chatMessages.filter((c) => c.isNotice).map((c) => c.text);
-  assert.ok(told().includes(`${t.drawn} mất mạng.`), told().join(' | '));
+  assert.ok(told().includes(`${t.drawn} rớt mạng.`), told().join(' | '));
   assert.ok(t.join('p2', t.at()).ok);
   assert.equal(t.m().standIn?.p2, undefined, 'the seat is theirs again');
   assert.deepEqual([t.seat('p2'), t.nameOf('p2')], [t.drawn, t.drawn]);

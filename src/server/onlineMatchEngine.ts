@@ -1712,7 +1712,7 @@ export function publishOuts(match: OnlineMatchState, ctx: MatchRoomBridge, now: 
     else delete match.shownOut![p.id];
     const line =
       out === 'left' ? [`${p.name} đã rời ván, máy chơi hộ.`, `${p.name} left, a bot plays their seat.`]
-      : out && !was ? [`${p.name} mất mạng.`, `${p.name} lost connection.`]
+      : out && !was ? [`${p.name} rớt mạng.`, `${p.name} lost connection.`]
       : !out ? [`${p.name} đã vào lại.`, `${p.name} is back.`]
       : null;
     if (line) {

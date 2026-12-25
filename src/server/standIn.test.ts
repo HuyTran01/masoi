@@ -68,17 +68,17 @@ test('dropped: a reload says nothing; 15 s names it; 60 s a bot covers; back aga
   drop('p2', t + 30_000);
   assert.ok(mgr.getNextTickAt(t + 30_000)! <= t + 45_000, 'the alarm comes for it');
   mgr.tickRoom('OUT', t + 45_000);
-  assert.deepEqual(notices(), ['P2 mất mạng.']);
+  assert.deepEqual(notices(), ['P2 rớt mạng.']);
   assert.equal(m().standIn?.p2, undefined);
   mgr.tickRoom('OUT', t + 90_000);
   assert.equal(m().standIn?.p2, 'away');
   assert.deepEqual(m().shownOut, { p2: 'away' });
-  assert.deepEqual(notices(), ['P2 mất mạng.'], 'covering is the icon, not a second line');
+  assert.deepEqual(notices(), ['P2 rớt mạng.'], 'covering is the icon, not a second line');
 
   assert.ok(rejoin('p2', t + 95_000).ok);
   assert.equal(m().standIn?.p2, undefined);
   assert.deepEqual(m().shownOut, {});
-  assert.deepEqual(notices(), ['P2 mất mạng.', 'P2 đã vào lại.']);
+  assert.deepEqual(notices(), ['P2 rớt mạng.', 'P2 đã vào lại.']);
 });
 
 test('gone by night: nobody hears until morning, then in seat order', () => {
@@ -95,7 +95,7 @@ test('gone by night: nobody hears until morning, then in seat order', () => {
   assert.deepEqual(notices(), []);
   until(() => m().phase !== 'night');
   if (m().phase === 'game_over') return;
-  assert.deepEqual(notices(), ['P3 mất mạng.', 'P4 đã rời ván, máy chơi hộ.'].filter((l) => !l.startsWith('P3') || m().shownOut?.p3));
+  assert.deepEqual(notices(), ['P3 rớt mạng.', 'P4 đã rời ván, máy chơi hộ.'].filter((l) => !l.startsWith('P3') || m().shownOut?.p3));
 });
 
 test('the dead who leave need no bot and get no line', () => {
