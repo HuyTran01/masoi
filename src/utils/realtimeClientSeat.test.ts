@@ -6,6 +6,7 @@ import { MemoryStateStore } from '../server/stateStore.ts';
 
 // The real client against the real server core: after every "the join came to nothing" the seats must match the screen.
 let online = true;
+let mute = false; // the link looks open and nothing sent on it arrives
 const store = new MemoryStateStore();
 const core = createRealtimeCore({ store, disableRateLimits: true });
 const http = createApiRouter({ store, isNetlify: false, persistRooms: false, roomManager: core.roomManager, disableRateLimits: true });
@@ -30,7 +31,7 @@ class Sock {
       this.onopen?.();
     });
   }
-  send(raw: string) { void this.server?.onMessage(raw); }
+  send(raw: string) { if (!mute) void this.server?.onMessage(raw); }
   close() { this.readyState = 3; void this.server?.onClose(); }
   drop() { this.readyState = 3; void this.server?.onClose(); this.onclose?.({ code: 1006 }); }
 }
@@ -280,3 +281,26 @@ test('a password change puts the old token out of the room; this device takes it
   realtimeClient.leaveRoom('CHANGE', reg.account.id);
   await runTimers();
 });
+
+// "Try again" after a create that got no answer: the reconnect must replay a create as a create, never as a join.
+for (const [name, lose] of [
+  ['the retry button', () => { realtimeClient.forceReconnect(); }],
+  ['a dropped link', () => { sockets.at(-1)!.drop(); }],
+] as const) {
+  test(`a create that never arrived, then ${name}: a code somebody holds stays theirs`, async () => {
+    const code = name === 'the retry button' ? 'TAKEN1' : 'TAKEN2';
+    const host = peer('10.0.0.9');
+    await host.send({ type: 'room:join', code, user: user('host'), createIfMissing: true });
+    const create = () => realtimeClient.createOrJoinRoom({ code, user: user('me'), createIfMissing: true });
+    events.length = 0;
+    mute = true;
+    create();
+    await settle(); // no timers: the give-up timers would move the page to HTTP
+    mute = false;
+    lose();
+    if (name === 'the retry button') create();
+    await runTimers();
+    assert.deepEqual(seats(code), ['host']);
+    assert.ok(events.some((e) => (e as { codeTaken?: boolean }).codeTaken), 'the screen is told to draw another code');
+  });
+}

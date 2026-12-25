@@ -425,3 +425,68 @@ test('kick: a second tab that was closed before the removal does not spare the n
   assert.equal(join('usr_bad_again', '2.2.2.2'), false);
   assert.ok(join('usr_else', '3.3.3.3'));
 });
+
+// A new room's four digits are drawn by the client: a draw that hits somebody's open room must not seat them there.
+test('asking to create over an open room is "code taken", not a seat in a stranger\'s room (socket)', async () => {
+  const core = await newCore();
+  const host = connect(core);
+  await host.join('OPEN2', 'usr_host', { createIfMissing: true });
+  const secret = host.got('room:joined')[0].playerSecret;
+  const seats = () => core.roomManager.getRoom('OPEN2')!.participants.map((p) => p.id);
+
+  const other = connect(core, '2.2.2.2');
+  for (let i = 0; i < 30; i++) await other.join('OPEN2', 'usr_other', { createIfMissing: true });
+  assert.equal(other.got('room:joined').length, 0);
+  assert.equal(other.got('error').at(-1)?.codeTaken, true);
+  assert.deepEqual(seats(), ['usr_host']);
+
+  // Collisions are not wrong codes: this network can still open a private room by its code.
+  await connect(core, '9.9.9.9').join('MINE2', 'usr_p', { createIfMissing: true });
+  core.roomManager.getRoom('MINE2')!.isPrivate = true;
+  await other.join('MINE2', 'usr_other', { createIfMissing: false });
+  assert.equal(other.got('room:joined').length, 1);
+
+  // The link and the room list still walk in, and whoever holds a seat may ask again.
+  await connect(core, '3.3.3.3').join('OPEN2', 'usr_friend', { createIfMissing: false });
+  assert.deepEqual(seats(), ['usr_host', 'usr_friend']);
+  const back = connect(core);
+  await back.join('OPEN2', 'usr_host', { createIfMissing: true, playerSecret: secret });
+  assert.equal(back.got('room:joined').length, 1);
+
+  // Mid-match it is taken too, so the client draws again instead of retrying a code it can never have.
+  core.roomManager.getRoom('OPEN2')!.status = 'in_match';
+  const late = connect(core, '4.4.4.4');
+  await late.join('OPEN2', 'usr_late', { createIfMissing: true });
+  assert.equal(late.got('error')[0]?.codeTaken, true);
+  core.closeAll();
+});
+
+test('asking to create over an open room is "code taken" over HTTP too', async () => {
+  const router = createApiRouter({ store: new MemoryStateStore(), isNetlify: true, persistRooms: true, disableRateLimits: true });
+  const join = async (id: string, extra: Msg = {}) => {
+    const res = await router.handleRequest(
+      new Request('http://localhost/api/rooms/OPEN3/join', { method: 'POST', body: JSON.stringify({ user: { id, name: id }, ...extra }) }),
+      { clientIp: '1.1.1.1' }
+    );
+    return (await res.json()) as { ok: boolean; codeTaken?: boolean; playerSecret?: string };
+  };
+  const host = await join('usr_host', { createIfMissing: true });
+  assert.equal(host.ok, true);
+  const other = await join('usr_other', { createIfMissing: true });
+  assert.deepEqual([other.ok, other.codeTaken], [false, true]);
+  assert.equal((await join('usr_friend', { createIfMissing: false })).ok, true);
+  assert.equal((await join('usr_host', { createIfMissing: true, playerSecret: host.playerSecret })).ok, true);
+});
+
+test('Game Master table: a new table drawn on a running one\'s code is refused and changes nothing', async () => {
+  const router = createApiRouter({ store: new MemoryStateStore(), isNetlify: false, persistRooms: false, disableRateLimits: true });
+  const sync = async (hostId: string, body: Msg = {}) =>
+    router.handleRequest(new Request('http://localhost/api/gm-rooms/GM-4242/sync', { method: 'POST', body: JSON.stringify({ hostId, ...body }) }), { clientIp: '1.1.1.1' });
+  const first = (await (await sync('gm_one', { status: 'in_match', round: 3, playerCount: 9 })).json()) as { hostSecret: string; room: unknown };
+  for (const body of [{}, { hostSecret: 'wrong', resetMatch: true }]) {
+    assert.equal((await sync('gm_two', body)).status, 403);
+    assert.equal((await sync('gm_one', body)).status, 403, 'the host id alone opens nothing');
+  }
+  const again = (await (await sync('gm_one', { hostSecret: first.hostSecret, status: 'in_match', round: 3 })).json()) as { room: { round: number; hostId: string } };
+  assert.deepEqual([again.room.hostId, again.room.round], ['gm_one', 3]);
+});

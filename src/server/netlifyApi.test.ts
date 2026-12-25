@@ -772,14 +772,14 @@ test('Social and match-history GET routes require the owner token for account id
 test('Concurrent joins on separate Netlify router instances all land in the room (cross-instance lock)', async () => {
   const store = new MemoryStateStore();
   const mk = () => createApiRouter({ store, isNetlify: true, persistRooms: true, disableRateLimits: true });
-  const join = (router: ReturnType<typeof mk>, id: string) =>
+  const join = (router: ReturnType<typeof mk>, id: string, createIfMissing = false) =>
     router.handleRequest(
       req('/api/rooms/NET-RACE/join', {
-        body: { code: 'NET-RACE', user: { id, name: id, avatar: '🙂', elo: 1500 }, villageSize: 8, createIfMissing: true },
+        body: { code: 'NET-RACE', user: { id, name: id, avatar: '🙂', elo: 1500 }, villageSize: 8, createIfMissing },
       }),
       { now: Date.now() }
     );
-  assert.equal((await join(mk(), 'u0')).status, 200);
+  assert.equal((await join(mk(), 'u0', true)).status, 200);
   const ids = ['u1', 'u2', 'u3', 'u4', 'u5'];
   const results = await Promise.all(ids.map((id) => join(mk(), id)));
   assert.ok(results.every((r) => r.status === 200));

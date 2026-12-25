@@ -181,7 +181,8 @@ class SimWsClient {
     });
   }
 
-  async joinRoom(code: string, maxPlayers: number, isReconnect = false): Promise<void> {
+  /** Like the client: only the one opening the room asks to create it. */
+  async joinRoom(code: string, maxPlayers: number, isReconnect = false, create = false): Promise<void> {
     const p = this.waitFor((m) => m.type === 'room:joined' || m.type === 'room:state');
     this.send({
       type: 'room:join',
@@ -193,7 +194,7 @@ class SimWsClient {
       },
       lang: this.lang,
       maxPlayers,
-      createIfMissing: true,
+      createIfMissing: create,
       playerSecret: isReconnect ? this.playerSecret : undefined,
     });
     await p;
@@ -342,7 +343,7 @@ async function runFullOnlineMatch(options: {
     const lang: 'vi' | 'en' = i % 3 === 1 ? 'en' : 'vi';
     const c = new SimWsClient(`sim_${roomCode}_u${i + 1}`, `Player${i + 1}`, persona, lang);
     await c.connect(server.wsUrl);
-    await c.joinRoom(roomCode, totalPlayers, false);
+    await c.joinRoom(roomCode, totalPlayers, false, i === 0);
     clients.push(c);
 
     // Host configures exact room capacity & fast timers before guests join (default is 8)
