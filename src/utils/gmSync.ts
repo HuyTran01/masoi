@@ -11,6 +11,8 @@ export interface HostSide {
   unsent: boolean;
   /** Seats this machine has just freed. */
   released: ReadonlySet<string>;
+  /** Every seat id this table has had: one of these that is gone was removed here, and stays removed. */
+  known?: ReadonlySet<string>;
 }
 
 /** `behind`: the server's table is older than this one, so this one has to be sent again. */
@@ -23,7 +25,8 @@ export function readHostRoom(
   const oldMatch = host.resetOwed && room.status === 'in_match';
   const behind = oldMatch || host.unsent;
   const merge = (prev: GMPlayerSeat[]) => {
-    if (!started && !behind) return room.seats;
+    const theirs = room.seats.filter((x) => !host.known?.has(x.id) || prev.some((s) => s.id === x.id));
+    if (!started && !behind) return theirs;
     // Otherwise only what phones did is news.
     const next = prev.map((s) => {
       const inc = room.seats.find((x) => x.id === s.id);
@@ -38,7 +41,7 @@ export function readHostRoom(
       };
     });
     // A phone that found the table full added a seat of its own. A dropped match's server has only seats removed here.
-    const added = started || oldMatch ? [] : room.seats.filter((x) => x.claimedByUserId && !prev.some((s) => s.id === x.id));
+    const added = started || oldMatch ? [] : theirs.filter((x) => x.claimedByUserId && !prev.some((s) => s.id === x.id));
     return [...next, ...added];
   };
   return { behind, merge };

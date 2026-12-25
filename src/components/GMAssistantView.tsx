@@ -266,6 +266,9 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
   /** The last sync failed: the server's table is older than this one. */
   const unsentRef = React.useRef<boolean>(false);
+  // Stored, or a reload forgets which seats were removed while the server had not heard of it.
+  const knownSeatsRef = React.useRef<Set<string>>(new Set(stored?.knownSeats));
+  for (const s of seats) knownSeatsRef.current.add(s.id);
 
   const applyIncomingHostRoom = React.useCallback((room: GMRoomHostState) => {
     const { behind, merge } = readHostRoom(room, {
@@ -273,6 +276,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       resetOwed: pendingResetMatchRef.current,
       unsent: unsentRef.current,
       released: releaseSeatIdsRef.current,
+      known: knownSeatsRef.current,
     });
     // Behind: no skip, so the render below sends ours again.
     skipNextSyncRef.current = !behind;
@@ -502,7 +506,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     try {
       sessionStorage.setItem(
         GM_GAME_KEY(roomId.trim().toUpperCase()),
-        JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, deckMode, nightActions, undoStack, story, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, timerRunning: isTimerRunning, discussSec: customDiscussDefaultSec, votes, rolesView, gameId, deck: cards, deckEdited: cardsEdited, blind, heirTold, rolePool, covered: hideRolesForPrivacy, resetOwed: pendingResetMatchRef.current })
+        JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, deckMode, nightActions, undoStack, story, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, timerRunning: isTimerRunning, discussSec: customDiscussDefaultSec, votes, rolesView, gameId, deck: cards, deckEdited: cardsEdited, blind, heirTold, rolePool, covered: hideRolesForPrivacy, resetOwed: pendingResetMatchRef.current, knownSeats: [...knownSeatsRef.current] })
       );
     } catch {
       // ignore quota/private mode

@@ -72,6 +72,8 @@ export interface GMStoredGame {
   covered?: boolean;
   /** "New match" was pressed and the server has not answered for it. */
   resetOwed?: boolean;
+  /** Every seat id this table has had. */
+  knownSeats?: string[];
 }
 
 export function loadStoredGMGame(code: string): GMStoredGame | null {
