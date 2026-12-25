@@ -128,7 +128,8 @@ function isDurableCollectionKey(key: string): boolean {
     key.startsWith('social/') ||
     key.startsWith('matches/') ||
     key.startsWith('feedback/') ||
-    key.startsWith('meta/')
+    key.startsWith('meta/') ||
+    key.startsWith('admin/') // password, AI settings, the closed switch
   );
 }
 

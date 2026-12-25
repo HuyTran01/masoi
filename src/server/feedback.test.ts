@@ -303,3 +303,16 @@ test('the box survives a restart of the Express server', async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('the admin password, AI settings and the closed switch survive a restart of the Express server', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'masoi-adm-'));
+  try {
+    const path = join(dir, '.accounts_db.json');
+    const before = createLocalNodeStateStore(path);
+    for (const key of ['admin/auth', 'admin/ai', 'admin/ai_usage', 'admin/closed']) await before.setJSON(key, { key });
+    const after = createLocalNodeStateStore(path);
+    for (const key of ['admin/auth', 'admin/ai', 'admin/ai_usage', 'admin/closed']) assert.deepEqual(await after.getJSON(key), { key });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
