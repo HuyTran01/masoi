@@ -215,7 +215,22 @@ const SESSION_CUT_KEY = 'werewolf_session_cut';
 const cut = (code?: string) => code === 'SESSION_REVOKED' || code === 'SESSION_CLOSED' || code === 'ACCOUNT_LOCKED';
 /** First letter of the stored line, when the reason is not a changed password. */
 const CUT_MARK: Record<string, string> = { SESSION_CLOSED: '!', ACCOUNT_LOCKED: '#' };
-const readSessionCut = () => (localStorage.getItem(SESSION_CUT_KEY) || '-').replace(/^[!#]/, '').split(' ');
+// With all cookies blocked every touch of localStorage throws: then memory is all this visit has.
+const storedItem = (key: string, blocked: string | null = null) => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return blocked;
+  }
+};
+const forgetSessionCut = () => {
+  try {
+    localStorage.removeItem(SESSION_CUT_KEY);
+  } catch {
+    // nothing was kept
+  }
+};
+const readSessionCut = () => (storedItem(SESSION_CUT_KEY) || '-').replace(/^[!#]/, '').split(' ');
 
 interface SavedAIMatchSnapshot {
   savedAt: number;
@@ -1436,7 +1451,7 @@ export default function App() {
     })
       .then(async (res) => {
         // Signed out (or switched account) while this was in flight: the answer is about an old session.
-        if (cancelled || localStorage.getItem(AUTH_TOKEN_STORAGE_KEY) !== token) return;
+        if (cancelled || storedItem(AUTH_TOKEN_STORAGE_KEY, token) !== token) return;
         if (res.status === 401 || res.status === 404) {
           expireSessionRef.current(token, (await res.json().catch(() => null))?.code);
           return;
@@ -2308,7 +2323,7 @@ export default function App() {
         localStorage.setItem(SESSION_CUT_KEY, (CUT_MARK[code!] ?? '') + line);
       }
     } catch {
-      return;
+      // blocked or full: nothing is remembered, but the sign-in is over all the same
     }
     if (cut(code) || code === 'ACCOUNT_NOT_FOUND') dropOnlineSeat();
     else if (lobbyRoomCode) {
@@ -2341,7 +2356,7 @@ export default function App() {
     const held = refused ?? authToken;
     if (!held || passwordChange.busy) return;
     const room = currentRoom(); // read now: a refused re-join clears it before the answer is back
-    const stored = localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+    const stored = storedItem(AUTH_TOKEN_STORAGE_KEY);
     if (stored && stored !== held) return setAuthToken(stored);
     fetch('/api/accounts/me', { headers: { Authorization: `Bearer ${held}` } })
       .then(async (res) => {
@@ -2375,7 +2390,7 @@ export default function App() {
     if (authToken) setRoomStatusNotice((n) => (n?.expired ? null : n));
     if (authToken) {
       const [id, code] = readSessionCut();
-      localStorage.removeItem(SESSION_CUT_KEY);
+      forgetSessionCut();
       // ponytail: held in memory, so a reload after signing in forgets the offer; the room code still works.
       if (id && id !== '-') setRejoin(code && id === currentUser.id ? { id, code } : null);
       realtimeClient.refreshAuthToken(authToken);
@@ -8309,7 +8324,7 @@ export default function App() {
         setRoomSuperseded={setRoomSuperseded}
         roomStatusNotice={(roomStatusNotice?.limit && lobbyModalState.isOpen && lobbyModalState.mode === 'online') || (roomStatusNotice?.expired && showProfileModal) || (roomStatusNotice?.tone === 'host' && roomStatusNotice.action && showMyRoleModal) ? null : roomStatusNotice?.ask && (roomStatusNotice.ask.held === lobbyRoomCode || shellState === 'gameover') ? { ...roomStatusNotice, text: roomStatusNotice.ask.lobbyText } : roomStatusNotice}
         setRoomStatusNotice={(next) => {
-          if (roomStatusNotice?.expired) localStorage.removeItem(SESSION_CUT_KEY); // dismissed: forget the seat too
+          if (roomStatusNotice?.expired) forgetSessionCut(); // dismissed: forget the seat too
           setRoomStatusNotice(next);
         }}
       >
