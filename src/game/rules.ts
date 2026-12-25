@@ -1078,7 +1078,7 @@ export function checkWinCondition(
       return {
         isOver: true,
         winner: 'werewolves',
-        reason: tr(`Bầy Ma Sói đã làm chủ hoàn toàn ngôi làng (${bitingWolves.length} Sói vs ${nonBitingPlayers.length} Dân). Phe Ma Sói thắng!`, `The Werewolves now control the village (${bitingWolves.length} wolves vs ${nonBitingPlayers.length} villagers). The Werewolves win!`),
+        reason: tr(`Bầy Ma Sói đã làm chủ hoàn toàn ngôi làng (${bitingWolves.length} Sói, ${nonBitingPlayers.length} Dân). Phe Ma Sói thắng!`, `The Werewolves now control the village (${bitingWolves.length} ${bitingWolves.length === 1 ? 'wolf' : 'wolves'}, ${nonBitingPlayers.length} ${nonBitingPlayers.length === 1 ? 'villager' : 'villagers'}). The Werewolves win!`),
       };
     }
   }

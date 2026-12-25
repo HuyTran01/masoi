@@ -25,3 +25,9 @@ test('the dusk headline is a sentence, with one vote in the singular', () => {
   assert.equal(dusk(1).headline, 'An0 (#1) was executed with 1 vote!');
   assert.doesNotMatch(dusk(1).gmQuote + dusk(1).spokenNarration, /\b1 votes\b/);
 });
+
+test('the wolves’ win line counts one as one and keeps “vs” out of Vietnamese', () => {
+  const players = seats(['werewolf', 'villager']);
+  assert.match(checkWinCondition(players, undefined, { lang: 'en' }).reason, /\(1 wolf, 1 villager\)/);
+  assert.match(checkWinCondition(players, undefined, { lang: 'vi' }).reason, /\(1 Sói, 1 Dân\)/);
+});
