@@ -4,7 +4,24 @@ import { test, expect, type Browser, type Page } from '@playwright/test';
 const tap = (page: Page, id: string) => page.getByTestId(id).click();
 const quiet = { path: 'e2e/quiet-audio.js' };
 
-test.afterEach(async ({ browser }) => { await Promise.all(browser.contexts().map((c) => c.close())); });
+// One network holds 20 moderator rooms and a running match is never cleared away: each case hands its room back.
+test.afterEach(async ({ browser }) => {
+  for (const context of browser.contexts()) {
+    await context.setOffline(false);
+    for (const page of context.pages()) {
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+      await page.evaluate(async () => {
+        const code = JSON.parse(sessionStorage.getItem('werewolf_active_gm_host') || 'null')?.code;
+        const secret = code && sessionStorage.getItem(`gm_host_secret_${code}`);
+        if (!secret) return;
+        const headers = { 'Content-Type': 'application/json', 'x-gm-host-secret': secret };
+        const { room } = await (await fetch(`/api/gm-rooms/${code}/host`, { headers })).json();
+        await fetch(`/api/gm-rooms/${code}/sync`, { method: 'POST', headers, body: JSON.stringify({ hostId: room.hostId, status: 'setup', resetMatch: true }) });
+      }).catch(() => {});
+    }
+    await context.close();
+  }
+});
 
 async function openPanel(page: Page) {
   await page.addInitScript(quiet);
@@ -81,32 +98,98 @@ const stored = (host: Page) =>
     return JSON.parse(sessionStorage.getItem(`gm_host_game_${code}`)!);
   });
 
-for (const reload of [false, true]) {
-  test(`a "new match" the server never heard${reload ? ', then a reload,' : ''} still gives the phones their cards`, async ({ page: host, browser }) => {
-    await openPanel(host);
-    const phone = await phoneAt(browser, await codeOf(host), 'Huy');
-    await expect(host.getByTestId('gm-phones-waiting')).toContainText('1/8');
-    await deal(host, ['werewolf', 'werewolf', 'seer', 'bodyguard', 'witch', 'villager', 'villager', 'villager']);
-    await start(host);
-    await expect(phone.getByTestId('gm-reveal-my-card-btn')).toBeVisible();
+const OLD = ['werewolf', 'werewolf', 'seer', 'bodyguard', 'witch', 'villager', 'villager', 'villager'];
+const ROLE_VI: Record<string, string> = { werewolf: 'Ma Sói', wolf_pup: 'Sói Con', traitor: 'Kẻ Phản Bội', seer: 'Tiên Tri', bodyguard: 'Bảo Vệ', witch: 'Phù Thủy', hunter: 'Thợ Săn', cupid: 'Cupid', elder: 'Già Làng', cursed: 'Bán Sói', doppelganger: 'Nhân Bản', tanner: 'Kẻ Chán Đời', villager: 'Dân Làng' };
 
-    await host.route('**/api/gm-rooms/*/sync', (route) => route.abort());
-    await tap(host, 'gm-menu-btn');
-    await tap(host, 'gm-reset-match-btn');
-    await tap(host, 'gm-confirm-reset-btn');
-    await expect(host.getByTestId('gm-sync-error')).toBeVisible();
-    await host.unroute('**/api/gm-rooms/*/sync');
-    if (reload) {
-      await host.reload();
-      // The reset reaches the server as soon as the host is back: the phone leaves the old card.
-      await expect(phone.getByTestId('gm-waiting-for-deal-card')).toBeVisible();
-      await expect(host.getByTestId('gm-sync-error')).toHaveCount(0);
-    }
-    await start(host);
-    await expect(phone.getByTestId('gm-reveal-my-card-btn')).toBeVisible();
-    await expect(phone.getByTestId('gm-player-roles-btn')).toBeVisible();
-  });
+/** Match one dealt to a phone, then "new match" while the server cannot be reached. */
+async function newMatchUnheard(host: Page, browser: Browser, lose: () => Promise<unknown>) {
+  await openPanel(host);
+  const phone = await phoneAt(browser, await codeOf(host), 'Huy');
+  await expect(host.getByTestId('gm-phones-waiting')).toContainText('1/8');
+  await deal(host, OLD);
+  await start(host);
+  await expect(phone.getByTestId('gm-reveal-my-card-btn')).toBeVisible();
+  await lose();
+  await tap(host, 'gm-menu-btn');
+  await tap(host, 'gm-reset-match-btn');
+  await tap(host, 'gm-confirm-reset-btn');
+  await expect(host.getByTestId('gm-sync-error')).toBeVisible();
+  const dealt: string[] = (await stored(host)).seats.map((x: { roleId: string }) => x.roleId);
+  return { phone, dealt };
 }
+
+async function expectCard(phone: Page, role: string) {
+  await phone.getByTestId('gm-reveal-my-card-btn').click();
+  await expect(phone.getByTestId('gm-revealed-role-name')).toContainText(ROLE_VI[role]);
+}
+
+test('back online after a lost "new match", the new deal is the one dealt', async ({ page: host, browser }) => {
+  const { phone, dealt } = await newMatchUnheard(host, browser, () => host.context().setOffline(true));
+  await host.context().setOffline(false);
+  // The phone leaves the old card by itself, before anybody taps anything.
+  await expect(phone.getByTestId('gm-waiting-for-deal-card')).toBeVisible();
+  await start(host);
+  expect((await stored(host)).players.map((x: { roleId: string }) => x.roleId)).toEqual(dealt);
+  await expectCard(phone, dealt[0]);
+});
+
+test('a match started before the lost "new match" arrives still reaches the phones', async ({ page: host, browser }) => {
+  const { phone, dealt } = await newMatchUnheard(host, browser, () => host.context().setOffline(true));
+  await start(host);
+  await host.context().setOffline(false);
+  await expect(phone.getByText('Thẻ bài của bạn đã được làm mới')).toBeVisible(); // by itself: nobody taps anything
+  await expectCard(phone, dealt[0]);
+  expect((await stored(host)).players.map((x: { roleId: string }) => x.roleId)).toEqual(dealt);
+});
+
+test('a lost "new match" then a reload: the phone leaves the old card', async ({ page: host, browser }) => {
+  const { phone, dealt } = await newMatchUnheard(host, browser, () => host.route('**/api/gm-rooms/*/sync', (route) => route.abort()));
+  await host.unroute('**/api/gm-rooms/*/sync');
+  await host.reload();
+  await expect(phone.getByTestId('gm-waiting-for-deal-card')).toBeVisible();
+  await expect(host.getByTestId('gm-sync-error')).toHaveCount(0);
+  await start(host);
+  await expectCard(phone, dealt[0]);
+});
+
+test('real cards: back online after a lost "new match", nobody keeps last match\'s role', async ({ page: host }) => {
+  await openPanel(host);
+  await tap(host, 'gm-menu-btn');
+  await tap(host, 'gm-mode-physical-cards-btn');
+  await openSeats(host);
+  for (const [i, role] of OLD.entries()) await host.getByTestId(`gm-seat-card-${i + 1}`).locator('select').selectOption(role);
+  await closeMenu(host);
+  await start(host);
+  await host.context().setOffline(true);
+  await tap(host, 'gm-menu-btn');
+  await tap(host, 'gm-reset-match-btn');
+  await tap(host, 'gm-confirm-reset-btn');
+  await expect(host.getByTestId('gm-sync-error')).toBeVisible();
+  await host.context().setOffline(false);
+  await expect(host.getByTestId('gm-sync-error')).toHaveCount(0);
+  await start(host);
+  // Night 1 asks who opened their eyes, because no seat came back with a card.
+  await expect(move(host)).toHaveText(/Chạm (thêm )?\d+ ghế/);
+});
+
+test('what the moderator typed during a lost sync is not overwritten when a phone joins', async ({ page: host, browser }) => {
+  await openPanel(host);
+  const code = await codeOf(host);
+  await host.waitForTimeout(800);
+  await host.route('**/api/gm-rooms/*/sync', (route) => route.abort());
+  await openSeats(host);
+  const card = host.getByTestId('gm-seat-card-2');
+  await card.locator('input').fill('Mai Anh');
+  await card.locator('select').selectOption('seer');
+  await closeMenu(host);
+  await expect(host.getByTestId('gm-sync-error')).toBeVisible();
+  await host.unroute('**/api/gm-rooms/*/sync');
+  await phoneAt(browser, code, 'Huy');
+  await expect(host.locator('[data-seat="1"]')).toContainText('Huy');
+  await openSeats(host);
+  await expect(card.locator('input')).toHaveValue('Mai Anh');
+  await expect(card.locator('select')).toHaveValue('seer');
+});
 
 test('two bites after the Wolf Pup: taking the first back leaves the second one on the button', async ({ page: host }) => {
   await openPanel(host);
@@ -124,11 +207,8 @@ test('two bites after the Wolf Pup: taking the first back leaves the second one 
 
 test('removing a seat deals the smaller table again', async ({ page: host }) => {
   await openPanel(host);
-  await tap(host, 'gm-menu-btn');
-  const count = host.getByTestId('gm-custom-count-input');
-  await host.waitForTimeout(600);
-  await count.fill('7'); // seven seats deal two wolves; six deal one
-  await count.press('Enter');
+  // Seven seats with two wolves in front, so the seat thrown away is never one of them.
+  await deal(host, ['werewolf', 'werewolf', 'cupid', 'hunter', 'villager', 'villager', 'villager']);
   await openSeats(host);
   await host.getByTestId('gm-seat-card-7').getByRole('button', { name: /^Xóa/ }).click();
   await expect(host.getByTestId('gm-seat-card-7')).toHaveCount(0);
@@ -138,33 +218,118 @@ test('removing a seat deals the smaller table again', async ({ page: host }) => 
   expect(roles).not.toContain('hunter');
 });
 
-test('the discussion clock stops when the night falls, and +15 on a running clock stays today', async ({ page: host }) => {
+async function toTalk(host: Page) {
   await openPanel(host);
   await deal(host, ['werewolf', 'seer', 'villager', 'villager', 'villager', 'villager', 'villager']);
   await start(host);
   await finishNight(host);
   await tap(host, 'gm-to-talk-btn');
-  const usual = (await stored(host)).discussSec;
+}
+
+test('the discussion clock stops when the night falls', async ({ page: host }) => {
+  await toTalk(host);
   await tap(host, 'gm-timer-btn');
-  await host.getByRole('button', { name: '+15' }).click();
-  expect((await stored(host)).discussSec).toBe(usual);
   await tap(host, 'gm-to-vote-btn');
   await tap(host, 'gm-skip-lynch-btn');
   await expect(move(host)).toBeVisible();
   expect((await stored(host)).timerRunning).toBe(false);
 });
 
-test('a Doppelganger who inherits from a hanging is told to the moderator', async ({ page: host }) => {
+test('+15 on a running clock stays today', async ({ page: host }) => {
+  await toTalk(host);
+  const usual = (await stored(host)).discussSec;
+  await tap(host, 'gm-timer-btn');
+  await host.getByRole('button', { name: '+15' }).click();
+  expect((await stored(host)).discussSec).toBe(usual);
+});
+
+test('+15 on a paused clock stays today, also after the screen was covered', async ({ page: host }) => {
+  await toTalk(host);
+  const usual = (await stored(host)).discussSec;
+  await tap(host, 'gm-timer-btn');
+  await expect.poll(async () => (await stored(host)).timerSeconds).toBeLessThan(usual);
+  await tap(host, 'gm-timer-btn');
+  await tap(host, 'gm-privacy-shield-btn');
+  await tap(host, 'gm-cover');
+  await host.getByRole('button', { name: '+15' }).click();
+  expect((await stored(host)).discussSec).toBe(usual);
+});
+
+/** Night 1: the Doppelganger copies seat 2, the Seer, who is then hanged. */
+async function hangTheModel(host: Page, roles: string[], cupid?: [number, number]) {
   await openPanel(host);
-  await deal(host, ['doppelganger', 'seer', 'werewolf', 'villager', 'villager', 'villager', 'villager']);
+  await deal(host, roles);
   await start(host);
   await callTo(host, /Nhân Bản/);
   await seat(host, 2).click();
+  if (cupid) {
+    await callTo(host, /Cupid/);
+    for (const n of cupid) await seat(host, n).click();
+  }
   await finishNight(host);
   await hang(host, 2);
-  await expect(host.getByTestId('gm-heir-note')).toContainText(/Nhân Bản.*Tiên Tri/);
-  // Nothing of it is in what the moderator reads out.
-  await expect(host.getByTestId('gm-lynch-cascade-banner')).toHaveCount(0);
+}
+
+test('a Doppelganger who inherits is told before anybody is called, and nobody else can read it', async ({ page: host }) => {
+  await hangTheModel(host, ['doppelganger', 'seer', 'werewolf', 'villager', 'villager', 'villager', 'villager']);
+  const name: string = (await stored(host)).players[0].name;
+  await expect(host.getByTestId('gm-heir-note')).toContainText(new RegExp(`ghế 1.*${name}.*Tiên Tri`));
+  await expect(host.locator('[data-called]')).toHaveCount(0);
+  await expect(host.getByTestId('gm-play-callout-btn')).toHaveCount(0);
+  await tap(host, 'gm-privacy-shield-btn');
+  await expect(host.getByTestId('gm-cover')).toContainText('Cả làng nhắm mắt');
+  await expect(host.getByTestId('gm-cover')).not.toContainText(name);
+  await tap(host, 'gm-cover');
+  await tap(host, 'gm-heir-done');
+  // Every call of the night: no trace of it, on screen or out loud.
+  for (let i = 0; i < 4; i++) {
+    await expect(host.getByTestId('gm-heir-note')).toHaveCount(0);
+    await tap(host, 'gm-play-callout-btn');
+    if ((await move(host).getAttribute('data-testid')) === 'gm-resolve-night-btn') break;
+    await move(host).click();
+  }
+  const said = await host.evaluate(() => JSON.stringify((window as unknown as { __audio: { speech: unknown } }).__audio.speech));
+  expect(said).not.toContain(name);
+  await host.reload();
+  await expect(move(host)).toBeVisible();
+  await expect(host.getByTestId('gm-heir-note')).toHaveCount(0);
+});
+
+test('a Doppelganger who inherited and died of grief is not to be told', async ({ page: host }) => {
+  await hangTheModel(host, ['doppelganger', 'seer', 'cupid', 'werewolf', 'villager', 'villager', 'villager', 'villager'], [1, 2]);
+  await tap(host, 'gm-dismiss-lynch-banner-btn');
+  await expect(move(host)).toBeVisible();
+  await expect(host.getByTestId('gm-heir-note')).toHaveCount(0);
+});
+
+test('real cards: a second tap on the healed seat takes the heal back, never poisons', async ({ page: host }) => {
+  await openPanel(host);
+  await tap(host, 'gm-menu-btn');
+  await tap(host, 'gm-mode-physical-cards-btn');
+  for (const [id, want] of Object.entries({ werewolf: 1, wolf_pup: 0, traitor: 0, seer: 0, bodyguard: 0, witch: 1, hunter: 0, cupid: 0, elder: 1, cursed: 0, doppelganger: 0, tanner: 0, villager: 5 })) {
+    const count = host.getByTestId(`gm-deck-count-${id}`);
+    for (let i = 0; i < 12 && Number(await count.innerText()) !== want; i++)
+      await tap(host, Number(await count.innerText()) > want ? `gm-deck-dec-${id}` : `gm-deck-inc-${id}`);
+  }
+  await closeMenu(host);
+  await start(host);
+  await callTo(host, /Già Làng/);
+  await seat(host, 2).click();
+  await callTo(host, /Ma Sói/);
+  await seat(host, 1).click(); // the Wolf
+  await seat(host, 4).click(); // bitten
+  await callTo(host, /Phù Thủy/);
+  await seat(host, 3).click(); // the Witch
+  await seat(host, 4).click(); // healed
+  await tap(host, 'gm-back-step-btn');
+  await tap(host, 'gm-back-step-btn');
+  await tap(host, 'gm-redo-find-btn');
+  await seat(host, 4).click(); // the Elder was seat 4 all along: the bite no longer kills
+  await callTo(host, /Phù Thủy/);
+  await seat(host, 4).click();
+  const acts = (await stored(host)).nightActions;
+  expect(acts.witchPoisonTargetId).toBeNull();
+  expect(acts.witchHealTargetId).toBeNull();
 });
 
 test('a heal chosen before the Bodyguard changed their mind is dropped', async ({ page: host }) => {
@@ -187,13 +352,12 @@ test('a heal chosen before the Bodyguard changed their mind is dropped', async (
   expect((await stored(host)).nightActions.witchHealTargetId).toBeNull();
 });
 
-test('a reload keeps the role pool the moderator chose, and the covered screen', async ({ page: host }) => {
+test('a reload keeps the role pool the moderator chose', async ({ page: host }) => {
   await openPanel(host);
   await tap(host, 'gm-menu-btn');
   await host.waitForTimeout(600);
   await tap(host, 'gm-deck-toggle');
-  const pool = host.getByTestId('role-pool-picker');
-  const seer = pool.locator('button[aria-pressed]').filter({ hasText: 'Tiên Tri' });
+  const seer = host.getByTestId('role-pool-picker').locator('button[aria-pressed]').filter({ hasText: 'Tiên Tri' });
   await seer.click();
   await expect(seer).toHaveAttribute('aria-pressed', 'false');
   await closeMenu(host);
@@ -201,7 +365,10 @@ test('a reload keeps the role pool the moderator chose, and the covered screen',
   await tap(host, 'gm-menu-btn');
   await tap(host, 'gm-deck-toggle');
   await expect(seer).toHaveAttribute('aria-pressed', 'false');
-  await closeMenu(host);
+});
+
+test('a reload keeps the screen covered', async ({ page: host }) => {
+  await openPanel(host);
   await start(host);
   await tap(host, 'gm-privacy-shield-btn');
   await host.reload();
@@ -215,7 +382,20 @@ test('a small table\'s first night never voices the Witch\'s offer to poison', a
   await callTo(host, /Phù Thủy/);
   await tap(host, 'gm-play-callout-btn');
   await expect.poll(() => host.evaluate(() => (window as unknown as { __audio: { speech: { text: string }[] } }).__audio.speech.map((s) => s.text).join('|'))).toContain('Cứu người này không?');
-  expect(await host.evaluate(() => JSON.stringify((window as unknown as { __audio: unknown }).__audio))).not.toMatch(/taste poison|nếm độc|thuốc độc|cauldron/i);
+  expect(await host.evaluate(() => JSON.stringify((window as unknown as { __audio: unknown }).__audio))).not.toMatch(/giết ai|taste poison|nếm độc|thuốc độc|cauldron/i);
+});
+
+test('with no Vietnamese voice the Witch is still called out loud', async ({ page: host }) => {
+  await host.addInitScript(quiet);
+  await host.addInitScript(() => { window.speechSynthesis.getVoices = () => []; });
+  await openPanel(host);
+  await deal(host, ['werewolf', 'witch', 'seer', 'villager', 'villager', 'villager']);
+  await start(host);
+  await callTo(host, /Phù Thủy/);
+  const loud = () => host.evaluate(() => (window as unknown as { __audio: { peak: () => number } }).__audio.peak());
+  await expect.poll(loud, { intervals: [200] }).toBeLessThan(0.01);
+  await tap(host, 'gm-play-callout-btn');
+  await expect.poll(loud, { intervals: [50, 50, 100], timeout: 5000 }).toBeGreaterThan(0.01);
 });
 
 test('a moderator can clear a card a phone picked by mistake', async ({ page: host, browser }) => {
