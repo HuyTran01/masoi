@@ -2044,6 +2044,8 @@ test('[Rare 2] Elder survives the first bite (2 lives), life count is hidden, di
   assert.equal(e.elderLives, 1);
   const seenByV1 = mgr.getMatchViewForUser('RARE-02', 'v1', t0)!.players.find((p) => p.id === 'e')!;
   assert.equal(seenByV1.elderLives, undefined, 'living villager must not see Elder lives');
+  const seenByElder = mgr.getMatchViewForUser('RARE-02', 'e', t0)!.players.find((p) => p.id === 'e')!;
+  assert.equal(seenByElder.elderLives, 1, 'the role card reads the life left from the own view');
   rareDay(mgr, 'RARE-02', null);
   rareNight(mgr, 'RARE-02', { werewolf: [['w', { actionType: 'wolf_bite', targetId: 'e' }]] });
   assert.equal(mgr.getMatchState('RARE-02')!.players.find((p) => p.id === 'e')!.isAlive, false);

@@ -7886,7 +7886,6 @@ export default function App() {
           live={gameMode === 'online'}
           aliveTotal={players.filter((p) => p.isAlive).length}
           totalPlayers={players.length}
-          myElderLives={me.roleId === 'elder' && me.isAlive ? (me.elderLives ?? 2) : null}
           roleKindCount={new Set(matchRoleDeck).size}
           // The head-count button opens the one lookup sheet, on its log tab.
           onOpenRoleList={() => (showRoleList ? setShowRoleList(false) : toggleNotebookPanel())}
