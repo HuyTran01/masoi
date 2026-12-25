@@ -33,7 +33,7 @@ import { aiNetHash, createAiService, createLocalAiSource, type AiBudgetSource, t
 import { createOnlineBotAi, humanNightThinkMs, humanPaceMs } from './onlineBotAi.ts';
 import { REPLY_QUIET_MS } from '../game/replyLane.ts';
 import { areFriends, isValidSocialUserId, PresenceTracker, publicRoomCodes } from './socialStore.ts';
-import { buildOnlineMatchRecords, isInPack, type EloUpdateEntry, type OnlineNightActionType, type OwedRating } from './onlineMatchEngine.ts';
+import { buildOnlineMatchRecords, isInPack, OUT_SHOWN_MS, type EloUpdateEntry, type OnlineNightActionType, type OwedRating } from './onlineMatchEngine.ts';
 import { type MatchHistoryRecord } from './socialStore.ts';
 import { recordOnlineResults } from './guestClaim.ts';
 
@@ -73,6 +73,8 @@ export interface PersistedSocketAttachment {
   } | null;
   gmHost?: { code: string; hostSecret?: string } | null;
   gmPlayer?: { code: string; userId: string; playerToken: string; ref?: string } | null;
+  /** The page pings the room at least this often, hidden tab included (from `room:join`). */
+  beatMs?: number;
 }
 
 export interface CoreSocket {
@@ -113,6 +115,8 @@ interface SocketMeta {
   connectedAt: number;
   /** Last message from this socket; unset until one arrives. */
   seenAt?: number;
+  /** Set only by pages that keep the promise: an older one is silent in a busy room and is never dropped for it. */
+  beatMs?: number;
   cookie?: string;
   /** Claims a guest id whose cookie it does not hold: it gets no room invites. */
   /** Re-binding this id skips the check: the upgrade cookie may predate the one the id was claimed with. */
@@ -667,6 +671,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       presence: meta.presencePayload ?? null,
       gmHost: meta.gmHost ?? null,
       gmPlayer: meta.gmPlayer ?? null,
+      beatMs: meta.beatMs,
     });
   }
 
@@ -1372,7 +1377,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
 
   function detachSocketFromRoom(
     ws: CoreSocket,
-    detachOptions?: { isDisconnect?: boolean }
+    detachOptions?: { isDisconnect?: boolean; now?: number }
   ): Promise<void> {
     const meta = socketMeta.get(ws);
     if (!meta || !meta.roomCode) return Promise.resolve();
@@ -1526,7 +1531,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
 
   function cleanupClosedSocket(
     ws: CoreSocket,
-    detachOptions?: { isDisconnect?: boolean }
+    detachOptions?: { isDisconnect?: boolean; now?: number }
   ): Promise<void> {
     const meta = socketMeta.get(ws);
     if (!meta) return Promise.resolve();
@@ -1714,13 +1719,31 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
 
   const hasJoined = (m: SocketMeta) => Boolean(m.roomCode || m.gmHost || m.gmPlayer);
 
-  function dropSocket(ws: CoreSocket, code: number, reason: string) {
-    void cleanupClosedSocket(ws, { isDisconnect: true });
+  function dropSocket(ws: CoreSocket, code: number, reason: string, since?: number): Promise<void> {
+    const left = cleanupClosedSocket(ws, { isDisconnect: true, now: since });
     try {
       ws.close(code, reason);
     } catch {
       // ignore close failure
     }
+    return left;
+  }
+
+  /**
+   * The seats of running matches whose link can die without a word (a phone in a lift closes nothing), each with the
+   * last moment it could still have pinged: the 15 s and 60 s of a lost player count from there, never from earlier.
+   */
+  function beatingSeats(): Array<[CoreSocket, number]> {
+    const out: Array<[CoreSocket, number]> = [];
+    for (const [code, set] of roomSockets) {
+      const match = roomManager.getMatchState(code);
+      if (!match || match.phase === 'game_over' || roomManager.getRoom(code)?.status !== 'in_match') continue;
+      for (const sock of set) {
+        const m = socketMeta.get(sock);
+        if (m?.beatMs && m.userId) out.push([sock, (lastSeen(sock) || m.connectedAt) + m.beatMs]);
+      }
+    }
+    return out;
   }
 
   function onConnection(ws: CoreSocket, clientIp: string, cookie?: string): CoreConnectionHandlers {
@@ -1791,6 +1814,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     meta.connectedAt = att.connectedAt ?? meta.connectedAt;
     meta.cookie = att.cookie;
     meta.guestOk = att.guestOk;
+    meta.beatMs = att.beatMs;
 
     if (att.roomCode && att.userId) {
       const code = normalizeRoomCode(att.roomCode);
@@ -2613,6 +2637,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               return;
             }
             const code = normalizeRoomCode(String(msg.code || ''));
+            const beating = socketMeta.get(ws);
+            const beatMs = Number(msg.beatMs);
+            if (beating && beatMs > 0) beating.beatMs = Math.min(30_000, Math.max(1000, beatMs));
             const pinned = opts.pinnedRoomCode?.();
             if (pinned && code !== pinned) {
               sendJson(ws, { type: 'error', message: 'Sai mã phòng kết nối.' });
@@ -3348,6 +3375,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     for (const [sock, m] of idleSockets()) {
       if (now - m.connectedAt >= WS_JOIN_DEADLINE_MS) dropSocket(sock, 4002, 'JOIN_TIMEOUT');
     }
+    // Before the rooms tick, so that the same tick names them.
+    await Promise.all(beatingSeats().filter(([, lost]) => now >= lost + OUT_SHOWN_MS).map(([sock, lost]) => dropSocket(sock, 4003, 'SILENT', lost)));
     const allCodes = roomManager.listAllRoomCodes();
     const tasks = allCodes.map((code) =>
       withRoomLock(code, () => {
@@ -3403,7 +3432,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         eloInFlight.has(o.key) ? Math.max(o.nextAt, now + ELO_RETRY_BASE_MS) : o.nextAt
       )
     );
-    const candidates = [roomAt, ...joinAt, gmRoomManager.getNextIdleExpiryAt(), gmRoomManager.getNextAwayAt(now), lazyFlushAt, ...eloAt].filter(
+    const silentAt = beatingSeats().map(([, lost]) => lost + OUT_SHOWN_MS);
+    const candidates = [roomAt, ...joinAt, ...silentAt, gmRoomManager.getNextIdleExpiryAt(), gmRoomManager.getNextAwayAt(now), lazyFlushAt, ...eloAt].filter(
       (t): t is number => t !== null
     );
     return candidates.length ? Math.min(...candidates) : null;

@@ -41,6 +41,8 @@ function socket(ip: string) {
   const got: any[] = [];
   return {
     got,
+    /** When the last auto-answered ping came: all a sleeping room knows of a quiet phone. */
+    pingAt: 0,
     readyState: 1,
     send: (raw: string) => void got.push(JSON.parse(raw)),
     close() { this.readyState = 3; },
@@ -61,7 +63,7 @@ async function boot(Class: any, d: ReturnType<typeof disk>, env: object, sockets
     storage: d.storage,
     id: { toString: () => CODE },
     getWebSockets: () => sockets.filter((s) => s.readyState === 1),
-    getWebSocketAutoResponseTimestamp: () => null,
+    getWebSocketAutoResponseTimestamp: (ws: { pingAt?: number }) => (ws.pingAt ? new Date(ws.pingAt) : null),
     setWebSocketAutoResponse() {},
     blockConcurrencyWhile: (fn: () => Promise<unknown>) => (ready = fn()),
     waitUntil: (p: Promise<unknown>) => void waits.push(p),
@@ -333,4 +335,90 @@ test('a private room asks for its removal once, however often its state goes out
   await r.setPrivate(true);
   for (let i = 0; i < 3; i++) await r.send({ type: 'room:add_bot', requesterId: 'usr_an' });
   assert.equal(r.calls.filter((c) => c === 'removeOpenRoom').length, 1, r.calls.join());
+});
+
+const BEAT = 8000;
+
+/** A running match of two people and two bots, their links pinging until the test says otherwise. */
+async function beatingTable(t: any, beats: Array<number | undefined>) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: T0 });
+  const { GameHub, GameRoom } = await import(String(new URL('../../worker/index.ts', import.meta.url)));
+  let hub: any;
+  const env = { SESSION_SECRET: 's'.repeat(32), HUB: { idFromName: (n: string) => n, get: () => hub.object } };
+  hub = await boot(GameHub, disk(), env);
+  const d = disk();
+  const sockets = [socket('10.0.0.1'), socket('10.0.0.2')];
+  let room = await boot(GameRoom, d, env, sockets);
+  await room.object.fetch(new Request(`http://x/api/rooms/${CODE}/state`));
+  const ids = ['usr_an', 'usr_binh'];
+  const secrets: string[] = [];
+  const flush = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+  const send = async (i: number, msg: object) => {
+    await room.object.webSocketMessage(sockets[i], JSON.stringify({ code: CODE, userId: ids[i], requesterId: ids[i], ...msg }));
+    await flush();
+  };
+  const join = async (i: number) => {
+    await send(i, { type: 'room:join', user: { id: ids[i], name: ['An', 'Binh'][i] }, villageSize: 4, playerSecret: secrets[i], beatMs: beats[i] });
+    secrets[i] = sockets[i].got.find((m) => m.type === 'room:joined')?.playerSecret ?? secrets[i];
+  };
+  await join(0);
+  await join(1);
+  await send(0, { type: 'room:fill_bots' });
+  await send(0, { type: 'room:start' });
+  const quiet = new Set<number>();
+  const pass = async (ms: number) => {
+    for (let at = 0; at < ms; at += 1000) {
+      t.mock.timers.tick(1000);
+      if ((Date.now() - T0) % BEAT === 0) for (const [i, s] of sockets.entries()) if (!quiet.has(i) && s.readyState === 1) s.pingAt = Date.now();
+      if (d.alarm !== null && d.alarm <= Date.now()) {
+        d.alarm = null;
+        await room.object.alarm();
+        await flush();
+      }
+    }
+  };
+  const seat = (i: number) => room.object.core.roomManager.getRoom(CODE).participants.find((p: any) => p.id === ids[i]);
+  const match = () => room.object.core.roomManager.getMatchState(CODE);
+  /** Goes silent without closing; answers when it last pinged. */
+  const lose = (i: number) => (quiet.add(i), sockets[i].pingAt);
+  /** The object hibernates and is built again around the same sockets. */
+  const sleep = async () => void (room = await boot(GameRoom, d, env, sockets));
+  const back = async (i: number) => {
+    quiet.delete(i);
+    sockets[i] = socket(`10.0.1.${i}`);
+    await sleep(); // the rebuilt object is how the harness hands it a new socket
+    await join(i);
+  };
+  assert.ok(match(), JSON.stringify(sockets[0].got.filter((m) => m.type === 'error')));
+  return { ids, sockets, pass, seat, match, lose, sleep, back };
+}
+
+test('a phone that drops off the network without closing is named at 15 s and covered at 60 s', { timeout: 30_000 }, async (t) => {
+  const r = await beatingTable(t, [BEAT, BEAT]);
+  await r.pass(40_000);
+  const last = r.lose(1);
+  await r.sleep(); // nothing in memory: the last ping and the promised beat have to survive
+  await r.pass(last + 15_000 - Date.now());
+  assert.equal(r.seat(1).connected, true, 'no sooner than 15 s after its last sign of life');
+  await r.pass(last + BEAT + 17_000 - Date.now());
+  assert.equal(r.seat(1).connected, false, 'still counted as here');
+  assert.equal(r.seat(1).disconnectedAt, last + BEAT, 'timed from the last beat it could have sent');
+  assert.equal(r.sockets[1].readyState, 3, 'closed, so a phone that wakes comes back through a new one');
+  assert.equal(r.match().standIn?.[r.ids[1]], undefined);
+  await r.pass(last + BEAT + 62_000 - Date.now());
+  assert.equal(r.match().standIn?.[r.ids[1]], 'away', 'no bot took the seat');
+  await r.back(1);
+  assert.equal(r.seat(1).connected, true);
+  assert.equal(r.match().standIn?.[r.ids[1]], undefined, 'the seat is theirs again');
+  await r.pass(120_000);
+  assert.equal(r.seat(0).connected, true, 'a link that keeps beating is never dropped');
+  assert.equal(r.seat(1).connected, true);
+});
+
+test('a page from before the beat is not dropped for keeping quiet', { timeout: 30_000 }, async (t) => {
+  const r = await beatingTable(t, [BEAT, undefined]);
+  r.lose(1);
+  await r.pass(200_000);
+  assert.equal(r.seat(1).connected, true);
+  assert.equal(r.sockets[1].readyState, 1);
 });

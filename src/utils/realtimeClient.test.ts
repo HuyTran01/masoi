@@ -99,7 +99,7 @@ test('a new outfit is sent once while seated, never to make a room and never aft
   ws.sent.length = 0;
   realtimeClient.updateAvatarConfig({ hat: 'pirate', cloakColor: 1 });
   assert.equal(ws.sent.length, 1);
-  assert.deepEqual(ws.sent[0], { type: 'room:join', code: 'HATS', user, avatarConfig: { hat: 'pirate', cloakColor: 1 }, createIfMissing: false, isReconnect: true });
+  assert.deepEqual(ws.sent[0], { type: 'room:join', code: 'HATS', user, avatarConfig: { hat: 'pirate', cloakColor: 1 }, createIfMissing: false, isReconnect: true, beatMs: 8000 });
   // A later reconnect keeps the new outfit.
   ws.drop();
   const next = roomSockets('HATS').at(-1)!;
@@ -625,4 +625,19 @@ test('over HTTP a confirm waits for its pick and is dropped with it, and a line 
   room.onmessage!({ data: JSON.stringify({ type: 'room:state', room: { code: 'TWIN', participants: [], chatMessages: [] } }) });
   assert.ok(!room.sent.some((m) => m.type === 'room:chat'), 'marked unsent on screen, yet sent behind their back');
   realtimeClient.leaveRoom('TWIN', 'u1');
+});
+
+test('a seated page pings on the beat however busy the room is, and stops when it leaves', () => {
+  realtimeClient.createOrJoinRoom({ code: 'BEAT', user });
+  const ws = roomSockets('BEAT')[0];
+  ws.open();
+  assert.equal((ws.sent[0] as { beatMs?: number }).beatMs, 8000, 'the join makes the promise');
+  const beat = timers.filter((x) => x.ms === 8000 && !x.cleared).at(-1)!;
+  ws.sent.length = 0;
+  ws.onmessage!({ data: '{"type":"pong"}' }); // just heard from the server: the quiet check would send nothing
+  beat.fn();
+  assert.deepEqual(ws.sent, [{ type: 'ping' }]);
+  realtimeClient.leaveRoom('BEAT', 'u1');
+  ws.drop();
+  assert.ok(beat.cleared, 'the timer goes with the socket');
 });

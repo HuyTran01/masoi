@@ -129,6 +129,23 @@ export const HTTP_QUOTA_BACKOFF_MS = 30_000;
 const HTTP_TIMEOUT_MS = 8000;
 const ROOM_CHECK_MS = 5000;
 const ROOM_QUIET_MS = 8000;
+/** A seated page pings its room this often whatever else it hears, or the server takes a silent phone for present. */
+export const ROOM_BEAT_MS = 8000;
+
+let beatScript: string | undefined;
+/** `setInterval` that a hidden tab does not slow to once a minute: the ticks come from a worker. */
+function steadyInterval(ms: number, fn: () => void): () => void {
+  try {
+    beatScript ??= URL.createObjectURL(new Blob(['onmessage = (e) => setInterval(() => postMessage(0), e.data)'], { type: 'text/javascript' }));
+    const worker = new Worker(beatScript);
+    worker.postMessage(ms);
+    worker.onmessage = fn;
+    return () => worker.terminate();
+  } catch {
+    const timer = window.setInterval(fn, ms);
+    return () => window.clearInterval(timer);
+  }
+}
 const ROOM_REOPEN_TIMEOUT_MS = 10_000;
 const REVERTIBLE_ACTIONS = new Set(['vote', 'night_action', 'day_ready']);
 
@@ -239,6 +256,7 @@ class WerewolfRealtimeClient {
   private unprovenClicks: Array<{ code: string; phase: string; payload: Record<string, unknown> }> = [];
   /** Pings the room socket has not answered: a pong vouches only for what went before its own ping. */
   private roomPingsOut = 0;
+  private stopRoomBeat: (() => void) | null = null;
   /** Night presses over HTTP go one at a time; `lostPresses` tells a queued confirm that its pick never landed. */
   private nightChain: Promise<unknown> = Promise.resolve();
   private lostPresses = 0;
@@ -525,6 +543,8 @@ class WerewolfRealtimeClient {
       window.clearInterval(this.roomPingTimer);
       this.roomPingTimer = null;
     }
+    this.stopRoomBeat?.();
+    this.stopRoomBeat = null;
     if (this.roomReconnectTimer !== null) {
       window.clearTimeout(this.roomReconnectTimer);
       this.roomReconnectTimer = null;
@@ -567,6 +587,12 @@ class WerewolfRealtimeClient {
       window.clearInterval(this.roomPingTimer);
       this.roomPingTimer = null;
     }
+    this.stopRoomBeat?.();
+    this.stopRoomBeat = steadyInterval(ROOM_BEAT_MS, () => {
+      if (this.roomWs !== socket || socket.readyState !== WebSocket.OPEN) return;
+      socket.send(JSON.stringify({ type: 'ping' }));
+      this.roomPingsOut += 1;
+    });
     // Wi-Fi without internet closes nothing: ping a quiet room, and replace the socket if no answer comes.
     // A busy match sends enough on its own, so this adds no traffic there.
     this.roomPingedAt = 0;
@@ -678,6 +704,7 @@ class WerewolfRealtimeClient {
             JSON.stringify({
               type: 'room:join',
               ...this.activeRoomJoin,
+              beatMs: ROOM_BEAT_MS,
               createIfMissing: this.stillCreating(),
               isReconnect: true,
               ...(secret ? { playerSecret: secret } : {}),
@@ -717,6 +744,8 @@ class WerewolfRealtimeClient {
         this.roomWs = null;
         this.holdUnprovenClicks();
         this.notifyRoomDown();
+        this.stopRoomBeat?.();
+        this.stopRoomBeat = null;
         if (this.roomPingTimer !== null) {
           window.clearInterval(this.roomPingTimer);
           this.roomPingTimer = null;
@@ -1959,6 +1988,7 @@ class WerewolfRealtimeClient {
   }
 
   private send(payload: Record<string, unknown>) {
+    if (payload.type === 'room:join') payload = { ...payload, beatMs: ROOM_BEAT_MS };
     this.connect();
     // Behind a press still held: sent straight, it would be overruled by the older one when that goes out.
     const behind = normalizeClientCode(String(payload.code || ''));
