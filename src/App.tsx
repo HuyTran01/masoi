@@ -1607,6 +1607,7 @@ export default function App() {
   // Sync Ambient BGM with current phase (strictly ONLY during 3D 'playing' mode)
   useEffect(() => {
     // GM views set their own night flag.
+    sound.setOnlineRoom(gameMode === 'online');
     if (shellState !== 'gm_host' && shellState !== 'gm_player') {
       sound.setNight(phase === 'night' && (shellState === 'playing' || shellState === 'paused'), {
         solo: gameMode === 'ai_practice',
