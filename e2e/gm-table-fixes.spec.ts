@@ -121,3 +121,19 @@ test('two bites after the Wolf Pup: taking the first back leaves the second one 
   await expect(seat(host, 4)).toHaveAttribute('aria-pressed', 'true');
   await expect(move(host)).toHaveText(/Mới cắn 1 người/);
 });
+
+test('removing a seat deals the smaller table again', async ({ page: host }) => {
+  await openPanel(host);
+  await tap(host, 'gm-menu-btn');
+  const count = host.getByTestId('gm-custom-count-input');
+  await host.waitForTimeout(600);
+  await count.fill('7'); // seven seats deal two wolves; six deal one
+  await count.press('Enter');
+  await openSeats(host);
+  await host.getByTestId('gm-seat-card-7').getByRole('button', { name: /^Xóa/ }).click();
+  await expect(host.getByTestId('gm-seat-card-7')).toHaveCount(0);
+  const roles = await host.locator('[data-testid^="gm-seat-card-"] select').evaluateAll((l) => l.map((e) => (e as HTMLSelectElement).value));
+  expect(roles.filter((r) => r === 'werewolf' || r === 'wolf_pup')).toHaveLength(1);
+  expect(roles).not.toContain('cupid');
+  expect(roles).not.toContain('hunter');
+});

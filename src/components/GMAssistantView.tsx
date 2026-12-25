@@ -680,7 +680,9 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     const updated = seats
       .filter((_, i) => i !== index)
       .map((s, idx) => ({ ...s, seatNumber: idx + 1 }));
-    setSeats(updated);
+    if (deckMode !== 'virtual_deck') return setSeats(updated);
+    const roles = generateBalancedRoster(updated.length, undefined, Math.random, rolePool);
+    setSeats(updated.map((s, i) => ({ ...s, roleId: roles[i] || 'villager', roleSource: 'auto_dealt', elderLives: roles[i] === 'elder' ? 2 : undefined })));
   };
 
   const handleUpdatePlayerName = (index: number, nextName: string) => {
