@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { renderToStaticMarkup } from 'react-dom/server';
 import React from 'react';
 import { GameOverModal } from './GameOverModal';
-import { VICTORY_CONFETTI } from './RoleRevealRoster';
+import { RoleRevealRoster, VICTORY_CONFETTI } from './RoleRevealRoster';
 import { UI_TEXT } from '../utils/i18n';
 import type { Player } from '../types/game';
 
@@ -27,4 +27,13 @@ test('a seat a bot held to the end, its side winning: the side is the headline, 
 
 test('victory confetti stays off for players who asked for reduced motion', () => {
   assert.equal(VICTORY_CONFETTI.disableForReducedMotion, true);
+});
+
+test('a copied role card shrinks "Doppelgänger" to the card, and only that line', () => {
+  const card = (lang: 'vi' | 'en') =>
+    renderToStaticMarkup(<RoleRevealRoster lang={lang} players={[{ ...me, roleId: 'seer' }]} copiedIds={['me']} />);
+  // 12 letters in an 80px card: smaller than the usual 13px, never under 10px
+  assert.match(card('en'), /style="font-size:clamp\(10px, calc\(100cqw \/ 6\.72\), 13px\)"[^>]*>was Doppelgänger/);
+  // the Vietnamese words are short (four letters): their clamp stays at 13px in that card
+  assert.match(card('vi'), /calc\(100cqw \/ 2\.24\), 13px\)"[^>]*>từng là/);
 });
