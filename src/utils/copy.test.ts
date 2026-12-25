@@ -93,3 +93,13 @@ test('the host is Chủ phòng everywhere, not Chủ Phòng', () => {
 test('the Moderator opens a table, not a board', () => {
   assert.equal(UI_TEXT.vi.lbCompanionStep1('GM-1'), '1. Quản Trò mở bàn GM-1 để gọi đêm.');
 });
+
+test('the Moderator table and the match tale say only what can happen', async () => {
+  assert.deepEqual(gone([
+    ['src/components/GMAssistantView.tsx', /tự nhập bài trên máy|self-pick on their phone/],
+    ['src/utils/sound.ts', /đã giương cung|Kẻ nào hạ gục ta|Whoever strikes me down|Cứu ai hay giết ai|taste poison tonight/],
+    ['src/game/matchStory.ts', /he hits the ground/],
+  ]), []);
+  const { roleSentence } = await import('./gmRoles');
+  assert.match(roleSentence('en', ['werewolf', 'cursed', 'cursed', 'villager']), /2\sCursed(?!s)/);
+});

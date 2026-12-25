@@ -122,19 +122,19 @@ export const ROLE_CALLOUT_LINES: Record<RoleId, RoleCalloutMeta> = {
     musicTitle: '🎵 Vũ Điệu Nanh Sói Non (Feral Cub Drums)',
   },
   witch: {
-    quote: 'Khà khà khà... Vạc độc sôi sùng sục... Cứu ai hay giết ai đêm nay đây?',
+    quote: 'Khà khà khà... Vạc độc sôi sùng sục... Đêm nay ta định làm gì đây?',
     quotes: {
-      vi: 'Khà khà khà... Vạc độc sôi sùng sục... Cứu ai hay giết ai đêm nay đây?',
-      en: 'Hehehe... My cauldron bubbles... Who shall I heal, and who shall taste poison tonight?',
+      vi: 'Khà khà khà... Vạc độc sôi sùng sục... Đêm nay ta định làm gì đây?',
+      en: 'Hehehe... My cauldron bubbles... What shall I brew tonight?',
     },
     sfxLabel: '🧪 Tiếng Vạc Độc Sôi Sùng Sục & Tiếng Thì Thầm Ma Mị',
     musicTitle: '🎵 Khúc Nhạc Giả Kim Huyền Bí (Midnight Cauldron Waltz)',
   },
   hunter: {
-    quote: 'Cạch rốp! Khẩu súng săn đã lên nòng... Kẻ nào hạ gục ta sẽ phải trả giá!',
+    quote: 'Cạch rốp! Khẩu súng săn đã lên nòng... Đêm nay ta ghim đạn vào ai đây?',
     quotes: {
-      vi: 'Cạch rốp! Khẩu súng săn đã lên nòng... Kẻ nào hạ gục ta sẽ phải trả giá!',
-      en: 'Click-clack! My hunting shotgun is loaded... Whoever strikes me down will pay the price!',
+      vi: 'Cạch rốp! Khẩu súng săn đã lên nòng... Đêm nay ta ghim đạn vào ai đây?',
+      en: 'Click-clack! My hunting shotgun is loaded... Whom shall I mark tonight?',
     },
     sfxLabel: '🔫 Tiếng Lên Nòng Súng Săn',
     musicTitle: '🎵 Hành Khúc Xạ Thủ Rừng Già (Iron Shotgun March)',
@@ -158,9 +158,9 @@ export const ROLE_CALLOUT_LINES: Record<RoleId, RoleCalloutMeta> = {
     musicTitle: '🎵 Khúc Ca Kỵ Sĩ Hộ Vệ (Citadel Shield Fanfare)',
   },
   cupid: {
-    quote: 'Vút... Phập! Mũi tên tình ái đã giương cung, hai sinh mệnh kết nối cùng sống cùng chết!',
+    quote: 'Vút... Phập! Mũi tên tình ái đã rời cung, hai sinh mệnh kết nối cùng sống cùng chết!',
     quotes: {
-      vi: 'Vút... Phập! Mũi tên tình ái đã giương cung, hai sinh mệnh kết nối cùng sống cùng chết!',
+      vi: 'Vút... Phập! Mũi tên tình ái đã rời cung, hai sinh mệnh kết nối cùng sống cùng chết!',
       en: 'Whoosh... Thwip! Cupid’s arrow flies, binding two souls in life and death!',
     },
     sfxLabel: '💘 Tiếng Bắn Cung Tên Tình Ái & Đàn Hạc Thiên Thần',

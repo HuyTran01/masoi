@@ -296,7 +296,7 @@ export const VERSES: Record<'vi' | 'en', Record<string, { open: [string, string]
     },
     tanner: {
       open: ['One sly old soul had but one plan:', 'to fool the village, every man.'],
-      end: ['The strings are cut, he hits the ground,', 'and laughs the loudest laugh around.'],
+      end: ['The strings are cut, the Tanner drops,', 'and laughs a laugh that never stops.'],
     },
     draw: {
       open: ['The moon hung dim, the lanes were blind,', 'and no one knew another’s mind.'],

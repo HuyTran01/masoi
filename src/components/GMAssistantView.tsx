@@ -711,8 +711,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         .join(', ')}${missingSeats.length > 3 ? '...' : ''}`;
       setSetupWarning(
         lang === 'vi'
-          ? `Còn ${missingSeats.length} người chơi chưa có vai trò (${sampleNames}). Hãy chờ họ tự nhập bài trên máy hoặc Quản Trò chọn hộ trước khi bắt đầu Đêm 1!`
-          : `${missingSeats.length} player(s) still have no role (${sampleNames}). Wait for them to self-pick on their phone or assign roles before starting Night 1!`
+          ? `Còn ${missingSeats.length} người chơi chưa có vai trò (${sampleNames}). Hãy chọn vai cho họ hoặc chia lại trước khi bắt đầu Đêm 1!`
+          : `${missingSeats.length} player(s) still have no role (${sampleNames}). Assign roles or reshuffle before starting Night 1!`
       );
       return;
     }

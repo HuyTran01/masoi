@@ -117,7 +117,7 @@ export function pointOut(players: Player[], blind: readonly string[], id: string
   return need === 1 && blind.includes(held[0].id) ? set({ [held[0].id]: 'villager', [id]: role }) : players;
 }
 
-const plural = (name: string) => (/wolf$/i.test(name) ? name.replace(/f$/i, 'ves') : /(ch|s)$/i.test(name) ? `${name}es` : `${name}s`);
+const plural = (name: string) => (/cursed$/i.test(name) ? name : /wolf$/i.test(name) ? name.replace(/f$/i, 'ves') : /(ch|s)$/i.test(name) ? `${name}es` : `${name}s`);
 
 /** The sentence the moderator reads out. */
 export function roleSentence(lang: Language, deck: ReadonlyArray<RoleId | null | undefined>): string {
