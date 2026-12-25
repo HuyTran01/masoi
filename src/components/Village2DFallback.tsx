@@ -1,3 +1,4 @@
+import { seatAngle } from '../game/fpvCamera';
 import { resolveLightState } from './village3d/lightState';
 import React, { useEffect, useState } from 'react';
 import { Crown, Flame, Ghost, Volume2 } from 'lucide-react';
@@ -412,12 +413,13 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
           !boardEdge &&
           players.map((p, idx) => {
             const count = Math.max(1, players.length);
-            // Evenly spaced: the 3D table's squeeze brings the top and bottom pairs into each other on a narrow phone.
-            const angle = Math.PI / 2 + ((idx + 0.5) / count) * Math.PI * 2;
+            const angle = seatAngle(idx, count);
+            // A narrow phone's cards sit evenly: the 3D table's squeeze brings the top and bottom pairs into each other.
+            const even = isTitleScreen ? angle : Math.PI / 2 + ((idx + 0.5) / count) * Math.PI * 2;
             const rx = count > 10 ? 41 : 37;
             const ry = count > 10 ? 39 : 35;
-            const leftPct = 50 + Math.cos(angle) * rx;
-            const topPct = 52 + Math.sin(angle) * ry;
+            const at = (a: number) => [`${50 + Math.cos(a) * rx}%`, `${52 + Math.sin(a) * ry}%`];
+            const [[x, y], [nx, ny]] = [at(angle), at(even)];
 
             const isMe = p.id === userPlayerId;
             const isMayor = Boolean(mayorId && p.id === mayorId && p.isAlive);
@@ -437,12 +439,8 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
                 type="button"
                 disabled={isTitleScreen}
                 onClick={() => !isTitleScreen && onSelectPlayer(p.id)}
-                style={{
-                  left: `${leftPct}%`,
-                  top: `${topPct}%`,
-                  transform: 'translate(-50%, -50%)',
-                }}
-                className={`absolute z-20 px-1.5 sm:px-2.5 py-1.5 rounded-2xl border-2 text-center shadow-xl transition-all ${
+                style={{ '--x': x, '--y': y, '--nx': nx, '--ny': ny, transform: 'translate(-50%, -50%)' } as React.CSSProperties}
+                className={`absolute left-[var(--x)] top-[var(--y)] max-sm:left-[var(--nx)] max-sm:top-[var(--ny)] z-20 px-1.5 sm:px-2.5 py-1.5 rounded-2xl border-2 text-center shadow-xl transition-all ${
                   isTitleScreen ? 'cursor-default' : 'cursor-pointer hover:scale-105'
                 } ${
                   !p.isAlive
