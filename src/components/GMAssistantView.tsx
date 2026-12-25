@@ -34,6 +34,7 @@ import { PRESSED, PrimaryCta, Qr, READ_TEXT, Screen, UndoButton, roleName, calle
 import confetti from 'canvas-confetti';
 import { drawVillageNames, rollVillageName } from '../game/villageNames';
 import { GM_GAME_KEY, loadStoredGMGame, type GMStoredGame, type GMUndoSnapshot } from '../utils/gmTable';
+import { serverText } from '../utils/serverText';
 
 const FeedbackSheet = lazyPanel(() => import('./FeedbackSheet').then((m) => m.FeedbackSheet));
 
@@ -432,7 +433,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             setRoomId(fresh);
             onRoomCodeChange?.(fresh);
           } else {
-            setSyncError(data?.code === 'GAME_CLOSED' && lang !== 'vi' ? 'The game is closed for now.' : data?.error || (lang === 'vi' ? 'Không đồng bộ được phòng.' : 'Room sync failed.'));
+            setSyncError(data?.error ? serverText(data.error, lang) : lang === 'vi' ? 'Không đồng bộ được phòng.' : 'Room sync failed.');
           }
         }
         if (data?.ok && typeof data.hostSecret === 'string' && data.hostSecret) {

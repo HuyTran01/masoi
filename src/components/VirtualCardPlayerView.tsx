@@ -128,6 +128,11 @@ const GM_ERR_EN: Record<string, string> = {
   SEAT_TAKEN: 'That seat is already taken.',
   SEAT_IN_USE: 'This seat is in use by another session.',
   ROOM_FULL: 'The room is full.',
+  CODES_LOCKED: 'Too many wrong codes. Try again in a few minutes.',
+  GAME_CLOSED: 'The game is closed for now.',
+  BUSY: 'Server busy. Try again.',
+  ROOM_BUSY: 'The room is busy. Try again.',
+  QUOTA_EXCEEDED: 'The server reached its limit for today.',
 };
 
 export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({

@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { UI_TEXT } from './i18n';
 import { HUD } from './i18nHud';
@@ -21,4 +22,11 @@ test('one vote is singular and the vote list title is a sentence', () => {
   assert.equal(HUD.en.votes(1, 'An'), '1 vote: An');
   assert.equal(HUD.en.votes(2, 'An, Bo'), '2 votes: An, Bo');
   assert.equal(HUD.en.whoVoted, 'Who chose whom');
+});
+
+test('the Moderator screens have English for every refusal the server can answer them with', () => {
+  const view = readFileSync('src/components/VirtualCardPlayerView.tsx', 'utf8');
+  const map = view.slice(view.indexOf('const GM_ERR_EN'), view.indexOf('export const VirtualCardPlayerView'));
+  for (const code of ['CODES_LOCKED', 'GAME_CLOSED', 'BUSY', 'ROOM_BUSY', 'QUOTA_EXCEEDED']) assert.match(map, new RegExp(`\\b${code}:`));
+  assert.match(readFileSync('src/components/GMAssistantView.tsx', 'utf8'), /serverText\(data\.error, lang\)/);
 });
