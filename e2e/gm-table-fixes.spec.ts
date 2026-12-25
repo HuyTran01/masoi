@@ -166,3 +166,23 @@ test('a Doppelganger who inherits from a hanging is told to the moderator', asyn
   // Nothing of it is in what the moderator reads out.
   await expect(host.getByTestId('gm-lynch-cascade-banner')).toHaveCount(0);
 });
+
+test('a heal chosen before the Bodyguard changed their mind is dropped', async ({ page: host }) => {
+  await openPanel(host);
+  await deal(host, ['werewolf', 'bodyguard', 'witch', 'villager', 'villager', 'villager', 'villager']);
+  await start(host);
+  await finishNight(host);
+  await toVote(host);
+  await tap(host, 'gm-skip-lynch-btn');
+  await callTo(host, /Ma Sói/);
+  await seat(host, 4).click();
+  await callTo(host, /Phù Thủy/);
+  await seat(host, 4).click();
+  await expect(host.getByRole('status').filter({ hasText: 'Đã chọn cứu' })).toBeVisible();
+  await tap(host, 'gm-back-step-btn');
+  await tap(host, 'gm-back-step-btn');
+  await seat(host, 4).click(); // now guarded
+  await callTo(host, /Phù Thủy/);
+  await expect(host.getByRole('status').filter({ hasText: 'Đã chọn cứu' })).toHaveCount(0);
+  expect((await stored(host)).nightActions.witchHealTargetId).toBeNull();
+});

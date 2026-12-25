@@ -253,7 +253,12 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
         ...stamp('guard', () => actions.guardTargetId === p.id, p),
         ...(p.protectedLastNight ? { locked: true, note: vi ? 'Đêm trước' : 'Last night' } : {}),
       });
-      onPick = (p) => toggle('guardTargetId', p.id);
+      // A heal chosen for a bite this shield now stops would sit there, and tapping it off would poison them.
+      onPick = (p) =>
+        setActions((prev) => {
+          const guardTargetId = prev.guardTargetId === p.id ? null : p.id;
+          return { ...prev, guardTargetId, witchHealTargetId: prev.witchHealTargetId === guardTargetId ? null : prev.witchHealTargetId };
+        });
       break;
     case 'hunter':
       seat = (p) => ({ ...stamp('aim', () => actions.hunterTargetId === p.id, p), locked: own(p) });
