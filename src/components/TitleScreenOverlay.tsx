@@ -346,7 +346,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
             >
               <PlayerPortrait seat={0} avatar={avatarConfig} size={36} className="shrink-0" />
               {/* Stacked marks (Ễ, Ẵ) stand well above the line: the name sits low and pads its own clip box. */}
-              <span className="relative top-[3.5px] min-w-0 text-left leading-tight">
+              <span className="relative top-[4px] min-w-0 text-left leading-tight">
                 <span className="block truncate text-body -mt-[6px] pt-[6px]">{currentUser.name}</span>
                 <span className="block truncate text-[11px] leading-[14px] font-normal -mt-[5px] pt-[3px]">
                   ELO {currentUser.elo}
