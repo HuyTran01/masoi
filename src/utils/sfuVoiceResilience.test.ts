@@ -687,6 +687,34 @@ test('a pull that fails on a connected session is retried on it', async () => {
   sfu.stop();
 });
 
+test('a sender that puts no level in its packets is still heard, measured off the track', async (t) => {
+  await harness(); // fake MediaStream and document
+  const { isHeard, RemoteAudioPlayback } = await import('./ghostVoiceMesh');
+  const { sound } = await import('./sound');
+  let loudness = 0.2;
+  let connected = 0;
+  t.mock.method(sound, 'audioContext', () => ({
+    state: 'running',
+    createMediaStreamSource: () => ({ connect: () => connected++, disconnect: () => connected-- }),
+    createAnalyser: () => ({ fftSize: 0, getFloatTimeDomainData: (a: Float32Array) => void a.fill(loudness) }),
+  }));
+  const track = mkTrack('remote') as unknown as MediaStreamTrack;
+  const receiver = {
+    track,
+    getSynchronizationSources: () => [{ rtpTimestamp: 1 }], // no audioLevel: the header never came
+    getStats: async () => new Map([['r', { type: 'inbound-rtp', audioLevel: 0 }]]),
+  } as unknown as RTCRtpReceiver;
+  const playback = new RemoteAudioPlayback();
+  playback.play('bob', new MediaStream([track]));
+  assert.equal(await isHeard(receiver), true);
+  loudness = 0.001;
+  assert.equal(await isHeard(receiver), false);
+  assert.equal(connected, 1, 'one meter per track');
+  playback.remove('bob');
+  assert.equal(connected, 0, 'and it goes with the track');
+  playback.dispose();
+});
+
 test('computeQuotaBackoffDelayMs enforces 429/503 backoff floor until quotaBackoffUntil expires', async () => {
   const { computeQuotaBackoffDelayMs, HTTP_QUOTA_BACKOFF_MS } = await import('./realtimeClient.ts');
   assert.equal(HTTP_QUOTA_BACKOFF_MS >= 15_000, true);
