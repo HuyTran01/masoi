@@ -1575,6 +1575,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       onRoomMutated(code, kind, extra) {
         applyEloIfNeeded(code); // an HTTP-path ELO call that failed is retried here with backoff
         scheduleSnapshotSave();
+        if (kind === 'quiet') return; // saved, nobody told
         if (kind === 'deleted') {
           broadcastRoomClosed(
             code,

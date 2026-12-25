@@ -2177,8 +2177,8 @@ test('a socket replaced by the same player\'s reconnect forgets the seat in what
 });
 
 /** A running 4-seat match: three seats on mock sockets, and HTTP calls made with the first one's seat. */
-async function httpBesideSockets(code: string, ids: string[]) {
-  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+async function httpBesideSockets(code: string, ids: string[], opts: Partial<Parameters<typeof createRealtimeCore>[0]> = {}) {
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true, ...opts });
   await core.ready;
   const clients = ids.map((id) => {
     const m = makeMockSocket();
@@ -2224,13 +2224,16 @@ test('a host on the HTTP fallback who is doing things is not taken for idle', as
 });
 
 test('proving a guest seat in the middle of the night sends the others nothing', async () => {
-  const { core, clients, call } = await httpBesideSockets('HPROVE', ['usr_pv1', 'usr_pv2', 'usr_pv3', 'usr_pv4']);
+  let saves = 0;
+  const { core, clients, call } = await httpBesideSockets('HPROVE', ['usr_pv1', 'usr_pv2', 'usr_pv3', 'usr_pv4'], { onScheduleAlarm: () => saves++ });
   assert.equal(startPast(core.roomManager, 'HPROVE', 'usr_pv1').ok, true);
   const handed = await call('social/overview?userId=usr_pv1');
   const cookie = String(handed.headers.get('set-cookie')).split(';')[0];
   for (const c of clients) c.sent.length = 0;
+  saves = 0;
   const res = (await (await call('rooms/HPROVE/action', { userId: 'usr_pv1', action: 'prove' }, { cookie })).json()) as { proven: boolean };
   assert.equal(res.proven, true);
   for (const c of clients) assert.deepEqual(c.sent, [], `${c.id} heard somebody come back`);
+  assert.ok(saves > 0, 'the proof is forgotten when the room sleeps');
   core.closeAll();
 });

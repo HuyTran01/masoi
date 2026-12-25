@@ -98,7 +98,7 @@ import {
 export interface ApiRouterHooks {
   onRoomMutated?: (
     code: string,
-    kind: 'state' | 'match_started' | 'kicked' | 'chat' | 'prop' | 'emote' | 'votes' | 'deleted' | 'night_pick',
+    kind: 'state' | 'match_started' | 'kicked' | 'chat' | 'prop' | 'emote' | 'votes' | 'deleted' | 'night_pick' | 'quiet',
     extra?: {
       nightPick?: { userId: string; actionType: string };
       kickedId?: string;
@@ -2282,8 +2282,9 @@ export function createApiRouter(options: ApiRouterOptions) {
           if (proven) {
             mgr.proveGuest(code, userId);
             await saveOnlineRoomManager(mgr, code);
-            // A page proves its seat whenever it comes back: in the night the others must not hear of that.
-            if (!mgr.isHushed(code)) hooks?.onRoomMutated?.(code, 'state');
+            // A page proves its seat whenever it comes back: in the night the others must not hear of that, but the
+            // proof still has to be saved.
+            hooks?.onRoomMutated?.(code, mgr.isHushed(code) ? 'quiet' : 'state');
           }
           return jsonResponse({ ok: true, proven });
         }
@@ -2569,8 +2570,6 @@ export function createApiRouter(options: ApiRouterOptions) {
           hooks?.onRoomMutated?.(code, 'night_pick', { nightPick: { userId, actionType: String(body.actionType) } });
         } else if (!hushedGatePress) {
           hooks?.onRoomMutated?.(code, hookKind, hookExtra);
-          // This request found the phase run out: a chat or prop hook alone would leave the sockets in the old one.
-          if (tickRes.changed && (hookKind === 'chat' || hookKind === 'prop' || hookKind === 'emote')) hooks?.onRoomMutated?.(code, 'state');
         }
         // The action's own tick may have moved the phase: a ballot or a line alone leaves sockets and voice channels behind.
         if (tickRes.changed && (hushedGatePress || ['votes', 'chat', 'prop', 'emote'].includes(hookKind))) {
