@@ -41,6 +41,7 @@ export interface BottomSeatDockProps {
   drawer: 'chat' | 'wide' | null;
   activePropTool: PropType | null;
   activeSpeakers: string[];
+  packSpeakers?: string[];
   /** Online: people who are out, as the server last told the village. */
   outs?: Record<string, 'left' | 'offline' | 'away'>;
   activeToolPopover: "none" | "props";
@@ -96,7 +97,7 @@ const isWolf = (p: Player) => p.roleId === 'werewolf' || p.roleId === 'wolf_pup'
 
 export function BottomSeatDock(props: BottomSeatDockProps) {
   const {
-    activeDrawer, voiceAudience, micNote, outs, drawer, healTargetId, activePropTool, activeSpeakers, activeToolPopover, renderQuickFriend, onToggleWalk, walking, onReturnToSeat, cupidLovers, currentNightStep,
+    activeDrawer, voiceAudience, micNote, outs, drawer, healTargetId, activePropTool, activeSpeakers, packSpeakers, activeToolPopover, renderQuickFriend, onToggleWalk, walking, onReturnToSeat, cupidLovers, currentNightStep,
     doppelgangerTargetId, gameMode, handleSelect3DPlayer, handleToggleMicSafe, handleTogglePlayerSuspectTag,
     handleTriggerEmote, handleTriggerUserSpeech, isDockCollapsed, isMicOn, isPlayerAwakeAtNight, lang,
     mayorId, me, messages, nightLocked, notebook, onlineVoice, phase, players, roomId, round, seatStripRef,
@@ -311,7 +312,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
       disabled,
       dimmed: Boolean(reason) && p.isAlive,
       selectable: (picking || voting) && !disabled,
-      badge: badgeKind ? <Badge kind={badgeKind} size={compact || (hung && prints.row) ? 18 : 24} title={badgeTitle[badgeKind]} /> : null,
+      badge: badgeKind ? <Badge kind={badgeKind} size={compact || (hung && prints.row) ? 18 : 24} title={badgeTitle[badgeKind]} pack={badgeKind === 'speaking' && packSpeakers?.includes(p.name)} /> : null,
       strip,
       stripAt,
       count,
@@ -434,15 +435,15 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
           </>
         )}
         {!row && count}
-        {!voting && !picking && !v.isMe && gameMode === 'online' && onlineVoice.voicePeers.some((v) => v.userId === p.id) && (activeSpeakers.includes(p.name) || onlineVoice.mutedPeerIds[p.id]) && (
+        {spec.named && !voting && !picking && !v.isMe && gameMode === 'online' && onlineVoice.voicePeers.some((v) => v.userId === p.id) && (activeSpeakers.includes(p.name) || onlineVoice.mutedPeerIds[p.id]) && (
           <button
             type="button"
             data-testid={`voice-mute-seat-${p.id}`}
             aria-pressed={Boolean(onlineVoice.mutedPeerIds[p.id])}
             aria-label={`${onlineVoice.mutedPeerIds[p.id] ? (lang === 'vi' ? 'Bật tiếng' : 'Unmute') : lang === 'vi' ? 'Tắt tiếng' : 'Mute'} ${p.name}`}
             onClick={() => onlineVoice.togglePeerMute(p.id)}
-            // narrow cards: a small hit area, so a tap near the middle still picks the person
-            className={`absolute left-0 z-10 w-5 h-5 grid place-items-center rounded-cut border border-ink bg-ivory text-ink cursor-pointer before:absolute ${spec.named ? 'before:-inset-2' : 'before:-inset-0.5'}`}
+            // Wide cards only: on a narrow one it sat on the face just as they spoke. The chat's list mutes there.
+            className="absolute left-0 z-10 w-5 h-5 grid place-items-center rounded-cut border border-ink bg-ivory text-ink cursor-pointer before:absolute before:-inset-2"
             style={{ top: spec.face - 20 }}
           >
             {onlineVoice.mutedPeerIds[p.id] ? <VolumeX className="w-3.5 h-3.5" aria-hidden /> : <Volume2 className="w-3.5 h-3.5" aria-hidden />}

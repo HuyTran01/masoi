@@ -13,7 +13,7 @@ const PROP_ICON: Record<PropType, string> = { tomato: '🍅', egg: '🥚', rose:
 
 type NameplatesProps = Pick<
   WerewolfVillage3DProps,
-  'players' | 'userPlayerId' | 'phase' | 'lang' | 'selectedTargetId' | 'secondaryTargetId' | 'activeSpeakers' | 'revealAllRoles' | 'thrownProps'
+  'players' | 'userPlayerId' | 'phase' | 'lang' | 'selectedTargetId' | 'secondaryTargetId' | 'activeSpeakers' | 'packSpeakers' | 'revealAllRoles' | 'thrownProps'
 > & {
   mayorId: string | null;
   emoteEvents: AgrouEmoteEvent[];
@@ -30,6 +30,7 @@ export function Nameplates({
   selectedTargetId,
   secondaryTargetId,
   activeSpeakers,
+  packSpeakers,
   revealAllRoles,
   mayorId,
   thrownProps,
@@ -92,6 +93,8 @@ export function Nameplates({
           ? 'bg-[#16211f]/85 border-[#8FBFAE]/50'
           : isSelected
           ? 'bg-[#5c1d16]/95 border-[#C8321F]'
+          : isSpeaking && packSpeakers?.includes(p.name)
+          ? 'bg-[#33220f]/95 border-[#C8321F]'
           : isMayor || isMe || isSpeaking
           ? 'bg-[#33220f]/95 border-[#E0A526]'
           : 'bg-[#1E1A17]/85 border-[#F2E6C9]/40';

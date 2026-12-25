@@ -363,6 +363,11 @@ class WerewolfRealtimeClient {
     };
   }
 
+  /** The room's own socket is open: voice travels on it, whatever the shared one is doing. */
+  isRoomOpen(): boolean {
+    return this.roomWs?.readyState === 1;
+  }
+
   private isRoomDown(): boolean {
     if (!this.activeRoomJoin) return false;
     return this.transportMode === 'http' ? this.httpRoomDown : this.roomWs?.readyState !== 1; // 1 = OPEN

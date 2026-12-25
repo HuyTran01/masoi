@@ -44,6 +44,8 @@ import { updateFootsteps } from './village3d/effects/footsteps';
 import { Nameplates } from './village3d/labels/Nameplates';
 import { projectLabels } from './village3d/labels/projectLabels';
 
+const NO_PACK: string[] = [];
+
 export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   players,
   userPlayerId,
@@ -62,6 +64,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   votesMap,
   votes = [],
   activeSpeakers,
+  packSpeakers = NO_PACK,
   revealAllRoles,
   cameraPreset,
   cameraPickSeq = 0,
@@ -111,7 +114,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   const stateRef = useSceneState(
     {
       players, userPlayerId, phase, round, isTitleScreen, isPlayerAwakeAtNight, freeLook360, moveVector, thrownProps,
-      selectedTargetId, secondaryTargetId, cupidLovers, votesMap, votes, activeSpeakers, revealAllRoles,
+      selectedTargetId, secondaryTargetId, cupidLovers, votesMap, votes, activeSpeakers, packSpeakers, revealAllRoles,
       cameraPreset, cameraPickSeq, activePropTool, fpvLookTurnRate, mapBiome, mayorId, emoteEvents, deathCinematic,
       activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq,
       ghostVerticalRate, allowTitleOrbit, gameWinner, farewell, verdictIds, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
@@ -606,6 +609,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         secondaryTargetId={secondaryTargetId}
         votesMap={votesMap}
         activeSpeakers={activeSpeakers}
+        packSpeakers={packSpeakers}
         revealAllRoles={revealAllRoles}
         mapBiome={mapBiome}
         mayorId={mayorId}
@@ -649,6 +653,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         selectedTargetId={selectedTargetId}
         secondaryTargetId={secondaryTargetId}
         activeSpeakers={activeSpeakers}
+        packSpeakers={packSpeakers}
         revealAllRoles={revealAllRoles}
         mayorId={mayorId}
         thrownProps={thrownProps}

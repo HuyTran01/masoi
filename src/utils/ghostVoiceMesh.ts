@@ -504,11 +504,7 @@ export class RoomVoiceMesh {
         try {
           const added = pc.addTrack(audioTrack, stream);
           this.audioSenders.set(peerId, added);
-          if (pc.signalingState === 'stable') {
-            void this.initiateOffer(peerId);
-          } else {
-            this.owedOffers.add(peerId); // an exchange is under way: offer this track once it has settled
-          }
+          void this.initiateOffer(peerId);
         } catch {
           // ignore track add error on closed peer
         }
@@ -624,7 +620,10 @@ export class RoomVoiceMesh {
   private async doInitiateOffer(remoteUserId: string): Promise<void> {
     const pc = this.ensurePeerConnection(remoteUserId);
     if (!pc) return;
-    if (pc.signalingState && pc.signalingState !== 'stable') return;
+    if (pc.signalingState && pc.signalingState !== 'stable') {
+      this.owedOffers.add(remoteUserId); // an exchange is under way: offer again once it has settled
+      return;
+    }
     try {
       const offer = await pc.createOffer({ offerToReceiveAudio: true });
       await pc.setLocalDescription(offer);

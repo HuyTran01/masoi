@@ -27,7 +27,7 @@ export type SceneInputs = Omit<WerewolfVillage3DProps, 'lang' | 'graphicsQuality
 
 function initialSceneState(input: SceneInputs) {
   const { players, userPlayerId, phase, round, isTitleScreen, isPlayerAwakeAtNight, freeLook360, moveVector,
-    thrownProps, selectedTargetId, secondaryTargetId, cupidLovers, votesMap, votes, activeSpeakers,
+    thrownProps, selectedTargetId, secondaryTargetId, cupidLovers, votesMap, votes, activeSpeakers, packSpeakers,
     revealAllRoles, cameraPreset, activePropTool, fpvLookTurnRate, mapBiome, mayorId, emoteEvents,
     deathCinematic, activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq, cameraPickSeq = 0,
     ghostVerticalRate, allowTitleOrbit, gameWinner, farewell, verdictIds, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
@@ -49,6 +49,7 @@ function initialSceneState(input: SceneInputs) {
     votesMap,
     votes,
     activeSpeakers,
+    packSpeakers,
     revealAllRoles,
     cameraPreset,
     activePropTool,
@@ -134,7 +135,7 @@ export type SceneState = ReturnType<typeof initialSceneState>;
 /** Mutable ref holding latest props so the 60Hz WebGL loop never tears down on React state changes. */
 export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLCanvasElement | null>) {
   const { players, userPlayerId, phase, round, isTitleScreen, isPlayerAwakeAtNight, freeLook360, moveVector,
-    thrownProps, selectedTargetId, secondaryTargetId, cupidLovers, votesMap, votes, activeSpeakers,
+    thrownProps, selectedTargetId, secondaryTargetId, cupidLovers, votesMap, votes, activeSpeakers, packSpeakers,
     revealAllRoles, cameraPreset, activePropTool, fpvLookTurnRate, mapBiome, mayorId, emoteEvents,
     deathCinematic, activeNightScene, wakingActorIds, returnToSeatTrigger, returnToSeatSeq, jumpTriggerSeq, cameraPickSeq = 0,
     ghostVerticalRate, allowTitleOrbit, gameWinner, farewell, verdictIds, isUiOverlayOpen, remotePlayerPosesRef, onLocalPlayerPose,
@@ -179,6 +180,7 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
       votesMap,
       votes,
       activeSpeakers,
+      packSpeakers,
       revealAllRoles,
       cameraPreset,
       activePropTool,
@@ -354,6 +356,7 @@ export function useSceneState(input: SceneInputs, canvasElemRef: RefObject<HTMLC
     votesMap,
     votes,
     activeSpeakers,
+    packSpeakers,
     revealAllRoles,
     cameraPreset,
     activePropTool,
