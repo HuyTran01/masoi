@@ -578,3 +578,62 @@ test('A room server that never answers leaves one thing on screen: the error and
     await page.context().close();
   }
 });
+
+// Hanged with the app in the background: the board is up as soon as they look, without waiting for another update.
+test('death news that arrived while the page was hidden is up at once on looking, and only once', async ({ browser }) => {
+  const host = await open(browser);
+  const guest = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  try {
+    await guest.addInitScript({ path: 'e2e/quiet-audio.js' });
+    await guest.addInitScript(() => {
+      let hidden = false;
+      Object.defineProperty(document, 'hidden', { get: () => hidden });
+      (window as unknown as { hide: (h: boolean) => void }).hide = (h) => {
+        hidden = h;
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+    });
+    const hide = (h: boolean) => guest.evaluate((v) => (window as unknown as { hide: (h: boolean) => void }).hide(v), h);
+    // the server's next view says the guest was hanged; nothing after it gets through
+    let news: 'no' | 'next' | 'sent' = 'no';
+    await guest.routeWebSocket(/\/ws(\?|$)/, (ws) => {
+      const server = ws.connectToServer();
+      server.onMessage((raw) => {
+        if (news === 'sent') return;
+        if (news === 'no') return ws.send(raw);
+        const told = JSON.stringify(JSON.parse(String(raw)), (_key, v) =>
+          v && typeof v.matchId === 'string' && Array.isArray(v.players)
+            ? { ...v, myDeathNews: { id: 'late-news', kind: 'dusk', round: 1, badge: '', headline: 'Bạn bị treo cổ', gmQuote: '', spokenNarration: '', chatMessageText: '', dayBarSummary: '', victims: [], publicEvents: [], privateNotice: null, aliveCount: 7, totalCount: 8, ctaLabel: 'Tiếp tục', isHumanDead: true } }
+            : v
+        );
+        if (told.includes('late-news')) news = 'sent';
+        ws.send(told);
+      });
+    });
+    await guest.goto('/');
+    const code = await roomCode(host);
+    await typeCode(guest, code);
+    await guest.getByTestId('lobby-join-submit-btn').click();
+    await expect(guest.getByTestId('lobby-guest-readonly-badge')).toBeAttached();
+    await host.getByTestId('lobby-fill-bots-btn').click();
+    await host.getByTestId('lobby-start-online-btn').click();
+    await guest.getByTestId('role-card').click({ timeout: 30_000 });
+    await guest.getByTestId('role-card-enter-match-btn').click();
+    await hide(true);
+    news = 'next';
+    await host.getByTestId('role-card').click({ timeout: 30_000 });
+    await host.getByTestId('role-card-enter-match-btn').click(); // the gate opens: a new view reaches the guest
+    await expect.poll(() => news).toBe('sent');
+    await expect(guest.getByTestId('gm-announcement-overlay')).toHaveCount(0); // not while nobody looks
+    await hide(false);
+    await expect(guest.getByTestId('gm-announcement-overlay')).toBeVisible({ timeout: 3000 });
+    await guest.getByTestId('gm-announcement-continue-btn').click();
+    await hide(true);
+    await hide(false);
+    await guest.waitForTimeout(1500);
+    await expect(guest.getByTestId('gm-announcement-overlay')).toHaveCount(0);
+  } finally {
+    await host.context().close();
+    await guest.context().close();
+  }
+});

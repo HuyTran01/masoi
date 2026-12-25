@@ -11,7 +11,7 @@ const shot = async (page: Page, name: string) => {
   await page.screenshot({ path: `${SHOTS}/${name}.png` });
 };
 
-async function person(browser: Browser, contexts: BrowserContext[], width: number, height: number) {
+async function person(browser: Browser, contexts: BrowserContext[], width: number, height: number, before?: (page: Page) => Promise<void>) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: width < 1000, isMobile: width < 1000, permissions: ['microphone'] });
   contexts.push(context);
   const page = await context.newPage();
@@ -22,6 +22,7 @@ async function person(browser: Browser, contexts: BrowserContext[], width: numbe
     localStorage.setItem('werewolf_3d_tour_done', '1');
     localStorage.setItem('werewolf_pref_village_size', '5'); // a short match
   });
+  await before?.(page);
   await page.goto('/');
   return Object.assign(page, { errors });
 }
@@ -62,7 +63,19 @@ test('back to the room one by one, a newcomer between two matches, reloads on bo
   const contexts: BrowserContext[] = [];
   try {
     const host = await person(browser, contexts, 1280, 800);
-    const reader = await person(browser, contexts, 390, 844);
+    // A real voice link says goodbye after the seat has gone. The test server has no SFU to say it to, so this puts
+    // that late packet on the reader's own socket right behind "leave".
+    let sayLateGoodbye = false;
+    const reader = await person(browser, contexts, 390, 844, (page) =>
+      page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
+        const server = ws.connectToServer();
+        ws.onMessage((raw) => {
+          server.send(raw);
+          const msg = JSON.parse(String(raw));
+          if (sayLateGoodbye && msg.type === 'room:leave') server.send(JSON.stringify({ type: 'room:sfu', op: 'close', code: msg.code, reqId: 'late' }));
+        });
+      })
+    );
     const leaver = await person(browser, contexts, 844, 390);
 
     await tap(host, 'title-play-online-btn');
@@ -162,8 +175,10 @@ test('back to the room one by one, a newcomer between two matches, reloads on bo
     // The holder leaves, then the heir: the join screen says nothing about the room given up.
     await tap(host, 'lobby-leave-room-btn');
     await expect(reader.getByText(/Bạn vừa trở thành Chủ Phòng mới/).first()).toBeVisible();
+    sayLateGoodbye = true;
     await tap(reader, 'lobby-leave-room-btn');
     await expect(reader.getByTestId('lobby-join-code-input')).toBeVisible();
+    await reader.waitForTimeout(1500); // long enough for an answer to the late packet to have arrived
     await expect(reader.getByText(/Chủ Phòng mới|chưa tham gia phòng/)).toHaveCount(0, { timeout: 1000 });
     expect([host, reader, leaver, fresh].flatMap((p) => p.errors)).toEqual([]);
   } finally {
