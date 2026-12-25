@@ -196,7 +196,7 @@ import { UI_TEXT } from './utils/i18n';
 import { MENU_TEXT } from './utils/i18nMenu';
 import { sound } from './utils/sound';
 import { addMatchHistory } from './utils/storage';
-import { countOnlineResult, saveOutfitToAccount, syncOutfit, UNAUTHORIZED_EVENT, passwordChange } from './utils/account';
+import { appliedResultKey, countOnlineResult, saveOutfitToAccount, syncOutfit, UNAUTHORIZED_EVENT, passwordChange } from './utils/account';
 import { ACTIVE_ONLINE_ROOM_KEY, CLAIMED_KEY, dropClaimedTabGuest, keepsGuestCookie, newGuestId, rememberGuestName } from './utils/guestIdentity';
 import { pausableTimeout } from './utils/pausableTimeout';
 import confetti from 'canvas-confetti';
@@ -3220,6 +3220,9 @@ export default function App() {
     if (g?.kind === kind && g.round === ofRound && g.mine === false) realtimeClient.sendGateReady(activeOnlineRoomCodeRef.current || roomId, kind, g.round);
   };
 
+  const appliedKeyOf = (view: OnlinePlayerMatchView) =>
+    appliedResultKey(activeOnlineRoomCodeRef.current || roomId, view.matchId, view.gameResult?.endedAt, currentUserRef.current.id);
+
   // Authoritatively reconcile client 3D state from a server-sanitized OnlinePlayerMatchView
   const applyOnlineMatchView = useCallback(
     (view: OnlinePlayerMatchView, serverNow?: number) => {
@@ -3566,7 +3569,7 @@ export default function App() {
       let gameOverAlreadyShown = false;
       try {
         gameOverAlreadyShown =
-          localStorage.getItem(`werewolf_applied_${activeOnlineRoomCodeRef.current || roomId}_${view.matchId}_${currentUserRef.current.id}`) === '1';
+          localStorage.getItem(appliedKeyOf(view)) === '1';
       } catch {
         // ignore
       }
@@ -3658,8 +3661,8 @@ export default function App() {
         lastSeenGameOverMatchIdRef.current !== view.matchId
       ) {
         lastSeenGameOverMatchIdRef.current = view.matchId;
-        // once per matchId+room, persisted so a reload on game-over cannot re-apply ELO/history
-        const appliedKey = `werewolf_applied_${activeOnlineRoomCodeRef.current || roomId}_${view.matchId}_${currentUserRef.current.id}`;
+        // once per match+room, persisted so a reload on game-over cannot re-apply ELO/history
+        const appliedKey = appliedKeyOf(view);
         let alreadyApplied = false;
         try {
           alreadyApplied = localStorage.getItem(appliedKey) === '1';

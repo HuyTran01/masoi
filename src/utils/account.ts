@@ -61,6 +61,13 @@ export function countOnlineResult<T extends { elo: number; matchesPlayed?: numbe
   };
 }
 
+/**
+ * "This result is counted on this device". The end time is in the key: room codes come round again, and each room
+ * counts its matches from 1.
+ */
+export const appliedResultKey = (code: string, matchId: number, endedAt: number | undefined, userId: string) =>
+  `werewolf_applied_${code}_${matchId}_${endedAt ?? ''}_${userId}`;
+
 type Outfit = Pick<AgrouAvatarConfig, 'hat' | 'cloakColor' | 'titleId'>;
 
 /** Hat, cloak and title follow the account; the map stays this device's choice. */
