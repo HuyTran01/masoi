@@ -4262,7 +4262,7 @@ export default function App() {
     while (from > 0 && !/^(lynch|tie)_/.test(msgs[from - 1].id)) from--;
     const said = msgs.slice(from).filter((m) => m.isWolf && m.senderId === me.id).reverse();
     const wish = said.map((m) => namedPrey(m.text, players)).find(Boolean);
-    return fillPackBites(players, me.id, { wolfTargetId: primary, secondWolfTargetId: second }, { frenzy: wolfPupFrenzy, wishId: wish?.id, claimerIds: extractChatVoteSignals(msgs, players).seerClaims?.map((c) => c.by) });
+    return fillPackBites(players, me.id, { wolfTargetId: primary, secondWolfTargetId: second }, { frenzy: wolfPupFrenzy, wishId: wish?.id, claimerIds: extractChatVoteSignals(msgs, players).seerClaims?.map((c) => c.by), claims: aiBrainRef.current?.publicClaims });
   };
 
   // Resolve Night Actions -> Transition to Day with Authentic Real-Life GM Morning Briefing

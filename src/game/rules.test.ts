@@ -1952,3 +1952,17 @@ test('[Role pool] a small table says which roles its random deal leaves out', ()
     assert.deepEqual(ALL_ROLE_IDS.filter((r) => inRandomDeal(n, r, true)).sort(), [...solo].sort(), `Solo, ${n} seats`);
   }
 });
+
+test('[Solo pack] the enraged pack still goes for a bot who claimed Seer 75% of the time', () => {
+  const p = (id: string, roleId: RoleId): Player => ({ id, name: id, avatar: '🙂', roleId, isAlive: true });
+  const table = [p('me', 'werewolf'), p('w2', 'werewolf'), ...['a', 'b', 'c', 'd', 'e'].map((id) => p(id, 'villager')), p('s', 'seer')];
+  let a = 11;
+  const rng = () => ((a = (a * 48271) % 2147483647) - 1) / 2147483646;
+  let hits = 0;
+  for (let night = 0; night < 4000; night++) {
+    const bites = fillPackBites(table, 'me', {}, { frenzy: false, claims: [{ speakerId: 's', claimedRole: 'seer' }], rng });
+    if (bites.wolfTargetId === 's') hits++;
+  }
+  // 75% aimed at the claimer, plus the claimer's share of the other 25% (1 in 6)
+  assert.ok(Math.abs(hits / 4000 - (0.75 + 0.25 / 6)) < 0.025, `claimer bitten ${hits}/4000`);
+});
