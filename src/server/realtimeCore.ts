@@ -2017,7 +2017,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
 
       if (type === 'room:voice_ice') {
         const code = normalizeRoomCode(String(msg.code || ''));
-        const meta = requireBoundSocket(ws, code);
+        const meta = boundSocket(ws, code);
         if (!meta) return;
         const mode = opts.sfu?.appId && opts.sfu?.appSecret ? 'sfu' : 'mesh';
         void (async () => {
