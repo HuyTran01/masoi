@@ -1328,6 +1328,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               <p className="text-fg-muted [@media(max-height:500px)]:text-caption">{gameResult?.reason}</p>
             </div>
             {lynchCascadeBanner && <p className="font-bold first-letter:uppercase">{lynchCascadeBanner}</p>}
+            {/* Ended by the night: the village is only now opening its eyes and has not heard who died. */}
+            {currentPhase === 'day' && dayStage === 'dawn' && lastNightResult && <p className="font-bold">{dawnLine(lang, lastNightResult, players)}</p>}
             {/* Full role reveal roster at match end (BUG-24) */}
             <RoleRevealRoster players={players} headerAction={<StoryButton story={story} players={asCalled(players)} winner={gameResult?.winner ?? 'draw'} lang={lang} />} turnedCursedIds={players.filter((p) => p.roleId === 'werewolf' && seats.some((s) => s.id === p.id && s.roleId === 'cursed')).map((p) => p.id)} lang={lang} scroll={false} compact copiedIds={players.filter((p) => p.roleId !== 'doppelganger' && seats.some((s) => s.id === p.id && s.roleId === 'doppelganger')).map((p) => p.id)} />
           </div>

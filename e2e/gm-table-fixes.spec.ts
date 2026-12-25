@@ -250,3 +250,13 @@ test('a ninth phone on another network asks the moderator instead of stopping de
   await page.getByTestId('gm-player-join-btn').click();
   await expect(page.getByTestId('gm-ask-waiting')).toBeVisible();
 });
+
+test('a match the night ends still tells the moderator who to announce', async ({ page: host }) => {
+  await openPanel(host);
+  await deal(host, ['werewolf', 'werewolf', 'villager', 'villager', 'villager']);
+  await start(host);
+  await seat(host, 3).click();
+  await finishNight(host);
+  const name = (await stored(host)).players[2].name;
+  await expect(host.getByTestId('gm-victory-modal')).toContainText(`Đêm qua ${name} đã chết`);
+});
