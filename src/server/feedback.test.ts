@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApiRouter } from './apiRouter.ts';
@@ -312,6 +312,21 @@ test('the admin password, AI settings and the closed switch survive a restart of
     for (const key of ['admin/auth', 'admin/ai', 'admin/ai_usage', 'admin/closed']) await before.setJSON(key, { key });
     const after = createLocalNodeStateStore(path);
     for (const key of ['admin/auth', 'admin/ai', 'admin/ai_usage', 'admin/closed']) assert.deepEqual(await after.getJSON(key), { key });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the Express state file, which holds the AI key, is readable by its owner only, old ones too', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'masoi-mode-'));
+  try {
+    const file = join(dir, '.masoi_state_db.json');
+    const mode = () => statSync(file).mode & 0o777;
+    writeFileSync(file, '{}', { mode: 0o644 });
+    const store = createLocalNodeStateStore(join(dir, '.accounts_db.json'));
+    assert.equal(mode(), 0o600);
+    await store.setJSON('admin/ai', { apiKey: 'k' });
+    assert.equal(mode(), 0o600);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

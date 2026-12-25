@@ -150,11 +150,12 @@ function readLocalDurableFile(filePath: string): Record<string, unknown> {
 function writeLocalDurableFile(filePath: string, data: Record<string, unknown>): void {
   try {
     const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
-    fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf-8');
+    // Owner only: it holds the AI key and the admin password's hash.
+    fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), { encoding: 'utf-8', mode: 0o600 });
     fs.renameSync(tmpPath, filePath);
   } catch {
     try {
-      fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
+      fs.writeFileSync(filePath, JSON.stringify(data, null, 2), { encoding: 'utf-8', mode: 0o600 });
     } catch {
       // ignore disk write failure in read-only sandbox
     }
@@ -170,6 +171,11 @@ export function createLocalNodeStateStore(accountsDbPath: string): StateStore {
   const mem = new MemoryStateStore();
   const durableFilePath = path.join(path.dirname(accountsDbPath), '.masoi_state_db.json');
   const durableCache: Record<string, unknown> = readLocalDurableFile(durableFilePath);
+  try {
+    fs.chmodSync(durableFilePath, 0o600); // one written before this rule
+  } catch {
+    // not there yet
+  }
 
   const flushDurable = () => {
     writeLocalDurableFile(durableFilePath, durableCache);
