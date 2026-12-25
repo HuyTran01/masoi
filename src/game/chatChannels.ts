@@ -232,7 +232,7 @@ export function scriptedWolfReply(
   if (prey && ASKS.test(humanText)) {
     const n = prey.name;
     return pick([
-      { vi: `Tôi nghĩ nên cắn ${n}, nó khá khả nghi với dân và dễ được nghe lời.`, en: `I think we bite ${n}; they seem influential with the village.` },
+      { vi: `Tôi nghĩ nên cắn ${n}, nó có uy với dân, nói là dân nghe.`, en: `I think we bite ${n}; they seem influential with the village.` },
       { vi: `Cắn ${n} đi, nó ít bị nghi nhất nên chắc đang giữ vai quan trọng.`, en: `Bite ${n}: least suspected, so probably holding a key role.` },
     ]);
   }

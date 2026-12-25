@@ -1,0 +1,18 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { Player, RoleId } from '../types/game';
+import { ROLES } from './roles';
+import { checkWinCondition, resolveNightActions } from './rules';
+import { scriptedWolfReply } from './chatChannels';
+import { buildDuskGMAnnouncement } from './autoGM';
+import { createAIMatchBrain, generateScheduledDiscussionBeats } from './smartAI';
+import { CAMPFIRE_ABSTAIN_ID } from './agrouMechanics';
+
+const seats = (roles: RoleId[]): Player[] => roles.map((roleId, i) => ({ id: `p${i}`, name: `An${i}`, avatar: '🧑', roleId, isAlive: true, isBot: i > 0 }) as Player);
+const seeded = (seed: number) => () => ((seed = (1664525 * seed + 1013904223) >>> 0) / 0x100000000);
+
+test('the wolf that suggests a bite says the prey has the village’s ear, not that the village suspects them', () => {
+  const players = seats(['werewolf', 'seer', 'villager']);
+  const line = scriptedWolfReply('cắn ai?', players, players[1], () => 0);
+  assert.equal(line.vi, 'Tôi nghĩ nên cắn An1, nó có uy với dân, nói là dân nghe.');
+});
