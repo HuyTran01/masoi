@@ -149,6 +149,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const [dayStage, setDayStage] = useState<DayStage>(stored?.dayStage ?? 'dawn');
   // What happened each night and day. Holds every secret: it leaves this device only with a result.
   const [story, setStory] = useState<MatchStory>(() => stored?.story ?? emptyStory());
+  /** The inheritance the moderator has already passed on. */
+  const [heirTold, setHeirTold] = useState<string>(stored?.heirTold ?? '');
   // "Roles in this game": 'intro' once between the deal and Night 1, 'lookup' from the menu.
   const [rolesView, setRolesView] = useState<'intro' | 'lookup' | null>(stored?.rolesView ?? null);
   // Seat roles by day: hidden again every time the day or night turns, a neighbour could read them.
@@ -514,12 +516,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     try {
       sessionStorage.setItem(
         GM_GAME_KEY(roomId.trim().toUpperCase()),
-        JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, deckMode, nightActions, undoStack, story, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, timerRunning: isTimerRunning, discussSec: customDiscussDefaultSec, votes, rolesView, gameId, deck: cards, deckEdited: cardsEdited, blind, rolePool, covered: hideRolesForPrivacy, resetOwed: pendingResetMatchRef.current })
+        JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, deckMode, nightActions, undoStack, story, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, timerRunning: isTimerRunning, discussSec: customDiscussDefaultSec, votes, rolesView, gameId, deck: cards, deckEdited: cardsEdited, blind, heirTold, rolePool, covered: hideRolesForPrivacy, resetOwed: pendingResetMatchRef.current })
       );
     } catch {
       // ignore quota/private mode
     }
-  }, [roomId, deckMode, players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, isTimerRunning, customDiscussDefaultSec, votes, rolesView, gameId, cards, cardsEdited, blind, story, rolePool, hideRolesForPrivacy, resetsHeard]);
+  }, [roomId, deckMode, players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, isTimerRunning, customDiscussDefaultSec, votes, rolesView, gameId, cards, cardsEdited, blind, story, rolePool, hideRolesForPrivacy, resetsHeard, heirTold]);
 
   // The moderator sits with the players: taps at night must not be audible.
   useEffect(() => {
@@ -789,6 +791,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     setElderSealActive(false);
     setUndoStack([]);
     setStory(emptyStory());
+    setHeirTold('');
     setConfirmReset(false);
     setNightActions({
       wolfTargetId: null,
@@ -871,15 +874,15 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   ].filter((s): s is NightStepDef => Boolean(s));
 
   const safeNightStepIndex = Math.min(nightStep, Math.max(0, nightSteps.length - 1));
-  // Inherited last night or by yesterday's hanging: nothing the village hears says so, and they must learn it quietly.
-  const heir = story.ch.filter((c) => c.r === roundNumber - 1).flatMap((c) => c.ev).find((e) => e.t === 'heir');
-  const heirNote =
-    heir && players[heir.by]
-      ? vi
-        ? `Báo riêng ghế ${heir.by + 1}: Nhân Bản ${players[heir.by].name} giờ là ${roleName(heir.role, lang)}.`
-        : `Tell seat ${heir.by + 1} quietly: the Doppelganger ${players[heir.by].name} is now the ${roleName(heir.role, lang)}.`
-      : undefined;
   const activeNightStep = nightSteps[safeNightStepIndex];
+  // Inherited last night or by yesterday's hanging. Nothing the village hears says so: they are told while every eye is
+  // shut, on a screen of its own, so that nobody called later can read it.
+  const heirs = story.ch
+    .filter((c) => c.r === roundNumber - 1)
+    .flatMap((c) => c.ev)
+    .flatMap((e) => (e.t === 'heir' && players[e.by]?.isAlive ? [{ ...e, player: players[e.by] }] : []));
+  const heirKey = heirs.map((h) => `${roundNumber}:${h.by}:${h.role}`).join();
+  const heirPending = currentPhase === 'night' && !lynchCascadeBanner && heirKey !== '' && heirTold !== heirKey;
 
   const captureUndoSnapshot = (label: string): GMUndoSnapshot => ({
     label,
@@ -1115,7 +1118,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const stepName = lynchCascadeBanner
     ? vi ? 'Treo cổ' : 'Execution'
     : currentPhase === 'night'
-      ? activeNightStep && roleName(activeNightStep.roleId, lang)
+      ? heirPending ? (vi ? 'Báo riêng' : 'Quietly') : activeNightStep && roleName(activeNightStep.roleId, lang)
       : { dawn: vi ? 'Công bố' : 'Dawn', talk: vi ? 'Bàn luận' : 'Talk', vote: vi ? 'Bỏ phiếu' : 'Vote' }[dayStage];
   const title = rolesView
     ? vi ? 'Vai trong ván này' : 'Roles in this game'
@@ -1138,7 +1141,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       : lynchCascadeBanner
         ? lynchCascadeBanner
         : currentPhase === 'night'
-          ? activeNightStep?.say
+          ? heirPending ? (vi ? 'Cả làng nhắm mắt.' : 'Everyone, eyes closed.') : activeNightStep?.say
           : dayStage === 'dawn'
             ? dawnLine(lang, lastNightResult, players)
             : vi ? 'Cả làng đang bàn và bỏ phiếu.' : 'The village is talking and voting.';
@@ -1150,12 +1153,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
   // By night every seat carries its role and the called ones light up; by day only on request.
   const nightNow = currentPhase === 'night' && !lynchCascadeBanner;
-  const called = nightNow && activeNightStep ? calledSeats(activeNightStep.roleId, players) : null;
+  const called = nightNow && !heirPending && activeNightStep ? calledSeats(activeNightStep.roleId, players) : null;
   const seatRole = (p: Player): SeatRole | null =>
     isGameStarted && !over && (nightNow || peekRoles) && !(discovering && blind.includes(p.id) && p.roleId === 'villager')
       ? { role: p.roleId, called: called?.has(p.id) ? (activeNightStep.isFakeCallout ? 'hollow' : 'live') : undefined }
       : null;
-  useShowCalled(`${rolesView} ${hideRolesForPrivacy} ${currentPhase} ${roundNumber} ${safeNightStepIndex} ${lynchCascadeBanner}`);
+  useShowCalled(`${rolesView} ${hideRolesForPrivacy} ${currentPhase} ${roundNumber} ${safeNightStepIndex} ${lynchCascadeBanner} ${heirPending}`);
   const rolesButton = (
     <Button
       data-testid="gm-roles-btn"
@@ -1373,6 +1376,33 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             </>
           }
         />
+      ) : heirPending ? (
+        <Stage
+          testId="gm-heir-screen"
+          players={players}
+          lang={lang}
+          state={(p) => ({ chosen: heirs.some((h) => h.player.id === p.id) })}
+          read={
+            <div data-phase="day" className="ui-panel !bg-none !bg-paper px-3 py-2 text-center space-y-1 shadow-[0_6px_0_rgb(0_0_0/.45)]">
+              <p className={READ_TEXT}>“{vi ? 'Cả làng nhắm mắt.' : 'Everyone, eyes closed.'}”</p>
+              {heirs.map((h) => (
+                <p key={h.by} data-testid="gm-heir-note" className="font-bold text-accent text-balance">
+                  {vi
+                    ? `Chạm vai ghế ${h.by + 1}, báo riêng: Nhân Bản ${h.player.name} giờ là ${roleName(h.role, lang)}.`
+                    : `Tap seat ${h.by + 1} and tell them quietly: the Doppelgänger ${h.player.name} is now the ${roleName(h.role, lang)}.`}
+                </p>
+              ))}
+            </div>
+          }
+          footer={
+            <>
+              {undoButton}
+              <PrimaryCta data-testid="gm-heir-done" onClick={() => setHeirTold(heirKey)}>
+                {vi ? 'Đã báo' : 'Told'}
+              </PrimaryCta>
+            </>
+          }
+        />
       ) : currentPhase === 'night' ? (
         activeNightStep && (
           <GmNight
@@ -1386,7 +1416,6 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             setActions={setNightActions}
             frenzy={wolfPupFrenzy}
             sealed={elderSealActive}
-            aside={heirNote}
             blind={blind}
             onPointOut={(id) => {
               const role = activeNightStep.roleId;

@@ -32,8 +32,6 @@ interface GmNightProps {
   frenzy: boolean;
   /** The Elder was hanged: the village's powers are gone for the rest of the match. */
   sealed?: boolean;
-  /** For the moderator alone, on every call of this night. */
-  aside?: string;
   onPlayCallout: (roleId: RoleId) => void;
   /** Seats that had no role at the start; only these can be pointed out or cleared. */
   blind?: string[];
@@ -70,7 +68,7 @@ const holdFor = (role: RoleId, need: number) =>
     ? need ? 'min-h-[calc(3lh+6px)] max-sm:min-h-[calc(4lh+6px)]' : 'min-h-[calc(2lh+6px)] max-sm:min-h-[calc(3lh+6px)]'
     : need ? 'min-h-[calc(3lh+6px)]' : '';
 
-export function GmNight({ lang, steps, index, onStep, players, actions, setActions, frenzy, sealed = false, aside, onPlayCallout, onResolve, round = 1, undoCount, onUndo, blind = [], onPointOut = () => {} }: GmNightProps) {
+export function GmNight({ lang, steps, index, onStep, players, actions, setActions, frenzy, sealed = false, onPlayCallout, onResolve, round = 1, undoCount, onUndo, blind = [], onPointOut = () => {} }: GmNightProps) {
   const vi = lang === 'vi';
   const step = steps[index];
   const fake = Boolean(step.isFakeCallout);
@@ -354,11 +352,6 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
               )}
               </p>
             </div>
-            {aside && (
-              <p role="status" data-testid="gm-heir-note" className="mt-1 text-center text-base leading-snug font-bold text-accent text-balance">
-                {aside}
-              </p>
-            )}
           </div>
         </>
       }

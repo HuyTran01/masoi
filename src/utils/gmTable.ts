@@ -66,6 +66,7 @@ export interface GMStoredGame {
   deckEdited?: boolean;
   /** Seats that had no role when the match started: Night 1 finds them out. */
   blind?: string[];
+  heirTold?: string;
   rolePool?: RoleId[];
   /** The moderator covered the screen. */
   covered?: boolean;
