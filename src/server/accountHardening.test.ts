@@ -638,6 +638,8 @@ test('signed out everywhere gives a waiting-room chair up; a password change kee
   const id = reg.account.id;
   const phone = socket();
   await phone.send({ type: 'room:join', code: 'CHAIR', user: { id, name: 'Mat May' }, authToken: reg.token });
+  const friend = socket();
+  await friend.send({ type: 'room:join', code: 'CHAIR', user: { id: 'usr_ban_cung_phong', name: 'BAN' } });
   const changed = await api('/api/accounts/password', { currentPassword: 'kho-doan-7421', newPassword: 'kho-doan-9999' }, { authorization: `Bearer ${reg.token}` });
   assert.equal(changed.status, 200);
   await new Promise((r) => setTimeout(r, 50));
@@ -646,5 +648,6 @@ test('signed out everywhere gives a waiting-room chair up; a password change kee
   await api('/api/accounts/logout-all', {}, { authorization: `Bearer ${changed.data.token}` });
   await new Promise((r) => setTimeout(r, 50));
   assert.deepEqual(seats(), []);
+  assert.ok(friend.sent.some((m) => m.type === 'room:host_changed'), 'the new host is told');
   core.closeAll();
 });

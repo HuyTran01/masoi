@@ -1533,8 +1533,10 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             sendJson(sock, { type: 'session:revoked' }); // the screen drops the table it is showing
             sock.close();
           }
-          if (release && roomManager.releaseWaitingSeat(code, userId)) {
+          const left = release ? roomManager.releaseWaitingSeat(code, userId) : undefined;
+          if (left) {
             changed = true;
+            if (left.hostChanged) broadcastHostChanged(code, left.hostChanged);
             broadcastRoomState(code, 'room:state');
             broadcastOpenRooms(code);
           }
