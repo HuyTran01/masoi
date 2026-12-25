@@ -141,7 +141,6 @@ export interface UITranslationSchema {
   privateGmNotice: string;
   loneWolfTonight: string;
   phaseWaitTimersSec: string;
-  guestPlayerPrefix: string;
   campfireAbstain: string;
   dayDiscussHint: string;
   timeUpConfirmCue: string;
@@ -294,7 +293,6 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     privateGmNotice: 'Thông báo mật dành riêng cho bạn',
     loneWolfTonight: 'Bạn là Sói duy nhất đêm nay — hãy tự chọn mục tiêu.',
     phaseWaitTimersSec: 'Thời gian pha (s)',
-    guestPlayerPrefix: 'Khách',
     campfireAbstain: 'Lửa Trại (Phiếu Trắng)',
     dayDiscussHint: 'Chia sẻ manh mối quanh lửa trại trước khi bỏ phiếu',
     timeUpConfirmCue: '⏳ Hết giờ — Xác nhận',
@@ -445,7 +443,6 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     privateGmNotice: 'Private GM Notice (Only You Can See)',
     loneWolfTonight: 'You are the lone Wolf tonight — choose your target.',
     phaseWaitTimersSec: 'Phase time (s)',
-    guestPlayerPrefix: 'Guest',
     campfireAbstain: 'Campfire (Abstain)',
     dayDiscussHint: 'Share campfire clues before voting',
     timeUpConfirmCue: '⏳ Time up — Confirm',

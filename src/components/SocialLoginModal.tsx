@@ -11,6 +11,8 @@ import { GOOGLE_CLIENT_ID } from '../config/google';
 import { loadAgrouAvatarConfig } from '../game/agrouMechanics';
 import { passwordChange, UNAUTHORIZED_EVENT } from '../utils/account';
 import { forgetGuestIdentity, markGuestsClaimed, rememberedGuestId } from '../utils/guestIdentity';
+import { rollVillageName } from '../game/villageNames';
+import { RollNameButton } from './RollNameButton';
 
 interface GoogleIdApi {
   accounts: {
@@ -194,8 +196,6 @@ const ACCOUNT_I18N: Record<
   },
 };
 
-const makeDefaultGuestName = (prefix: string) => `${prefix} ${Math.floor(100 + Math.random() * 900)}`;
-
 export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
   currentUser,
   authToken = null,
@@ -222,7 +222,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
   const [confirmPassword, setConfirmPassword] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [displayName, setDisplayName] = useState<string>(
-    () => currentUser.name || makeDefaultGuestName(UI_TEXT[lang].guestPlayerPrefix)
+    () => currentUser.name || rollVillageName()
   );
   const [selectedAvatar, setSelectedAvatar] = useState<string>(currentUser.avatar || '🐺');
   const [region, setRegion] = useState<'VN' | 'SEA' | 'GLOBAL'>(
@@ -647,7 +647,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
     sound.playCardFlip();
     onSaveProfile(
       {
-        name: makeDefaultGuestName(UI_TEXT[lang].guestPlayerPrefix),
+        name: rollVillageName(),
         avatar: '🐺',
         provider: 'guest',
         handle: '',
@@ -661,7 +661,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
     onClose();
   };
 
-  const field = (label: string, testId: string | undefined, value: string, set: (v: string) => void, extra: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
+  const field = (label: string, testId: string | undefined, value: string, set: (v: string) => void, extra: React.InputHTMLAttributes<HTMLInputElement> = {}, end?: React.ReactNode) => (
     <label className="block">
       <span className="block text-body font-bold mb-1">{label}</span>
       <span className="relative block">
@@ -671,8 +671,9 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
           value={value}
           onChange={(e) => set(e.target.value)}
           {...extra}
-          className={`w-full h-12 px-3 bg-bg border-2 border-fg-muted rounded-cut text-base text-fg placeholder:text-fg-muted aria-[invalid=true]:border-danger ${extra.autoComplete?.endsWith('password') ? 'pr-12' : ''}`}
+          className={`w-full h-12 px-3 bg-bg border-2 border-fg-muted rounded-cut text-base text-fg placeholder:text-fg-muted aria-[invalid=true]:border-danger ${end || extra.autoComplete?.endsWith('password') ? 'pr-12' : ''}`}
         />
+        {end}
         {extra.autoComplete?.endsWith('password') && (
           <button
             type="button"
@@ -811,7 +812,9 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
                 </div>
               ))}
             </dl>
-            {field(st.displayNameLabel, undefined, displayName, setDisplayName)}
+            {field(st.displayNameLabel, 'profile-name-input', displayName, setDisplayName, {}, isLoggedInAccount ? undefined : (
+              <RollNameButton lang={lang} onRoll={() => setDisplayName(rollVillageName([displayName]))} />
+            ))}
             <div>
               <span className="block text-body font-bold mb-1">{st.regionLabel}</span>
               <div className="grid grid-cols-3 gap-2">

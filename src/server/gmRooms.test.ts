@@ -6,6 +6,7 @@ import path from 'node:path';
 import { GMRoomManager } from './gmRooms';
 import type { RoleId } from '../types/game.ts';
 import { createRealtimeAppServer } from './realtimeServer.ts';
+import { isVillageName, readsAlike } from '../game/villageNames.ts';
 
 test('GM room virtual_deck mode deals roles and strictly isolates player view (zero-leak)', () => {
   const mgr = new GMRoomManager();
@@ -752,4 +753,35 @@ test('by code, a network other than the host\'s holds 8 seats at most; the host\
   woke.importSnapshot(JSON.parse(JSON.stringify(mgr.exportSnapshot(code))));
   assert.equal(woke.joinAsPlayer(code, { id: 's9', name: 's9' }, { net: 'stranger' }).ok, false);
   assert.doesNotMatch(JSON.stringify(woke.getHostState(code)), /stranger|home/, 'the host is never shown a network');
+});
+
+test('seats nobody named carry village names, and two phones cannot both be the same one', () => {
+  const mgr = new GMRoomManager();
+  const created = mgr.syncFromHost('GM-6001', 'host_1', { deckMode: 'virtual_deck', status: 'setup', playerCount: 20 });
+  assert.equal(created.ok, true);
+  const names = () => mgr.getHostState('GM-6001')!.seats.map((s) => s.name);
+  const apart = () => names().every((a, i) => names().every((b, j) => i === j || !readsAlike(a, b)));
+  assert.ok(names().every(isVillageName) && apart(), names().join(', '));
+  const [first, second] = names();
+  const seats = mgr.getHostState('GM-6001')!.seats;
+  assert.equal(mgr.joinAsPlayer('GM-6001', { id: 'u_a', name: first }).ok, true);
+  // The second phone drew the same name: it keeps the name of the seat it got.
+  assert.equal(mgr.joinAsPlayer('GM-6001', { id: 'u_b', name: first }).ok, true);
+  assert.equal(names()[1], second);
+  assert.equal(mgr.joinAsPlayer('GM-6001', { id: 'u_c', name: first }, { seatId: seats[4].id }).ok, true);
+  assert.ok(apart(), names().join(', '));
+  // A typed name is nobody's business.
+  assert.equal(mgr.joinAsPlayer('GM-6001', { id: 'u_d', name: 'Lan' }).ok, true);
+  assert.ok(names().includes('Lan'));
+});
+
+test('a table of twenty seats with every name box empty is dealt twenty different names', () => {
+  const seats = Array.from({ length: 20 }, (_, i) => ({ id: `p_${i + 1}`, name: '' }));
+  for (let run = 0; run < 200; run++) {
+    const mgr = new GMRoomManager();
+    assert.equal(mgr.syncFromHost('GM-6002', 'host_1', { deckMode: 'virtual_deck', status: 'setup', seats }).ok, true);
+    const names = mgr.getHostState('GM-6002')!.seats.map((s) => s.name);
+    assert.ok(names.every(isVillageName), names.join(', '));
+    assert.ok(names.every((a, i) => names.every((b, j) => i === j || !readsAlike(a, b))), names.join(', '));
+  }
 });

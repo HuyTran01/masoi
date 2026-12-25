@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RealtimeRoomManager, normalizeRoomCode, safeClientChatId, type RealtimePropEvent } from './realtimeRooms';
 import { startPast } from './testGate.ts';
+import { isVillageName, readsAlike } from '../game/villageNames.ts';
 
 test('normalizeRoomCode strips invalid symbols and uppercases cleanly', () => {
   assert.equal(normalizeRoomCode(' wolf-123!@# '), 'WOLF-123');
@@ -962,4 +963,18 @@ test('nobody is renamed during a match; a name already taken gets a number at th
   assert.equal(t.names()[0], `${taken} 2`);
   assert.ok(t.distinct());
   assert.deepEqual(t.mgr.getMatchState('NAME-1')!.players.map((p) => p.name), t.names());
+});
+
+test('a village name somebody has is drawn again, not numbered, and stays through a reconnect', () => {
+  const t = nameTable(20, 'Cu Tèo');
+  t.mgr.createOrJoinRoom('NAME-1', person('u', 'Cu Tèo'));
+  const drawn = t.names()[1];
+  assert.ok(isVillageName(drawn) && drawn !== 'Cu Tèo', drawn);
+  // The phone keeps asking for the name it drew: the seat keeps the one it was given.
+  t.mgr.createOrJoinRoom('NAME-1', person('u', 'Cu Tèo'));
+  assert.deepEqual(t.names(), ['Cu Tèo', drawn]);
+  for (let i = 0; i < 18; i++) t.mgr.createOrJoinRoom('NAME-1', person(`p${i}`, 'Cu Tèo'));
+  const names = t.names();
+  assert.equal(names.length, 20);
+  assert.ok(names.every((a, i) => names.every((b, j) => i === j || !readsAlike(a, b))), names.join(', '));
 });

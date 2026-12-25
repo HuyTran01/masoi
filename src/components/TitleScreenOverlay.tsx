@@ -264,9 +264,10 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
   const startTour = startOver(onStartOnboardingTour);
 
   const isLoggedIn = Boolean(currentUser.provider && currentUser.provider !== 'guest' && currentUser.handle);
-  const openAccount = () => {
+  // Tapping your name shows the profile (a guest's name and its die are there); "sign in" is its own button.
+  const openAccount = (tab: 'profile' | 'login') => {
     sound.playCardFlip();
-    onOpenAccountModal(isLoggedIn ? 'profile' : 'login');
+    onOpenAccountModal(tab);
   };
   const fromMenu = (action: () => void) => () => {
     sound.playCardFlip();
@@ -339,8 +340,8 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             <Button
               data-testid="title-profile-btn"
-              aria-label={`${t.changeProfile} ${currentUser.name}${isLoggedIn ? '' : ` · ${t.signIn}`}`}
-              onClick={openAccount}
+              aria-label={`${t.changeProfile} ${currentUser.name}`}
+              onClick={() => openAccount('profile')}
               className="pointer-events-auto !justify-start !px-2 !py-0 min-w-0 max-w-[260px]"
             >
               <PlayerPortrait seat={0} avatar={avatarConfig} size={36} className="shrink-0" />
@@ -348,11 +349,15 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 <span className="block truncate text-body">{currentUser.name}</span>
                 <span className="block truncate text-xs font-normal">
                   ELO {currentUser.elo}
-                  {!isLoggedIn && <span data-testid="title-login-account-btn" className="font-bold text-accent"> · {t.signIn}</span>}
                   {isLoggedIn && equippedTitle && <span data-testid="title-player-title"> · {equippedTitle}</span>}
                 </span>
               </span>
             </Button>
+            {!isLoggedIn && (
+              <Button data-testid="title-login-account-btn" onClick={() => openAccount('login')} className="pointer-events-auto shrink-0 self-stretch !py-0 !px-1 max-sm:w-14 !whitespace-normal text-xs leading-tight font-bold text-accent">
+                {t.signIn}
+              </Button>
+            )}
           </div>
           <div className="title-corner flex items-center gap-2">
             <IconButton label={isMuted ? m.soundOn : m.soundOff} aria-pressed={isMuted} onClick={onToggleMute} className="pointer-events-auto">

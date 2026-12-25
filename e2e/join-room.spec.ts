@@ -193,6 +193,7 @@ for (const signsIn of [false, true]) {
     try {
       await account(guest);
       if (signsIn) {
+        await guest.getByTestId('account-tab-login').click(); // a guest's name tap lands on the profile
         await guest.getByTestId('login-username-input').fill(username);
         await guest.getByTestId('login-password-input').fill(password);
         await guest.getByTestId('login-submit-btn').click();

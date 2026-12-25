@@ -1,4 +1,5 @@
 import { test, expect, type Browser, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
+import { VILLAGE_NAMES } from '../src/game/villageNames';
 
 const OLD = 'mat-khau-123';
 const NEW = 'secret-pw-123';
@@ -189,7 +190,7 @@ for (const link of ['live socket', 'HTTP fallback, asleep while it happens'] as 
       const notice = page.getByTestId('room-status-notice');
       await expect(notice).toContainText(CUT, { timeout: 40_000 });
       await expect(notice).not.toContainText(a.name);
-      await expect(page.getByTestId('title-profile-btn')).toContainText('Khách');
+      await expect(page.getByTestId('title-profile-btn')).toContainText(new RegExp(VILLAGE_NAMES.join('|')));
       await expect(page.getByTestId('role-card')).toHaveCount(0);
       await expect(page.getByTestId('hud-pause-btn')).toHaveCount(0);
       await page.screenshot({ path: `test-results/password-cut-match-${httpOnly ? 'http' : 'ws'}.png` });

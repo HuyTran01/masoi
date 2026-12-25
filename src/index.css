@@ -300,7 +300,7 @@ html[data-flat] :is([data-testid='virtual-dpad'], [data-testid='virtual-action-p
 }
 /* 3D: in the phone waiting room the strip above the sheet belongs to the village, not the title screen. */
 @media (max-width: 639px) and (orientation: portrait) {
-  body:has([data-testid='room-lobby-modal']) :is(.title-logo, .title-corner, [data-testid='title-profile-btn']) {
+  body:has([data-testid='room-lobby-modal']) :is(.title-logo, .title-corner, [data-testid='title-profile-btn'], [data-testid='title-login-account-btn']) {
     visibility: hidden;
   }
 }
@@ -311,7 +311,7 @@ html[data-flat] :is([data-testid='virtual-dpad'], [data-testid='virtual-action-p
   }
 }
 /* Menu: sideways phones show the village beside the waiting room, so the title screen's own pieces step aside. */
-body:has([data-testid='room-lobby-modal'] > [data-side]) :is(.title-logo, .title-corner, [data-testid='title-profile-btn']) {
+body:has([data-testid='room-lobby-modal'] > [data-side]) :is(.title-logo, .title-corner, [data-testid='title-profile-btn'], [data-testid='title-login-account-btn']) {
   visibility: hidden;
 }
 
