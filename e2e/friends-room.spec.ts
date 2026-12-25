@@ -1,0 +1,95 @@
+import { test, expect, type APIRequestContext, type Browser } from '@playwright/test';
+
+// Two signed-in friends: what one can see and do while the other holds a waiting-room seat.
+const PASSWORD = 'mat-khau-ban-44';
+
+async function register(request: APIRequestContext, name: string) {
+  const username = `${name}${Date.now().toString(36)}`;
+  const res = await request.post('/api/accounts/register', { data: { username, password: PASSWORD, displayName: name.toUpperCase() } });
+  const { token, account } = await res.json();
+  return { token: token as string, id: account.id as string, username, name: account.displayName as string, avatar: account.avatar as string };
+}
+
+async function friends(browser: Browser, request: APIRequestContext) {
+  const [a, b] = [await register(request, 'bana'), await register(request, 'banb')];
+  const auth = (token: string) => ({ authorization: `Bearer ${token}` });
+  const asked = await (await request.post('/api/social/friends/request', { headers: auth(a.token), data: { userId: a.id, targetUserId: b.id } })).json();
+  await request.post('/api/social/friends/respond', { headers: auth(b.token), data: { userId: b.id, requestId: asked.request.id, decision: 'accept' } });
+  const device = async (who: typeof a) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    await context.addInitScript({ path: 'e2e/quiet-audio.js' });
+    await context.addInitScript(({ token, id, name, avatar, username }) => {
+      if (sessionStorage.getItem('seeded')) return;
+      sessionStorage.setItem('seeded', '1');
+      localStorage.setItem('werewolf_auth_token', token);
+      localStorage.setItem('werewolf_user', JSON.stringify({ id, name, avatar, elo: 1620, provider: 'account', handle: username }));
+    }, who);
+    const page = await context.newPage();
+    await page.goto('/');
+    await expect(page.getByTestId('title-profile-btn')).toContainText(who.name);
+    return { context, page };
+  };
+  return { a, b, one: await device(a), two: await device(b) };
+}
+
+async function openFriends(page: Awaited<ReturnType<typeof friends>>['one']['page']) {
+  await page.getByTestId('title-menu-btn').click();
+  await page.getByTestId('title-friends-btn').click();
+  await expect(page.getByTestId('friends-modal')).toBeVisible();
+}
+
+test('a folded waiting room still shows to friends, and can still invite them', async ({ browser, request }) => {
+  const { a, b, one, two } = await friends(browser, request);
+  try {
+    await one.page.getByTestId('title-play-online-btn').click();
+    await expect(one.page.getByTestId('lobby-leave-room-btn')).toBeVisible();
+    await one.page.keyboard.press('Escape');
+    await openFriends(two.page);
+    await expect(two.page.getByTestId(`friend-row-${a.id}`).getByRole('button', { name: 'Vào', exact: true })).toBeVisible();
+    await openFriends(one.page);
+    await one.page.getByTestId(`friend-row-${b.id}`).getByRole('button', { name: 'Mời', exact: true }).click();
+    await expect(two.page.getByTestId('incoming-room-invite-toast')).toContainText(a.name);
+  } finally {
+    await one.context.close();
+    await two.context.close();
+  }
+});
+
+test('an invite goes away once its room has been entered by another way', async ({ browser, request }) => {
+  const { a, two, one } = await friends(browser, request);
+  try {
+    await one.page.getByTestId('title-play-online-btn').click();
+    await expect(one.page.getByTestId('lobby-leave-room-btn')).toBeVisible();
+    await openFriends(two.page);
+    const join = two.page.getByTestId(`friend-row-${a.id}`).getByRole('button', { name: 'Vào', exact: true });
+    await expect(join).toBeVisible();
+    await one.page.getByRole('button', { name: /\+ Mời/ }).click();
+    await expect(two.page.getByTestId('incoming-room-invite-toast')).toBeVisible();
+    await join.click();
+    await expect(two.page.getByTestId('lobby-leave-room-btn')).toBeVisible();
+    await expect(two.page.getByTestId('incoming-room-invite-toast')).toHaveCount(0);
+  } finally {
+    await one.context.close();
+    await two.context.close();
+  }
+});
+
+test('signing out everywhere gives the waiting-room chair back', async ({ browser, request }) => {
+  const { one, two } = await friends(browser, request);
+  try {
+    await two.page.getByTestId('title-play-online-btn').click();
+    await expect(two.page.getByTestId('lobby-leave-room-btn')).toBeVisible();
+    const code = (await two.page.getByTestId('lobby-room-code').innerText()).trim();
+    await one.page.goto(`/?join=${code}`);
+    await expect(one.page.getByTestId('lobby-leave-room-btn')).toBeVisible();
+    await expect(two.page.getByTestId('lobby-seat-filled-2').first()).toBeVisible();
+    await one.page.keyboard.press('Escape'); // folded: the chair is kept
+    await one.page.getByTestId('title-profile-btn').click();
+    await one.page.getByTestId('sign-out-everywhere-btn').click();
+    await expect(one.page.getByTestId('title-login-account-btn')).toBeVisible();
+    await expect(two.page.getByTestId('lobby-seat-filled-2')).toHaveCount(0);
+  } finally {
+    await one.context.close();
+    await two.context.close();
+  }
+});

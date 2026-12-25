@@ -2463,7 +2463,7 @@ export default function App() {
         ? gameMode === 'online'
           ? 'in_match'
           : 'online'
-        : lobbyModalState.isOpen && lobbyModalState.mode === 'online'
+        : lobbyRoomCode && lobbyModalState.mode === 'online' // a folded waiting room keeps the seat
         ? 'in_lobby'
         : 'online';
     const activeCode =
@@ -8318,7 +8318,7 @@ export default function App() {
         activeOnlineRoomCode={
           gameMode === 'online' && shellState !== 'title'
             ? activeOnlineRoomCodeRef.current || roomId
-            : null
+            : lobbyRoomCode // the folded waiting room on the title screen
         }
         overview={friendsOverview}
         onRefreshOverview={refreshFriendsOverview}
