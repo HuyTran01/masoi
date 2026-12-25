@@ -483,3 +483,28 @@ test('a voice link that says goodbye after its seat has gone is heard without a 
     t.done();
   }
 });
+
+test('a ballot sent over HTTP that closes the vote moves the hanged off the village mic at once', async () => {
+  const t = await table();
+  await t.at('day_voting');
+  t.match().gate = null;
+  await t.c.v1.talk(false);
+  await t.c.v2.talk(false);
+  t.match().botVotePlan = [];
+  t.match().dayVotes = t.match().players.filter((p) => p.isAlive).map((p) => ({ voterId: p.id, targetId: p.id === 'v2' ? 'v1' : 'v2' }));
+  t.match().phaseEndsAt = Date.now() - 1; // the ballot arrives before the tick that would close the vote
+  const playerSecret = (t.core.roomManager as unknown as { playerSecrets: Map<string, Map<string, string>> }).playerSecrets.get('LINK')!.get('v1')!;
+  t.c.v1.got.length = 0;
+  const res = await t.core.apiRouter.handleRequest(
+    new Request('http://x/api/rooms/LINK/action', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ userId: 'v1', playerSecret, action: 'vote', targetId: 'v2' }),
+    })
+  );
+  assert.equal(res.status, 200);
+  assert.equal(t.player('v2').isAlive, false);
+  assert.ok(t.c.v1.got.some((m) => m.type === 'room:state'), 'the sockets hear of the verdict');
+  assert.deepEqual(t.c.v1.peers('living'), ['v1']);
+  t.done();
+});

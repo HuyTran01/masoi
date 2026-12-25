@@ -2559,6 +2559,10 @@ export function createApiRouter(options: ApiRouterOptions) {
         if (!isSilentMidStepNightAction && !hushedGatePress) {
           hooks?.onRoomMutated?.(code, hookKind, hookExtra);
         }
+        // The action's own tick may have moved the phase: a ballot or a line alone leaves sockets and voice channels behind.
+        if (tickRes.changed && ['votes', 'chat', 'prop', 'emote'].includes(hookKind)) {
+          hooks?.onRoomMutated?.(code, 'state', { hostChanged: tickRes.hostChanged });
+        }
 
         return jsonResponse({
           ok: true,
