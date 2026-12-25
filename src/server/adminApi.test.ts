@@ -376,3 +376,20 @@ test('admin accounts API: auth guard, no secret leakage, search ?q=, delete + fu
   assert.equal(targetMatches.some((m) => m.ownerId === target.account.id), false);
   assert.equal(targetMatches.some((m) => m.ownerId === keep.account.id), true);
 });
+
+test('Netlify (a new router for every request): one Solo AI call costs one unit of the daily limit, not a chunk of five', async () => {
+  const llm = await mockLlm();
+  try {
+    const store = new MemoryStateStore();
+    await store.setJSON('admin/ai', { enabled: true, solo: true, provider: 'openai', baseUrl: llm.url, model: 'm', apiKey: '', dailyLimit: 10 });
+    const view = { kind: 'vote', lang: 'vi', round: 1, self: { id: 'a', roleId: 'villager' }, players: [{ id: 'a', name: 'An', alive: true }, { id: 'b', name: 'Binh', alive: true }], chat: [] };
+    for (let i = 0; i < 3; i++) {
+      const router = createApiRouter({ store, isNetlify: true, persistRooms: false });
+      await router.handleRequest(new Request('http://x/api/ai/solo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ view }) }), { clientIp: '1.1.1.1' });
+    }
+    assert.equal(llm.seen.length, 3);
+    assert.equal((await store.getJSON<{ count: number }>('admin/ai_usage'))!.count, 3);
+  } finally {
+    llm.srv.close();
+  }
+});

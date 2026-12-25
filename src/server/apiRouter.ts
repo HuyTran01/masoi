@@ -307,7 +307,7 @@ export function createApiRouter(options: ApiRouterOptions) {
     store,
     getSessionSecret,
     aiSource,
-    ai: options.ai ?? createAiService({ source: aiSource }),
+    ai: options.ai ?? createAiService({ source: aiSource, chunk: isNetlify ? 1 : undefined }),
     workersAiAvailable: Boolean(options.workersAiAvailable),
     // Recovery takes over /admin, so a game sign-in token from earlier in the hour will not do.
     verifyGoogleToken: options.verifyGoogleToken ?? ((t) => verifyGoogleIdToken(t, undefined, undefined, undefined, 300)),
