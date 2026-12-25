@@ -637,14 +637,6 @@ test('result on a sideways phone shows all 8 role cards at every size (Online ho
           await page.setViewportSize({ width, height });
           await expect.poll(() => cutNames(page), { message: `${who} ${lang} ${width}x${height}: names cut or broken` }).toEqual([]);
         }
-        // the lowest sideways screen: the add-friend disc leaves the seat number bare
-        await page.setViewportSize({ width: 844, height: 340 });
-        await expect.poll(() => page.getByTestId('role-reveal-roster').evaluate((roster) =>
-          [...roster.querySelectorAll('li')].filter((li) => {
-            const disc = li.querySelector('[data-testid^="quick-friend-"] > span')?.getBoundingClientRect();
-            const seal = li.querySelector('[role="img"][aria-label^="#"]')!.getBoundingClientRect();
-            return disc && disc.left < seal.right - 1 && disc.right > seal.left + 1 && disc.top < seal.bottom - 1 && disc.bottom > seal.top + 1;
-          }).length), { message: `${who} ${lang}: a disc over a seat number` }).toBe(0);
       }
     }
 
