@@ -3908,6 +3908,7 @@ export default function App() {
   // Clean reset of match-scoped UI overlays, popovers, pointer lock & movement (BUG-19)
   const resetMatchUiState = useCallback((rematch = false) => {
     setShowRoleList(false);
+    setShowOnboardingTour(false);
     setIsNotebookOpen(false);
     setShowMyRoleModal(false);
     setIsRoleCardInitialOpen(false);
