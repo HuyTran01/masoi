@@ -159,6 +159,28 @@ test('clicks queued for a phase that passed while offline are dropped; chat and 
   realtimeClient.leaveRoom('PHAS', 'u1');
 });
 
+test('a chat line typed into a link that has gone dead is sent again once we are back, and never twice', () => {
+  realtimeClient.createOrJoinRoom({ code: 'CHAT', user });
+  const first = roomSockets('CHAT')[0];
+  first.open();
+  const line = (id: string) => ({ id, senderId: 'u1', senderName: 'u1', text: 'hi', timestamp: 1, isSystem: false });
+  const heard = (type: string, body: object) => ({ data: JSON.stringify({ type, code: 'CHAT', ...body }) });
+  realtimeClient.sendChat('CHAT', line('m1'));
+  first.onmessage!(heard('room:chat', { message: line('m1') }));
+  realtimeClient.sendChat('CHAT', line('m2')); // into the void
+  realtimeClient.sendChat('CHAT', line('m3')); // lands, but its echo is lost
+  first.drop();
+  realtimeClient.sendChat('CHAT', line('m4')); // queued while down
+  const next = roomSockets('CHAT').at(-1)!;
+  next.open();
+  const chats = () => next.sent.filter((m) => m.type === 'room:chat').map((m) => (m as unknown as { message: { id: string } }).message.id);
+  const state = heard('room:state', { room: { code: 'CHAT', participants: [], chatMessages: [line('m1'), line('m3')] } });
+  next.onmessage!(state);
+  next.onmessage!(state);
+  assert.deepEqual(chats(), ['m4', 'm2']);
+  realtimeClient.leaveRoom('CHAT', 'u1');
+});
+
 test('a room socket that goes silent without closing is replaced, and a hung reconnect is retried', () => {
   const realNow = Date.now;
   let skew = 0;

@@ -230,6 +230,10 @@ class WerewolfRealtimeClient {
   private rejoinedFor = '';
   /** Clicks of one game phase made while the socket was down; sent only if the server is still in that phase. */
   private heldClicks: Array<{ code: string; phase: string; payload: Record<string, unknown> }> = [];
+  /** Chat written to a room socket and not heard back: a socket that had gone dead swallows it without a word. */
+  private unheardChat = new Map<string, { code: string; message: RealtimeChatMessage; at: number }>();
+  /** Those of them that did not go out again with the queue; the next room:state shows which still have to. */
+  private chatToResend: string[] = [];
   /** Last server truth, re-emitted when a game action does not get through. */
   private lastView: { event: Extract<ServerWsEvent, { type: 'room:match_state' }>; at: number } | null = null;
   private lastVotes: ServerWsEvent | null = null;
@@ -635,6 +639,7 @@ class WerewolfRealtimeClient {
         this.startRoomPingTimer(socket);
         if (isReconnect && this.activeRoomJoin && normalizeClientCode(this.activeRoomJoin.code) === code) {
           this.lastRoomVersion = 0;
+          this.markChatForResend(this.roomPendingQueue);
           const secret = this.getPlayerSecret(code, this.activeRoomJoin.user.id);
           socket.send(
             JSON.stringify({
@@ -821,6 +826,10 @@ class WerewolfRealtimeClient {
         }
       } else if (data.type === 'room:host_changed') {
         this.lastHostChangeTsByCode.set(data.code, data.timestamp);
+      } else if (data.type === 'room:chat') {
+        this.unheardChat.delete(data.message.id);
+      } else if (data.type === 'error' && data.chatId) {
+        this.unheardChat.delete(data.chatId); // refused: the screen says so and offers its own retry
       } else if (data.type === 'room:kicked') {
         if (
           this.activeRoomJoin &&
@@ -868,6 +877,19 @@ class WerewolfRealtimeClient {
     }
     this.emit(data);
     if (data.type === 'room:match_state') this.releaseHeldClicks(data.code, data.view);
+    if (data.type === 'room:state') this.resendUnheardChat(data.room);
+  }
+
+  /** Back in the room after a dead socket: send what the room does not have. The server keeps one copy per id. */
+  private resendUnheardChat(room: RealtimeRoomState) {
+    for (const m of room.chatMessages || []) this.unheardChat.delete(m.id);
+    const due = this.chatToResend;
+    this.chatToResend = [];
+    for (const id of due) {
+      const lost = this.unheardChat.get(id);
+      // ponytail: one more try, and only while the line is fresh; an ack from the server would be the next step
+      if (lost && lost.code === normalizeClientCode(room.code) && Date.now() - lost.at < 90_000) this.send({ type: 'room:chat', code: lost.code, message: lost.message });
+    }
   }
 
   private attachSocketHandlers(socket: WebSocket, flags: { serverFullNotified: boolean }) {
@@ -1037,11 +1059,17 @@ class WerewolfRealtimeClient {
     }, delay);
   }
 
+  private markChatForResend(queued: Array<Record<string, unknown>>) {
+    const waiting = new Set(queued.map((p) => (p.message as RealtimeChatMessage | undefined)?.id));
+    this.chatToResend = [...this.unheardChat.keys()].filter((id) => !waiting.has(id));
+  }
+
   private switchToHttpTransport() {
     // Stays "down" until an HTTP request proves otherwise.
     const wasDown = this.isRoomDown();
     // closeRoomSocket() empties the room queue: take the clicks out first
     const roomQueued = this.roomPendingQueue.splice(0);
+    this.markChatForResend(roomQueued);
     this.clearWsOpenTimer();
     this.clearWsPingTimer();
     this.clearWsUpgradeProbe();
@@ -1393,6 +1421,7 @@ class WerewolfRealtimeClient {
     }
 
     this.emit({ type: 'room:state', room });
+    this.resendUnheardChat(room);
 
     if (data.playerPoses && typeof data.playerPoses === 'object') {
       this.emit({ type: 'room:poses', code: room.code, poses: data.playerPoses });
@@ -2106,6 +2135,11 @@ class WerewolfRealtimeClient {
   }
 
   sendChat(code: string, message: RealtimeChatMessage) {
+    if (this.transportMode === 'ws') {
+      // over HTTP a lost send says so by itself
+      if (this.unheardChat.size > 20) this.unheardChat.delete(this.unheardChat.keys().next().value!);
+      this.unheardChat.set(message.id, { code: normalizeClientCode(code), message, at: Date.now() });
+    }
     this.send({ type: 'room:chat', code, message });
   }
 
