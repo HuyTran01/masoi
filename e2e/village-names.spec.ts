@@ -15,6 +15,11 @@ async function open(browser: Browser, url = '/', store: Record<string, string> =
 }
 
 const shownName = (page: Page) => page.getByTestId('title-profile-btn').locator('span.truncate').first().innerText();
+/** Closing a sheet steps history back: a reload sent before that lands is aborted. */
+const settled = async (page: Page) => {
+  await expect(page.getByTestId('account-auth-modal')).toHaveCount(0);
+  await page.waitForTimeout(500);
+};
 
 test('two new guests meet in a room under two village names; an old numbered guest is renamed', async ({ browser }) => {
   const a = await open(browser);
@@ -35,13 +40,14 @@ test('two new guests meet in a room under two village names; an old numbered gue
   await b.goto(`/?join=${code}`);
   await expect(b.getByTestId('lobby-leave-room-btn')).toBeVisible();
   await expect(a.getByTestId('lobby-seat-filled-3').first()).toBeVisible();
-  const seated = async () => {
+  // My own seat reads "Bạn", so the host's list names the two others.
+  const others = async () => {
     const text = await a.locator('[data-testid^="lobby-seat-filled-"]').allInnerTexts();
     return VILLAGE_NAMES.filter((n) => text.some((t) => t.split('\n').some((line) => line.trim() === n)));
   };
-  await expect.poll(async () => (await seated()).length).toBe(3);
-  const names = await seated();
-  expect(names.every((x) => names.every((y) => x === y || !readsAlike(x, y)))).toBe(true);
+  await expect.poll(async () => (await others()).length).toBe(2);
+  const names = [first, ...(await others())];
+  expect(names.every((x, i) => names.every((y, j) => i === j || !readsAlike(x, y))), names.join(', ')).toBe(true);
   await a.screenshot({ path: 'test-results/village-names-room.png' });
   for (const p of [a, b, c]) await p.context().close();
 });
@@ -61,6 +67,7 @@ for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) 
     await page.screenshot({ path: `test-results/village-names-die-${size.width}.png` });
     await page.getByTestId('profile-save-btn').click();
     await expect.poll(() => shownName(page)).toBe(drawn);
+    await settled(page);
     await page.reload();
     await expect.poll(() => shownName(page)).toBe(drawn);
 
@@ -68,6 +75,7 @@ for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) 
     await page.getByTestId('title-profile-btn').click();
     await box.fill('Huy Thật');
     await page.getByTestId('profile-save-btn').click();
+    await settled(page);
     await page.reload();
     await expect.poll(() => shownName(page)).toBe('Huy Thật');
     await page.getByTestId('title-login-account-btn').click();
