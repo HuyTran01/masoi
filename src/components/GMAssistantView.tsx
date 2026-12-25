@@ -288,8 +288,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           ...(own ? { roleId: inc.roleId, roleSource: inc.roleSource, elderLives: inc.elderLives } : {}),
         };
       });
-      // A phone that found the table full added a seat of its own.
-      const added = started ? [] : incomingSeats.filter((x) => x.claimedByUserId && !prev.some((s) => s.id === x.id));
+      // A phone that found the table full added a seat of its own. A dropped match's server has only seats removed here.
+      const added = started || oldMatch ? [] : incomingSeats.filter((x) => x.claimedByUserId && !prev.some((s) => s.id === x.id));
       return [...next, ...added];
     });
   }, []);
@@ -930,6 +930,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     if (gameResult?.isOver) removeMatchHistory(gameId); // the ending is taken back
     setGameResult(null);
     setLynchCascadeBanner(null);
+    setHeirTold(''); // the hanging may be made again, and its news told again
     setUndoStack((stack) => stack.slice(0, -1));
     showToast(lang === 'vi' ? `Đã hoàn tác: ${undoSnapshot.label}` : `Undid: ${undoSnapshot.label}`);
   };
@@ -1119,7 +1120,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const stepName = lynchCascadeBanner
     ? vi ? 'Treo cổ' : 'Execution'
     : currentPhase === 'night'
-      ? heirPending ? (vi ? 'Báo riêng' : 'Quietly') : activeNightStep && roleName(activeNightStep.roleId, lang)
+      ? heirPending ? (hideRolesForPrivacy ? '' : vi ? 'Báo riêng' : 'Quietly') : activeNightStep && roleName(activeNightStep.roleId, lang)
       : { dawn: vi ? 'Công bố' : 'Dawn', talk: vi ? 'Bàn luận' : 'Talk', vote: vi ? 'Bỏ phiếu' : 'Vote' }[dayStage];
   const title = rolesView
     ? vi ? 'Vai trong ván này' : 'Roles in this game'

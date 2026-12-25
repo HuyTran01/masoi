@@ -172,6 +172,28 @@ test('real cards: back online after a lost "new match", nobody keeps last match\
   await expect(move(host)).toHaveText(/Chạm (thêm )?\d+ ghế/);
 });
 
+test('a seat removed while the lost "new match" is still unsent does not come back with its old card', async ({ page: host, browser }) => {
+  await newMatchUnheard(host, browser, () => host.context().setOffline(true));
+  await openSeats(host);
+  await host.getByRole('button', { name: 'Xóa Huy' }).click();
+  await closeMenu(host);
+  await host.context().setOffline(false);
+  await expect(host.getByTestId('gm-sync-error')).toHaveCount(0);
+  await host.waitForTimeout(1500);
+  const seats: { name: string }[] = (await stored(host)).seats;
+  expect(seats.map((x) => x.name)).not.toContain('Huy');
+  expect(seats).toHaveLength(7);
+});
+
+test('the Doppelganger\'s news comes back after the hanging is undone and made again', async ({ page: host }) => {
+  await hangTheModel(host, ['doppelganger', 'seer', 'werewolf', 'villager', 'villager', 'villager', 'villager']);
+  await tap(host, 'gm-heir-done');
+  await host.getByRole('button', { name: /^Hoàn tác/ }).click();
+  await seat(host, 2).click();
+  await tap(host, 'gm-execute-lynch-btn');
+  await expect(host.getByTestId('gm-heir-note')).toBeVisible();
+});
+
 test('what the moderator typed during a lost sync is not overwritten when a phone joins', async ({ page: host, browser }) => {
   await openPanel(host);
   const code = await codeOf(host);
@@ -279,6 +301,7 @@ test('a Doppelganger who inherits is told before anybody is called, and nobody e
   await tap(host, 'gm-privacy-shield-btn');
   await expect(host.getByTestId('gm-cover')).toContainText('Cả làng nhắm mắt');
   await expect(host.getByTestId('gm-cover')).not.toContainText(name);
+  expect(await title(host), 'the header over the cover').toBe('Đêm 2');
   await tap(host, 'gm-cover');
   await tap(host, 'gm-heir-done');
   // Every call of the night: no trace of it, on screen or out loud.
