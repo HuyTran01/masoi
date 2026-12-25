@@ -401,7 +401,37 @@ class SoundEngine {
       };
       window.addEventListener?.('pointerup', onFirstGesture, { once: true });
       window.addEventListener?.('keyup', onFirstGesture, { once: true });
+
+      // iOS Safari drops speak() until one was made inside a tap, and carries a tap through timers of 1 s at most:
+      // the narrator's queued lines never qualify. An empty line on the first tap opens the door for them.
+      let voiceOpened = false;
+      const onTap = (e: Event) => {
+        if (!e.isTrusted) return;
+        this.wakeCtx();
+        if (voiceOpened || !('speechSynthesis' in window)) return;
+        voiceOpened = true;
+        try {
+          const nothing = new SpeechSynthesisUtterance('');
+          nothing.volume = 0;
+          window.speechSynthesis.speak(nothing);
+        } catch {
+          // ignore
+        }
+      };
+      window.addEventListener?.('touchend', onTap, true);
+      window.addEventListener?.('click', onTap, true);
+      if (typeof document !== 'undefined') {
+        document.addEventListener?.('visibilitychange', () => {
+          if (!document.hidden) this.wakeCtx();
+        });
+      }
     }
+  }
+
+  /** A locked screen or a phone call leaves the context 'suspended', or 'interrupted' on Safari. */
+  private wakeCtx() {
+    const ctx = this.ctx;
+    if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume?.()?.catch(() => {});
   }
 
   private readStorageFlag(key: string): boolean {
@@ -518,9 +548,7 @@ class SoundEngine {
       }
     }
 
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-    }
+    this.wakeCtx();
 
     if (!this.preloadStarted) {
       this.preloadStarted = true;
