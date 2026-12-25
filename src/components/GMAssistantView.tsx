@@ -15,7 +15,8 @@ import { TRANSLATIONS, UI_TEXT } from '../utils/i18n';
 import { addMatchHistory, removeMatchHistory } from '../utils/storage';
 import { realtimeClient } from '../utils/realtimeClient';
 import { authHeaders } from '../utils/account';
-import type { GMDeckMode, GMPlayerSeat, GMRoleSource, GMHostRequest } from '../server/gmRooms';
+import type { GMDeckMode, GMPlayerSeat, GMRoleSource, GMHostRequest, GMRoomHostState } from '../server/gmRooms';
+import { discussDefault, readHostRoom } from '../utils/gmSync';
 import { RoleRevealRoster, VICTORY_CONFETTI } from './RoleRevealRoster';
 import { Button, IconButton } from './ui/Button';
 import { Sheet } from './ui/Sheet';
@@ -266,32 +267,16 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   /** The last sync failed: the server's table is older than this one. */
   const unsentRef = React.useRef<boolean>(false);
 
-  const applyIncomingHostSeats = React.useCallback((incomingSeats: GMPlayerSeat[], status: 'setup' | 'in_match') => {
-    const started = isGameStartedRef.current;
-    // A server still playing the match this table dropped holds last match's roles, which the whole village has seen.
-    const oldMatch = pendingResetMatchRef.current && status === 'in_match';
-    const behind = oldMatch || unsentRef.current;
+  const applyIncomingHostRoom = React.useCallback((room: GMRoomHostState) => {
+    const { behind, merge } = readHostRoom(room, {
+      started: isGameStartedRef.current,
+      resetOwed: pendingResetMatchRef.current,
+      unsent: unsentRef.current,
+      released: releaseSeatIdsRef.current,
+    });
     // Behind: no skip, so the render below sends ours again.
     skipNextSyncRef.current = !behind;
-    if (!started && !behind) return setSeats(incomingSeats);
-    // Otherwise only what phones did is news.
-    setSeats((prev) => {
-      const next = prev.map((s) => {
-        const inc = incomingSeats.find((x) => x.id === s.id);
-        if (!inc || releaseSeatIdsRef.current.has(s.id)) return s;
-        const joined = !started && inc.claimedByUserId && inc.claimedByUserId !== s.claimedByUserId;
-        const own = !started && !oldMatch && inc.roleSource === 'self_input' && !s.roleId;
-        return {
-          ...s,
-          claimedByUserId: inc.claimedByUserId,
-          ...(joined ? { name: inc.name } : {}),
-          ...(own ? { roleId: inc.roleId, roleSource: inc.roleSource, elderLives: inc.elderLives } : {}),
-        };
-      });
-      // A phone that found the table full added a seat of its own. A dropped match's server has only seats removed here.
-      const added = started || oldMatch ? [] : incomingSeats.filter((x) => x.claimedByUserId && !prev.some((s) => s.id === x.id));
-      return [...next, ...added];
-    });
+    setSeats(merge);
   }, []);
 
   // People asking to be let in. `until`: a request lapses here by itself, no message needed.
@@ -322,7 +307,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         const data = await res.json();
         if (!data?.ok) throw new Error(data?.error);
         takeRequests(data.requests);
-        if (accept && data.room?.seats) applyIncomingHostSeats(data.room.seats, data.room.status);
+        if (accept && data.room?.seats) applyIncomingHostRoom(data.room);
       } catch {
         setSyncError(lang === 'vi' ? 'Chưa gửi được câu trả lời.' : 'Your answer did not get through.');
       } finally {
@@ -343,7 +328,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       if (evt.type === 'gm:host_requests' && evt.code === cleanCode) takeRequests(evt.requests);
       if (evt.type === 'gm:host_state' && evt.room.code === cleanCode) {
         if (syncInFlightCountRef.current > 0) return;
-        applyIncomingHostSeats(evt.room.seats, evt.room.status);
+        applyIncomingHostRoom(evt.room);
       }
     });
 
@@ -363,7 +348,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         const data = await res.json();
         if (syncInFlightCountRef.current === 0 && data?.ok && data.room?.seats) {
           takeRequests(data.requests);
-          applyIncomingHostSeats(data.room.seats, data.room.status);
+          applyIncomingHostRoom(data.room);
         }
       } catch {
         // ignore transient network errors
@@ -375,7 +360,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       unsub();
       realtimeClient.unsubscribeGM();
     };
-  }, [roomId, hostSecret, applyIncomingHostSeats]);
+  }, [roomId, hostSecret, applyIncomingHostRoom]);
 
   // Sync GM room state to server (cross-device live sync + strict per-player privacy + hostSecret auth)
   useEffect(() => {
@@ -1452,8 +1437,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           running={isTimerRunning}
           onRunning={setIsTimerRunning}
           onSeconds={(s) => {
-            // Set before the clock ever ran today, it is the table's discussion length; after that it is today's only.
-            if (!isTimerRunning && timerSeconds === customDiscussDefaultSec) setCustomDiscussDefaultSec(s);
+            setCustomDiscussDefaultSec((usual) => discussDefault(usual, { seconds: timerSeconds, running: isTimerRunning }, s));
             setTimerSeconds(s);
           }}
           votes={votes}
