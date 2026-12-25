@@ -14,8 +14,8 @@ export const alarmDelay = (stuck: number): number =>
   stuck <= ALARM_FAST_WAKES ? 50 : Math.min(60_000, 1000 * 2 ** (stuck - ALARM_FAST_WAKES - 1));
 
 /**
- * Work a room did on its own (a bot's timer or model answer) ends in neither a socket event nor an alarm. The time to
- * set if it brought the next due time forward; null leaves the alarm, and its storage row, alone.
+ * The alarm to set for work due at `nextAt`, given the one standing: only a sooner time (or a first one) is worth its
+ * storage row. An alarm that fires early sets the next one itself.
  */
 export const earlierAlarm = (current: number | null, nextAt: number | null, now: number, stuck: number): number | null => {
   if (nextAt === null) return null;

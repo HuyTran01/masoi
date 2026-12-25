@@ -10,7 +10,7 @@ import { readClosed } from '../src/server/gameClosed.ts';
 import { dropOnce, noteAccountRoom, type AccountRooms } from '../src/server/accountRooms.ts';
 import type { EloUpdateEntry } from '../src/server/onlineMatchEngine.ts';
 import type { AiCallLog, AiWho } from '../src/server/aiService.ts';
-import { ALARM_FAST_WAKES, alarmDelay, countStuckWake, earlierAlarm } from '../src/server/alarmBrake.ts';
+import { ALARM_FAST_WAKES, countStuckWake, earlierAlarm } from '../src/server/alarmBrake.ts';
 import {
   buildMatchHistoryEntry,
   recordMatchHistory,
@@ -271,16 +271,15 @@ abstract class RealtimeDurableObject extends DurableObject<Env> {
     if (!this.useHibernation) return;
     const nextAt = this.core.getNextAlarmAt();
     if (woke) await this.countWake(nextAt);
+    // Setting and deleting an alarm each cost a stored row; reading it does not.
+    const current = await this.ctx.storage.getAlarm();
     if (nextAt === null) {
-      if (!fromConstructor) await this.ctx.storage.deleteAlarm();
+      if (!fromConstructor && current !== null) await this.ctx.storage.deleteAlarm();
       return;
     }
-    const target = Math.max(Date.now() + (woke ? alarmDelay(this.stuckWakes) : 50), nextAt);
-    const current = await this.ctx.storage.getAlarm();
-    // Never clobber an already-due alarm during wake-from-hibernation constructor setup.
-    if (fromConstructor && current !== null && current <= nextAt) return;
-    if (current !== null && Math.abs(current - target) <= 500) return;
-    await this.ctx.storage.setAlarm(target);
+    // An alarm already due no later than this one stays: it wakes, finds nothing to do and sets the next.
+    const target = earlierAlarm(current, nextAt, Date.now(), woke ? this.stuckWakes : 0);
+    if (target !== null) await this.ctx.storage.setAlarm(target);
   }
 
   private async advanceAlarm(): Promise<void> {
