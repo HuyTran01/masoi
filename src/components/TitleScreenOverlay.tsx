@@ -342,7 +342,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               data-testid="title-profile-btn"
               aria-label={`${t.changeProfile} ${currentUser.name}`}
               onClick={() => openAccount('profile')}
-              className="pointer-events-auto !justify-start !px-2 !py-0 min-w-0 max-w-[260px]"
+              className="pointer-events-auto !justify-start !px-2 !py-0 min-w-0 max-w-[260px] sm:max-w-[460px]"
             >
               <PlayerPortrait seat={0} avatar={avatarConfig} size={36} className="shrink-0" />
               <span className="min-w-0 text-left leading-tight">

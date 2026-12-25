@@ -132,3 +132,12 @@ test('a phone at the Game Master table comes with a village name and can draw an
   await expect(phone.getByTestId('gm-player-seat-name')).toContainText(drawn);
   for (const p of [host, phone]) await p.context().close();
 });
+
+test('a long name is read whole on a sideways phone, where the top row has room for it', async ({ browser }) => {
+  const name = 'Trưởng Thôn Nguyễn Thị Phương Quỳnh Anh'; // 39 of the 40 a name may have
+  const page = await open(browser, '/', { werewolf_user: JSON.stringify({ name, provider: 'guest', handle: '' }) }, { width: 844, height: 390 });
+  const label = page.getByTestId('title-profile-btn').locator('span.truncate').first();
+  await expect(label).toHaveText(name);
+  expect(await label.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  await page.context().close();
+});
