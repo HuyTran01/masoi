@@ -2368,7 +2368,8 @@ class WerewolfRealtimeClient {
   }
 
   private sendWsIfConnected(code: string, payload: Record<string, unknown>): boolean {
-    if (this.transportMode !== 'ws' || this.status !== 'connected') {
+    // Not the shared socket's status: these travel on the room's own, and the socket picked below is checked.
+    if (this.transportMode !== 'ws') {
       return false;
     }
     const sock = this.getActiveRoomSocket(code);

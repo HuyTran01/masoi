@@ -139,6 +139,12 @@ export function chatPeriods(all: { id: string }[]): Map<string, ChatPeriod> {
   return periods;
 }
 
+/** Who a chat tab may name as talking, out of everybody lit and those heard on the pack's own link (Online). */
+export function tabSpeakers(tab: ChatChannel, online: boolean, lit: string[], pack: string[]): string[] {
+  if (tab === 'wolf') return online ? pack : lit;
+  return lit.filter((n) => !pack.includes(n));
+}
+
 /**
  * Who is speaking in a Solo match: only whoever really said something in the last 4 s, as this viewer may hear it,
  * plus the viewer on an open mic. At night that is the pack and only for a living wolf, so no light points at a role.

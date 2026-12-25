@@ -626,3 +626,18 @@ test('over HTTP a confirm waits for its pick and is dropped with it, and a line 
   assert.ok(!room.sent.some((m) => m.type === 'room:chat'), 'marked unsent on screen, yet sent behind their back');
   realtimeClient.leaveRoom('TWIN', 'u1');
 });
+
+test('voice commands go out on an open room socket while the shared one is down', () => {
+  realtimeClient.createOrJoinRoom({ code: 'VOXX', user });
+  const room = roomSockets('VOXX').at(-1)!;
+  room.open();
+  sockets.filter((s) => s.url.endsWith('/ws') && s.readyState === FakeSocket.OPEN).forEach((s) => s.drop());
+  room.sent.length = 0;
+  assert.equal(realtimeClient.requestVoiceIce('VOXX'), true);
+  assert.equal(realtimeClient.sendSfuOp('VOXX', { reqId: 'r1', op: 'session' }), true);
+  assert.deepEqual(room.sent.map((m) => m.type), ['room:voice_ice', 'room:sfu']);
+  // The room's own socket is what has to be open.
+  room.readyState = 3;
+  assert.equal(realtimeClient.sendSfuOp('VOXX', { reqId: 'r2', op: 'session' }), false);
+  realtimeClient.leaveRoom('VOXX', 'u1');
+});
