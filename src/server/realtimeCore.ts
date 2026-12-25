@@ -736,11 +736,15 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     }
   }
 
+  /** A socket silent this long is taken for dead (hidden tabs ping once a minute); it speaks for nobody. */
+  const PRESENCE_SILENT_MS = 90_000;
   /** One account on two devices: friends see the busiest of them, not whichever spoke last. */
   function showBusiest(userId: string) {
     const rank = { online: 0, in_lobby: 1, in_match: 2 };
     let best: NonNullable<PersistedSocketAttachment['presence']> | undefined;
     for (const sock of userSockets.get(userId) ?? []) {
+      const seen = lastSeen(sock); // 0: nothing known yet
+      if (seen && Date.now() - seen > PRESENCE_SILENT_MS) continue;
       const p = socketMeta.get(sock)?.presencePayload;
       if (p && (!best || rank[p.status ?? 'online'] > rank[best.status ?? 'online'])) best = p;
     }

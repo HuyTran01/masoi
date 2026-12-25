@@ -616,3 +616,18 @@ test('one account on two devices: friends see the room one of them holds, until 
   assert.equal(seen()[0], 'offline');
   core.closeAll();
 });
+
+test('a device that went silent mid-match does not keep its account "in a match"', async (t) => {
+  const { core, api, socket } = await hub();
+  const reg = (await api('/api/accounts/register', { username: 'haimay3', password: 'kho-doan-7421', displayName: 'Hai May' })).data;
+  const id = reg.account.id;
+  const identify = async (s: ReturnType<typeof socket>, more: object) =>
+    s.send({ type: 'presence:identify', user: { userId: id, displayName: 'Hai May', avatar: 'x', ...more }, authToken: reg.token }).then(wait);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const [dead, back] = [socket(), socket()];
+  await identify(dead, { status: 'in_match', roomCode: 'LOST' });
+  t.mock.timers.tick(120_000);
+  await identify(back, { status: 'online' });
+  assert.equal(core.presenceTracker.getPresence(id)?.status, 'online');
+  core.closeAll();
+});
