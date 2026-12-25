@@ -213,16 +213,21 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
         return {
           marks,
           // Her own seat opens only to heal herself.
-          locked: !bitten(p.id) && (poisonUsed || poisonBarred || p.roleId === 'witch'),
+          locked: !bitten(p.id) && actions.witchHealTargetId !== p.id && (poisonUsed || poisonBarred || p.roleId === 'witch'),
           pressed: actions.witchHealTargetId === p.id || actions.witchPoisonTargetId === p.id,
         };
       };
       // Tapping the bitten seat heals, tapping anyone else poisons.
       onPick = (p) => {
+        // A second tap on the healed seat only ever takes the heal back, even once the bite is gone.
+        if (actions.witchHealTargetId === p.id) {
+          setActions((prev) => ({ ...prev, witchHealTargetId: null }));
+          return;
+        }
         if (bitten(p.id)) {
           setActions((prev) => ({
             ...prev,
-            witchHealTargetId: prev.witchHealTargetId === p.id ? null : p.id,
+            witchHealTargetId: p.id,
             witchPoisonTargetId: prev.witchPoisonTargetId === p.id ? null : prev.witchPoisonTargetId,
           }));
           return;
