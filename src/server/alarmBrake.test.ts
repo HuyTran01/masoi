@@ -75,7 +75,7 @@ test('bot work only ever brings the alarm forward, and not for a half second', (
 
 // Every ballot is in, a person says a line, the bots think again, the table goes quiet. Driven as the Durable Object
 // does it: after that one message the only thing that ticks is the alarm.
-for (const [what, answer] of [['keep their ballots', '{}'], ['change their ballots', '{"target":"abstain"}']] as const) {
+for (const [what, answer, away] of [['keep their ballots', '{}'], ['change their ballots', '{"target":"abstain"}'], ['change their ballots and one person walked away', '{"target":"abstain"}', 'c']] as const) {
   test(`bots ${what}: the vote still closes early in a sleeping room`, async (t) => {
     t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: T0 });
     const flush = () => new Promise<void>((r) => setImmediate(r));
@@ -93,12 +93,13 @@ for (const [what, answer] of [['keep their ballots', '{}'], ['change their ballo
       onBotWorkDone: () => { alarm = earlierAlarm(alarm, core.getNextAlarmAt(), Date.now(), 0) ?? alarm; },
     });
     const mgr = core.roomManager;
-    for (const id of ['a', 'b']) mgr.createOrJoinRoom('QUIET', { id, name: id, avatar: '🙂', elo: 1000 }, { villageSize: 6, now: T0, timerConfig: { dayVoteSec: 120 } });
+    for (const id of away ? ['a', 'b', away] : ['a', 'b']) mgr.createOrJoinRoom('QUIET', { id, name: id, avatar: '🙂', elo: 1000 }, { villageSize: 6, now: T0, timerConfig: { dayVoteSec: 120 } });
     mgr.fillBots('QUIET', 'a');
     assert.ok(startPast(mgr, 'QUIET', 'a', { now: T0 }).ok);
     const m = mgr.getMatchState('QUIET')!;
     Object.assign(m, { phase: 'day_voting', gate: undefined, phaseStartedAt: T0, phaseEndsAt: T0 + 120_000, dayVotingBaseEndsAt: T0 + 120_000, botVotePlan: [], voteTalkAt: T0 });
-    m.dayVotes = m.players.map((p, i) => ({ voterId: p.id, targetId: m.players[(i + 1) % m.players.length].id }));
+    m.dayVotes = m.players.map((p, i) => ({ voterId: p.id, targetId: m.players[(i + 1) % m.players.length].id })).filter((v) => v.voterId !== away);
+    if (away) m.idle = { [away]: true };
     const run = async (ms: number) => {
       for (let at = 0; at < ms; at += 100) {
         t.mock.timers.tick(100);

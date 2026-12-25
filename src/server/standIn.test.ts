@@ -186,6 +186,7 @@ test('a Seer away for several nights comes back to every look of the seat, and o
   toLook(3);
   Object.assign(m(), { phaseEndsAt: m().phaseStartedAt + 200_000 });
   const gone = m().phaseStartedAt + 100;
+  m().idle = { p2: true }; // walked away first: the link goes after
   drop('p2', gone);
   mgr.tickRoom('OUT', gone + 61_000);
   assert.deepEqual(botSeerMemory(m(), 'p2').checked, looked, 'the bot knows both looks, not only the last');
@@ -203,6 +204,8 @@ test('a Seer away for several nights comes back to every look of the seat, and o
   assert.deepEqual(log.map((l) => l.roleId), looked.map((id) => (id === 'p1' ? 'werewolf' : 'villager')), 'alignment only');
   for (const p of m().players) if (p.id !== 'p2') assert.equal('mySeerLog' in mgr.getMatchViewForUser('OUT', p.id)!, false, `${p.id} was sent the Seer's looks`);
   assert.equal('mySeerLog' in mgr.getMatchViewForUser('OUT', 'nobody')!, false);
+  // Neither does anybody alive learn that the seat was not being waited for.
+  for (const key of ['mySeerLog', 'idle', 'myDeathNews']) assert.equal(key in mgr.getMatchViewForUser('OUT', 'p1')!, false, key);
 });
 
 test('gone in the middle of a vote: the bot votes; back again the vote can still be changed', () => {

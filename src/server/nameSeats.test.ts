@@ -66,6 +66,7 @@ test('a lost link, a bot on the seat and the way back: the same name all along',
   const t = playing();
   assert.equal(t.seat('p2'), t.drawn);
   t.until(() => t.m().phase === 'day_discussion');
+  t.m().idle = { p2: true }; // they stopped answering, then the link went
   t.mgr.leaveRoom('NAMES', 'p2', { isDisconnect: true, now: t.at() });
   t.until(() => t.m().standIn?.p2 === 'away');
   assert.equal(t.seat('p2'), t.drawn);

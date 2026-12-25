@@ -439,6 +439,14 @@ test('asking to create over an open room is "code taken", not a seat in a strang
   assert.equal(other.got('room:joined').length, 0);
   assert.equal(other.got('error').at(-1)?.codeTaken, true);
   assert.deepEqual(seats(), ['usr_host']);
+  // A guest whose village name is the host's: the draw that hit renames nobody, and the next draw keeps the name.
+  const twin = connect(core, '8.8.8.8');
+  const user = (id: string) => ({ id, name: 'Cu Tèo' });
+  await connect(core, '7.7.7.7').send({ type: 'room:join', code: 'OPEN7', user: user('usr_first'), createIfMissing: true });
+  await twin.send({ type: 'room:join', code: 'OPEN7', user: user('usr_twin'), createIfMissing: true });
+  await twin.send({ type: 'room:join', code: 'OPEN8', user: user('usr_twin'), createIfMissing: true });
+  const names = (code: string) => core.roomManager.getRoom(code)!.participants.map((p) => p.name);
+  assert.deepEqual([names('OPEN7'), names('OPEN8')], [['Cu Tèo'], ['Cu Tèo']]);
 
   // Collisions are not wrong codes: this network can still open a private room by its code.
   await connect(core, '9.9.9.9').join('MINE2', 'usr_p', { createIfMissing: true });
