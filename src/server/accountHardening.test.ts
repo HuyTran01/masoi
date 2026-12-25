@@ -571,3 +571,16 @@ test('no door takes words or direction marks as a face', async () => {
   assert.ok(core.gmRoomManager.exportSnapshot('GM-FACE')!.room.seats.every((s) => !s.avatar.includes('GAME')), 'moderator join');
   core.closeAll();
 });
+
+test('rename: a refused name is an error, not a silent success that keeps the old one', async () => {
+  const { core, api } = await hub();
+  const reg = (await api('/api/accounts/register', { username: 'doiten', password: 'kho-doan-7421', displayName: 'Ten Cu' })).data;
+  const rename = (displayName: string) => api('/api/accounts/update', { displayName }, { authorization: `Bearer ${reg.token}` });
+  for (const bad of ['Quản Trò', 'Admin Huy', 'x', '   ']) {
+    const r = await rename(bad);
+    assert.equal(r.status, 400, JSON.stringify(bad));
+    assert.equal(r.data.code, 'INVALID_DISPLAY_NAME');
+  }
+  assert.equal((await rename('Ten Moi')).data.account.displayName, 'Ten Moi');
+  core.closeAll();
+});

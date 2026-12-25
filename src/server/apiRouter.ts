@@ -52,7 +52,7 @@ import { createAdminApi, type AdminEnv } from './adminApi.ts';
 import { createFeedbackApi } from './feedback.ts';
 import { aiNetHash, createAiService, createLocalAiSource, type AiService, type LocalAiSource } from './aiService.ts';
 import { readEnv, runWithKeyLock } from './stateStore.ts';
-import { cleanText, displayNameFor, faceOf, isReservedName, parseClientJson, safeName } from './names.ts';
+import { cleanText, displayNameFor, faceOf, parseClientJson, safeName } from './names.ts';
 import { GAME_CLOSED, GAME_CLOSED_TEXT, readClosed } from './gameClosed.ts';
 import {
   type HostChangeInfo,
@@ -1408,11 +1408,16 @@ export function createApiRouter(options: ApiRouterOptions) {
         );
       }
 
+      // A name that may not be used is said, not silently dropped. The name already held stays as it is.
+      const wanted = typeof body.displayName === 'string' && body.displayName.trim() !== owner?.displayName ? body.displayName : undefined;
+      const newName = wanted === undefined ? undefined : displayNameFor(wanted);
+      if (newName === null) {
+        return jsonResponse({ ok: false, code: 'INVALID_DISPLAY_NAME', error: 'Tên hiển thị phải từ 2–40 ký tự và không được giả làm Quản Trò / hệ thống.' }, 400);
+      }
+
       const updatedAccount = await withAccountsLock(() =>
         updateAccountById(store, session.userId, (current) => {
-          if (typeof body.displayName === 'string' && body.displayName.trim().length >= 2 && !isReservedName(body.displayName)) {
-            current.displayName = safeName(body.displayName, current.displayName).slice(0, 40);
-          }
+          if (newName) current.displayName = newName;
           if (typeof body.avatar === 'string' && body.avatar.trim().length >= 1) {
             current.avatar = faceOf(body.avatar);
           }
