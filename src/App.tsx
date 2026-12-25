@@ -5214,8 +5214,8 @@ export default function App() {
             phaseLabel: lang === 'vi' ? `Ngày ${round}` : `Day ${round}`,
             text:
               lang === 'vi'
-                ? `⚖️ Không ai bị treo cổ (${tally.abstainCount > 0 ? `${tally.abstainCount} phiếu trắng` : 'hòa phiếu'}).`
-                : `⚖️ No execution (${tally.abstainCount > 0 ? `${tally.abstainCount} abstain` : 'tied vote'}).`,
+                ? `⚖️ Không ai bị treo cổ (${tally.abstainCount > 0 && !tally.isTie ? `${tally.abstainCount} phiếu trắng` : 'hòa phiếu'}).`
+                : `⚖️ No execution (${tally.abstainCount > 0 && !tally.isTie ? `${tally.abstainCount} abstain` : 'tied vote'}).`,
             tone: 'info',
             detail: announcementTimelineEvent(tieAnnouncement, lang).detail,
           })

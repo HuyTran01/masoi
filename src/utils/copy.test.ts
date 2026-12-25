@@ -30,3 +30,11 @@ test('the Moderator screens have English for every refusal the server can answer
   for (const code of ['CODES_LOCKED', 'GAME_CLOSED', 'BUSY', 'ROOM_BUSY', 'QUOTA_EXCEEDED']) assert.match(map, new RegExp(`\\b${code}:`));
   assert.match(readFileSync('src/components/GMAssistantView.tsx', 'utf8'), /serverText\(data\.error, lang\)/);
 });
+
+const gone = (rules: Array<[string, RegExp]>) => rules.filter(([file, old]) => old.test(readFileSync(file, 'utf8'))).map(([file, old]) => `${file}: ${old}`);
+
+test('the Solo notebook blames a tie on the tie, not on the blank votes', () => {
+  const app = readFileSync('src/App.tsx', 'utf8');
+  assert.match(app, /Không ai bị treo cổ \(\$\{tally\.abstainCount > 0 && !tally\.isTie \?/);
+  assert.match(app, /No execution \(\$\{tally\.abstainCount > 0 && !tally\.isTie \?/);
+});
