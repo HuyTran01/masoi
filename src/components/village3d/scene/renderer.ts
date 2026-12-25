@@ -3,6 +3,11 @@ import type { LightState } from '../lightState';
 import { AGROU_BIOMES, type AgrouMapBiome } from '../../../game/agrouMechanics';
 import type { WerewolfVillage3DProps } from './types';
 
+/** 'auto' graphics. A phone held sideways is wider than 768 px and often has 8 cores, yet is still a phone. */
+export function autoLowQuality(width: number, height: number, touch: boolean, cores: number | undefined) {
+  return width < 768 || (touch && height <= 500) || (cores || 8) <= 4;
+}
+
 /** Renderer, scene and camera. Returns null when WebGL is unavailable (the caller shows the 2D fallback). */
 export function createSceneRenderer(
   container: HTMLDivElement,
@@ -45,7 +50,8 @@ export function createSceneRenderer(
   renderer.toneMapping = THREE.NeutralToneMapping;
   const isLowQuality =
     graphicsQuality === 'low' ||
-    (graphicsQuality === 'auto' && (window.innerWidth < 768 || (navigator.hardwareConcurrency || 8) <= 4));
+    (graphicsQuality === 'auto' &&
+      autoLowQuality(window.innerWidth, window.innerHeight, window.matchMedia('(pointer: coarse)').matches, navigator.hardwareConcurrency));
   renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, isLowQuality ? 1.25 : 2));
   renderer.shadowMap.enabled = !isSoftwareGl && !isLowQuality;
   renderer.shadowMap.type = THREE.PCFShadowMap;
