@@ -6269,6 +6269,8 @@ export default function App() {
         ? savedMatchSnapshot.tonightWolfVictimId
         : resumedMe.roleId === 'bodyguard'
         ? savedMatchSnapshot.guardTargetTonightId
+        : resumedMe.roleId === 'seer'
+        ? savedMatchSnapshot.seerTargetTonightId ?? null
         : resumedMe.roleId === 'hunter'
         ? savedMatchSnapshot.hunterTargetTonightId ?? null
         : resumedMe.roleId === 'witch'
