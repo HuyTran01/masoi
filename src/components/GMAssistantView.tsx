@@ -843,6 +843,14 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   ].filter((s): s is NightStepDef => Boolean(s));
 
   const safeNightStepIndex = Math.min(nightStep, Math.max(0, nightSteps.length - 1));
+  // Inherited last night or by yesterday's hanging: nothing the village hears says so, and they must learn it quietly.
+  const heir = story.ch.filter((c) => c.r === roundNumber - 1).flatMap((c) => c.ev).find((e) => e.t === 'heir');
+  const heirNote =
+    heir && players[heir.by]
+      ? vi
+        ? `Báo riêng ghế ${heir.by + 1}: Nhân Bản ${players[heir.by].name} giờ là ${roleName(heir.role, lang)}.`
+        : `Tell seat ${heir.by + 1} quietly: the Doppelganger ${players[heir.by].name} is now the ${roleName(heir.role, lang)}.`
+      : undefined;
   const activeNightStep = nightSteps[safeNightStepIndex];
 
   const captureUndoSnapshot = (label: string): GMUndoSnapshot => ({
@@ -1348,6 +1356,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             setActions={setNightActions}
             frenzy={wolfPupFrenzy}
             sealed={elderSealActive}
+            aside={heirNote}
             blind={blind}
             onPointOut={(id) => {
               const role = activeNightStep.roleId;

@@ -153,3 +153,16 @@ test('the discussion clock stops when the night falls, and +15 on a running cloc
   await expect(move(host)).toBeVisible();
   expect((await stored(host)).timerRunning).toBe(false);
 });
+
+test('a Doppelganger who inherits from a hanging is told to the moderator', async ({ page: host }) => {
+  await openPanel(host);
+  await deal(host, ['doppelganger', 'seer', 'werewolf', 'villager', 'villager', 'villager', 'villager']);
+  await start(host);
+  await callTo(host, /Nhân Bản/);
+  await seat(host, 2).click();
+  await finishNight(host);
+  await hang(host, 2);
+  await expect(host.getByTestId('gm-heir-note')).toContainText(/Nhân Bản.*Tiên Tri/);
+  // Nothing of it is in what the moderator reads out.
+  await expect(host.getByTestId('gm-lynch-cascade-banner')).toHaveCount(0);
+});
