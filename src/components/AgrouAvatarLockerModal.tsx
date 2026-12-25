@@ -135,7 +135,7 @@ function Locker({ lang, config, signedIn, onChange, onClose }: AgrouAvatarLocker
                   <span aria-hidden className="block h-12 w-[76px] max-w-full overflow-hidden rounded-cut bg-ivory">
                     <PlayerPortrait seat={0} avatar={{ hat: h.id, cloakColor: cloak }} size={88} className="max-w-none -ml-[6px] -mt-[2px]" />
                   </span>
-                  <span className="h-8 grid place-items-center">{h.label[lang]}</span>
+                  <span className="min-h-8 grid place-items-center">{h.label[lang]}</span>
                   {hat === h.id && tick}
                 </button>
               ))}

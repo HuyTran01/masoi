@@ -170,7 +170,7 @@ const NumericDraftInput: React.FC<NumericDraftInputProps> = ({
 
 const SOLO_BIOMES: AgrouMapBiome[] = ['san_dinh', 'cau_vang', 'ha_long', 'son_doong', 'hoi_an', 'forest', 'frostpeak', 'autumn'];
 
-const MENU_ITEM = '!justify-start !gap-1.5 !px-2.5 !min-h-[52px] [@media(max-height:500px)]:!min-h-[44px] [@media(max-height:500px)]:!px-1 [@media(max-height:500px)]:!gap-1 text-left'
+const MENU_ITEM = '!justify-start !gap-1.5 !px-2.5 max-[380px]:!px-1.5 max-[380px]:!gap-1 max-[380px]:tracking-tight max-[380px]:[&>svg]:!w-4 !min-h-[52px] [@media(max-height:500px)]:!min-h-[44px] [@media(max-height:500px)]:!px-1 [@media(max-height:500px)]:!gap-1 text-left'
   // the sheet is at its narrowest on small sideways phones (640-804px wide): slightly smaller words and icons, one line each
   + ' [@media(max-height:500px)_and_(min-width:640px)_and_(max-width:804px)]:!text-[14px] [@media(max-height:500px)_and_(min-width:640px)_and_(max-width:804px)]:tracking-tight [@media(max-height:500px)_and_(min-width:640px)_and_(max-width:804px)]:[&>svg]:!w-4'
   // Safari sets the same words a little wider: never break them

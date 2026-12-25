@@ -114,7 +114,7 @@ export const AgrouNotebookDrawer: React.FC<AgrouNotebookDrawerProps> = ({
   const toPack = isAlive && isWolf && phase !== 'game_over' && (phase === 'night' || Boolean(packOpen));
 
   return (
-    <div className="relative z-[55] [:root:has([data-news])_&]:z-[39] max-sm:[&_[role=dialog]]:!max-h-[60dvh] sm:[&_[role=dialog]]:!w-[22rem] sm:[@media(max-height:500px)]:[&_[role=dialog]]:!w-[min(22rem,50vw-2.75rem)]">
+    <div className="relative z-[55] [:root:has([data-news])_&]:z-[39] max-sm:[&_[role=dialog]]:!max-h-[60dvh] sm:[&_[role=dialog]]:!w-[max(17rem,min(22rem,50vw-4rem))] sm:[@media(max-height:500px)]:[&_[role=dialog]]:!w-[min(22rem,50vw-2.75rem)]">
       <Sheet
         title={<DrawerTabs lang={lang} active="notebook" onShowRoles={onShowRoles} />}
         closeLabel={t.close}

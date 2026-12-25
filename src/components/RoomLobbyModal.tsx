@@ -1742,7 +1742,8 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
               {rulesBlock}
             </div>
           ) : (
-            <>
+            // Sideways phone: the code beside the two cards, so which one is chosen reads without scrolling.
+            <div className="flex flex-col gap-3 [&>*]:min-w-0 max-sm:portrait:gap-2 [@media(max-height:500px)]:min-[640px]:grid [@media(max-height:500px)]:min-[640px]:grid-cols-2 [@media(max-height:500px)]:min-[640px]:items-start">
               {!shutNote && codeBlock}
               <div role="radiogroup" aria-label={t.tabGMOffline} className="grid grid-cols-2 gap-2">
                 {(
@@ -1777,7 +1778,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                   {t.lbCompanionStep2(createdRoomId)}
                 </p>
               )}
-            </>
+            </div>
           )}
         </ScrollCue>
 

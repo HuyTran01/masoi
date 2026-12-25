@@ -43,7 +43,7 @@ test('Solo day on phones: the chat spares the clock, the lookup sheet and the em
   // the dawn board may still be up
   for (const id of ['night-death-continue-btn', 'gm-announcement-continue-btn']) await page.getByTestId(id).first().click({ timeout: 2000 }).catch(() => {});
 
-  for (const [width, height] of [[390, 844], [844, 390], [667, 375]]) {
+  for (const [width, height] of [[390, 844], [844, 390], [667, 375], [768, 1024]]) {
     await page.setViewportSize({ width, height });
     const size = `${width}x${height}`;
 
@@ -51,7 +51,11 @@ test('Solo day on phones: the chat spares the clock, the lookup sheet and the em
     await page.waitForTimeout(600);
     const sheet = await box(page, 'agrou-notebook-drawer');
     if (width < 640) expect(sheet.height, size).toBeLessThanOrEqual(height * 0.6 + 1);
-    else expect(sheet.x, size).toBeGreaterThanOrEqual(width / 2);
+    else {
+      expect(sheet.x, size).toBeGreaterThanOrEqual(width / 2);
+      const dial = await box(page, 'moon-dial');
+      expect(dial.x + dial.width, `${size} lookup sheet over the clock`).toBeLessThanOrEqual(sheet.x);
+    }
     await page.getByRole('button', { name: 'Đóng nhật ký' }).click();
 
     await page.getByTestId('toggle-props-popover-btn').click();
@@ -71,6 +75,122 @@ test('Solo day on phones: the chat spares the clock, the lookup sheet and the em
       expect(chat.pairs.filter((p) => p.includes('moon-dial') && p.includes('chat-drawer')), size).toEqual([]);
       await page.getByTestId('chat-drawer').getByRole('button', { name: 'Đóng', exact: true }).click();
     }
+  }
+  // the desktop strip is its narrowest: every emote still takes a finger
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByTestId('toggle-props-popover-btn').click();
+  for (const emote of await page.locator('[data-testid^="emote-btn-"]').all()) expect((await emote.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+  // the narrow phone: the chat pushes the village up under the clock, and no name may hide behind it
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.getByTestId('toggle-props-popover-btn').click(); // shut the desktop strip
+  await page.getByRole('button', { name: 'Chat Làng & Khu Vực Ma' }).click();
+  await page.waitForTimeout(2500);
+  const hidden = await page.evaluate(() => {
+    const d = document.querySelector('[data-testid="moon-dial"]')!.getBoundingClientRect();
+    return [...document.querySelectorAll<HTMLElement>('[data-testid="player-nameplate"]')]
+      .filter((p) => p.style.display !== 'none')
+      .map((p) => ({ name: p.textContent, r: p.lastElementChild!.getBoundingClientRect() }))
+      .filter(({ r }) => Math.min(r.right, d.right) - Math.max(r.left, d.left) > 3 && Math.min(r.bottom, d.bottom) - Math.max(r.top, d.top) > 3)
+      .map((p) => p.name);
+  });
+  expect(hidden).toEqual([]);
+  await page.context().close();
+});
+
+test('nothing is cut or wrapped on the narrowest upright and sideways screens', async ({ browser }) => {
+  const page = await open(browser, 844, 390);
+  await page.goto('/');
+
+  // Game Master on a sideways phone: which way the cards are dealt reads without scrolling.
+  await page.getByTestId('title-play-gm-btn').click();
+  const footer = (await page.getByTestId('lobby-open-gm-panel-btn').boundingBox())!;
+  for (const card of ['lobby-gm-virtual-deck-btn', 'lobby-gm-physical-cards-btn']) {
+    const names = await box(page, card);
+    expect(names.y + names.height, card).toBeLessThanOrEqual(footer.y);
+  }
+
+  // Donate, short screen: the copy icon does not sit on the button's left edge.
+  await page.goto('/');
+  await page.getByTestId('title-menu-btn').click();
+  await page.getByTestId('menu-donate-btn').click();
+  await page.waitForTimeout(800); // the sheet slides in
+  const copy = await box(page, 'donate-copy');
+  const icon = (await page.getByTestId('donate-copy').locator('svg').boundingBox())!;
+  expect(icon.x - copy.x).toBeGreaterThanOrEqual(10);
+
+  // The menu at 360: every label on one line, so all the rows are one height.
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('/');
+  await page.getByTestId('title-menu-btn').click();
+  const tops = [];
+  for (const id of ['guide-option-tutorial-btn', 'guide-option-rules-btn', 'menu-leaderboard-btn', 'menu-history-btn', 'menu-feedback-btn']) tops.push((await box(page, id)).height);
+  expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
+  await page.context().close();
+});
+
+test('English emote labels stay inside their tiles on a 360 phone', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const page = await open(browser, 360, 740);
+  await page.addInitScript(() => localStorage.setItem('werewolf_lang', 'en'));
+  await page.goto('/');
+  for (const id of ['title-quick-play-ai-btn', 'role-card', 'role-card-enter-match-btn']) await page.getByTestId(id).click();
+  await expect
+    .poll(async () => {
+      if (await page.getByTestId('day-discussion-console').isVisible()) return true;
+      for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'blindfold-skip-night-btn', 'role-console-confirm-btn']) {
+        const b = page.getByTestId(id).first();
+        if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
+      }
+      if (await page.getByTestId('active-night-role-console').isVisible()) await page.locator('[data-testid^="dock-player-"]:not([disabled])').last().click({ timeout: 800 }).catch(() => {});
+      return false;
+    }, { timeout: 90_000, intervals: [500] })
+    .toBe(true);
+  for (const id of ['night-death-continue-btn', 'gm-announcement-continue-btn']) await page.getByTestId(id).first().click({ timeout: 2000 }).catch(() => {});
+  await page.getByTestId('toggle-props-popover-btn').click();
+  const out = await page.locator('[data-testid^="emote-btn-"] span, [data-testid^="prop-btn-"] span').evaluateAll((spans) =>
+    spans.filter((s) => s.getBoundingClientRect().width > s.parentElement!.clientWidth).map((s) => s.textContent));
+  expect(out).toEqual([]);
+  await page.context().close();
+});
+
+test('English wardrobe: no hat name spills out of its card on a desktop', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('werewolf_lang', 'en'));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await page.getByTestId('title-menu-btn').click();
+  await page.getByTestId('open-avatar-locker-btn').click();
+  await expect(page.locator('[data-testid^="locker-hat-"]').first()).toBeVisible();
+  const spilled = await page.locator('[data-testid^="locker-hat-"] > span:last-of-type').evaluateAll((spans) =>
+    spans.filter((s) => s.scrollHeight > s.clientHeight + 1 || s.getBoundingClientRect().bottom > s.parentElement!.getBoundingClientRect().bottom).map((s) => s.textContent));
+  expect(spilled).toEqual([]);
+});
+
+test('flat village on a phone: the witch dock covers no seat', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const page = await open(browser, 390, 844);
+  await page.addInitScript(() => {
+    localStorage.setItem('werewolf_pref_role', 'witch');
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
+      return /webgl/i.test(type) ? null : (get as any).call(this, type, ...rest);
+    } as any;
+  });
+  await page.goto('/');
+  for (const id of ['title-quick-play-ai-btn', 'role-card', 'role-card-enter-match-btn']) await page.getByTestId(id).click();
+  await expect
+    .poll(async () => {
+      const skip = page.getByTestId('blindfold-jump-my-turn-btn');
+      if (await skip.isVisible()) await skip.click({ timeout: 800 }).catch(() => {});
+      return page.getByTestId('role-console-witch-heal-btn').isVisible();
+    }, { timeout: 60_000, intervals: [500] })
+    .toBe(true);
+  await page.waitForTimeout(1000);
+  const dock = await box(page, 'role-console-witch-heal-btn');
+  const seats = await page.locator('[data-testid="village-2d-fallback"] button.absolute').all();
+  expect(seats.length).toBe(8);
+  for (const seat of seats) {
+    const b = (await seat.boundingBox())!;
+    expect(b.y + b.height, (await seat.textContent()) ?? '').toBeLessThanOrEqual(dock.y);
   }
   await page.context().close();
 });
