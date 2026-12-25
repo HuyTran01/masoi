@@ -26,6 +26,8 @@ export interface OnlineBotAiOptions {
   rooms: RealtimeRoomManager;
   /** Called after an async result changed a room: chat → broadcast that message, state → broadcast room state. */
   onChange: (code: string, what: { chat?: RealtimeChatMessage; state?: boolean; emote?: RealtimeEmoteEvent; prop?: RealtimePropEvent }) => void;
+  /** Bot work that may move the room's next due time ended without onChange: see busy() and the late config in poke. */
+  onIdle?: (code: string) => void;
   /**
    * Online players cannot skip a night step, so a bot "thinks" for part of the step like a person would:
    * given the time left in its step, how long to wait before asking the LLM. Default 0 (ask at once).
@@ -199,6 +201,12 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     return (m?.matchId === matchId && m.aiRef) || { key: `${code}:${matchId}` };
   }
 
+  /** busy() counts these, and an early vote close waits for none of them: the room is told when one ends. */
+  function voteDone(code: string): void {
+    voteInflight.set(code, Math.max(0, (voteInflight.get(code) ?? 1) - 1));
+    o.onIdle?.(code);
+  }
+
   function launchVotes(code: string, match: OnlineMatchState, room: RealtimeRoomState): void {
     if (match.phase !== 'day_voting' || !match.botVotePlan?.length) return;
     const on = ai.peek('online');
@@ -243,7 +251,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         if (changed) o.onChange(code, { state: true });
         else ai.noteFallback('online', 'vote', 'đã qua bước này / không hợp lệ');
       })
-      .finally(() => voteInflight.set(code, Math.max(0, (voteInflight.get(code) ?? 1) - 1)));
+      .finally(() => voteDone(code));
   }
 
   type Speaker = { id: string; senderId: string; senderName: string };
@@ -591,7 +599,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           const n = (revoteState.get(code)?.per.get(j.bot.id) ?? 1);
           postLine(code, j.expect, { id: `bot_rv_${j.expect.matchId}_${j.expect.round}_${j.bot.id}_${n}`, senderId: j.bot.id, senderName: j.bot.name }, say.vi, say.en, false);
         })
-        .finally(() => voteInflight.set(code, Math.max(0, (voteInflight.get(code) ?? 1) - 1)));
+        .finally(() => voteDone(code));
       if (gap > 0) setTimeout(go, gap);
       else go();
     });
@@ -843,7 +851,11 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           if (ai.peek('online') === undefined) {
             // Config not loaded yet (cold start / DO wake-up): act as soon as it is, never wait for the next room event.
             warming = true;
-            void warmed.then(() => self.poke(code));
+            // Nothing else follows this poke: with AI off it moves the bot votes earlier. Reported after it has run.
+            void warmed.then(() => {
+              self.poke(code);
+              queueMicrotask(() => o.onIdle?.(code));
+            });
             return false;
           }
           forget(code, match.matchId);

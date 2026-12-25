@@ -10,7 +10,7 @@ import { readClosed } from '../src/server/gameClosed.ts';
 import { dropOnce, noteAccountRoom, type AccountRooms } from '../src/server/accountRooms.ts';
 import type { EloUpdateEntry } from '../src/server/onlineMatchEngine.ts';
 import type { AiCallLog, AiWho } from '../src/server/aiService.ts';
-import { ALARM_FAST_WAKES, alarmDelay, countStuckWake } from '../src/server/alarmBrake.ts';
+import { ALARM_FAST_WAKES, alarmDelay, countStuckWake, earlierAlarm } from '../src/server/alarmBrake.ts';
 import {
   buildMatchHistoryEntry,
   recordMatchHistory,
@@ -171,6 +171,9 @@ abstract class RealtimeDurableObject extends DurableObject<Env> {
       onScheduleAlarm: () => {
         this.alarmDirty = true;
       },
+      onBotWorkDone: () => {
+        this.ctx.waitUntil(this.advanceAlarm());
+      },
       saveSnapshot: (p) => {
         const write = this.snapshotStore.save(p);
         this.ctx.waitUntil(write);
@@ -278,6 +281,13 @@ abstract class RealtimeDurableObject extends DurableObject<Env> {
     if (fromConstructor && current !== null && current <= nextAt) return;
     if (current !== null && Math.abs(current - target) <= 500) return;
     await this.ctx.storage.setAlarm(target);
+  }
+
+  private async advanceAlarm(): Promise<void> {
+    if (!this.useHibernation) return;
+    const current = await this.ctx.storage.getAlarm();
+    const target = earlierAlarm(current, this.core.getNextAlarmAt(), Date.now(), this.stuckWakes);
+    if (target !== null) await this.ctx.storage.setAlarm(target);
   }
 
   protected ensureIntervals(): void {

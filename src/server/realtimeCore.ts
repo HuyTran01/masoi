@@ -150,6 +150,8 @@ export interface RealtimeCoreOptions {
   preservePhaseClocks?: boolean;
   noSnapshotTimer?: boolean;
   onScheduleAlarm?: () => void;
+  /** Bot work has finished outside any event, after its snapshot write: the next due time may have moved. */
+  onBotWorkDone?: () => void;
   maxConnections?: number;
   maxConnectionsPerIp?: number;
   poseMinIntervalMs?: number;
@@ -383,7 +385,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       if (opts.noSnapshotTimer) {
         botFlushTimer ??= setTimeout(() => {
           botFlushTimer = null;
-          void flushSnapshotsNow(true);
+          void flushSnapshotsNow(true).then(botWorkDone);
         }, LAZY_SNAPSHOT_MS);
       }
       if (what.chat) broadcastChatToRoom(code, what.chat);
@@ -391,7 +393,12 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       else if (what.prop) broadcastToRoom(code, { type: 'room:prop', code, event: what.prop });
       else if (what.state) broadcastRoomState(code, 'room:state');
     },
+    onIdle: () => botWorkDone(),
   });
+  // While a flush is pending, its own timer reports: an alarm armed for that write would cost a row and a wake.
+  function botWorkDone() {
+    if (!botFlushTimer) opts.onBotWorkDone?.();
+  }
 
   if (opts.initialSnapshot && opts.initialSnapshot.version === 1) {
     if (Array.isArray(opts.initialSnapshot.onlineRooms)) {
