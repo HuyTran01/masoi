@@ -587,17 +587,22 @@ class WerewolfRealtimeClient {
       window.clearInterval(this.roomPingTimer);
       this.roomPingTimer = null;
     }
-    this.stopRoomBeat?.();
-    this.stopRoomBeat = steadyInterval(ROOM_BEAT_MS, () => {
-      if (this.roomWs !== socket || socket.readyState !== WebSocket.OPEN) return;
+    // Beats from the worker; the check timer below stands in (a visible tab only) should a browser refuse the worker.
+    let beatAt = 0;
+    const beat = () => {
+      if (this.roomWs !== socket || socket.readyState !== WebSocket.OPEN || Date.now() - beatAt < ROOM_BEAT_MS - 1000) return;
+      beatAt = Date.now();
       socket.send(JSON.stringify({ type: 'ping' }));
       this.roomPingsOut += 1;
-    });
+    };
+    this.stopRoomBeat?.();
+    this.stopRoomBeat = steadyInterval(ROOM_BEAT_MS, beat);
     // Wi-Fi without internet closes nothing: ping a quiet room, and replace the socket if no answer comes.
     // A busy match sends enough on its own, so this adds no traffic there.
     this.roomPingedAt = 0;
     this.roomPingTimer = window.setInterval(() => {
       if (this.roomWs === socket && socket.readyState === WebSocket.OPEN) {
+        beat();
         if (this.roomPingedAt && this.roomLastInboundAt < this.roomPingedAt) {
           if (Date.now() - this.roomPingedAt < ROOM_CHECK_MS) return; // a click's ping, not answered yet
           // not socket.close(): on a dead link its close event can take minutes
