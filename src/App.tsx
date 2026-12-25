@@ -2018,7 +2018,7 @@ export default function App() {
               setWitchPoisonTargetId(u.witchPoisonTargetId ?? null);
             }
             if (u.seerTargetId) setSeerTargetTonightId(u.seerTargetId);
-            if (u.guardTargetId) setGuardTargetTonightId(u.guardTargetId);
+            if (u.guardTargetId && !victimShown) setGuardTargetTonightId(u.guardTargetId);
             if (u.hunterTargetId !== undefined) setHunterTargetTonightId(u.hunterTargetId);
             }, Math.max(0, thinkMs - (Date.now() - asked)));
           });
@@ -4404,7 +4404,7 @@ export default function App() {
       const a = aiOf('cupid');
       if (a?.cupidLovers) resolvedCupidLovers = a.cupidLovers;
     }
-    if (!humanIs('bodyguard')) {
+    if (!humanIs('bodyguard') && !(humanIs('witch') && tonightWolfVictimId)) {
       const a = aiOf('bodyguard');
       if (a?.guardTargetId) guardTarget = a.guardTargetId;
     }
