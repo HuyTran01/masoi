@@ -374,6 +374,8 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
         className={`relative w-full max-w-[920px] h-[440px] sm:h-[520px] max-h-full items-center justify-center ${
           short && !boardEdge ? 'hidden' : players.length >= 9 ? 'hidden sm:flex' : 'flex'
         }`}
+        // An upright phone keeps the circle between the clock and the dock: the potions make the dock tall.
+        style={tall && !boardEdge ? { position: 'absolute', top: tall[0], bottom: tall[1], height: 'auto' } : undefined}
       >
         {/* Central Animated Campfire (Clickable during day_voting to abstain) */}
         <button

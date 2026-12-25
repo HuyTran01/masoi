@@ -165,6 +165,36 @@ test('English wardrobe: no hat name spills out of its card on a desktop', async 
   expect(spilled).toEqual([]);
 });
 
+test('flat village on a phone: the witch dock covers no seat', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const page = await open(browser, 390, 844);
+  await page.addInitScript(() => {
+    localStorage.setItem('werewolf_pref_role', 'witch');
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
+      return /webgl/i.test(type) ? null : (get as any).call(this, type, ...rest);
+    } as any;
+  });
+  await page.goto('/');
+  for (const id of ['title-quick-play-ai-btn', 'role-card', 'role-card-enter-match-btn']) await page.getByTestId(id).click();
+  await expect
+    .poll(async () => {
+      const skip = page.getByTestId('blindfold-jump-my-turn-btn');
+      if (await skip.isVisible()) await skip.click({ timeout: 800 }).catch(() => {});
+      return page.getByTestId('role-console-witch-heal-btn').isVisible();
+    }, { timeout: 60_000, intervals: [500] })
+    .toBe(true);
+  await page.waitForTimeout(1000);
+  const dock = await box(page, 'role-console-witch-heal-btn');
+  const seats = await page.locator('[data-testid="village-2d-fallback"] button.absolute').all();
+  expect(seats.length).toBe(8);
+  for (const seat of seats) {
+    const b = (await seat.boundingBox())!;
+    expect(b.y + b.height, (await seat.textContent()) ?? '').toBeLessThanOrEqual(dock.y);
+  }
+  await page.context().close();
+});
+
 test('menus on a phone: hold to change the table size, tap the code to copy, friends update by themselves', async ({ browser }) => {
   test.setTimeout(150_000);
   let page = await open(browser, 390, 844);
