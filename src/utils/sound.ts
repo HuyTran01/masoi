@@ -3373,6 +3373,11 @@ class SoundEngine {
     this.nightQuiet = isNight && !solo;
   }
 
+  /** A night at a table of people: nothing on this machine may sound different for being awake. */
+  public isOnlineNight(): boolean {
+    return this.nightQuiet;
+  }
+
   private phaseMo(t: number): void {
     this.mo(t, 620, 0.42);
     this.mo(t + 0.24, 620, 0.42);
