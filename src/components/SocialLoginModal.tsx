@@ -624,6 +624,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
     }
 
     sound.playCardFlip();
+    // No token handed back: saving a profile must not rewrite the sign-in another tab may have changed meanwhile.
     onSaveProfile(
       {
         id: savedAccountId,
@@ -635,8 +636,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
         elo: currentUser.elo,
         matchesPlayed: currentUser.matchesPlayed,
         wins: currentUser.wins,
-      },
-      authToken
+      }
     );
     setIsSubmitting(false);
     onClose();

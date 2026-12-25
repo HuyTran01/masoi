@@ -2224,6 +2224,10 @@ export default function App() {
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key === CLAIMED_KEY) swapClaimedGuestRef.current();
+      if (e.key === AUTH_TOKEN_STORAGE_KEY) {
+        signInMovedRef.current = true;
+        followSignInRef.current();
+      }
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -2284,6 +2288,40 @@ export default function App() {
     setShellState('title');
   };
 
+  /** Without a token the server rejects the account id, so this tab carries on as its own guest, from zero. */
+  const carryOnAsGuest = () => {
+    const guest = getOrCreateTabGuestIdentity(true);
+    setCurrentUser((prev) => {
+      if (prev.provider === 'guest' || !prev.provider) return prev;
+      const nextUser: UserProfileData = { ...prev, id: guest.id, name: guest.defaultName, avatar: '🐺', provider: 'guest', handle: '', elo: 1620, matchesPlayed: 0, wins: 0 };
+      try {
+        localStorage.setItem('werewolf_user', JSON.stringify(nextUser));
+      } catch {
+        // ignore
+      }
+      setPlayers((list) => list.map((p) => (p.id === prev.id ? { ...p, id: nextUser.id, name: nextUser.name } : p)));
+      return nextUser;
+    });
+  };
+
+  // Another tab of this browser signed in, out, or as somebody else: follow, once no table is held under this one.
+  const signInMovedRef = useRef(false);
+  const followSignInRef = useRef(() => {});
+  followSignInRef.current = () => {
+    if (!signInMovedRef.current || shellState !== 'title' || lobbyRoomCode || activeOnlineRoomCodeRef.current || bootRoomRef.current) return;
+    signInMovedRef.current = false;
+    let stored: string | null;
+    try {
+      stored = localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+    } catch {
+      return; // storage blocked: nothing is shared
+    }
+    if (stored === authToken) return;
+    setAuthToken(stored);
+    if (!stored) carryOnAsGuest();
+  };
+  useEffect(() => followSignInRef.current(), [shellState, lobbyRoomCode]);
+
   /**
    * The sign-in is over: say so, and carry on as this tab's guest, from zero. `code` is why, from `/api/accounts/me`:
    * a changed password or a deleted account also ends whatever this device holds online.
@@ -2316,19 +2354,7 @@ export default function App() {
       setLobbyModalState((s) => ({ ...s, isOpen: false })); // left open, it would seat the guest as a new host
     }
     setAuthToken(null);
-    // Without a token the server rejects the account id, so fall back to this tab's guest identity.
-    const guest = getOrCreateTabGuestIdentity(true);
-    setCurrentUser((prev) => {
-      if (prev.provider === 'guest' || !prev.provider) return prev;
-      const nextUser: UserProfileData = { ...prev, id: guest.id, name: guest.defaultName, avatar: '🐺', provider: 'guest', handle: '', elo: 1620, matchesPlayed: 0, wins: 0 };
-      try {
-        localStorage.setItem('werewolf_user', JSON.stringify(nextUser));
-      } catch {
-        // ignore
-      }
-      setPlayers((list) => list.map((p) => (p.id === prev.id ? { ...p, id: nextUser.id, name: nextUser.name } : p)));
-      return nextUser;
-    });
+    carryOnAsGuest();
     showSessionNotice(!cut(code) ? 'expired' : code === 'SESSION_CLOSED' ? 'closed' : code === 'ACCOUNT_LOCKED' ? 'locked' : 'changed');
   };
 
