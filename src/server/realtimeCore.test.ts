@@ -2157,3 +2157,21 @@ test('a wolf on the HTTP fallback and one on the socket see each other\'s pick, 
   assert.equal(poll.matchView?.wolfPackPicks?.w1?.primary, 'v2', 'the HTTP wolf keeps being told nothing changed');
   core.closeAll();
 });
+
+test('a socket replaced by the same player\'s reconnect forgets the seat in what survives hibernation', async () => {
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+  await core.ready;
+  const old = makeMockSocket();
+  let kept: { userId?: string | null; roomCode?: string | null } = {};
+  old.sock.onAttachmentChange = (att) => (kept = att);
+  const join = (playerSecret?: string) => JSON.stringify({ type: 'room:join', code: 'ZOMB', user: { id: 'z1', name: 'z1' }, playerSecret });
+  core.onConnection(old.sock, '127.0.0.1').onMessage(join());
+  const secret = String((await waitForMessage(old.sent, (m) => m.type === 'room:joined')).playerSecret);
+  assert.equal(kept.userId, 'z1');
+  // the link died without a close: the same player comes back on a new socket
+  const next = makeMockSocket();
+  core.onConnection(next.sock, '127.0.0.1').onMessage(join(secret));
+  await waitForMessage(next.sent, (m) => m.type === 'room:joined');
+  assert.deepEqual([kept.userId, kept.roomCode], [null, null]);
+  core.closeAll();
+});

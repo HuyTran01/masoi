@@ -2714,6 +2714,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                 if (oldMeta) {
                   oldMeta.roomCode = null;
                   oldMeta.userId = null;
+                  // or hibernation brings a dead socket back into the seat, and no stand-in ever takes it
+                  syncSocketAttachment(conflictingSocket);
                 }
               }
             }
