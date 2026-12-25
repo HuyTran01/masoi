@@ -545,6 +545,35 @@ export function getHumanRoleWakeGuidance(
 }
 
 /**
+ * Solo, as the wolf call ends: bot packmates bite what the human Wolf left open (Online does the same in its engine).
+ * The human's own picks stand; with no pick on the board, a victim he named in the pack channel tonight comes first.
+ */
+export function fillPackBites(
+  players: Player[],
+  humanId: string,
+  bites: Pick<NightActions, 'wolfTargetId' | 'secondWolfTargetId'>,
+  options: {
+    frenzy: boolean;
+    wishId?: string | null;
+    /** Seer claims read from the chat text. */
+    claimerIds?: readonly string[];
+    /** The bots' own public claims: their wording does not match the chat pattern. */
+    claims?: ReadonlyArray<{ speakerId: string; claimedRole?: RoleId }>;
+    rng?: () => number;
+  }
+): { wolfTargetId: string | null; secondWolfTargetId: string | null } {
+  const wolves = players.filter((p) => p.isAlive && (p.roleId === 'werewolf' || p.roleId === 'wolf_pup'));
+  let first = bites.wolfTargetId ?? null;
+  let second = bites.secondWolfTargetId ?? null;
+  if (wolves.some((w) => w.id === humanId) && wolves.length > 1) {
+    const claimers = [...(options.claimerIds ?? []), ...(options.claims ?? []).filter((c) => c.claimedRole === 'seer').map((c) => c.speakerId)];
+    first ??= (options.wishId !== second ? options.wishId : null) || pickPackPrey(players, claimers, second, options.rng);
+    if (options.frenzy) second ??= pickPackPrey(players, claimers, first, options.rng);
+  }
+  return { wolfTargetId: first, secondWolfTargetId: second };
+}
+
+/**
  * Computes rule-compliant AI Bot night decisions for a given night step.
  */
 export function computeAutoGMBotNightStepAction(
@@ -2147,7 +2176,13 @@ export function buildDuskGMAnnouncement(params: {
 
   const beforeMe = beforePlayers.find((p) => p.id === humanPlayerId);
   let privateNotice: string | null = null;
-  if (beforeMe?.isAlive && isHumanDead) {
+  if (beforeMe?.isAlive && isHumanDead && lynchedVictim && lynchedVictim.id !== humanPlayerId) {
+    // only the Lover link drags a second person down by day
+    privateNotice = tr(lang, {
+      vi: '👻 Tình nhân của bạn bị treo cổ, bạn chết theo. Từ giờ bạn là Hồn Ma — hãy giữ im lặng ở kênh chung và quan sát cuộc chơi.',
+      en: '👻 Your Lover was executed and you died with them. You are now a Ghost — stay silent in public chat and watch the match.',
+    });
+  } else if (beforeMe?.isAlive && isHumanDead) {
     privateNotice =
       tr(lang, {
         vi: '👻 Bạn đã bị loại tại pháp trường! Từ giờ bạn là Hồn Ma — hãy giữ im lặng ở kênh chung và quan sát cuộc chơi.',
@@ -2157,8 +2192,8 @@ export function buildDuskGMAnnouncement(params: {
     const newRoleName = ROLES[afterMe.roleId].name[lang] || ROLES[afterMe.roleId].name.vi;
     privateNotice =
       tr(lang, {
-        vi: `🪞 Mật báo Quản Trò: Hình mẫu của bạn vừa bị treo cổ — bạn chính thức kế thừa thân phận ${newRoleName}!`,
-        en: `🪞 Secret GM Tap: Your role model was just executed — you have inherited the ${newRoleName} role!`,
+        vi: `🪞 Mật báo Quản Trò: Hình mẫu của bạn vừa qua đời — bạn chính thức kế thừa thân phận ${newRoleName}!`,
+        en: `🪞 Secret GM note: Your role model just died — you have inherited the ${newRoleName} role!`,
       });
   }
 

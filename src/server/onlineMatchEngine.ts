@@ -686,7 +686,11 @@ function runBotActionsForCurrentNightStep(
   if (step.key === 'werewolf') {
     const wish = humanWolfWish(match, ctx.chatMessages);
     // ...unless a human wolf already picked on the board: that explicit choice wins over chat.
-    if (wish && !livingHumans.some((h) => match.wolfPackPicks[h.id]?.primary)) match.nightActions.wolfTargetId = wish;
+    if (wish && !livingHumans.some((h) => match.wolfPackPicks[h.id]?.primary)) {
+      // already the second bite of an enraged pack: trade places, or only one bite is left
+      if (match.nightActions.secondWolfTargetId === wish) match.nightActions.secondWolfTargetId = match.nightActions.wolfTargetId ?? null;
+      match.nightActions.wolfTargetId = wish;
+    }
   }
 
   if (
@@ -2348,7 +2352,13 @@ function buildPersonalizedAnnouncement(
     let privateNotice: string | null = null;
     if (match.pendingDuskBeforePlayers && viewer) {
       const beforeMe = match.pendingDuskBeforePlayers.find((p) => p.id === viewerId);
-      if (beforeMe?.isAlive && !viewer.isAlive) {
+      if (beforeMe?.isAlive && !viewer.isAlive && viewerId !== match.pendingLynchedVictimId) {
+        // only the Lover link drags a second person down by day
+        privateNotice =
+          lang === 'vi'
+            ? '👻 Tình nhân của bạn bị treo cổ, bạn chết theo. Từ giờ bạn là Hồn Ma — hãy giữ im lặng ở kênh chung và quan sát cuộc chơi.'
+            : '👻 Your Lover was executed and you died with them. You are now a Ghost — stay silent in public chat and spectate the match.';
+      } else if (beforeMe?.isAlive && !viewer.isAlive) {
         privateNotice =
           lang === 'vi'
             ? '👻 Bạn đã bị loại tại pháp trường! Từ giờ bạn là Hồn Ma — hãy giữ im lặng ở kênh chung và quan sát cuộc chơi.'
@@ -2361,8 +2371,8 @@ function buildPersonalizedAnnouncement(
         const newRoleName = ROLES[viewer.roleId].name[lang] || ROLES[viewer.roleId].name.en;
         privateNotice =
           lang === 'vi'
-            ? `🪞 Mật báo Quản Trò: Hình mẫu của bạn vừa bị treo cổ — bạn chính thức kế thừa thân phận ${newRoleName}!`
-            : `🪞 Secret GM Tap: Your role model was just executed — you have inherited the ${newRoleName} role!`;
+            ? `🪞 Mật báo Quản Trò: Hình mẫu của bạn vừa qua đời — bạn chính thức kế thừa thân phận ${newRoleName}!`
+            : `🪞 Secret GM note: Your role model just died — you have inherited the ${newRoleName} role!`;
       }
     }
     return {

@@ -161,6 +161,7 @@ import {
   buildBotDayDiscussionLines,
   getStepInitialTimerSeconds,
   prepareNightStartForHuman,
+  fillPackBites,
   buildNightSkillCutsceneForStep,
   shouldAutoAdvanceOnTimerZero,
   resolveHunterTimeoutTarget,
@@ -190,7 +191,7 @@ import { dealSoloDeck } from './game/soloDeal';
 import { buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, followsPack, packBallot, packSwitchLine, packVoteWish, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
 import { GHOST_REPLIERS, canSeeGhostChat, canSeeWolfChat, replyMayUseAi, scriptedAfterMatchReply, scriptedDefence, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedTableReply, tabAtPhaseChange, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, writeDraft, carryDraft, type ChatChannel, type ChatDrafts } from './game/chatChannels';
 import { createReplyLane, REPLY_QUIET_MS, type ReplyLane } from './game/replyLane';
-import { isPackRole, soloSpeakers } from './game/chatChannels';
+import { isPackRole, namedPrey, soloSpeakers } from './game/chatChannels';
 import { askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
 import { MENU_TEXT } from './utils/i18nMenu';
@@ -249,6 +250,10 @@ interface SavedAIMatchSnapshot {
   preferredStoryline?: StorylineId;
   aiBrain?: AIMatchBrain | null;
   cursedWolfSince?: Record<string, number>;
+  /** The roles as dealt: a turned Cursed or a Doppelganger's heir must not show after a reload. */
+  roleDeck?: RoleId[];
+  seerTargetTonightId?: string | null;
+  botWitchActed?: boolean;
   dawnKilledNames?: string[];
   dawnKilledIds?: string[];
   eventBanner: string;
@@ -1998,7 +2003,7 @@ export default function App() {
             if (d.kind !== 'night' || nightAiTokenRef.current !== aiToken || phaseRef.current !== 'night') return;
             const u = nightDecisionToActions(d);
             if (u.doppelgangerTargetId) setDoppelgangerTargetId(u.doppelgangerTargetId);
-            if (u.cupidLovers) {
+            if (u.cupidLovers && !(botUpdates.cupidLovers ?? currentActions.cupidLovers)?.includes(me.id)) {
               const [l1, l2] = u.cupidLovers;
               setCupidLovers([l1, l2]);
               setPlayers((prev) =>
@@ -2013,7 +2018,7 @@ export default function App() {
               setWitchPoisonTargetId(u.witchPoisonTargetId ?? null);
             }
             if (u.seerTargetId) setSeerTargetTonightId(u.seerTargetId);
-            if (u.guardTargetId) setGuardTargetTonightId(u.guardTargetId);
+            if (u.guardTargetId && !victimShown) setGuardTargetTonightId(u.guardTargetId);
             if (u.hunterTargetId !== undefined) setHunterTargetTonightId(u.hunterTargetId);
             }, Math.max(0, thinkMs - (Date.now() - asked)));
           });
@@ -4250,6 +4255,16 @@ export default function App() {
     finishGame(f.winner, f.reason, f.players, f.round);
   }, [pendingSoloFinish, gmAnnouncement, nightDeathCinematic, pendingDawnAfterDeath, finishGame]);
 
+  /** What the bot pack bites next to the human Wolf; a victim he named in the pack channel since the last verdict counts. */
+  const soloPackBites = (primary: string | null, second: string | null) => {
+    const msgs = messagesRef.current;
+    let from = msgs.length;
+    while (from > 0 && !/^(lynch|tie)_/.test(msgs[from - 1].id)) from--;
+    const said = msgs.slice(from).filter((m) => m.isWolf && m.senderId === me.id).reverse();
+    const wish = said.map((m) => namedPrey(m.text, players)).find(Boolean);
+    return fillPackBites(players, me.id, { wolfTargetId: primary, secondWolfTargetId: second }, { frenzy: wolfPupFrenzy, wishId: wish?.id, claimerIds: extractChatVoteSignals(msgs, players).seerClaims?.map((c) => c.by), claims: aiBrainRef.current?.publicClaims });
+  };
+
   // Resolve Night Actions -> Transition to Day with Authentic Real-Life GM Morning Briefing
   const handleResolveNight = useCallback((overrides?: { hunterTargetId?: string | null }) => {
     if (waitForNightAi(() => handleResolveNightRef.current(overrides))) return;
@@ -4324,10 +4339,11 @@ export default function App() {
     }
     const isHumanLivingWolf =
       me.isAlive && (me.roleId === 'werewolf' || me.roleId === 'wolf_pup');
-    const hasLivingAiPackmate = players.some(
-      (p) => p.id !== me.id && p.isAlive && (p.roleId === 'werewolf' || p.roleId === 'wolf_pup')
-    );
-    if ((!isHumanLivingWolf || hasLivingAiPackmate) && (!wolfTarget || (wolfPupFrenzy && !secondTarget))) {
+    if (isHumanLivingWolf) {
+      const bites = soloPackBites(wolfTarget, secondTarget);
+      wolfTarget = bites.wolfTargetId;
+      secondTarget = bites.secondWolfTargetId;
+    } else if (!wolfTarget || (wolfPupFrenzy && !secondTarget)) {
       const act = computeAutoGMBotNightStepAction(
         'werewolf',
         players,
@@ -4384,11 +4400,11 @@ export default function App() {
       const a = aiOf('doppelganger');
       if (a?.doppelgangerTargetId) resolvedDoppelTarget = a.doppelgangerTargetId;
     }
-    if (round === 1 && !humanIs('cupid')) {
+    if (round === 1 && !humanIs('cupid') && !resolvedCupidLovers?.includes(me.id)) {
       const a = aiOf('cupid');
       if (a?.cupidLovers) resolvedCupidLovers = a.cupidLovers;
     }
-    if (!humanIs('bodyguard')) {
+    if (!humanIs('bodyguard') && !(humanIs('witch') && tonightWolfVictimId)) {
       const a = aiOf('bodyguard');
       if (a?.guardTargetId) guardTarget = a.guardTargetId;
     }
@@ -4723,6 +4739,11 @@ export default function App() {
   const handleAdvanceNightStep = useCallback((overrides?: { hunterTargetId?: string | null }) => {
     if (phase !== 'night') return;
     if (gameMode === 'online') return;
+    if (nightSchedule[nightStepIndex]?.key === 'werewolf' && me.isAlive && isPackRole(me.roleId)) {
+      const bites = soloPackBites(tonightWolfVictimId, secondWolfTargetId);
+      setTonightWolfVictimId(bites.wolfTargetId);
+      setSecondWolfTargetId(bites.secondWolfTargetId);
+    }
     const nextIdx = nightStepIndex + 1;
     if (nextIdx < nightSchedule.length) {
       const nextStep = nightSchedule[nextIdx] || null;
@@ -4743,6 +4764,10 @@ export default function App() {
     nightSchedule,
     myNightStepIdx,
     handleResolveNight,
+    players,
+    tonightWolfVictimId,
+    secondWolfTargetId,
+    wolfPupFrenzy,
   ]);
 
   // Confirm Night Action (Plays 3D skill cast cutscene first without ever short-circuiting resolveNightActions!)
@@ -6125,6 +6150,9 @@ export default function App() {
         phase,
         round,
         nightStepIndex,
+        roleDeck: soloRoleDeck,
+        seerTargetTonightId,
+        botWitchActed: botWitchActedTonightRef.current,
         timerSeconds: countdown.get(),
         mayorId,
         wolfPupFrenzy,
@@ -6164,7 +6192,8 @@ export default function App() {
     }
     };
     // Phase/round/step changes, every ballot and a verdict are saved right away; other state changes are debounced.
-    const phaseKey = `${phase}|${round}|${nightStepIndex}|${pendingNightTransition ? 'verdict' : ''}|${pendingSoloFinish ? 'finished' : ''}|${votes.map((v) => v.voterId + v.targetId).join()}`;
+    const nightKey = [tonightWolfVictimId, secondWolfTargetId, guardTargetTonightId, hunterTargetTonightId, witchHealTargetTonightId, witchPoisonTargetId, seerTargetTonightId, hasInspectedTonight, doppelgangerTargetId, cupidLovers].join();
+    const phaseKey = `${nightKey}|${phase}|${round}|${nightStepIndex}|${pendingNightTransition ? 'verdict' : ''}|${pendingSoloFinish ? 'finished' : ''}|${votes.map((v) => v.voterId + v.targetId).join()}`;
     if (phaseKey !== lastSnapshotPhaseKeyRef.current) {
       lastSnapshotPhaseKeyRef.current = phaseKey;
       save();
@@ -6200,6 +6229,8 @@ export default function App() {
     witchHealTargetTonightId,
     witchPoisonTargetId,
     hasInspectedTonight,
+    seerTargetTonightId,
+    soloRoleDeck,
     seerInspectResult,
     knownWolfIds,
     villageSize,
@@ -6224,10 +6255,8 @@ export default function App() {
         : savedMatchSnapshot.witchSaveUsedTonight
         ? savedMatchSnapshot.tonightWolfVictimId
         : null;
-    // shortcut: snapshot omits potion-skip flag, add to SavedAIMatchSnapshot if needed.
-    botWitchActedTonightRef.current = Boolean(
-      restoredWitchHeal || savedMatchSnapshot.witchPoisonTargetId
-    );
+    botWitchActedTonightRef.current =
+      savedMatchSnapshot.botWitchActed ?? Boolean(restoredWitchHeal || savedMatchSnapshot.witchPoisonTargetId);
     const resumedMe =
       savedMatchSnapshot.players.find((p) => p.id === currentUser.id) ||
       savedMatchSnapshot.players[0];
@@ -6240,6 +6269,8 @@ export default function App() {
         ? savedMatchSnapshot.tonightWolfVictimId
         : resumedMe.roleId === 'bodyguard'
         ? savedMatchSnapshot.guardTargetTonightId
+        : resumedMe.roleId === 'seer'
+        ? savedMatchSnapshot.seerTargetTonightId ?? null
         : resumedMe.roleId === 'hunter'
         ? savedMatchSnapshot.hunterTargetTonightId ?? null
         : resumedMe.roleId === 'witch'
@@ -6288,7 +6319,8 @@ export default function App() {
     setKnownWolfIds(
       Array.isArray(savedMatchSnapshot.knownWolfIds) ? savedMatchSnapshot.knownWolfIds : []
     );
-    setSoloRoleDeck(savedMatchSnapshot.players.map((p) => p.roleId));
+    setSoloRoleDeck(savedMatchSnapshot.roleDeck?.length ? savedMatchSnapshot.roleDeck : savedMatchSnapshot.players.map((p) => p.roleId));
+    setSeerTargetTonightId(savedMatchSnapshot.seerTargetTonightId ?? null);
     setVillageSize(savedMatchSnapshot.villageSize || savedMatchSnapshot.players.length);
     setPreferredRole(savedMatchSnapshot.preferredRole || 'random');
     if (savedMatchSnapshot.preferredStoryline) {

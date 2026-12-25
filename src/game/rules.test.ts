@@ -22,10 +22,13 @@ import {
   ROLE_BALANCE,
   BALANCE_TOLERANCE,
   getDyingWolfVictimsForWitch,
+  inRandomDeal,
+  ALL_ROLE_IDS,
   resolveNightActions,
   tallyVotes,
 } from './rules.ts';
 import { AGROU_CLOAK_COLORS, CAMPFIRE_ABSTAIN_ID, migrateAgrouAvatarPayload } from './agrouMechanics.ts';
+import { dealSoloRoster } from './soloDeal.ts';
 import { generateQrMatrix } from '../utils/qrSvg.ts';
 import { UI_TEXT } from '../utils/i18n.ts';
 import { ROLES } from './roles.ts';
@@ -38,6 +41,7 @@ import { withoutToldReason,
   findHumanNightStepIndex,
   getHumanRoleWakeGuidance,
   computeAutoGMBotNightStepAction,
+  fillPackBites,
   computeSmartBotDayVotes,
   pickSmartBotHunterTarget,
   extractChatVoteSignals,
@@ -1898,4 +1902,67 @@ test('the dawn board after a death film does not say the film over again', () =>
   assert.equal(withoutToldReason(board, null), board);
   assert.equal(withoutToldReason(board, 'Bạn đã cắn Lan.'), board);
   assert.equal(withoutToldReason({ privateNotice: null }, told).privateNotice, null);
+});
+
+test('[Solo pack] bot packmates bite what the human Wolf leaves open, as Online does', () => {
+  const p = (id: string, roleId: RoleId, isAlive = true): Player => ({ id, name: id, avatar: '🙂', roleId, isAlive });
+  const table = [p('me', 'werewolf'), p('w2', 'werewolf'), p('v1', 'villager'), p('v2', 'seer'), p('v3', 'witch')];
+  const none = { wolfTargetId: null, secondWolfTargetId: null };
+  const rng = () => 0;
+
+  // nothing picked: the pack still bites, and twice when enraged
+  assert.equal(fillPackBites(table, 'me', none, { frenzy: false, rng }).wolfTargetId, 'v1');
+  const two = fillPackBites(table, 'me', none, { frenzy: true, rng });
+  assert.ok(two.wolfTargetId && two.secondWolfTargetId && two.wolfTargetId !== two.secondWolfTargetId);
+  // one pick while enraged: the human's stays, the pack adds the other
+  const one = fillPackBites(table, 'me', { wolfTargetId: 'v2', secondWolfTargetId: null }, { frenzy: true, rng });
+  assert.deepEqual(one, { wolfTargetId: 'v2', secondWolfTargetId: 'v1' });
+  // a victim named in the pack channel wins over the pack's own choice, not over the board
+  assert.equal(fillPackBites(table, 'me', none, { frenzy: false, wishId: 'v3', rng }).wolfTargetId, 'v3');
+  assert.equal(fillPackBites(table, 'me', { wolfTargetId: 'v2' }, { frenzy: false, wishId: 'v3', rng }).wolfTargetId, 'v2');
+  // alone in the pack, or not a Wolf at all: nothing is chosen for him
+  const alone = [p('me', 'werewolf'), p('w2', 'werewolf', false), p('v1', 'villager')];
+  assert.deepEqual(fillPackBites(alone, 'me', none, { frenzy: true, rng }), none);
+  assert.deepEqual(fillPackBites(table, 'v1', none, { frenzy: true, rng }), none);
+});
+
+test('[Dusk notice] a Lover dragged down is not told they were hanged; an heir is not told the model was', () => {
+  const p = (id: string, roleId: RoleId, extra: Partial<Player> = {}): Player => ({ id, name: id, avatar: '🙂', roleId, isAlive: true, ...extra });
+  const table = [p('a', 'villager', { loverId: 'b' }), p('b', 'villager', { loverId: 'a' }), p('d', 'doppelganger', { targetPlayerId: 'b' }), p('w', 'werewolf'), p('v', 'villager')];
+  const after = applyDayLynch(table, 'a').updatedPlayers;
+  const notice = (humanPlayerId: string) =>
+    buildDuskGMAnnouncement({ round: 1, beforePlayers: table, afterPlayers: after, lynchedVictim: table[0], voteCounts: { a: 3 }, isTie: false, humanPlayerId, lang: 'vi' }).privateNotice ?? '';
+  assert.match(notice('a'), /tại pháp trường/);
+  assert.match(notice('b'), /Tình nhân của bạn bị treo cổ/);
+  assert.doesNotMatch(notice('d'), /treo cổ/);
+});
+
+test('[Role pool] a small table says which roles its random deal leaves out', () => {
+  let a = 7;
+  const rng = () => ((a = (a * 48271) % 2147483647) - 1) / 2147483646;
+  for (let n = 4; n <= 20; n++) {
+    const online = new Set<RoleId>();
+    const solo = new Set<RoleId>();
+    for (let i = 0; i < 700; i++) {
+      for (const r of generateBalancedRoster(n, undefined, rng)) online.add(r);
+      for (const r of dealSoloRoster(n, rng)) solo.add(r);
+    }
+    // both ways: nothing dealt is named as left out, and nothing left out goes unnamed
+    assert.deepEqual(ALL_ROLE_IDS.filter((r) => inRandomDeal(n, r)).sort(), [...online].sort(), `online and Moderator, ${n} seats`);
+    assert.deepEqual(ALL_ROLE_IDS.filter((r) => inRandomDeal(n, r, true)).sort(), [...solo].sort(), `Solo, ${n} seats`);
+  }
+});
+
+test('[Solo pack] the enraged pack still goes for a bot who claimed Seer 75% of the time', () => {
+  const p = (id: string, roleId: RoleId): Player => ({ id, name: id, avatar: '🙂', roleId, isAlive: true });
+  const table = [p('me', 'werewolf'), p('w2', 'werewolf'), ...['a', 'b', 'c', 'd', 'e'].map((id) => p(id, 'villager')), p('s', 'seer')];
+  let a = 11;
+  const rng = () => ((a = (a * 48271) % 2147483647) - 1) / 2147483646;
+  let hits = 0;
+  for (let night = 0; night < 4000; night++) {
+    const bites = fillPackBites(table, 'me', {}, { frenzy: false, claims: [{ speakerId: 's', claimedRole: 'seer' }], rng });
+    if (bites.wolfTargetId === 's') hits++;
+  }
+  // 75% aimed at the claimer, plus the claimer's share of the other 25% (1 in 6)
+  assert.ok(Math.abs(hits / 4000 - (0.75 + 0.25 / 6)) < 0.025, `claimer bitten ${hits}/4000`);
 });
