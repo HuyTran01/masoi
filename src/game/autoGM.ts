@@ -558,7 +558,7 @@ export function fillPackBites(
     /** Seer claims read from the chat text. */
     claimerIds?: readonly string[];
     /** The bots' own public claims: their wording does not match the chat pattern. */
-    claims?: ReadonlyArray<{ speakerId: string; claimedRole?: RoleId }>;
+    claims: ReadonlyArray<{ speakerId: string; claimedRole?: RoleId; unheard?: boolean }> | undefined;
     rng?: () => number;
   }
 ): { wolfTargetId: string | null; secondWolfTargetId: string | null } {
@@ -566,7 +566,7 @@ export function fillPackBites(
   let first = bites.wolfTargetId ?? null;
   let second = bites.secondWolfTargetId ?? null;
   if (wolves.some((w) => w.id === humanId) && wolves.length > 1) {
-    const claimers = [...(options.claimerIds ?? []), ...(options.claims ?? []).filter((c) => c.claimedRole === 'seer').map((c) => c.speakerId)];
+    const claimers = [...(options.claimerIds ?? []), ...(options.claims ?? []).filter((c) => c.claimedRole === 'seer' && !c.unheard).map((c) => c.speakerId)];
     first ??= (options.wishId !== second ? options.wishId : null) || pickPackPrey(players, claimers, second, options.rng);
     if (options.frenzy) second ??= pickPackPrey(players, claimers, first, options.rng);
   }

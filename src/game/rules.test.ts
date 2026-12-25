@@ -1911,19 +1911,19 @@ test('[Solo pack] bot packmates bite what the human Wolf leaves open, as Online 
   const rng = () => 0;
 
   // nothing picked: the pack still bites, and twice when enraged
-  assert.equal(fillPackBites(table, 'me', none, { frenzy: false, rng }).wolfTargetId, 'v1');
-  const two = fillPackBites(table, 'me', none, { frenzy: true, rng });
+  assert.equal(fillPackBites(table, 'me', none, { claims: undefined, frenzy: false, rng }).wolfTargetId, 'v1');
+  const two = fillPackBites(table, 'me', none, { claims: undefined, frenzy: true, rng });
   assert.ok(two.wolfTargetId && two.secondWolfTargetId && two.wolfTargetId !== two.secondWolfTargetId);
   // one pick while enraged: the human's stays, the pack adds the other
-  const one = fillPackBites(table, 'me', { wolfTargetId: 'v2', secondWolfTargetId: null }, { frenzy: true, rng });
+  const one = fillPackBites(table, 'me', { wolfTargetId: 'v2', secondWolfTargetId: null }, { claims: undefined, frenzy: true, rng });
   assert.deepEqual(one, { wolfTargetId: 'v2', secondWolfTargetId: 'v1' });
   // a victim named in the pack channel wins over the pack's own choice, not over the board
-  assert.equal(fillPackBites(table, 'me', none, { frenzy: false, wishId: 'v3', rng }).wolfTargetId, 'v3');
-  assert.equal(fillPackBites(table, 'me', { wolfTargetId: 'v2' }, { frenzy: false, wishId: 'v3', rng }).wolfTargetId, 'v2');
+  assert.equal(fillPackBites(table, 'me', none, { claims: undefined, frenzy: false, wishId: 'v3', rng }).wolfTargetId, 'v3');
+  assert.equal(fillPackBites(table, 'me', { wolfTargetId: 'v2' }, { claims: undefined, frenzy: false, wishId: 'v3', rng }).wolfTargetId, 'v2');
   // alone in the pack, or not a Wolf at all: nothing is chosen for him
   const alone = [p('me', 'werewolf'), p('w2', 'werewolf', false), p('v1', 'villager')];
-  assert.deepEqual(fillPackBites(alone, 'me', none, { frenzy: true, rng }), none);
-  assert.deepEqual(fillPackBites(table, 'v1', none, { frenzy: true, rng }), none);
+  assert.deepEqual(fillPackBites(alone, 'me', none, { claims: undefined, frenzy: true, rng }), none);
+  assert.deepEqual(fillPackBites(table, 'v1', none, { claims: undefined, frenzy: true, rng }), none);
 });
 
 test('[Dusk notice] a Lover dragged down is not told they were hanged; an heir is not told the model was', () => {

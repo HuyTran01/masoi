@@ -244,6 +244,8 @@ export interface PublicRoleClaim {
   round: number;
   targetId?: string;
   checkResult?: 'wolf' | 'good';
+  /** A scripted line not shown yet: the pack must not act on it. */
+  unheard?: boolean;
 }
 
 export type DrawerTool =

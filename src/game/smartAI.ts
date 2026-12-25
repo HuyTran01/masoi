@@ -286,6 +286,11 @@ function pickTop<T>(items: T[], score: (item: T) => number, rng: () => number): 
   return pickFrom(items.filter((i) => score(i) === top), rng);
 }
 
+/** A scripted line carrying a claim has just appeared in the chat. */
+export function hearClaim(brain: AIMatchBrain, speakerId: string, claimedRole: RoleId): void {
+  for (const c of brain.publicClaims) if (c.speakerId === speakerId && c.claimedRole === claimedRole) delete c.unheard;
+}
+
 function addPublicClaim(brain: AIMatchBrain, claim: PublicRoleClaim): void {
   const dup = brain.publicClaims.some(
     (c) =>
@@ -604,7 +609,8 @@ export function suggestWolfPackTargets(
   wolfPupFrenzy: boolean,
   rng: () => number = Math.random
 ): { primaryTargetId: string | null; secondaryTargetId: string | null } {
-  const claimers = getLivingSeerClaimers(brain, players);
+  // Only what was really said: a line still waiting to be shown, or dropped, tells the pack nothing.
+  const claimers = getLivingSeerClaimers({ ...brain, publicClaims: brain.publicClaims.filter((c) => !c.unheard) }, players);
   const primaryTargetId = pickPackPrey(players, claimers, null, rng);
   const secondaryTargetId = wolfPupFrenzy && primaryTargetId ? pickPackPrey(players, claimers, primaryTargetId, rng) : null;
   return { primaryTargetId, secondaryTargetId };
@@ -1463,6 +1469,7 @@ export function generateScheduledDiscussionBeats(
     if (extra?.claimedRole) {
       addPublicClaim(brain, {
         speakerId: speaker.id,
+        unheard: true,
         claimedRole: extra.claimedRole,
         round,
         targetId: extra.targetId,
@@ -2014,6 +2021,7 @@ export function generateGallowsDefenseBeat(
   if (claimedRole) {
     addPublicClaim(brain, {
       speakerId: leader.id,
+      unheard: true,
       claimedRole,
       round,
     });
@@ -2395,6 +2403,7 @@ export function generateHumanChatResponses(
       const roleLabel = ROLES[claimedRole].name[lang] || ROLES[claimedRole].name.en;
       addPublicClaim(brain, {
         speakerId: realRoleHolder.id,
+        unheard: true,
         claimedRole,
         round,
       });

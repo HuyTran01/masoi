@@ -185,6 +185,7 @@ import {
   generateGallowsDefenseBeat,
   generateHumanChatResponses,
   suggestWolfPackTargets,
+  hearClaim,
 } from './game/smartAI';
 import { botEyes } from './game/soloAi';
 import { dealSoloDeck } from './game/soloDeal';
@@ -1202,6 +1203,8 @@ export default function App() {
               timestamp: Date.now(),
             },
           ]);
+          // The claim counts once its own words are out, not when they were lined up (or swapped for others).
+          if (aiBrainRef.current && beat.claimedRole && text === beat.text && by.id === beat.speakerId) hearClaim(aiBrainRef.current, by.id, beat.claimedRole);
           if (act) {
             const k = `${scheduledMatchId}:${aiCtxRef.current.round}:${by.id}`;
             const lg = botActLogRef.current.get(k) ?? { n: 0, at: 0 };

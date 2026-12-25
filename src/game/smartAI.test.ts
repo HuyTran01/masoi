@@ -12,6 +12,7 @@ import {
   computeSmartBotNightAction,
   computeSmartBotVotes,
   suggestWolfPackTargets,
+  hearClaim,
   pickSmartBotHunterTargetWithBrain,
   generateScheduledDiscussionBeats,
   generateGallowsDefenseBeat,
@@ -963,4 +964,19 @@ test('Solo wolves do not all pile onto the same player, and never onto a packmat
     onWagon += pick === 'a' ? 1 : 0;
   }
   assert.ok(onWagon > 40 && onWagon < 240, String(onWagon));
+});
+
+test('the pack does not act on a Seer claim nobody has heard yet', () => {
+  const players = makeRoster([['u1', 'Bạn', 'villager'], ['w', 'Sói', 'werewolf'], ['a', 'An', 'villager'], ['b', 'Bình', 'villager'], ['se', 'Sen', 'seer']]);
+  const brain = createAIMatchBrain(players, 'classic_deduction', 'u1', makeSeededRng(5));
+  brain.publicClaims.push({ speakerId: 'se', claimedRole: 'seer', round: 1, unheard: true });
+  const bites = () => {
+    const rng = makeSeededRng(1000);
+    let n = 0;
+    for (let i = 0; i < 200; i++) if (suggestWolfPackTargets(brain, players, false, rng).primaryTargetId === 'se') n++;
+    return n;
+  };
+  assert.ok(bites() < 80, `lined up, not said: ${bites()}/200`);
+  hearClaim(brain, 'se', 'seer');
+  assert.ok(bites() > 130, `said out loud: ${bites()}/200`);
 });
