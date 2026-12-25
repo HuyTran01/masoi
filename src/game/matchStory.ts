@@ -337,7 +337,7 @@ function sceneOf(e: StoryEvent, roles: RoleId[]): { rank: number; art: StoryScen
   }
 }
 
-function sentence(e: StoryEvent, ch: StoryChapter, names: string[], lang: Language): string {
+export function sentence(e: StoryEvent, ch: StoryChapter, names: string[], lang: Language): string {
   const tr = (vi: string, en: string) => (lang === 'en' ? en : vi);
   const n = (s?: Seat) => (s === undefined || s < 0 ? '?' : names[s]);
   // "Cupid (Thần Tình Yêu)" -> "Cupid": the gloss is for the role card, not a sentence.
@@ -365,10 +365,13 @@ function sentence(e: StoryEvent, ch: StoryChapter, names: string[], lang: Langua
     case 'cupid':
       return e.by === undefined
         ? tr(`${n(e.a)} và ${n(e.b)} thành đôi.`, `${n(e.a)} and ${n(e.b)} fell in love.`)
+        : e.by === e.a || e.by === e.b
+        // A Cupid in their own match is named once.
+        ? tr(`${who(e.by)} se duyên mình với ${n(e.by === e.a ? e.b : e.a)}.`, `${who(e.by)} tied their own thread to ${n(e.by === e.a ? e.b : e.a)}.`)
         : tr(`${who(e.by)} se duyên ${n(e.a)} với ${n(e.b)}.`, `${who(e.by)} tied ${n(e.a)} to ${n(e.b)}.`);
     case 'copy': return tr(`${who(e.by)} chọn noi theo ${n(e.to)}.`, `${who(e.by)} chose to follow ${n(e.to)}.`);
     case 'heir': {
-      const r = ROLES[e.role].name[lang];
+      const r = ROLES[e.role].name[lang].replace(/\s*\(.*\)$/, '');
       return tr(`Nhân Bản ${n(e.by)} thừa kế vai ${r}.`, `The Doppelgänger ${n(e.by)} inherited the role of ${r}.`);
     }
     case 'shot': return tr(`${who(e.by)} gục xuống, đạn đã ghim hạ ${who(e.to)}.`, `${who(e.by)} fell, and the marked shot took ${who(e.to)}.`);

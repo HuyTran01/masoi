@@ -7,6 +7,7 @@ import { scriptedWolfReply } from './chatChannels';
 import { buildDuskGMAnnouncement } from './autoGM';
 import { claimUniqueRoundLine, createAIMatchBrain, generateScheduledDiscussionBeats } from './smartAI';
 import { CAMPFIRE_ABSTAIN_ID } from './agrouMechanics';
+import { sentence as captionText, type StoryEvent } from './matchStory';
 
 const seats = (roles: RoleId[]): Player[] => roles.map((roleId, i) => ({ id: `p${i}`, name: `An${i}`, avatar: '🧑', roleId, isAlive: true, isBot: i > 0 }) as Player);
 const seeded = (seed: number) => () => ((seed = (1664525 * seed + 1013904223) >>> 0) / 0x100000000);
@@ -60,4 +61,13 @@ test('a bot that has run out of fresh lines repeats one without a turn counter',
   const say = () => claimUniqueRoundLine(brain, 2, ['Còn chưa rõ ai là Sói.'], () => 0);
   say();
   assert.equal(say(), 'Còn chưa rõ ai là Sói.');
+});
+
+test('the match tale names a self-matching Cupid once, and the heir’s role without its gloss', () => {
+  const roles: RoleId[] = ['cupid', 'werewolf', 'doppelganger', 'villager'];
+  const names = ['An', 'Bo', 'Ca', 'Du'];
+  const say = (e: StoryEvent, lang: 'vi' | 'en') => captionText(e, { k: 'night', r: 1, ev: [e], roles }, names, lang);
+  assert.equal(say({ t: 'cupid', by: 0, a: 0, b: 3 }, 'vi'), 'Cupid An se duyên mình với Du.');
+  assert.equal(say({ t: 'cupid', by: 0, a: 3, b: 0 }, 'en'), 'An the Cupid tied their own thread to Du.');
+  assert.equal(say({ t: 'heir', by: 2, role: 'cursed', from: 3 }, 'en'), 'The Doppelgänger Ca inherited the role of Cursed.');
 });
