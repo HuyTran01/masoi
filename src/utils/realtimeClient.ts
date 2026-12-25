@@ -239,8 +239,9 @@ class WerewolfRealtimeClient {
   private unprovenClicks: Array<{ code: string; phase: string; payload: Record<string, unknown> }> = [];
   /** Pings the room socket has not answered: a pong vouches only for what went before its own ping. */
   private roomPingsOut = 0;
-  /** Night presses over HTTP go one at a time; `lostPresses` tells a queued confirm that its pick never landed. */
-  private nightChain: Promise<unknown> = Promise.resolve();
+  /** Votes and night presses over HTTP go one at a time; `lostPresses` tells a waiting confirm its pick never landed. */
+  private pressChain: Promise<unknown> = Promise.resolve();
+  private pressesOut = 0;
   private lostPresses = 0;
   private roomPingedAt = 0;
   /** Chat written to a room socket and not heard back: a socket that had gone dead swallows it without a word. */
@@ -595,6 +596,11 @@ class WerewolfRealtimeClient {
   }
 
   /** The socket they were written to is gone: they go out again if the phase has not moved (see heldClicks). */
+  private inTurn(run: () => unknown) {
+    this.pressesOut += 1;
+    this.pressChain = this.pressChain.then(run).finally(() => (this.pressesOut -= 1));
+  }
+
   private holdUnprovenClicks() {
     // older than anything held while the socket was down
     this.heldClicks.unshift(...this.unprovenClicks);
@@ -625,6 +631,7 @@ class WerewolfRealtimeClient {
       this.closeRoomSocket();
     }
 
+    this.holdUnprovenClicks(); // a CLOSING socket is replaced right here, its close event never heard
     this.roomWsCode = code;
     try {
       const socket = new WebSocket(this.getWsUrl(code));
@@ -1892,18 +1899,13 @@ class WerewolfRealtimeClient {
         void this.sendRoomActionHttp(code, 'emote', { event: payload.event });
         break;
       case 'room:vote':
-        void this.sendRoomActionHttp(
-          code,
-          'vote',
-          { targetId: payload.targetId },
-          String(payload.voterId || '')
-        );
+        this.inTurn(() => this.sendRoomActionHttp(code, 'vote', { targetId: payload.targetId }, String(payload.voterId || '')));
         break;
       case 'room:night_action': {
         const action = (payload.action || {}) as Record<string, unknown>;
         const lost = this.lostPresses;
         // In turn: a confirm must not overtake its pick, nor go without one that never landed.
-        this.nightChain = this.nightChain.then(() =>
+        this.inTurn(() =>
           action.actionType === 'confirm_done' && this.lostPresses !== lost
             ? undefined
             : this.sendRoomActionHttp(code, 'night_action', {
@@ -1954,6 +1956,7 @@ class WerewolfRealtimeClient {
     const { actionType, targetId } = press.action as { actionType: string; targetId?: string | null };
     const bite = view.wolfPackPicks?.[me];
     return Boolean(view.hasConfirmedNightStep)
+      || (actionType === 'seer_inspect' && view.mySeerInspection?.round === view.round && view.mySeerInspection.playerId === targetId)
       || (actionType === 'wolf_bite' && bite?.primary === targetId)
       || (actionType === 'wolf_second_bite' && bite?.secondary === targetId);
   }
@@ -1967,6 +1970,22 @@ class WerewolfRealtimeClient {
       this.heldClicks.push({ code: behind, phase: phaseOf(view), payload });
       return;
     }
+    // The socket is back while a press is still on its way over HTTP: this one waits, or it would arrive first.
+    const press = payload.type === 'room:vote' || payload.type === 'room:night_action';
+    if (press && this.transportMode === 'ws' && this.pressesOut) {
+      const lost = this.lostPresses;
+      const phase = view && phaseOf(view);
+      const confirm = (payload.action as { actionType?: string } | undefined)?.actionType === 'confirm_done';
+      this.inTurn(() => {
+        const now = this.lastView?.event.view;
+        if (this.isCurrentRoom(behind) && (now && phaseOf(now)) === phase && !(confirm && this.lostPresses !== lost)) this.transmit(payload);
+      });
+      return;
+    }
+    this.transmit(payload);
+  }
+
+  private transmit(payload: Record<string, unknown>) {
     if (this.transportMode === 'http') {
       this.dispatchHttpPayload(payload);
       return;

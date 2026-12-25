@@ -627,6 +627,85 @@ test('over HTTP a confirm waits for its pick and is dropped with it, and a line 
   realtimeClient.leaveRoom('TWIN', 'u1');
 });
 
+const tick = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
+
+test('presses over HTTP go one at a time, and a confirm on the socket waits for the pick still on the way', async () => {
+  const reply = { status: 200, json: async () => ({ ok: true, playerSecret: 's', rooms: [] }) };
+  const asked: string[] = [];
+  let answer: Array<{ ok: () => void; fail: () => void }> = [];
+  fetchImpl = async (url, init?: { body?: string }) => {
+    if (!url.includes('/action')) return reply;
+    const body = JSON.parse(init!.body!) as { action: string; actionType?: string; targetId?: string };
+    asked.push(`${body.actionType ?? body.action}:${body.targetId ?? ''}`);
+    return new Promise((resolve, reject) => answer.push({ ok: () => resolve(reply), fail: () => reject(new Error('offline')) }));
+  };
+  const client = realtimeClient as any;
+  timers.forEach((t) => (t.cleared = true));
+  client.setPlayerSecret('TURN', 'u1', 's');
+  realtimeClient.createOrJoinRoom({ code: 'TURN', user });
+  client.switchToHttpTransport();
+  await tick();
+
+  // N1: two ballots swallowed, sent again over HTTP
+  realtimeClient.sendVote('TURN', 'u1', 'a');
+  realtimeClient.sendVote('TURN', 'u1', 'b');
+  await tick();
+  assert.deepEqual(asked, ['vote:a'], 'the second ballot raced the first');
+  answer.shift()!.ok();
+  await tick();
+  assert.deepEqual(asked, ['vote:a', 'vote:b']);
+  answer.shift()!.ok();
+  await tick();
+
+  // N3: the socket comes back while the pick is still on the way
+  for (const fails of [false, true]) {
+    client.switchToHttpTransport();
+    await tick();
+    realtimeClient.sendNightAction('TURN', { actionType: 'wolf_bite', targetId: 'x' });
+    await tick();
+    winListeners.get('online')!();
+    timers.filter((t) => !t.cleared && t.ms <= 500).at(-1)!.fn();
+    sockets.at(-1)!.open();
+    const room = roomSockets('TURN').at(-1)!;
+    room.open();
+    realtimeClient.sendNightAction('TURN', { actionType: 'confirm_done' });
+    await tick();
+    assert.deepEqual(presses(room), [], 'the confirm overtook its pick');
+    answer.shift()![fails ? 'fail' : 'ok']();
+    await tick();
+    assert.deepEqual(presses(room), fails ? [] : ['confirm_done:']);
+    room.onmessage!({ data: '{"type":"pong"}' }); // it arrived: nothing to send again
+  }
+  realtimeClient.leaveRoom('TURN', 'u1');
+});
+
+test('a swallowed click survives a closing socket being replaced on sight', () => {
+  const client = realtimeClient as any;
+  winListeners.get('online')!();
+  timers.filter((t) => !t.cleared && t.ms <= 500).at(-1)?.fn();
+  sockets.at(-1)!.open();
+  const first = seatedIn('CLSG', 'day_voting');
+  realtimeClient.sendVote('CLSG', 'u1', 'a');
+  first.readyState = 2; // CLOSING: no close event yet
+  client.ensureRoomSocket('CLSG', true);
+  const next = roomSockets('CLSG').at(-1)!;
+  assert.notEqual(next, first);
+  next.open();
+  next.onmessage!(viewOf('CLSG', 'day_voting'));
+  assert.deepEqual(presses(next), ['vote:a']);
+  realtimeClient.leaveRoom('CLSG', 'u1');
+});
+
+test('a seer look the returning view already shows is not sent again', () => {
+  const first = seatedIn('SEEN', 'night');
+  realtimeClient.sendNightAction('SEEN', { actionType: 'seer_inspect', targetId: 'x' });
+  first.drop();
+  const next = reopened('SEEN');
+  next.onmessage!(viewOf('SEEN', 'night', { mySeerInspection: { playerId: 'x', round: 1 } }));
+  assert.deepEqual(presses(next), [], 'refused as a second look, and the confirm behind it with it');
+  realtimeClient.leaveRoom('SEEN', 'u1');
+});
+
 test('voice commands go out on an open room socket while the shared one is down', () => {
   realtimeClient.createOrJoinRoom({ code: 'VOXX', user });
   const room = roomSockets('VOXX').at(-1)!;

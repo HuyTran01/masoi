@@ -189,7 +189,7 @@ import {
 import { botEyes } from './game/soloAi';
 import { dealSoloDeck } from './game/soloDeal';
 import { buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, followsPack, packBallot, packSwitchLine, packVoteWish, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
-import { GHOST_REPLIERS, canSeeGhostChat, canSeeWolfChat, replyMayUseAi, scriptedAfterMatchReply, scriptedDefence, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedTableReply, tabAtPhaseChange, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, writeDraft, carryDraft, type ChatChannel, type ChatDrafts } from './game/chatChannels';
+import { GHOST_REPLIERS, canSeeGhostChat, canSeeWolfChat, replyMayUseAi, scriptedAfterMatchReply, scriptedDefence, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedTableReply, tabAtPhaseChange, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, joinChat, writeDraft, carryDraft, type ChatChannel, type ChatDrafts } from './game/chatChannels';
 import { createReplyLane, REPLY_QUIET_MS, type ReplyLane } from './game/replyLane';
 import { isPackRole, namedPrey, soloSpeakers, tabSpeakers } from './game/chatChannels';
 import { askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
@@ -1036,6 +1036,7 @@ export default function App() {
   const [chatDrafts, setChatDrafts] = useState<ChatDrafts>(NO_DRAFTS);
   // Set during render below: the room event handler must see the match, seat and phase of now, not of its subscription.
   const refusedChatRef = useRef<(lost: ChatMessage) => void>(() => undefined);
+  const landedChatRef = useRef<(m: ChatMessage) => void>(() => {});
   // Lines sent with "send again": a second refusal must not push their words into the box.
   const resentChatIdsRef = useRef(new Set<string>());
   const [chatNotice, setChatNotice] = useState<string>('');
@@ -3290,21 +3291,11 @@ export default function App() {
   const mergeOnlineChatMessages = useCallback(
     (incoming: RealtimeChatMessage[] | undefined, replaceExisting = false) => {
       if (!Array.isArray(incoming)) return;
-      if (replaceExisting) {
-        setMessages(
-          incoming
-            .filter((m) => m && m.id)
-            .slice()
-            .sort((a, b) => a.timestamp - b.timestamp)
-        );
-        return;
-      }
-      if (incoming.length === 0) return;
+      const lines: ChatMessage[] = incoming.filter((m) => m && m.id);
       setMessages((prev) => {
-        const seen = new Set(prev.map((m) => m.id));
-        const additions = incoming.filter((m) => m && m.id && !seen.has(m.id));
-        if (additions.length === 0) return prev;
-        return [...prev, ...additions].sort((a, b) => a.timestamp - b.timestamp);
+        const next = joinChat(prev, lines, (m) => landedChatRef.current(m));
+        if (replaceExisting) return lines.slice().sort((a, b) => a.timestamp - b.timestamp);
+        return next === prev ? prev : next.slice().sort((a, b) => a.timestamp - b.timestamp);
       });
     },
     []
@@ -6883,9 +6874,7 @@ export default function App() {
         }
       } else if (evt.type === 'room:chat' && targetCode && evt.code === targetCode) {
         if (isOnlineSessionActive) {
-          setMessages((prev) =>
-            prev.some((m) => m.id === evt.message.id) ? prev : [...prev, evt.message]
-          );
+          setMessages((prev) => joinChat(prev, [evt.message as ChatMessage], (m) => landedChatRef.current(m)));
         }
       } else if (evt.type === 'room:emote' && targetCode && evt.code === targetCode) {
         if (isOnlineSessionActive && evt.event.playerId !== currentUserRef.current.id) {
@@ -7056,11 +7045,15 @@ export default function App() {
   const setChatInput = (next: SetStateAction<string>) =>
     setChatDrafts((d) => writeDraft(d, chatMatch, activeChatTab, typeof next === 'function' ? next(readDraft(d, chatMatch, activeChatTab)) : next));
   refusedChatRef.current = (lost) => setChatDrafts((d) => returnRefused(d, chatMatch, lost, chatMe, phase));
+  // It did arrive: its words leave the box again, or Enter would say them twice.
+  landedChatRef.current = (m) =>
+    setChatDrafts((d) => (readDraft(d, chatMatch, channelOfMessage(m)) === m.text ? writeDraft(d, chatMatch, channelOfMessage(m), '') : d));
 
   // Send a refused line again, straight into its own channel: the input box is not touched.
   const handleRetryMessage = (msg: ChatMessage) => {
     if (netDown || !canWriteTo(channelOfMessage(msg), chatMe, phase)) return;
-    const again: ChatMessage = { ...msg, id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, timestamp: Date.now(), unsent: undefined };
+    // The same id: if the line did arrive and only the answer was lost, the server knows it and says it once.
+    const again: ChatMessage = { ...msg, timestamp: Date.now(), unsent: undefined };
     resentChatIdsRef.current.add(again.id);
     setMessages((prev) => [...prev.filter((m) => m.id !== msg.id), again]);
     realtimeClient.sendChat(roomId, again);
@@ -7084,7 +7077,7 @@ export default function App() {
       if (!text) return;
       setChatNotice('');
       const wolfMsg: ChatMessage = {
-        id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        id: messages.find((m) => m.unsent && m.text === text && channelOfMessage(m) === 'wolf')?.id ?? `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         senderId: me.id,
         senderName: me.name,
         text,
@@ -7112,7 +7105,7 @@ export default function App() {
     const text = chatInput.trim();
     if (!text) return;
     const isGhostMsg = !me.isAlive && activeChatTab === 'ghost';
-    const msgId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const msgId = messages.find((m) => m.unsent && m.text === text && channelOfMessage(m) === activeChatTab)?.id ?? `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     setChatNotice('');
     const nextMsg: ChatMessage = {
       id: msgId,
