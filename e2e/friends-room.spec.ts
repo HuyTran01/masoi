@@ -1,12 +1,12 @@
 import { test, expect, type APIRequestContext, type Browser } from '@playwright/test';
+import { newAccount } from './account';
 
 // Two signed-in friends: what one can see and do while the other holds a waiting-room seat.
 const PASSWORD = 'mat-khau-ban-44';
 
 async function register(request: APIRequestContext, name: string) {
   const username = `${name}${Date.now().toString(36)}`;
-  const res = await request.post('/api/accounts/register', { data: { username, password: PASSWORD, displayName: name.toUpperCase() } });
-  const { token, account } = await res.json();
+  const { token, account } = await newAccount(request, { username, password: PASSWORD, displayName: name.toUpperCase() });
   return { token: token as string, id: account.id as string, username, name: account.displayName as string, avatar: account.avatar as string };
 }
 

@@ -1,4 +1,5 @@
 import { test, expect, type Browser, type BrowserContext } from '@playwright/test';
+import { newAccount } from './account';
 
 // Two tabs of one browser share the sign-in: what one does with it must not be undone by the other.
 const PASSWORD = 'mat-khau-tab-77';
@@ -16,13 +17,14 @@ async function browserWithTwoTabs(browser: Browser) {
 
 async function signIn(context: BrowserContext, tab: Awaited<ReturnType<BrowserContext['newPage']>>) {
   const username = `tab${Date.now().toString(36)}`;
-  const res = await context.request.post('/api/accounts/register', { data: { username, password: PASSWORD, displayName: 'Hai Tab' } });
-  expect(res.ok()).toBe(true);
+  await newAccount(context.request, { username, password: PASSWORD, displayName: 'Hai Tab' });
   await tab.getByTestId('title-login-account-btn').click();
   await tab.getByTestId('login-username-input').fill(username);
   await tab.getByTestId('login-password-input').fill(PASSWORD);
-  await tab.getByTestId('login-submit-btn').click();
-  await expect(tab.getByTestId('title-profile-btn')).toContainText('Hai Tab');
+  await expect(async () => {
+    await tab.getByTestId('login-submit-btn').click({ timeout: 1_000 }).catch(() => {}); // refused while over the limit: again
+    await expect(tab.getByTestId('title-profile-btn')).toContainText('Hai Tab', { timeout: 3_000 });
+  }).toPass({ timeout: 75_000 });
 }
 
 const token = (tab: { evaluate: (f: () => string | null) => Promise<string | null> }) => tab.evaluate(() => localStorage.getItem('werewolf_auth_token'));
@@ -82,8 +84,7 @@ test('another account signed in over this one is followed, not signed out', asyn
   try {
     await signIn(context, b);
     await expect(a.getByTestId('title-profile-btn')).toContainText('Hai Tab');
-    const res = await context.request.post('/api/accounts/register', { data: { username: `two${Date.now().toString(36)}`, password: PASSWORD, displayName: 'Nguoi Khac' } });
-    const next = await res.json();
+    const next = await newAccount(context.request, { username: `two${Date.now().toString(36)}`, password: PASSWORD, displayName: 'Nguoi Khac' });
     // As a sign-in in tab B writes it: straight over the old token.
     await b.evaluate((t) => localStorage.setItem('werewolf_auth_token', t), next.token as string);
     await expect(a.getByTestId('title-profile-btn')).toContainText('Nguoi Khac');
