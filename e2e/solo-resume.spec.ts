@@ -814,5 +814,11 @@ test('the flat board on a narrow phone: ten-letter names read whole and no seat 
       }),
       `${size} seats`
     ).toEqual([]);
+    // held sideways, the same names read whole in the short list
+    await page.setViewportSize({ width: 844, height: 390 });
+    const listed = page.getByTestId('village-2d-short-list').locator('> button > div:nth-child(2) > span:last-child');
+    await expect(listed).toHaveCount(size);
+    await expect.poll(() => listed.evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight + 1).map((e) => e.textContent)), { message: `${size} seats sideways` }).toEqual([]);
+    await page.setViewportSize({ width: 360, height: 740 });
   }
 });

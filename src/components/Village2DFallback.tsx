@@ -6,6 +6,7 @@ import { Language, Phase, Player } from '../types/game';
 import { AGROU_BIOMES, AgrouMapBiome, CAMPFIRE_ABSTAIN_ID } from '../game/agrouMechanics';
 import { ROLES } from '../game/roles';
 import { UI_TEXT } from '../utils/i18n';
+import { ScrollCue } from './ui/ScrollCue';
 
 interface Village2DFallbackProps {
   players: Player[];
@@ -217,16 +218,19 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
   const [band, setBand] = useState<string | null>(null);
   useEffect(() => {
     const read = () => {
-      if (window.innerHeight > 500 || window.innerWidth < 640) return setBand(null);
+      const narrow = window.innerWidth < 640;
+      if (!narrow && window.innerHeight > 500) return setBand(null);
       const top = document.querySelector('[data-testid="moon-dial"]')?.getBoundingClientRect().bottom ?? 88;
       const dock = document.querySelector('[data-tour-id="bottom-dock"]')?.getBoundingClientRect().top ?? window.innerHeight;
-      setBand(`${Math.round(top) + 4} ${Math.round(window.innerHeight - dock) + 4}`);
+      setBand(`${narrow ? 'narrow' : 'short'} ${Math.round(top) + 4} ${Math.round(window.innerHeight - dock) + 4}`);
     };
     read();
     const id = setInterval(read, 400);
     return () => clearInterval(id);
   }, []);
-  const short = band && !isTitleScreen ? band.split(' ').map(Number) : null;
+  const [shape, ...edges] = band && !isTitleScreen ? band.split(' ') : [];
+  const short = shape === 'short' ? edges.map(Number) : null;
+  const tall = shape === 'narrow' ? edges.map(Number) : null;
   // Nobody to walk here: the thumbstick and jump would only cover the seats (index.css).
   useEffect(() => {
     document.documentElement.dataset.flat = '';
@@ -268,14 +272,15 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
       >
         <div className="flex items-center justify-between gap-1 text-sm leading-none">
           <span className="flex items-center gap-1">
+            {compact && <span className="text-hoe font-mono text-[11px] font-extrabold">#{idx + 1}</span>}
             {p.isAlive ? <span>{p.avatar}</span> : <Ghost className="w-4 h-4" aria-hidden />}
             {isMayor && <span title={lang === 'vi' ? 'Thị trưởng' : 'Mayor'}><Crown className="w-4 h-4 text-hoe" aria-hidden /></span>}
             {isSpeaking && <Volume2 className="w-3.5 h-3.5 text-celadon" aria-hidden />}
           </span>
         </div>
         <div className={`${compact ? '' : 'mt-1'} text-[11px] font-extrabold truncate flex items-center gap-1`}>
-          <span className="text-hoe font-mono">#{idx + 1}</span>
-          <span className="truncate">{p.name}</span>
+          {!compact && <span className="text-hoe font-mono">#{idx + 1}</span>}
+          <span className={compact ? 'whitespace-normal break-words line-clamp-2 leading-tight' : 'truncate'}>{p.name}</span>
           {/* the narrow short-screen chip keeps its width for the name: the border already marks me */}
           {isMe && !compact && <span className="text-celadon text-[10px]">{t.youSuffix}</span>}
         </div>
@@ -318,7 +323,8 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
       {players.length >= 9 && !boardEdge && !short && (
         <div
           data-testid="village-2d-mobile-grid"
-          className="relative z-20 flex sm:hidden flex-col items-center gap-2.5 w-full max-w-[370px] px-3 pt-14 pb-24"
+          className={`z-20 flex sm:hidden flex-col items-center gap-2.5 w-full max-w-[370px] px-3 ${tall ? 'absolute' : 'relative pt-14 pb-24'}`}
+          style={tall ? { top: tall[0], bottom: tall[1] } : undefined}
         >
           <button
             type="button"
@@ -354,8 +360,10 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
           </button>
 
           {!isBlindfolded && (
-            <div className="w-full grid grid-cols-2 gap-2 max-h-[54dvh] overflow-y-auto pr-0.5">
-              {players.map((p, idx) => listChip(p, idx, false))}
+            <div className="w-full flex-1 min-h-0 flex flex-col">
+              <ScrollCue className={`grid grid-cols-2 auto-rows-max content-start gap-2 pr-0.5 ${tall ? '' : 'max-h-[54dvh]'}`}>
+                {players.map((p, idx) => listChip(p, idx, false))}
+              </ScrollCue>
             </div>
           )}
         </div>

@@ -1652,7 +1652,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
               </Button>
             </div>
           )}
-          {lobbyNotice && !shutNote && !isJoinTab && (
+          {lobbyNotice && !shutNote && !isJoinTab && !(stuck && isLinkErrorText(lobbyNotice)) && (
             <p role="status" className="border-2 border-accent rounded-cut px-3 py-2 text-body font-bold">
               {lobbyNotice}
             </p>

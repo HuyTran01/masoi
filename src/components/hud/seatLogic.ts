@@ -105,7 +105,7 @@ export function chipSpec(kind: HudKind, n: number, width: number, picking: boole
   const cols = fit(n, gap) >= 44 ? n : Math.min(Math.ceil(n / 2), Math.floor((width + gap) / (44 + gap)));
   // two rows on a sideways phone: wide cards and smaller faces, so they cover little of the village
   const wrapped = kind === 'S' && cols < n;
-  const w = Math.max(44, Math.min(wrapped ? 84 : kind === 'S' ? 46 : 80, fit(cols, gap)));
+  const w = Math.max(44, Math.min(wrapped ? 84 : kind === 'S' ? 66 : 80, fit(cols, gap)));
   const oneLine = wrapped && w >= 70;
   const face = Math.min(w, oneLine ? 36 : kind === 'S' ? 46 : cols === n ? 72 : 56);
   return { w, face, named: kind === 'L' && w >= 66, gap, cols, oneLine };
