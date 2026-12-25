@@ -99,3 +99,15 @@ test('an invite to the room just left seats the guest again', async ({ browser }
   await guest.getByTestId('accept-room-invite-btn').click();
   await expect.poll(() => server.roomManager.getRoom(code)?.participants.length).toBe(2);
 });
+
+test('an invite taken with the friends sheet up leaves the joined room in view', async ({ browser }) => {
+  const { host, guest } = await friendPair(browser);
+  const code = await hostRoom(host);
+  await guest.getByTestId('title-menu-btn').click();
+  await guest.getByTestId('title-friends-btn').click();
+  await invite(host);
+  await guest.getByTestId('accept-room-invite-btn').click();
+  // A real tap: a sheet left on top of the lobby would take it.
+  await guest.getByTestId('lobby-leave-room-btn').first().click({ timeout: 10_000 });
+  await expect.poll(() => server.roomManager.getRoom(code)?.participants.length).toBe(1);
+});

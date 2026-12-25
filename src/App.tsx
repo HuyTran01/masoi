@@ -3882,6 +3882,10 @@ export default function App() {
       leaveMatch();
       if (gameMode === 'ai_practice') setSavedMatchSnapshot(loadSavedAIMatchSnapshot());
     }
+    // These sheets sit above the lobby: left open, the room just joined is hidden behind them.
+    setShowFriendsModal(false);
+    setShowProfileModal(false);
+    setShowAvatarLocker(false);
     setIsMicOn(false); // joining that room leaves this one before roomId changes
     setLobbyJoinCode(code);
     setLobbyModalState({ isOpen: true, mode: 'online' });
