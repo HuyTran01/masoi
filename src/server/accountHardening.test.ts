@@ -584,3 +584,14 @@ test('rename: a refused name is an error, not a silent success that keeps the ol
   assert.equal((await rename('Ten Moi')).data.account.displayName, 'Ten Moi');
   core.closeAll();
 });
+
+test('rename: the account\'s other devices are told, so their next save does not write the old name back', async () => {
+  const { core, api, socket } = await hub();
+  const reg = (await api('/api/accounts/register', { username: 'haimay', password: 'kho-doan-7421', displayName: 'Ten Cu' })).data;
+  const other = socket();
+  await other.send({ type: 'presence:identify', user: { userId: reg.account.id, displayName: 'Ten Cu', avatar: 'x' }, authToken: reg.token });
+  await api('/api/accounts/update', { displayName: 'Ten Moi' }, { authorization: `Bearer ${reg.token}` });
+  await wait();
+  assert.ok(other.sent.some((m) => m.type === 'friend:updated' && m.reason === 'profile'));
+  core.closeAll();
+});

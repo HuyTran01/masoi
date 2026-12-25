@@ -1454,6 +1454,8 @@ export function createApiRouter(options: ApiRouterOptions) {
         );
       }
 
+      // A second device must hear of it, or its next save writes the old name back.
+      if (newName) hooks?.onSocialEvent?.([updatedAccount.id], { type: 'friend:updated', reason: 'profile' });
       presenceTracker.updateUserStatus(
         updatedAccount.id,
         {
