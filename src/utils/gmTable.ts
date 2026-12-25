@@ -28,6 +28,7 @@ export interface GMUndoSnapshot {
   lastNightSummary: string[];
   lastNightResult: NightResult | null;
   timerSeconds: number;
+  clockRan?: boolean;
   /** Absent in snapshots stored by an older build. */
   story?: MatchStory;
 }
@@ -74,6 +75,7 @@ export interface GMStoredGame {
   resetOwed?: boolean;
   /** Every seat id this table has had. */
   knownSeats?: string[];
+  clockRan?: boolean;
 }
 
 export function loadStoredGMGame(code: string): GMStoredGame | null {

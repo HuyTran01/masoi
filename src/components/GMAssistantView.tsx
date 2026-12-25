@@ -507,6 +507,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
   const [timerSeconds, setTimerSeconds] = useState<number>(stored?.timerSeconds ?? 60);
   const [customDiscussDefaultSec, setCustomDiscussDefaultSec] = useState<number>(stored?.discussSec ?? 90);
+  /** Today's clock has been started: from then on a change of seconds is today's only. */
+  const [clockRan, setClockRan] = useState<boolean>(stored?.clockRan ?? false);
   const [isTimerRunning, setIsTimerRunning] = useState<boolean>(stored?.timerRunning ?? false);
   // One seat id per vote seal the moderator stamped.
   const [votes, setVotes] = useState<string[]>(stored?.votes ?? []);
@@ -518,12 +520,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     try {
       sessionStorage.setItem(
         GM_GAME_KEY(roomId.trim().toUpperCase()),
-        JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, deckMode, nightActions, undoStack, story, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, timerRunning: isTimerRunning, discussSec: customDiscussDefaultSec, votes, rolesView, gameId, deck: cards, deckEdited: cardsEdited, blind, heirTold, rolePool, covered: hideRolesForPrivacy, resetOwed: pendingResetMatchRef.current, knownSeats: [...knownSeatsRef.current] })
+        JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, deckMode, nightActions, undoStack, story, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, timerRunning: isTimerRunning, discussSec: customDiscussDefaultSec, votes, rolesView, gameId, deck: cards, deckEdited: cardsEdited, blind, heirTold, rolePool, covered: hideRolesForPrivacy, resetOwed: pendingResetMatchRef.current, knownSeats: [...knownSeatsRef.current], clockRan })
       );
     } catch {
       // ignore quota/private mode
     }
-  }, [roomId, deckMode, players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, isTimerRunning, customDiscussDefaultSec, votes, rolesView, gameId, cards, cardsEdited, blind, story, rolePool, hideRolesForPrivacy, resetsHeard, heirTold]);
+  }, [roomId, deckMode, players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, isTimerRunning, customDiscussDefaultSec, votes, rolesView, gameId, cards, cardsEdited, blind, story, rolePool, hideRolesForPrivacy, resetsHeard, heirTold, clockRan]);
 
   // The moderator sits with the players: taps at night must not be audible.
   useEffect(() => {
@@ -903,6 +905,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     lastNightSummary: [...lastNightSummary],
     lastNightResult,
     timerSeconds,
+    clockRan,
     story,
   });
 
@@ -927,6 +930,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     // Lynch and skip are undone from the vote screen, so land there again.
     if (undoSnapshot.currentPhase === 'day') setDayStage('vote');
     setTimerSeconds(undoSnapshot.timerSeconds);
+    setClockRan(undoSnapshot.clockRan ?? false);
     setIsTimerRunning(false);
     if (gameResult?.isOver) removeMatchHistory(gameId); // the ending is taken back
     setGameResult(null);
@@ -995,6 +999,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     setWolfPupFrenzy(Boolean(result.wolfPupTriggeredNextNight));
     setCurrentPhase('day');
     setTimerSeconds(customDiscussDefaultSec);
+    setClockRan(false);
     setIsTimerRunning(false);
 
     const winCheck = checkWinCondition(updatedPlayers, undefined, { lang });
@@ -1451,9 +1456,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           summary={lastNightSummary}
           seconds={timerSeconds}
           running={isTimerRunning}
-          onRunning={setIsTimerRunning}
+          onRunning={(running) => {
+            if (running) setClockRan(true);
+            setIsTimerRunning(running);
+          }}
           onSeconds={(s) => {
-            setCustomDiscussDefaultSec((usual) => discussDefault(usual, { seconds: timerSeconds, running: isTimerRunning }, s));
+            setCustomDiscussDefaultSec((usual) => discussDefault(usual, { seconds: timerSeconds, running: isTimerRunning, ran: clockRan }, s));
             setTimerSeconds(s);
           }}
           votes={votes}

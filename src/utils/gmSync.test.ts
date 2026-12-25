@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readHostRoom, type HostSide } from './gmSync';
+import { discussDefault, readHostRoom, type HostSide } from './gmSync';
 import type { GMPlayerSeat } from '../server/gmRooms';
 import type { RoleId } from '../types/game';
 
@@ -47,4 +47,11 @@ test('an old answer from the same seating never takes back a role the moderator 
   const late = { status: 'setup' as const, updatedAt: 5, seats: [seat(1, 'villager')] };
   assert.equal(readHostRoom(late, host({ seen: 6 })), null);
   assert.ok(readHostRoom(late, host({ seen: 5 })), 'the same table again is news to nobody, and harmless');
+});
+
+test('once the clock has run today, landing on the usual length again does not make +15 the usual', () => {
+  // Ran out to 0, +15 six times (90, the usual), and a seventh.
+  assert.equal(discussDefault(90, { seconds: 90, running: false, ran: true }, 105), 90);
+  // Never run yet: this is how the table's discussion length is set.
+  assert.equal(discussDefault(90, { seconds: 90, running: false, ran: false }, 105), 105);
 });

@@ -55,7 +55,7 @@ export function readHostRoom(
 }
 
 /** The table's discussion length after the clock is set to `next` by hand. */
-export function discussDefault(usual: number, clock: { seconds: number; running: boolean }, next: number): number {
+export function discussDefault(usual: number, clock: { seconds: number; running: boolean; ran?: boolean }, next: number): number {
   // Set before the clock ever ran today, it is the table's discussion length; after that it is today's only.
-  return !clock.running && clock.seconds === usual ? next : usual;
+  return !clock.ran && !clock.running && clock.seconds === usual ? next : usual;
 }
