@@ -13,6 +13,7 @@ import { Check, ChevronDown, ChevronRight, BookOpen, Copy, HelpCircle, Mail, Mou
 import { lazyPanel } from './lazyPanel';
 import { Button } from './ui/Button';
 import { Sheet } from './ui/Sheet';
+import { useSecondsLeft, type Countdown } from './ui/countdown';
 
 const FeedbackSheet = lazyPanel(() => import('./FeedbackSheet').then((m) => m.FeedbackSheet));
 
@@ -40,6 +41,8 @@ export interface PauseModalProps {
   setShellState: Dispatch<SetStateAction<"gameover" | "gm_host" | "gm_player" | "paused" | "playing" | "title">>;
   setShowOnboardingTour: Dispatch<SetStateAction<boolean>>;
   setTimerSeconds: Dispatch<SetStateAction<number>>;
+  /** Seconds left in this turn: the sheet covers the clock, so -10s / +15s show their effect here. */
+  countdown: Countdown;
   /** Solo, random role that sleeps tonight: restart with a role that wakes. */
   onSwitchNightRole?: () => void;
   t: UITranslationSchema;
@@ -72,7 +75,9 @@ export function PauseModal({
   onSwitchNightRole,
   t,
   roomCode,
+  countdown,
 }: PauseModalProps) {
+  const secondsLeft = useSecondsLeft(countdown);
   const [copied, setCopied] = React.useState(false);
   const m = MENU_TEXT[lang];
   const [confirm, setConfirm] = React.useState<'restart' | 'leave' | null>(null);
@@ -219,7 +224,8 @@ export function PauseModal({
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
               <span className="text-body font-bold">{t.phaseWaitTimersSec}</span>
-              <span className="flex gap-2">
+              <span className="flex items-center gap-2">
+                <span data-testid="pause-seconds-left" aria-live="polite" className="text-body font-bold tabular-nums text-accent">{secondsLeft}s</span>
                 {([-10, 15] as const).map((delta) => {
                   const label = `${m.thisTurn} ${delta > 0 ? '+' : ''}${delta}s`;
                   return (

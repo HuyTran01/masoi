@@ -153,6 +153,12 @@ test('pause stops the bots voting, resume lets them finish, leaving drops the ma
   await page.waitForTimeout(12_000);
   expect(await tally()).toBe(atPause);
 
+  // the sheet covers the clock: it says what is left, and +15s shows there
+  const left = () => page.getByTestId('pause-seconds-left').textContent().then((t) => Number(t?.replace('s', '')));
+  const before = await left();
+  await page.getByTestId('hud-timer-plus-15').click();
+  expect(await left()).toBe(before + 15);
+
   await page.getByTestId('pause-resume-btn').click();
   await expect.poll(tally, { timeout: 30_000 }).toBeGreaterThan(atPause);
 
