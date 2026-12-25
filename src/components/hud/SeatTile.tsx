@@ -8,7 +8,7 @@ import type { Player } from '../../types/game';
 export type SeatBadge = 'speaking' | 'mayor' | 'lover' | 'packmate' | 'model' | 'suspect' | 'wolf' | 'trusted';
 
 /** One corner badge per seat. Each differs by glyph, not only by colour. */
-export function Badge({ kind, size, title }: { kind: SeatBadge; size: number; title: string }) {
+export function Badge({ kind, size, title, pack }: { kind: SeatBadge; size: number; title: string; pack?: boolean }) {
   const icon = Math.round(size * 0.6);
   const tone =
     kind === 'mayor'
@@ -16,14 +16,16 @@ export function Badge({ kind, size, title }: { kind: SeatBadge; size: number; ti
       : kind === 'trusted'
       ? 'bg-celadon text-ink'
       : kind === 'speaking'
-      ? 'bg-ivory text-ink'
+      ? pack
+        ? 'bg-son text-ivory'
+        : 'bg-ivory text-ink'
       : 'bg-ink text-ivory';
   return (
-    <span data-badge={kind} title={title} aria-hidden className={`grid place-items-center rounded-full border-2 border-ink ${tone}`} style={{ width: size, height: size }}>
+    <span data-badge={kind} data-pack={pack || undefined} title={title} aria-hidden className={`grid place-items-center rounded-full border-2 border-ink ${tone}`} style={{ width: size, height: size }}>
       {kind === 'speaking' ? (
         <span className="flex items-center gap-[2px] motion-safe:animate-pulse">
           {[0.45, 0.75, 0.55].map((f, i) => (
-            <span key={i} className="w-[2px] bg-ink" style={{ height: size * f }} />
+            <span key={i} className={`w-[2px] ${pack ? 'bg-ivory' : 'bg-ink'}`} style={{ height: size * f }} />
           ))}
         </span>
       ) : kind === 'mayor' ? (

@@ -36,6 +36,8 @@ export interface UseOnlineVoiceResult {
   voicePeers: VoicePeerInfo[];
   /** Everyone heard right now on either link, for their speaking lights (also while their sound is held back). */
   speakers: string[];
+  /** Those of them heard on the pack's private link: lit in the pack's colour. */
+  packSpeakers: string[];
   micLevel: number;
   isMicConnecting: boolean;
   audioBlocked: boolean;
@@ -515,10 +517,14 @@ export function useOnlineVoice({
 
   // Light whoever is heard on either link, and lower the village under the private channel.
   const [speakers, setSpeakers] = useState<string[]>([]);
+  const [packSpeakers, setPackSpeakers] = useState<string[]>([]);
   useEffect(() => {
     if (!onlineRoomCode) return;
     const [privateRef, villageRef] = sideChannel === 'wolf' ? [sideRef, mainRef] : [mainRef, sideRef];
     const heardAt = new Map<string, number>(); // user id -> last time heard: a pause between words keeps the light
+    const packAt = new Map<string, number>(); // the same, for the pack's private link alone
+    // Before the second link a Wolf's night voice was the main one.
+    const packLink = sideChannel === 'wolf' ? sideRef : channel === 'wolf' ? mainRef : null;
     let lastPrivate = 0;
     let busy = false;
     let stopped = false;
@@ -533,6 +539,10 @@ export function useOnlineVoice({
       const now = Date.now();
       for (const uid of [...own, ...other]) heardAt.set(uid, now);
       for (const [uid, at] of heardAt) if (now - at >= DUCK_HOLD_MS) heardAt.delete(uid);
+      for (const uid of packLink === privateRef ? own : []) packAt.set(uid, now);
+      for (const [uid, at] of packAt) if (now - at >= DUCK_HOLD_MS) packAt.delete(uid);
+      const pack = [...packAt.keys()].sort();
+      setPackSpeakers((prev) => (prev.join() === pack.join() ? prev : pack));
       const lit = [...heardAt.keys()].sort();
       setSpeakers((prev) => (prev.join() === lit.join() ? prev : lit));
       if (!sideChannel) return;
@@ -545,8 +555,9 @@ export function useOnlineVoice({
       window.clearInterval(id);
       villageRef.current?.setDucked(false);
       setSpeakers([]);
+      setPackSpeakers([]);
     };
-  }, [onlineRoomCode, sideChannel]);
+  }, [onlineRoomCode, sideChannel, channel]);
 
   // Returning to the tab: re-check the tracks and the speakers right away.
   useEffect(() => {
@@ -587,6 +598,7 @@ export function useOnlineVoice({
   return {
     voicePeers: onPack ? sideLink.peers : mainLink.peers,
     speakers,
+    packSpeakers,
     micLevel: onPack ? pack.level : main.level,
     isMicConnecting: cutOff || (onPack ? pack.connecting || (packMic && !packLive) : main.connecting),
     audioBlocked: mainLink.blocked || sideLink.blocked,

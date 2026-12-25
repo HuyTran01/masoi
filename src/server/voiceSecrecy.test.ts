@@ -156,7 +156,7 @@ test('a living villager sees nothing of the pack talking in private or of a ghos
   const Screen = ({ phase, isAlive }: { phase: Parameters<typeof voicePlan>[0]['phase']; isAlive: boolean }) => {
     const plan = voicePlan({ isAlive, phase, inPack: false, packTab: false, linked: true });
     voice = useOnlineVoice({ enabled: true, onlineRoomCode: 'HUSH', userPlayerId: 'v1', channel: plan.main, sideChannel: plan.side, micLink: plan.mic, isMicOn: false });
-    const picture = JSON.stringify([voice.speakers, voice.voicePeers.map((p) => `${p.userId}:${p.hasAudio}`).sort(), voice.isMicConnecting, voice.audioBlocked]);
+    const picture = JSON.stringify([voice.speakers, voice.packSpeakers, voice.voicePeers.map((p) => `${p.userId}:${p.hasAudio}`).sort(), voice.isMicConnecting, voice.audioBlocked]);
     if (shown.at(-1) !== picture) shown.push(picture);
     return null;
   };

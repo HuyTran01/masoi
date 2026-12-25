@@ -250,12 +250,13 @@ async function mountWolf(t: TestContext) {
   const { createElement, act } = await import('react');
   const { createRoot } = await import('react-dom/client');
   const root = createRoot({ ...listeners, nodeType: 1, nodeName: 'DIV', tagName: 'DIV', namespaceURI: 'http://www.w3.org/1999/xhtml', ownerDocument: globalThis.document } as unknown as Element);
-  const hook = { cutMain: () => {}, linked: [] as boolean[] };
+  const hook = { cutMain: () => {}, linked: [] as boolean[], speakers: [] as string[], packSpeakers: [] as string[] };
   const Probe = (p: { isMicOn: boolean; micLink: 'main' | 'side' }) => {
-    hook.cutMain = useOnlineVoice({
+    const voice = useOnlineVoice({
       enabled: true, onlineRoomCode: 'RM01', userPlayerId: 'me', channel: 'living', sideChannel: 'wolf', ...p,
       onLinked: (l) => hook.linked.push(l),
-    }).cutMain;
+    });
+    Object.assign(hook, { cutMain: voice.cutMain, speakers: voice.speakers, packSpeakers: voice.packSpeakers });
     return null;
   };
   const mic = async (isMicOn: boolean, micLink: 'main' | 'side' = 'main') => {
@@ -369,6 +370,20 @@ test('a fall back to HTTP, which carries no voice, turns the open mic off and sa
   assert.deepEqual(failed, []);
   await v.http();
   assert.deepEqual(failed, ['http']);
+  await v.unmount();
+});
+
+test('heard on the pack link is told apart from heard in the village', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1_000_000 });
+  const v = await mountWolf(t);
+  t.mock.method(SfuVoice.prototype, 'heard', async function (this: { channel: string }) {
+    return this.channel === 'wolf' ? ['mate'] : ['villager'];
+  });
+  await v.answer(2);
+  const { act } = await import('react');
+  for (let i = 0; i < 3; i++) await act(async () => t.mock.timers.tick(150));
+  assert.deepEqual(v.hook.speakers, ['mate', 'villager']);
+  assert.deepEqual(v.hook.packSpeakers, ['mate']);
   await v.unmount();
 });
 

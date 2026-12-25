@@ -28,6 +28,8 @@ export interface WerewolfVillage3DProps {
   votesMap: Record<string, number>;
   votes?: VoteRecord[];
   activeSpeakers: string[];
+  /** Those of the speakers heard on the pack's link: lit in the pack's colour (Wolves' machines only). */
+  packSpeakers?: string[];
   revealAllRoles?: boolean;
   cameraPreset: CameraViewPreset;
   /** Counts the player's picks: the same view picked again resets the camera. */

@@ -94,7 +94,7 @@ export function updateSeatRings(frame: Frame, slot: SeatSlot) {
   } else if (isHovered) {
     [color, opacity] = [0xf2e6c9, 0.75];
   } else if (isSpeaking) {
-    [color, opacity] = [0xe0a526, reducedMotion?.matches ? 0.75 : 0.675 + Math.sin(elapsedTotal * Math.PI * 4) * 0.125];
+    [color, opacity] = [st.packSpeakers?.includes(p.name) ? 0xc8321f : 0xe0a526, reducedMotion?.matches ? 0.75 : 0.675 + Math.sin(elapsedTotal * Math.PI * 4) * 0.125];
   } else if (isMyNightPick && !isMe) {
     [color, opacity, dashed] = [0xf2e6c9, 0.55, true];
   } else if (isMe) {

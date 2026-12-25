@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { renderToStaticMarkup } from 'react-dom/server';
 import React from 'react';
 import { ChatPanel, ChatTabs } from './ChatPanel';
+import { VoiceChatBar } from '../VoiceChatBar';
+import { MicLiveButton } from './MicLiveButton';
+import { Badge } from './SeatTile';
 import { UI_TEXT } from '../../utils/i18n';
 import { toViewChat } from '../../game/botAi';
 import { chatPeriods, soloSpeakers } from '../../game/chatChannels';
@@ -211,5 +214,27 @@ describe('mic while voice is connecting', () => {
     assert.match(on, /aria-busy="true"/);
     assert.match(on, /aria-pressed="false"/);
     assert.match(compact(false), /disabled=""/);
+  });
+});
+
+describe('who is shown as talking', () => {
+  const [wolf, mate, villager] = [player('Soi', 'werewolf'), player('Ban', 'werewolf'), player('Dan', 'villager')];
+  const bar = (packTab: boolean) =>
+    renderToStaticMarkup(<VoiceChatBar lang="vi" phase="day_discussion" userPlayerId="Soi" players={[wolf, mate, villager]} activeSpeakers={['Ban', 'Dan']} packTab={packTab} />);
+
+  it('the pack tab by day names no villager', () => {
+    assert.match(bar(false), /Ban, Dan/);
+    assert.match(bar(true), /Ban/);
+    assert.doesNotMatch(bar(true), /Dan/);
+  });
+
+  it('a packmate on the pack link is lit in the pack colour', () => {
+    assert.match(renderToStaticMarkup(<Badge kind="speaking" size={18} title="t" pack />), /data-pack="true"[^>]*bg-son/);
+    assert.doesNotMatch(renderToStaticMarkup(<Badge kind="speaking" size={18} title="t" />), /data-pack|bg-son/);
+  });
+
+  it('the floating mic says when it is still connecting', () => {
+    assert.match(renderToStaticMarkup(<MicLiveButton lang="vi" audience="living" connecting onMute={() => {}} />), /aria-busy="true"/);
+    assert.doesNotMatch(renderToStaticMarkup(<MicLiveButton lang="vi" audience="living" onMute={() => {}} />), /aria-busy/);
   });
 });

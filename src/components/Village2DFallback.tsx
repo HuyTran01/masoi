@@ -19,6 +19,7 @@ interface Village2DFallbackProps {
   secondaryTargetId?: string | null;
   votesMap: Record<string, number>;
   activeSpeakers: string[];
+  packSpeakers?: string[];
   revealAllRoles?: boolean;
   mapBiome?: AgrouMapBiome;
   round?: number;
@@ -185,6 +186,7 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
   secondaryTargetId,
   votesMap,
   activeSpeakers,
+  packSpeakers = [],
   revealAllRoles,
   mapBiome = 'san_dinh',
   mayorId = null,
@@ -275,7 +277,7 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
             {compact && <span className="text-hoe font-mono text-[11px] font-extrabold">#{idx + 1}</span>}
             {p.isAlive ? <span>{p.avatar}</span> : <Ghost className="w-4 h-4" aria-hidden />}
             {isMayor && <span title={lang === 'vi' ? 'Thị trưởng' : 'Mayor'}><Crown className="w-4 h-4 text-hoe" aria-hidden /></span>}
-            {isSpeaking && <Volume2 className="w-3.5 h-3.5 text-celadon" aria-hidden />}
+            {isSpeaking && <Volume2 className={`w-3.5 h-3.5 ${packSpeakers.includes(p.name) ? 'text-danger' : 'text-celadon'}`} aria-hidden />}
           </span>
         </div>
         <div className={`${compact ? '' : 'mt-1'} text-[11px] font-extrabold truncate flex items-center gap-1`}>
@@ -467,7 +469,7 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
                   {!isTitleScreen && <span className="sm:hidden text-hoe font-mono text-[11px] font-extrabold">#{idx + 1}</span>}
                   {p.isAlive ? <span>{p.avatar}</span> : <Ghost className="w-4 h-4" aria-hidden />}
                   {isMayor && <span title={lang === 'vi' ? 'Thị trưởng' : 'Mayor'}><Crown className="w-4 h-4 text-hoe" aria-hidden /></span>}
-                  {isSpeaking && <Volume2 className="w-3.5 h-3.5 text-celadon" aria-hidden />}
+                  {isSpeaking && <Volume2 className={`w-3.5 h-3.5 ${packSpeakers.includes(p.name) ? 'text-danger' : 'text-celadon'}`} aria-hidden />}
                 </div>
                 {/* title demo chips: avatar only on phones, or neighbours overlap */}
                 <div className={`mt-0.5 text-[11px] font-extrabold whitespace-nowrap flex items-center justify-center gap-1 ${isTitleScreen ? 'max-sm:hidden' : ''}`}>

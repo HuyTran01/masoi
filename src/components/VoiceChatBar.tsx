@@ -134,7 +134,8 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
     .filter((p): p is Player => {
       if (!p) return false;
       if (isGhostChannel) return !p.isAlive && p.id !== userPlayerId;
-      if (phase === 'night' && isWolf(userPlayer)) return p.isAlive && p.id !== userPlayerId && isWolf(p);
+      // The pack tab, day or night, never names a villager as talking: it would read as "they are in here".
+      if (packTab || (phase === 'night' && isWolf(userPlayer))) return p.isAlive && p.id !== userPlayerId && isWolf(p);
       return p.isAlive;
     })
     .map((p) => p.name);
