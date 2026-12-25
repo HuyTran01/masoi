@@ -2994,8 +2994,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             const meta = requireBoundSocket(ws, code);
             if (!meta || !roomManager.markHere(code, meta.userId!)) return;
             const match = roomManager.getMatchState(code);
-            // At night or inside a hush only the sender hears back: a frame to everybody would be a signal.
-            if ((match?.phase === 'night' && !match.gate) || match?.gate?.hushUntil !== undefined) sendJson(ws, { type: 'room:match_state', code, view: roomManager.getMatchViewForUser(code, meta.userId!, Date.now()), serverNow: Date.now() });
+            // Inside a hush only the sender hears back: a frame to everybody would be a signal. (At night nothing changes.)
+            if (match?.gate?.hushUntil !== undefined) sendJson(ws, { type: 'room:match_state', code, view: roomManager.getMatchViewForUser(code, meta.userId!, Date.now()), serverNow: Date.now() });
             else broadcastMatchStateOnly(code);
             scheduleSnapshotSave();
             return;

@@ -3764,8 +3764,10 @@ export default function App() {
   }, [shellState]);
 
   // The table stopped waiting for this player: the first touch or key says they are back.
+  // Not in the night itself: the server ignores it there.
+  const awayHeard = Boolean(onlineMatchView?.idle && (onlineMatchView.phase !== 'night' || onlineMatchView.gate));
   useEffect(() => {
-    if (!onlineMatchView?.idle) return;
+    if (!awayHeard) return;
     let sent = 0;
     const back = () => {
       if (Date.now() - sent < 1000) return;
@@ -3778,7 +3780,7 @@ export default function App() {
       window.removeEventListener('pointerdown', back, true);
       window.removeEventListener('keydown', back, true);
     };
-  }, [onlineMatchView?.idle, roomId]);
+  }, [awayHeard, roomId]);
 
   // Back from a background tab after the dawn's reading time: the same as arriving late (see applyOnlineMatchView).
   useEffect(() => {

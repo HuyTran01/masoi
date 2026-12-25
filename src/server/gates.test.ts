@@ -318,23 +318,34 @@ test('away: the vote is asked for and closed without them, their ballot blank', 
 });
 
 const touches: Array<[string, (t: ReturnType<typeof table>, at: number) => void]> = [
-  ['the here message', (t) => assert.equal(t.mgr.markHere('GATE', 'c'), true)],
+  ['the here message', (t) => void t.mgr.markHere('GATE', 'c')],
   // refused at night like any living player's line: it still says they are there
   ['a chat line', (t, at) => void t.mgr.postChat('GATE', { id: 'm1', senderId: 'c', senderName: 'C', text: 'đây', timestamp: at })],
   ['an emote', (t, at) => void t.mgr.recordEmote('GATE', { id: 'e1', playerId: 'c', emote: 'wave', timestamp: at })],
   ['a thrown prop', (t, at) => void t.mgr.recordProp('GATE', { id: 'p1', fromPlayerId: 'c', toPlayerId: 'a', propId: 'tomato', timestamp: at } as never)],
   ['a gate press', (t, at) => void t.press('c', at)],
-  ['a night action', (t, at) => void t.mgr.submitNightAction('GATE', 'c', { actionType: 'confirm_done' }, at)],
   ['a ready for the vote', (t, at) => void t.mgr.submitDayReady('GATE', 'c', true, at)],
   ['a ballot', (t, at) => void t.mgr.castVote('GATE', 'c', 'a', at)],
 ];
 for (const [name, touch] of touches) {
-  test(`away: ${name} brings them back`, () => {
+  test(`away: ${name} brings them back by day or at a gate, never in the night itself`, () => {
     const t = idleAtStart();
-    touch(t, T0 + 31_000);
+    if (name !== 'a gate press') {
+      touch(t, T0 + 31_000);
+      assert.deepEqual(t.m().idle, { c: true }, 'night');
+    }
+    touch(t, t.until('talk') + 100);
     assert.equal(t.m().idle?.c, undefined);
   });
 }
+
+test('away: a night action is no touch', () => {
+  const t = idleAtStart({ c: 'seer' });
+  t.mgr.tickRoom('GATE', t.m().phaseEndsAt + 1);
+  assert.equal(t.m().nightSchedule[t.m().nightStepIndex]?.key, 'seer');
+  assert.ok(t.mgr.submitNightAction('GATE', 'c', { actionType: 'seer_inspect', targetId: 'a' }, t.m().phaseStartedAt + 100).ok);
+  assert.deepEqual(t.m().idle, { c: true });
+});
 
 test('away: back while a gate is open, it waits for them again', () => {
   const { mgr, m, press, until } = idleAtStart();
@@ -405,3 +416,112 @@ test('away: a villager cannot tell whether the seat nobody waits for is a wolf',
   // the same deck, one wolf, dealt to the away seat or to another one
   assert.equal(seen({ c: 'werewolf', a: 'villager' }), seen({ c: 'villager', a: 'werewolf' }));
 });
+
+/**
+ * Every frame a villager's socket gets from the dusk gate that `x` let run out to the end of the next morning's talk
+ * gate. The same deck every time (one wolf, one Seer), the same bite and the same look; only who does them differs.
+ */
+async function awayFrames(x: 'villager' | 'seer' | 'werewolf', touchAtDawn: boolean) {
+  mock.timers.enable({ apis: ['Date'], now: T0 });
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+  await core.ready;
+  const flush = () => new Promise((r) => setTimeout(r, 15));
+  const got: string[] = [];
+  let recording = false;
+  const ids = ['v1', 'x', 'h3', 'h4'];
+  const send: Record<string, (msg: object) => Promise<void>> = {};
+  for (const [i, id] of ids.entries()) {
+    const sock: CoreSocket = {
+      readyState: WS_OPEN,
+      close() {},
+      send(raw: string) {
+        if (id === 'v1' && recording) got.push(raw.replace(/"(serverNow|createdAt|updatedAt|joinedAt|timestamp)":\d+/g, '').replace(/bot_lobby_\w+/g, 'bot').replace(/"(name|key|matchId)":"[^"]*"/g, '').replace(/(sys|gm)_[a-z]+_[\w-]+/g, '$1').replace(/1\d{12}/g, 't') + JSON.parse(raw).type);
+      },
+    };
+    const h = core.onConnection(sock, `10.2.0.${i + 1}`);
+    send[id] = async (msg) => {
+      await h.onMessage(JSON.stringify({ code: 'AWAY', ...msg }));
+      await flush();
+    };
+    await send[id]({ type: 'room:join', user: { id, name: id, avatar: '🙂' }, villageSize: 8 });
+  }
+  const mgr = core.roomManager;
+  mgr.rng = () => 0.5;
+  mgr.fillBots('AWAY', 'v1');
+  const bots = mgr.getRoom('AWAY')!.participants.filter((p) => p.isBot).map((p) => p.id);
+  const wolf = x === 'werewolf' ? 'x' : 'h3';
+  const seer = x === 'seer' ? 'x' : 'h4';
+  const customRoles = Object.fromEntries([...ids, ...bots].map((id) => [id, id === wolf ? 'werewolf' : id === seer ? 'seer' : 'villager'] as [string, RoleId]));
+  const random = Math.random;
+  Math.random = () => 0.5;
+  let counted: unknown;
+  try {
+    assert.ok(mgr.startMatch('AWAY', 'v1', { now: T0, customRoles }).ok);
+    const m = () => mgr.getMatchState('AWAY')!;
+    const at = async (t: number) => {
+      mock.timers.setTime(t);
+      await core.tick(t);
+      await flush();
+    };
+    const press = async (who: string[]) => {
+      mock.timers.setTime(m().phaseStartedAt + 100);
+      for (const id of who) await send[id]({ type: 'room:gate_ready', gate: m().gate!.kind, round: m().round });
+    };
+    const night = async (bite: string, look: string) => {
+      for (let step = 0; step < 6 && m().phase === 'night' && !m().gate; step++) {
+        const key = m().nightSchedule[m().nightStepIndex].key;
+        mock.timers.setTime(m().phaseStartedAt + 100);
+        // Whatever an away player's page or an old one might send in the dark.
+        if (x !== 'villager' && m().round > 1) await send.x({ type: 'room:here' });
+        if (key === 'werewolf') {
+          if (x === 'werewolf') await send.x({ type: 'room:chat', message: { id: `c${m().round}`, text: 'cắn nhé', isWolf: true } });
+          await send[wolf]({ type: 'room:night_action', actionType: 'wolf_bite', targetId: bite });
+        } else if (key === 'seer') await send[seer]({ type: 'room:night_action', actionType: 'seer_inspect', targetId: look });
+        await at(m().phaseEndsAt + 1);
+      }
+    };
+    await press(ids);
+    await night(bots[0], bots[3]);
+    await press(ids);
+    await at(m().phaseStartedAt + GATE_HUSH_MS);
+    for (const id of ids) await send[id]({ type: 'room:day_ready', ready: true });
+    assert.equal(m().phase, 'day_voting');
+    for (const id of ids) await send[id]({ type: 'room:vote', targetId: bots[1] });
+    for (let i = 0; i < 40 && !m().gate; i++) await at(m().phaseStartedAt + i * 1000);
+    if (!m().gate) await at(m().phaseEndsAt + 1);
+    assert.equal(m().gate?.kind, 'night');
+
+    recording = true;
+    await press(['v1', 'h3', 'h4']);
+    await at(m().phaseEndsAt);
+    assert.deepEqual(m().idle, { x: true });
+    await night(bots[2], bots[3]);
+    assert.equal(m().gate?.kind, 'talk');
+    assert.deepEqual(m().idle, { x: true }, 'nothing done in the night cleared it');
+    await press(['v1', 'h3', 'h4']);
+    if (touchAtDawn) {
+      mock.timers.setTime(m().phaseStartedAt + 1000);
+      await send.x({ type: 'room:here' });
+    }
+    await at(m().phaseStartedAt + GATE_HUSH_MS);
+    counted = mgr.getMatchViewForUser('AWAY', 'v1', Date.now())!.gate;
+    if (m().gate) await at(m().phaseEndsAt);
+    assert.equal(m().gate, null);
+    assert.equal(m().phase, 'day_discussion');
+  } finally {
+    Math.random = random;
+    mock.timers.reset();
+    core.closeAll();
+  }
+  return { got, counted };
+}
+
+for (const touch of [false, true]) {
+  test(`on the wire: ${touch ? 'back inside the dawn hush' : 'away all night'}, a villager cannot tell a villager from a Seer or a wolf`, async () => {
+    const villager = await awayFrames('villager', touch);
+    assert.ok(villager.got.length > 4);
+    // waited for again: counted, and the gate stays; not waited for: it opened when the hush ended
+    assert.deepEqual(villager.counted, touch ? { kind: 'talk', ready: 3, total: 4, mine: true } : undefined);
+    for (const role of ['seer', 'werewolf'] as const) assert.deepEqual(await awayFrames(role, touch), villager, role);
+  });
+}

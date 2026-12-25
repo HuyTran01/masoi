@@ -1320,9 +1320,13 @@ export function gateOpenAt(match: OnlineMatchState, ctx: Pick<MatchRoomBridge, '
   return Math.min(hold, match.phaseEndsAt);
 }
 
-/** Anything a person does says they are back; the gate or vote that is open waits for them again. */
+/**
+ * Anything a person does by day or at a gate says they are back; the gate or vote that is open waits for them again.
+ * Never in the night itself: only a night role has anything to do there, so a count that changed by morning would
+ * name one.
+ */
 export function noteHere(match: OnlineMatchState, ctx: MatchRoomBridge, userId: string): boolean {
-  if (!match.idle?.[userId]) return false;
+  if (!match.idle?.[userId] || (match.phase === 'night' && !match.gate)) return false;
   delete match.idle[userId];
   // An all-human vote may already be on its short close.
   if (match.phase === 'day_voting' && !match.gate && match.dayVotingBaseEndsAt && earlyVoteCloseAt(match, ctx) === null) {

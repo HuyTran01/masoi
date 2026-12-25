@@ -1609,7 +1609,6 @@ export class RealtimeRoomManager {
     const match = this.matchStates.get(code);
     if (!room || !match) return { ok: false, error: 'Phòng chưa vào ván đấu.' };
 
-    this.markHere(code, userId);
     const prevPhase = match.phase;
     const prevStep = match.nightStepIndex;
     const res = applyOnlineNightAction(match, this.createBridge(room), userId, action, now);
