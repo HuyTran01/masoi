@@ -387,6 +387,17 @@ test('heard on the pack link is told apart from heard in the village', async (t)
   await v.unmount();
 });
 
+test('only the shared socket dropping leaves both voice links and the open mic alone', async (t) => {
+  t.mock.method(realtimeClient, 'isRoomOpen', () => true);
+  const v = await mountWolf(t);
+  await v.answer(2);
+  await v.mic(true);
+  v.log.length = 0;
+  await v.status('disconnected'); // the room's own socket, which carries the voice, is still open
+  assert.deepEqual(v.log.filter((l) => l.endsWith('stop')), []);
+  await v.unmount();
+});
+
 test('the village stays low through the pauses of the private voice, then comes back', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1_000_000 });
   const v = await mountWolf(t);

@@ -379,8 +379,9 @@ export function useOnlineVoice({
   onLinked,
   onMicFailed,
 }: UseOnlineVoiceParams): UseOnlineVoiceResult {
+  // Voice travels on the room's own socket: while that is open, the shared one dropping must not take it down.
   const [wsStatus, setWsStatus] = useState<'connecting' | 'connected' | 'disconnected'>(() =>
-    realtimeClient.getStatus()
+    realtimeClient.isRoomOpen() ? 'connected' : realtimeClient.getStatus()
   );
   const [transportMode, setTransportMode] = useState<TransportMode>(() =>
     realtimeClient.getTransportMode()
@@ -410,7 +411,19 @@ export function useOnlineVoice({
   const onMicFailedRef = useRef(onMicFailed);
   onMicFailedRef.current = onMicFailed;
 
-  useEffect(() => realtimeClient.subscribeStatus(setWsStatus), []);
+  useEffect(() => {
+    let shared = realtimeClient.getStatus();
+    const read = () => setWsStatus(realtimeClient.isRoomOpen() ? 'connected' : shared);
+    const offShared = realtimeClient.subscribeStatus((next) => {
+      shared = next;
+      read();
+    });
+    const offRoom = realtimeClient.subscribeRoomDown(read);
+    return () => {
+      offShared();
+      offRoom();
+    };
+  }, []);
   useEffect(() => realtimeClient.subscribeTransport(setTransportMode), []);
   // Bumped when the room socket came back: the voice session died with the old one, build a new one.
   const [roomEpoch, setRoomEpoch] = useState(0);
