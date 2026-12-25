@@ -157,6 +157,28 @@ test('a seat another tab took is not reported when this tab goes on to play the 
   await expect.poll(() => server.roomManager.getRoom(code)?.participants.length).toBe(1);
 });
 
+test('a chair taken back from another tab is given up like any other', async ({ browser }) => {
+  const account = await register('Lấy Lại', 'laylai');
+  const one = await open(browser, account);
+  const code = await hostRoom(one);
+  await one.keyboard.press('Escape');
+  const two = await open(browser, account);
+  await two.getByTestId('title-play-online-btn').click();
+  await expect(two.getByTestId('lobby-room-code').first()).toBeVisible();
+  await two.getByTestId('lobby-leave-room-btn').first().click();
+  await two.getByTestId('lobby-join-code-input').fill(code);
+  await two.getByTestId('lobby-join-submit-btn').click();
+  await expect(one.getByTestId('room-superseded-notice')).toBeVisible();
+  // Back into the room from Home, not through the notice's own button.
+  await one.getByTestId('title-play-online-btn').click();
+  await expect(two.getByTestId('room-superseded-notice')).toBeVisible();
+  await expect(one.getByTestId('room-superseded-notice')).toHaveCount(0);
+  await one.keyboard.press('Escape');
+  await one.getByTestId('title-quick-play-ai-btn').click();
+  await expect(one.getByTestId('role-card')).toBeVisible();
+  await expect.poll(() => server.roomManager.getRoom(code)?.participants.length ?? 0).toBe(0);
+});
+
 test('a phone that slept through the lobby grace on the result screen is sent home with the reason', async ({ browser }) => {
   test.setTimeout(120_000);
   const host = await open(browser);

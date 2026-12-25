@@ -989,6 +989,7 @@ export default function App() {
   useEffect(
     () =>
       realtimeClient.subscribe((evt) => {
+        if (evt.type === 'room:state') return setRoomSuperseded(false); // this tab holds a chair again, however it got it
         if (evt.type !== 'room:superseded') return;
         setRoomSuperseded(true);
         setIsMicOn(false); // taking the seat back never reopens the mic by itself
