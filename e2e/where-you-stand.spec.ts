@@ -135,3 +135,41 @@ test('a reload long ago does not turn a mistyped code into "could not rejoin"', 
   await expect(page.getByTestId('lobby-join-code-input')).toBeVisible();
   await expect(page.getByTestId('room-status-notice')).toHaveCount(0);
 });
+
+test('a phone that slept through the lobby grace on the result screen is sent home with the reason', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const host = await open(browser);
+  const guest = await open(browser);
+  const code = await hostRoom(host);
+  await joinByCode(guest, code);
+  await host.getByTestId('lobby-fill-bots-btn').first().click();
+  await expect.poll(() => server.roomManager.getRoom(code)!.participants.length).toBeGreaterThan(3);
+  await host.getByTestId('lobby-start-online-btn').click();
+  for (const page of [host, guest]) {
+    await page.getByTestId('role-card').click();
+    await page.getByTestId('role-card-enter-match-btn').click();
+  }
+
+  // No Wolf left: the night's one tick ends the match.
+  const match = server.roomManager.getMatchState(code)!;
+  for (const p of match.players) if (p.roleId.includes('wolf')) p.isAlive = false;
+  await expect.poll(() => {
+    if (match.phase !== 'game_over') Object.assign(match, { nightSchedule: [], phaseEndsAt: Date.now() });
+    return match.phase;
+  }).toBe('game_over');
+  // The last night's news first, when there is one.
+  await expect(async () => {
+    await guest.getByTestId('gm-announcement-continue-btn').click({ timeout: 500 }).catch(() => {});
+    await expect(guest.getByTestId('game-over-modal')).toBeVisible({ timeout: 500 });
+  }).toPass({ timeout: 30_000 });
+
+  // Offline too: with only the socket cut the page polls over HTTP and keeps its chair.
+  await guest.context().setOffline(true);
+  await guest.evaluate(() => (window as any).__cut());
+  await expect.poll(() => server.roomManager.getRoom(code)!.participants.filter((p) => !p.isBot).length, { timeout: 20_000 }).toBe(1);
+  await guest.context().setOffline(false);
+  await guest.evaluate(() => { (window as any).__dead = false; window.dispatchEvent(new Event('online')); });
+  await expect(guest.getByTestId('room-status-notice')).toContainText(code, { timeout: 30_000 });
+  await expect(guest.getByTestId('game-over-modal')).toHaveCount(0);
+  await expect(guest.getByTestId('title-play-online-btn')).toBeVisible();
+});

@@ -6833,10 +6833,12 @@ export default function App() {
           });
         }
       } else if (
-        evt.type === 'room:kicked' &&
         isOnlineSessionActive &&
-        evt.targetId === currentUserRef.current.id
+        ((evt.type === 'room:kicked' && evt.targetId === currentUserRef.current.id) ||
+          // The chair was given away while this device was asleep: the screen on show belongs to no seat any more.
+          (evt.type === 'error' && evt.lapsed))
       ) {
+        if (evt.type === 'error') realtimeClient.forgetSeat();
         setActiveOnlineRoomCode(null);
         lastRoleCardMatchIdRef.current = 0;
         remotePlayerPosesRef.current = {};
@@ -6847,10 +6849,10 @@ export default function App() {
         setRoomStatusNotice({
           tone: 'closed',
           text:
-            evt.reason ||
-            (lang === 'vi'
-              ? 'Chủ phòng đã mời bạn ra khỏi phòng.'
-              : 'You were removed from the room by the host.'),
+            evt.type === 'error'
+              ? MENU_TEXT[lang].seatExpired(targetCode)
+              : evt.reason ||
+                (lang === 'vi' ? 'Chủ phòng đã mời bạn ra khỏi phòng.' : 'You were removed from the room by the host.'),
         });
       } else if (
         evt.type === 'error' &&
