@@ -186,3 +186,11 @@ test('a rename takes a string and nothing else', async () => {
   assert.equal((await login(api, 'lan_anh')).data.account.displayName, 'Lan Anh');
   core.closeAll();
 });
+
+test('a limit box left blank keeps its old number, since 0 would lift the limit', async () => {
+  const { numberOnBlur } = await import('../components/AdminPage.tsx');
+  assert.equal(numberOnBlur('', 600, 0, 100000), 600);
+  assert.equal(numberOnBlur('', 6, 1, 15), 6);
+  assert.equal(numberOnBlur('0', 600, 0, 100000), 0); // typed on purpose
+  assert.equal(numberOnBlur('99', 6, 1, 15), 15);
+});

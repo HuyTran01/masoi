@@ -413,6 +413,12 @@ function PasswordInput({
   );
 }
 
+/** A box left blank keeps what it held when entered: saved as 0 it would lift the limit. */
+export function numberOnBlur(draft: string, before: number, min: number, max?: number): number {
+  const n = draft === '' ? before : Number(draft);
+  return Math.max(min, max !== undefined ? Math.min(max, n) : n);
+}
+
 function NumInput({
   value,
   min = 0,
@@ -427,6 +433,7 @@ function NumInput({
   testId?: string;
 }) {
   const [draft, setDraft] = useState(String(value));
+  const before = useRef(value);
   useEffect(() => {
     setDraft(String(value));
   }, [value]);
@@ -436,6 +443,9 @@ function NumInput({
       type="text"
       inputMode="numeric"
       value={draft}
+      onFocus={() => {
+        before.current = value;
+      }}
       onChange={(e) => {
         const cleaned = e.target.value.replace(/\D+/g, '').replace(/^0+(?=\d)/, '');
         setDraft(cleaned);
@@ -446,7 +456,7 @@ function NumInput({
         }
       }}
       onBlur={() => {
-        const n = draft === '' ? min : Math.max(min, max !== undefined ? Math.min(max, Number(draft)) : Number(draft));
+        const n = numberOnBlur(draft, before.current, min, max);
         setDraft(String(n));
         onChange(n);
       }}
