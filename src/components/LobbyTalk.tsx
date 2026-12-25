@@ -63,7 +63,7 @@ export function LobbyTalk({ lang, messages, meId, micOn, onToggleMic, onSend }: 
           <ol aria-live="polite" className="flex flex-col-reverse gap-1.5">
             {[...lines].reverse().map((x) => (
               <li key={x.id} className="break-words text-body">
-                <b>{x.senderId === meId ? m.you : x.senderName}</b> {x.text}
+                {x.isNotice ? null : <><b>{x.senderId === meId ? m.you : x.senderName}</b> </>}{x.text}
               </li>
             ))}
           </ol>
