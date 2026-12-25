@@ -530,6 +530,11 @@ class SoundEngine {
     return this.ctx;
   }
 
+  /** The app's one AudioContext, for voice level meters; null before the first gesture. */
+  audioContext(): AudioContext | null {
+    return this.initCtx();
+  }
+
   private syncBusGains() {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;

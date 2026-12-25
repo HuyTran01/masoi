@@ -1,4 +1,5 @@
 import { normalizeClientCode, realtimeClient, type ServerWsEvent } from './realtimeClient';
+import { sound } from './sound';
 
 export type VoiceChannelKind = 'living' | 'ghost' | 'wolf';
 
@@ -96,6 +97,39 @@ const DUCK_VOLUME = 0.25;
 const SPEAKING_LEVEL = 0.03;
 const lastRtp = new WeakMap<RTCRtpReceiver, number>();
 
+type Meter = { source: MediaStreamAudioSourceNode; analyser: AnalyserNode; samples: Float32Array<ArrayBuffer> };
+const meters = new Map<MediaStreamTrack, Meter>();
+
+/** RMS of what a received track carries now, read off the track and never played. Null: no way to tell. */
+function trackLevel(track: MediaStreamTrack): number | null {
+  const ctx = sound.audioContext();
+  if (!ctx || ctx.state !== 'running') return null;
+  let meter = meters.get(track);
+  if (!meter) {
+    try {
+      const source = ctx.createMediaStreamSource(new MediaStream([track]));
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 8192; // ~170 ms, longer than the gap between two reads: no syllable falls between
+      source.connect(analyser);
+      meter = { source, analyser, samples: new Float32Array(analyser.fftSize) };
+      meters.set(track, meter);
+    } catch {
+      return null;
+    }
+  }
+  meter.analyser.getFloatTimeDomainData(meter.samples);
+  let sum = 0;
+  for (const v of meter.samples) sum += v * v;
+  return Math.sqrt(sum / meter.samples.length);
+}
+
+function releaseMeters(audio: HTMLAudioElement): void {
+  for (const track of (audio.srcObject as MediaStream | null)?.getAudioTracks?.() ?? []) {
+    meters.get(track)?.source.disconnect();
+    meters.delete(track);
+  }
+}
+
 /** Whether this receiver is carrying a voice right now. */
 export async function isHeard(receiver: RTCRtpReceiver): Promise<boolean> {
   let level = 0;
@@ -106,9 +140,14 @@ export async function isHeard(receiver: RTCRtpReceiver): Promise<boolean> {
     lastRtp.set(receiver, source.rtpTimestamp);
     level = source.audioLevel;
   } else {
-    (await receiver.getStats?.())?.forEach((r) => {
-      if (r.type === 'inbound-rtp') level = Math.max(level, r.audioLevel ?? 0);
-    });
+    // Cloudflare's SFU forwards no level in its packets, and Chrome's stats then stay at 0: measure the track.
+    const measured = receiver.track ? trackLevel(receiver.track) : null;
+    if (measured !== null) level = measured;
+    else {
+      (await receiver.getStats?.())?.forEach((r) => {
+        if (r.type === 'inbound-rtp') level = Math.max(level, r.audioLevel ?? 0);
+      });
+    }
   }
   return level > SPEAKING_LEVEL;
 }
@@ -187,7 +226,10 @@ export class RemoteAudioPlayback {
       this.elements.set(key, audio);
     }
     this.apply(key, audio);
-    if (audio.srcObject !== stream) audio.srcObject = stream;
+    if (audio.srcObject !== stream) {
+      releaseMeters(audio);
+      audio.srcObject = stream;
+    }
     const p = audio.play();
     if (p && typeof p.then === 'function') {
       p.then(
@@ -306,6 +348,7 @@ export class RemoteAudioPlayback {
     } catch {
       // ignore
     }
+    releaseMeters(audio);
     audio.srcObject = null;
     try {
       audio.remove?.();

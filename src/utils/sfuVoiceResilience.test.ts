@@ -362,6 +362,7 @@ test('speaker republishes (new publishId) while listener transport was busy: rec
     await flush();
     h.reply(h.lastOp('renegotiate').reqId);
     await flush();
+    linkUp(pc); // the pull carried media: the session is a connected one, not an unused one
     assert.equal(h.audios.length, 1);
 
     // Bob mutes (hasAudio false) then republishes with a new id; our listener saw only the final roster
@@ -614,7 +615,7 @@ test('a session left unused is replaced before it is tried: no publish and no pu
   for (const op of ['publish', 'pull']) {
     const h = await harness();
     const sfu = await h.startListener(null);
-    const later = Date.now() + 30_000;
+    const later = Date.now() + 10_000;
     const clock = t.mock.method(Date, 'now', () => later);
     const speak = () => sfu.setStream(new h.FakeStream([mkTrack('mic')]) as unknown as MediaStream);
     if (op === 'publish') speak();
@@ -638,13 +639,80 @@ test('a session left unused is replaced before it is tried: no publish and no pu
 test('a session younger than the reuse window is kept for the first publish', async (t) => {
   const h = await harness();
   const sfu = await h.startListener(null);
-  const soon = Date.now() + 29_000;
+  const soon = Date.now() + 9_000;
   t.mock.method(Date, 'now', () => soon);
   sfu.setStream(new h.FakeStream([mkTrack('mic')]) as unknown as MediaStream);
   await flush();
   assert.ok(h.lastOp('publish'));
   assert.equal(sessions(h), 1);
   sfu.stop();
+});
+
+test('a publish or pull that fails on a session never connected is not tried again on it', async () => {
+  for (const op of ['publish', 'pull']) {
+    const h = await harness();
+    const sfu = await h.startListener(null);
+    (sfu as unknown as { recoveryAttempts: number }).recoveryAttempts = 2; // the rebuild waits
+    const speak = () => sfu.setStream(new h.FakeStream([mkTrack('mic')]) as unknown as MediaStream);
+    if (op === 'publish') speak();
+    else h.peers(bob);
+    await flush();
+    h.fail(h.lastOp(op).reqId, 'Lỗi kết nối SFU.'); // what a reclaimed session answers, after 5 s
+    await flush();
+    // while the rebuild waits, neither the reconcile timer, new voice_peers nor the mic touch the old session
+    (sfu as unknown as { reconcile(): void }).reconcile();
+    h.peers(bob);
+    speak();
+    await flush();
+    assert.equal(h.sentOps().filter((m) => m.op === op).length, 1, `${op}: one try only`);
+    h.fireTimers();
+    await flush();
+    assert.equal(h.pcs.length, 2, `${op}: a new session`);
+    sfu.stop();
+  }
+});
+
+test('a pull that fails on a connected session is retried on it', async () => {
+  const h = await harness();
+  const sfu = await h.startListener(null);
+  linkUp(h.pcs[0]);
+  h.peers(bob);
+  await flush();
+  h.fail(h.lastOp('pull').reqId, 'Lỗi kết nối SFU.');
+  await flush();
+  h.fireTimers();
+  await flush();
+  assert.equal(h.sentOps().filter((m) => m.op === 'pull').length, 2);
+  assert.equal(h.pcs.length, 1);
+  sfu.stop();
+});
+
+test('a sender that puts no level in its packets is still heard, measured off the track', async (t) => {
+  await harness(); // fake MediaStream and document
+  const { isHeard, RemoteAudioPlayback } = await import('./ghostVoiceMesh');
+  const { sound } = await import('./sound');
+  let loudness = 0.2;
+  let connected = 0;
+  t.mock.method(sound, 'audioContext', () => ({
+    state: 'running',
+    createMediaStreamSource: () => ({ connect: () => connected++, disconnect: () => connected-- }),
+    createAnalyser: () => ({ fftSize: 0, getFloatTimeDomainData: (a: Float32Array) => void a.fill(loudness) }),
+  }));
+  const track = mkTrack('remote') as unknown as MediaStreamTrack;
+  const receiver = {
+    track,
+    getSynchronizationSources: () => [{ rtpTimestamp: 1 }], // no audioLevel: the header never came
+    getStats: async () => new Map([['r', { type: 'inbound-rtp', audioLevel: 0 }]]),
+  } as unknown as RTCRtpReceiver;
+  const playback = new RemoteAudioPlayback();
+  playback.play('bob', new MediaStream([track]));
+  assert.equal(await isHeard(receiver), true);
+  loudness = 0.001;
+  assert.equal(await isHeard(receiver), false);
+  assert.equal(connected, 1, 'one meter per track');
+  playback.remove('bob');
+  assert.equal(connected, 0, 'and it goes with the track');
+  playback.dispose();
 });
 
 test('computeQuotaBackoffDelayMs enforces 429/503 backoff floor until quotaBackoffUntil expires', async () => {
