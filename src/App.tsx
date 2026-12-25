@@ -197,7 +197,7 @@ import { UI_TEXT } from './utils/i18n';
 import { MENU_TEXT } from './utils/i18nMenu';
 import { sound } from './utils/sound';
 import { addMatchHistory } from './utils/storage';
-import { appliedResultKey, countOnlineResult, holdTabToken, tokenUserId, saveOutfitToAccount, syncOutfit, UNAUTHORIZED_EVENT, passwordChange } from './utils/account';
+import { appliedResultKey, countOnlineResult, holdTabToken, isOwnSignIn, otherOwner, tokenUserId, saveOutfitToAccount, syncOutfit, UNAUTHORIZED_EVENT, passwordChange } from './utils/account';
 import { ACTIVE_ONLINE_ROOM_KEY, CLAIMED_KEY, dropClaimedTabGuest, keepsGuestCookie, newGuestId, rememberGuestName } from './utils/guestIdentity';
 import { pausableTimeout } from './utils/pausableTimeout';
 import confetti from 'canvas-confetti';
@@ -611,10 +611,13 @@ export default function App() {
             (isSignedInAccount || !isAutoGuestName)
               ? parsed.name
               : fallback.name;
+          const owner = otherOwner(resolvedId, authToken);
           return {
             ...fallback,
             ...parsed,
             id: resolvedId,
+            // `/me` fills in the rest; asking about the other account with this token would end a good sign-in.
+            ...(owner ? { id: owner, provider: 'account' } : {}),
             name: resolvedName,
             avatar:
               typeof parsed.avatar === 'string' && parsed.avatar
@@ -1451,11 +1454,8 @@ export default function App() {
   // Persist authToken in localStorage & validate on mount via GET /api/accounts/me
   useEffect(() => {
     try {
-      if (authToken) {
-        localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, authToken);
-      } else {
-        localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
-      }
+      // Removing is left to whoever ends the session: the stored one may be another tab's account.
+      if (authToken) localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, authToken);
     } catch {
       // ignore storage errors
     }
@@ -8324,7 +8324,8 @@ export default function App() {
                 if (token) {
                   localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
                 } else {
-                  localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+                  signInMovedRef.current = false; // signed out here: do not walk into the other tab's account
+                  if (isOwnSignIn(localStorage.getItem(AUTH_TOKEN_STORAGE_KEY), authToken)) localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
                 }
               } catch {
                 // ignore
