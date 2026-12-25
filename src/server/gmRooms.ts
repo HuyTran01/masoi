@@ -755,6 +755,8 @@ export class GMRoomManager {
         : existing?.status || 'setup';
 
     const isReset = Boolean(payload.resetMatch);
+    // A host that could not reach us when it pressed "new match" sends the reset along with the started match.
+    const backToSetup = isReset && payload.status !== 'in_match';
     if (existing?.status === 'in_match' && payload.status === 'setup' && !isReset) {
       return { ok: false, error: 'Ván đang diễn ra — không thể đặt lại về chuẩn bị.', code: 'MATCH_IN_PROGRESS' };
     }
@@ -769,10 +771,10 @@ export class GMRoomManager {
           : 'night'
         : 'setup';
 
-    const nextResult: GMResult = isReset
+    const nextResult: GMResult = backToSetup
       ? null
       : payload.result === undefined
-      ? existing?.result ?? null
+      ? (isReset ? null : existing?.result ?? null)
       : VALID_RESULTS.has(payload.result as string)
       ? payload.result
       : null;
@@ -908,16 +910,16 @@ export class GMRoomManager {
       matchId: nextMatchId,
       hostId: existing?.hostId || cleanHostId,
       deckMode,
-      status: isReset ? 'setup' : status,
-      round: isReset ? 1 : round,
-      phase: isReset ? 'setup' : phase,
+      status: backToSetup ? 'setup' : status,
+      round: backToSetup ? 1 : round,
+      phase: backToSetup ? 'setup' : phase,
       result: nextResult,
       // Gone the moment the result is taken back (undo, new match); a sync that says nothing of the result keeps it.
-      tale: nextResult && status === 'in_match' && !isReset ? cleanTale(payload.tale) ?? (payload.result === undefined ? existing?.tale : undefined) : undefined,
+      tale: nextResult && status === 'in_match' ? cleanTale(payload.tale) ?? (payload.result === undefined ? existing?.tale : undefined) : undefined,
       seats: nextSeats,
       roleDeck:
-        status === 'in_match' && !isReset
-          ? (existing?.roleDeck ?? deckOf(payload.deck?.length ? payload.deck : nextSeats.map((s) => s.roleId)))
+        status === 'in_match' && !backToSetup
+          ? ((!isReset && existing?.roleDeck) || deckOf(payload.deck?.length ? payload.deck : nextSeats.map((s) => s.roleId)))
           : undefined,
       createdAt: existing?.createdAt || now,
       updatedAt: now,

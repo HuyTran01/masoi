@@ -1,0 +1,109 @@
+import { test, expect, type Browser, type Page } from '@playwright/test';
+
+// Game Master table slips found by reading the code and by playing whole tables: each one reproduced here.
+const tap = (page: Page, id: string) => page.getByTestId(id).click();
+const quiet = { path: 'e2e/quiet-audio.js' };
+
+test.afterEach(async ({ browser }) => { await Promise.all(browser.contexts().map((c) => c.close())); });
+
+async function openPanel(page: Page) {
+  await page.addInitScript(quiet);
+  await page.goto('/');
+  await tap(page, 'title-play-gm-btn');
+  await tap(page, 'lobby-open-gm-panel-btn');
+}
+const codeOf = async (host: Page) => (await host.getByTestId('gm-host-room-code').innerText()).match(/GM-\d+/)![0];
+
+async function phoneAt(browser: Browser, code: string, name: string) {
+  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  await page.addInitScript(quiet);
+  await page.goto(`/?gm=${code}`);
+  await page.getByTestId('gm-player-name-input').fill(name);
+  await page.getByTestId('gm-player-join-btn').click();
+  return page;
+}
+
+async function openSeats(host: Page) {
+  if (!(await host.getByTestId('gm-menu').isVisible())) await tap(host, 'gm-menu-btn');
+  if (!(await host.getByTestId('gm-seat-card-1').isVisible())) await tap(host, 'gm-player-list-toggle');
+}
+const closeMenu = (host: Page) => host.getByTestId('gm-menu').locator('header button').click();
+
+/** Seats the table with exactly these roles (the app deals, the moderator types them). */
+async function deal(host: Page, roles: string[]) {
+  await tap(host, 'gm-menu-btn');
+  const count = host.getByTestId('gm-custom-count-input');
+  await host.waitForTimeout(600); // the room settles its table size after opening
+  await count.fill(String(roles.length));
+  await count.press('Enter');
+  await openSeats(host);
+  for (const [i, role] of roles.entries()) await host.getByTestId(`gm-seat-card-${i + 1}`).locator('select').selectOption(role);
+  await closeMenu(host);
+}
+
+async function start(host: Page) {
+  await tap(host, 'gm-start-match-btn');
+  await tap(host, 'gm-enter-night-btn');
+}
+
+const move = (host: Page) => host.locator('[data-testid="gm-next-step-btn"], [data-testid="gm-resolve-night-btn"]');
+const seat = (host: Page, n: number) => host.locator(`button[data-seat="${n}"]`);
+const title = (host: Page) => host.getByRole('heading', { level: 1 }).innerText();
+
+/** Moves on until the header names this role. */
+async function callTo(host: Page, role: RegExp) {
+  for (let i = 0; i < 8 && !role.test(await title(host)); i++) await move(host).click();
+  await expect(host.getByRole('heading', { level: 1 })).toHaveText(role);
+}
+
+async function finishNight(host: Page) {
+  for (let i = 0; i < 10; i++) {
+    const last = (await move(host).getAttribute('data-testid')) === 'gm-resolve-night-btn';
+    await move(host).click();
+    if (last) return;
+  }
+}
+
+async function toVote(host: Page) {
+  await tap(host, 'gm-to-talk-btn');
+  await tap(host, 'gm-to-vote-btn');
+}
+
+async function hang(host: Page, n: number) {
+  await toVote(host);
+  await seat(host, n).click();
+  await tap(host, 'gm-execute-lynch-btn');
+}
+
+const stored = (host: Page) =>
+  host.evaluate(() => {
+    const code = JSON.parse(sessionStorage.getItem('werewolf_active_gm_host') || 'null').code;
+    return JSON.parse(sessionStorage.getItem(`gm_host_game_${code}`)!);
+  });
+
+for (const reload of [false, true]) {
+  test(`a "new match" the server never heard${reload ? ', then a reload,' : ''} still gives the phones their cards`, async ({ page: host, browser }) => {
+    await openPanel(host);
+    const phone = await phoneAt(browser, await codeOf(host), 'Huy');
+    await expect(host.getByTestId('gm-phones-waiting')).toContainText('1/8');
+    await deal(host, ['werewolf', 'werewolf', 'seer', 'bodyguard', 'witch', 'villager', 'villager', 'villager']);
+    await start(host);
+    await expect(phone.getByTestId('gm-reveal-my-card-btn')).toBeVisible();
+
+    await host.route('**/api/gm-rooms/*/sync', (route) => route.abort());
+    await tap(host, 'gm-menu-btn');
+    await tap(host, 'gm-reset-match-btn');
+    await tap(host, 'gm-confirm-reset-btn');
+    await expect(host.getByTestId('gm-sync-error')).toBeVisible();
+    await host.unroute('**/api/gm-rooms/*/sync');
+    if (reload) {
+      await host.reload();
+      // The reset reaches the server as soon as the host is back: the phone leaves the old card.
+      await expect(phone.getByTestId('gm-waiting-for-deal-card')).toBeVisible();
+      await expect(host.getByTestId('gm-sync-error')).toHaveCount(0);
+    }
+    await start(host);
+    await expect(phone.getByTestId('gm-reveal-my-card-btn')).toBeVisible();
+    await expect(phone.getByTestId('gm-player-roles-btn')).toBeVisible();
+  });
+}

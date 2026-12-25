@@ -190,7 +190,9 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const hostSecretRef = React.useRef<string>(hostSecret);
   const syncQueueRef = React.useRef<Promise<void>>(Promise.resolve());
   const syncInFlightCountRef = React.useRef<number>(0);
-  const pendingResetMatchRef = React.useRef<boolean>(false);
+  // "New match" the server has not heard of yet. Stored, or a reload forgets it and the server keeps the old match.
+  const pendingResetMatchRef = React.useRef<boolean>(stored?.resetOwed ?? false);
+  const [resetsHeard, setResetsHeard] = useState(0);
 
   const skipNextSyncRef = React.useRef<boolean>(false);
   const isGameStartedRef = React.useRef<boolean>(isGameStarted);
@@ -418,7 +420,10 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         });
         const data = await res.json().catch(() => null);
         if (data?.ok) {
-          if (shouldResetMatch) pendingResetMatchRef.current = false;
+          if (shouldResetMatch) {
+            pendingResetMatchRef.current = false;
+            setResetsHeard((n) => n + 1);
+          }
           releasedIds.forEach((id) => releaseSeatIdsRef.current.delete(id));
           if (resumedRef.current) {
             resumedRef.current = false;
@@ -483,12 +488,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     try {
       sessionStorage.setItem(
         GM_GAME_KEY(roomId.trim().toUpperCase()),
-        JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, deckMode, nightActions, undoStack, story, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, timerRunning: isTimerRunning, discussSec: customDiscussDefaultSec, votes, rolesView, gameId, deck: cards, deckEdited: cardsEdited, blind })
+        JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, deckMode, nightActions, undoStack, story, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, timerRunning: isTimerRunning, discussSec: customDiscussDefaultSec, votes, rolesView, gameId, deck: cards, deckEdited: cardsEdited, blind, resetOwed: pendingResetMatchRef.current })
       );
     } catch {
       // ignore quota/private mode
     }
-  }, [roomId, deckMode, players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, isTimerRunning, customDiscussDefaultSec, votes, rolesView, gameId, cards, cardsEdited, blind, story]);
+  }, [roomId, deckMode, players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, isTimerRunning, customDiscussDefaultSec, votes, rolesView, gameId, cards, cardsEdited, blind, story, rolePool, hideRolesForPrivacy, resetsHeard]);
 
   // The moderator sits with the players: taps at night must not be audible.
   useEffect(() => {

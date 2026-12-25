@@ -803,3 +803,24 @@ test('a phone that comes back keeps the village name it was given, after the oth
   assert.equal(mgr.joinAsPlayer('GM-6003', { id: 'u_b', name: first }, { playerToken: b.ok ? b.playerToken : '' }).ok, true);
   assert.equal(names()[1], second);
 });
+
+test('a "new match" that arrives together with the started match starts it for the phones too', () => {
+  const mgr = new GMRoomManager();
+  const seats = (role: 'seer' | 'witch', alive = true) =>
+    Array.from({ length: 4 }, (_, i) => ({ id: `p_${i + 1}`, name: `P${i + 1}`, roleId: i ? ('villager' as const) : role, isAlive: i ? true : alive }));
+  mgr.syncFromHost('GM-7201', 'host', { deckMode: 'virtual_deck', status: 'setup', seats: seats('seer') });
+  assert.ok(mgr.joinAsPlayer('GM-7201', { id: 'phone', name: 'P1' }).ok);
+  mgr.syncFromHost('GM-7201', 'host', { status: 'in_match', seats: seats('seer', false), result: 'villagers' });
+  const first = mgr.getHostState('GM-7201')!.matchId;
+
+  // The reset sync was lost: the next one carries it along with the new deal.
+  const out = mgr.syncFromHost('GM-7201', 'host', { status: 'in_match', phase: 'night', resetMatch: true, seats: seats('witch'), result: null });
+  assert.ok(out.ok);
+  const view = mgr.getPlayerView('GM-7201', 'phone')!;
+  assert.equal(view.status, 'in_match');
+  assert.equal(view.mySeat?.roleId, 'witch');
+  assert.equal(view.result, null);
+  assert.equal(view.roleDeck?.includes('witch'), true, 'the new deck, not the last one');
+  assert.equal(view.roleDeck?.includes('seer'), false);
+  assert.notEqual(out.ok && out.room.matchId, first);
+});
