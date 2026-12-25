@@ -2274,13 +2274,16 @@ export function createApiRouter(options: ApiRouterOptions) {
         if (!mgr.verifyPlayerSecret(code, userId, playerSecret)) {
           return jsonResponse({ ok: false, error: 'Mã xác thực người chơi không hợp lệ.' }, 403);
         }
+        // As on the socket: a host who does things is not idle. (`prove` is the page's own, not the player's.)
+        if (action !== 'prove' && action !== 'pose') mgr.markActive(code, userId, now);
 
         if (action === 'prove') {
           const proven = await holdsGuest(userId, readHeader(req, 'cookie'));
           if (proven) {
             mgr.proveGuest(code, userId);
             await saveOnlineRoomManager(mgr, code);
-            hooks?.onRoomMutated?.(code, 'state');
+            // A page proves its seat whenever it comes back: in the night the others must not hear of that.
+            if (!mgr.isHushed(code)) hooks?.onRoomMutated?.(code, 'state');
           }
           return jsonResponse({ ok: true, proven });
         }
@@ -2566,6 +2569,8 @@ export function createApiRouter(options: ApiRouterOptions) {
           hooks?.onRoomMutated?.(code, 'night_pick', { nightPick: { userId, actionType: String(body.actionType) } });
         } else if (!hushedGatePress) {
           hooks?.onRoomMutated?.(code, hookKind, hookExtra);
+          // This request found the phase run out: a chat or prop hook alone would leave the sockets in the old one.
+          if (tickRes.changed && (hookKind === 'chat' || hookKind === 'prop' || hookKind === 'emote')) hooks?.onRoomMutated?.(code, 'state');
         }
 
         return jsonResponse({

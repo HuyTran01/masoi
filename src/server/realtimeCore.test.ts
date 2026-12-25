@@ -2175,3 +2175,62 @@ test('a socket replaced by the same player\'s reconnect forgets the seat in what
   assert.deepEqual([kept.userId, kept.roomCode], [null, null]);
   core.closeAll();
 });
+
+/** A running 4-seat match: three seats on mock sockets, and HTTP calls made with the first one's seat. */
+async function httpBesideSockets(code: string, ids: string[]) {
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+  await core.ready;
+  const clients = ids.map((id) => {
+    const m = makeMockSocket();
+    return { id, ...m, h: core.onConnection(m.sock, '127.0.0.1') };
+  });
+  const secrets: string[] = [];
+  for (const c of clients) {
+    c.h.onMessage(JSON.stringify({ type: 'room:join', code, user: { id: c.id, name: c.id }, villageSize: 4 }));
+    secrets.push(String((await waitForMessage(c.sent, (m) => m.type === 'room:joined')).playerSecret));
+  }
+  const call = async (path: string, body?: object, headers: Record<string, string> = {}) =>
+    core.apiRouter.handleRequest(new Request(`http://localhost/api/${path}`, {
+      headers: { 'content-type': 'application/json', 'x-room-player-secret': secrets[0], ...headers },
+      ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+    }));
+  return { core, clients, call };
+}
+
+test('an HTTP chat that lands as the phase runs out tells the sockets the phase moved', async () => {
+  const { core, clients, call } = await httpBesideSockets('HPHASE', ['p1', 'p2', 'p3', 'p4']);
+  assert.equal(startPast(core.roomManager, 'HPHASE', 'p1').ok, true);
+  const match = core.roomManager.getMatchState('HPHASE')!;
+  for (let i = 0; i < 40 && match.phase === 'night'; i++) {
+    match.phaseEndsAt = Date.now() - 1;
+    await core.tick(Date.now());
+  }
+  assert.equal(match.phase, 'day_discussion');
+  match.phaseEndsAt = Date.now() - 1;
+  for (const c of clients) c.sent.length = 0;
+  const alive = match.players.find((p) => p.id === 'p1')!.isAlive;
+  await call('rooms/HPHASE/action', { userId: 'p1', action: 'chat', message: { id: 'h1', text: 'hi', isGhost: !alive } });
+  assert.notEqual(match.phase, 'day_discussion', 'the request did not move the phase');
+  assert.ok(clients[1].sent.some((m: any) => m.type === 'room:match_state' && m.view.phase === match.phase), 'sockets left in the old phase');
+  core.closeAll();
+});
+
+test('a host on the HTTP fallback who is doing things is not taken for idle', async () => {
+  const { core, call } = await httpBesideSockets('HHOST', ['h1', 'h2']);
+  (core.roomManager as any).rooms.get('HHOST').hostLastActiveAt = 1; // long idle, then they do something
+  await call('rooms/HHOST/action', { userId: 'h1', action: 'chat', message: { id: 'x1', text: 'hi' } });
+  assert.equal(core.roomManager.getRoom('HHOST')!.hostId, 'h1');
+  core.closeAll();
+});
+
+test('proving a guest seat in the middle of the night sends the others nothing', async () => {
+  const { core, clients, call } = await httpBesideSockets('HPROVE', ['usr_pv1', 'usr_pv2', 'usr_pv3', 'usr_pv4']);
+  assert.equal(startPast(core.roomManager, 'HPROVE', 'usr_pv1').ok, true);
+  const handed = await call('social/overview?userId=usr_pv1');
+  const cookie = String(handed.headers.get('set-cookie')).split(';')[0];
+  for (const c of clients) c.sent.length = 0;
+  const res = (await (await call('rooms/HPROVE/action', { userId: 'usr_pv1', action: 'prove' }, { cookie })).json()) as { proven: boolean };
+  assert.equal(res.proven, true);
+  for (const c of clients) assert.deepEqual(c.sent, [], `${c.id} heard somebody come back`);
+  core.closeAll();
+});
