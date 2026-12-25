@@ -44,3 +44,21 @@ test('with all cookies blocked (every storage access throws) signing up does not
   await page.context().close();
 });
 
+test('the 3D village comes back after Safari takes the graphics context a second time', async ({ browser }) => {
+  const { page } = await open(browser);
+  await page.getByTestId('title-quick-play-ai-btn').tap();
+  await page.getByTestId('role-card').tap();
+  await page.getByTestId('role-card-enter-match-btn').tap();
+  const village = page.getByTestId('village-3d-canvas').locator('canvas');
+  await expect(village).toBeVisible();
+  for (const round of [1, 2]) {
+    await page.waitForTimeout(11_000); // apart in time, as two app switches are: not a context that dies at once
+    await village.evaluate((c: HTMLCanvasElement) => {
+      (window as unknown as { __old: HTMLCanvasElement }).__old = c;
+      (c.getContext('webgl2') ?? c.getContext('webgl'))!.getExtension('WEBGL_lose_context')!.loseContext();
+    });
+    await expect.poll(() => village.evaluate((c) => c !== (window as unknown as { __old: Element }).__old), { message: `loss ${round}`, timeout: 10_000 }).toBe(true);
+    await expect(page.getByTestId('village-2d-fallback'), `loss ${round}`).toHaveCount(0);
+  }
+  await page.context().close();
+});
