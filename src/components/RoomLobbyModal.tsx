@@ -1320,7 +1320,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                   {/* -mt = own height + the column's gap. Narrow cards follow SeatTile: 20 px in the right corner, clear of the eyes. */}
                   {peer.away && !isSelf && isLateAway(peer.id) && <AwayMark label={m.lostLink(peer.name)} className={seatMarkClass} />}
                   {peer.reviewing && !(peer.away && isLateAway(peer.id)) && <ReviewMark label={m.viewingResult(peer.name)} className={`${seatMarkClass} self-end`} />}
-                  <span className={`pointer-events-none relative w-full text-center text-xs tracking-tight leading-4 font-bold ${stretchSeats ? 'shrink-0 truncate' : '[font-size:var(--word)] break-words line-clamp-2'}`} style={stretchSeats || isSelf ? undefined : ({ '--word': fitName(longestWord(peer.name), 12) } as React.CSSProperties)} title={peer.name}>
+                  <span className={`pointer-events-none relative w-full text-center text-xs tracking-tight leading-4 font-bold ${stretchSeats ? 'shrink-0 truncate' : '[font-size:var(--word,0.75rem)] break-words line-clamp-2'}`} style={stretchSeats || isSelf ? undefined : ({ '--word': fitName(longestWord(peer.name), 12) } as React.CSSProperties)} title={peer.name}>
                     {/* five a row: "AI Bot #15" would be cut to the same "AI Bot…" six times */}
                     {isSelf ? t.lbYou : peer.name.replace(/\s*\(Bot\)$/, '').replace(stretchSeats && effectiveSize > 12 ? /^AI (?=Bot)/ : /$^/, '')}
                   </span>
