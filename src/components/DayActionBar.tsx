@@ -63,7 +63,6 @@ interface DayActionBarProps {
   dayReadyRequired?: number;
   isMyDayReady?: boolean;
   onToggleDayReady?: () => void;
-  dayVotedHumanCount?: number;
   /** Solo: the player locked the vote, the bots are still finishing. */
   voteLocked?: boolean;
   onStartDayVoting: () => void;
@@ -97,7 +96,6 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
   dayReadyRequired = 0,
   isMyDayReady = false,
   onToggleDayReady,
-  dayVotedHumanCount = 0,
   voteLocked = false,
   onStartDayVoting,
   onResolveDayVoting,
@@ -184,6 +182,8 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
   // Before a pick the board says what to do; after it the button does. Never both, and never "choose one" twice.
   // once votes are in, this line is "who voted whom" (BottomSeatDock)
   const tallyLine = votes.length > 0;
+  // Everyone who has a ballot, bots too: the same ballots the seat prints show, nothing about who is a person or online.
+  const living = players.filter((p) => p.isAlive);
   const boardText = offline ? h.offlineBoard : !tallyLine && me.isAlive && !voted && !voteLocked && !chosen && !abstaining ? h.voteNone : null;
 
   return (
@@ -213,9 +213,9 @@ export const DayActionBar: React.FC<DayActionBarProps> = ({
             {blanks > 0 && <span className="tabular-nums"> ({blanks})</span>}
           </button>
         )}
-        {isOnlineMode && dayReadyRequired > 0 && (
+        {isOnlineMode && (
           <span data-testid="day-voting-progress-badge" className={`${note} ${kind === 'S' ? '' : 'order-first basis-full'}`}>
-            {h.votedCount(dayVotedHumanCount, dayReadyRequired)}
+            {h.votedCount(living.filter((p) => votes.some((v) => v.voterId === p.id && v.targetId)).length, living.length)}
           </span>
         )}
         {!me.isAlive && isOnlineMode && onOpenChat && <Button onClick={onOpenChat} className="flex-1">{h.ghostChat}</Button>}

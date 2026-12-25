@@ -7828,12 +7828,6 @@ export default function App() {
                 onlineMatchView?.dayReadyRequiredCount ??
                 players.filter((p) => p.isAlive && !p.isBot).length;
               const isMyDayReady = dayReadyIds.includes(me.id);
-              const dayVotedHumanCount =
-                onlineMatchView?.dayVotedHumanCount ??
-                votes.filter((v) => {
-                  const voter = players.find((p) => p.id === v.voterId);
-                  return Boolean(voter && voter.isAlive && !voter.isBot);
-                }).length;
 
               return (
                 <DayActionBar
@@ -7860,7 +7854,6 @@ export default function App() {
                       ? () => realtimeClient.sendDayReady(roomId, !isMyDayReady)
                       : undefined
                   }
-                  dayVotedHumanCount={dayVotedHumanCount}
                   onStartDayVoting={handleStartDayVoting}
                   offline={netDown}
                   voteLocked={voteLockKey === `${matchInstanceId}:${round}`}
