@@ -247,3 +247,22 @@ test('thousands of played matches: everyone gets a word and no sentence says wha
   // The random table reaches nearly every word; the rest have their own case above.
   assert.ok(seen.size >= Object.keys(WORDS).length - 2, `reached ${[...seen.keys()].join(' ')}`);
 });
+
+test('a word about living through a night is never given to somebody that night killed', () => {
+  const key = (c: Omit<Case, 'key' | 'winner'>) => {
+    const { story, players } = build(c as Case);
+    return giftFor(story, players, 'villagers', c.seat, 'vi')!.key;
+  };
+  const poison: StoryEvent = { t: 'poison', by: 3, to: 5 };
+  // turned, but poisoned the same night
+  assert.notEqual(key({ seat: 5, roles: { 5: 'cursed' }, ch: [['night', 2, [{ t: 'bite', to: 5, out: 'turn' }, poison]]], dead: [5] }), 'HOA');
+  // the Elder's first life is gone and so is the Elder
+  assert.notEqual(key({ seat: 5, roles: { 5: 'elder' }, ch: [['night', 2, [{ t: 'bite', to: 5, out: 'elder' }, poison]]], dead: [5] }), 'LI');
+  // guarded from the wolves and killed all the same: neither a blessing for them nor a save for the guard
+  const guarded: Case['ch'] = [['night', 2, [{ t: 'bite', to: 5, out: 'guard', by: 2 }, poison]]];
+  assert.notEqual(key({ seat: 5, ch: guarded, dead: [5] }), 'PHUC');
+  assert.notEqual(key({ seat: 2, ch: guarded, dead: [5] }), 'KHIEN');
+  assert.notEqual(key({ seat: 3, ch: [['night', 2, [{ t: 'bite', to: 5, out: 'heal', by: 3 }, { t: 'shot', by: 4, to: 5 }]]], dead: [5] }), 'CUU');
+  // the Traitor has no tail to hide
+  assert.notEqual(key({ seat: 5, roles: { 5: 'traitor' }, ch: [['night', 2, [{ t: 'bite', to: 5, out: 'dead' }]]], dead: [5] }), 'LO');
+});
