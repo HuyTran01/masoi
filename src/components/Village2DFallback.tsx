@@ -1,4 +1,3 @@
-import { seatAngle } from '../game/fpvCamera';
 import { resolveLightState } from './village3d/lightState';
 import React, { useEffect, useState } from 'react';
 import { Crown, Flame, Ghost, Volume2 } from 'lucide-react';
@@ -413,7 +412,8 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
           !boardEdge &&
           players.map((p, idx) => {
             const count = Math.max(1, players.length);
-            const angle = seatAngle(idx, count);
+            // Evenly spaced: the 3D table's squeeze brings the top and bottom pairs into each other on a narrow phone.
+            const angle = Math.PI / 2 + ((idx + 0.5) / count) * Math.PI * 2;
             const rx = count > 10 ? 41 : 37;
             const ry = count > 10 ? 39 : 35;
             const leftPct = 50 + Math.cos(angle) * rx;
@@ -457,14 +457,16 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-center gap-1 text-base leading-none">
+                  {/* a narrow phone has the number up here: beside the name it left no room for ten letters */}
+                  {!isTitleScreen && <span className="sm:hidden text-hoe font-mono text-[11px] font-extrabold">#{idx + 1}</span>}
                   {p.isAlive ? <span>{p.avatar}</span> : <Ghost className="w-4 h-4" aria-hidden />}
                   {isMayor && <span title={lang === 'vi' ? 'Thị trưởng' : 'Mayor'}><Crown className="w-4 h-4 text-hoe" aria-hidden /></span>}
                   {isSpeaking && <Volume2 className="w-3.5 h-3.5 text-celadon" aria-hidden />}
                 </div>
                 {/* title demo chips: avatar only on phones, or neighbours overlap */}
                 <div className={`mt-0.5 text-[11px] font-extrabold whitespace-nowrap flex items-center justify-center gap-1 ${isTitleScreen ? 'max-sm:hidden' : ''}`}>
-                  <span className="text-hoe font-mono">#{idx + 1}</span>
-                  <span className="max-w-[60px] sm:max-w-[78px] truncate">{p.name}</span>
+                  <span className="max-sm:hidden text-hoe font-mono">#{idx + 1}</span>
+                  <span className="max-w-[84px] sm:max-w-[78px] truncate">{p.name}</span>
                   {isMe && <span className="hidden sm:inline text-celadon text-[10px]">{t.youSuffix}</span>}
                 </div>
                 {showRole && (

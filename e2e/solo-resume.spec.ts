@@ -765,3 +765,54 @@ test('sixteen seats sideways: the pack picks and my seal on the chosen card leav
   await expect.poll(covered).toBeLessThan(0.15);
   await page.screenshot({ path: test.info().outputPath('night16-667x375.png') });
 });
+
+test('the flat board on a narrow phone: ten-letter names read whole and no seat covers another', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.addInitScript(() => {
+    const real = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
+      return type.startsWith('webgl') ? null : (real as (...a: unknown[]) => unknown).call(this, type, ...rest);
+    } as typeof real;
+  });
+  await startSolo(page, 'werewolf', 4);
+  // 4 and 8 sit round the fire; 12 and 16 are a two-column list on a phone
+  for (const size of [4, 8, 12, 16]) {
+    if (size > 4) {
+      await page.evaluate(() => { sessionStorage.clear(); localStorage.removeItem('werewolf_active_match_v1'); });
+      await page.addInitScript((n) => localStorage.setItem('werewolf_pref_village_size', n), String(size));
+      await page.goto('/');
+      await page.getByTestId('title-quick-play-ai-btn').click();
+      await page.getByTestId('role-card').click();
+      await page.getByTestId('role-card-enter-match-btn').click();
+    }
+    await clickThrough(page, () => seen(page, 'day-discussion-console'));
+    await page.evaluate((names) => {
+      const match = JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!);
+      match.players.forEach((p: { name: string }, i: number) => (p.name = names[i % names.length]));
+      sessionStorage.setItem('werewolf_active_match_v1', JSON.stringify(match));
+    }, ['Nguyễnhoàn', 'Ngọc Quyên', 'Thùy Dương', 'Phươngmỹ W']);
+    await resume(page);
+    const seats = page.getByTestId('village-2d-fallback').locator(size < 9 ? '[data-testid="campfire-2d-btn"] ~ button' : '[data-testid="village-2d-mobile-grid"] .grid > button');
+    await expect(seats).toHaveCount(size);
+    await expect(seats.first()).toContainText('Nguyễnhoàn');
+    await page.waitForTimeout(600); // the cards scale into place
+    expect(
+      await seats.evaluateAll((cards) => {
+        const fire = document.querySelector('[data-testid="campfire-2d-btn"]')!;
+        const rects = [...cards, ...(fire.getBoundingClientRect().width ? [fire] : [])].map((c) => c.getBoundingClientRect());
+        const bad: string[] = [];
+        rects.forEach((a, i) =>
+          rects.slice(i + 1).forEach((b, j) => {
+            if (a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1) bad.push(`${i + 1} covers ${i + j + 2}`);
+          })
+        );
+        cards.forEach((c, i) => {
+          if (rects[i].left < 0 || rects[i].right > innerWidth) bad.push(`${i + 1} off screen`);
+          if ([...c.querySelectorAll('span')].some((s) => s.scrollWidth > s.clientWidth + 0.5 && getComputedStyle(s).textOverflow === 'ellipsis')) bad.push(`${i + 1} name cut`);
+        });
+        return bad;
+      }),
+      `${size} seats`
+    ).toEqual([]);
+  }
+});
