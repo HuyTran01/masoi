@@ -28,6 +28,7 @@ import {
   tallyVotes,
 } from './rules.ts';
 import { AGROU_CLOAK_COLORS, CAMPFIRE_ABSTAIN_ID, migrateAgrouAvatarPayload } from './agrouMechanics.ts';
+import { dealSoloRoster } from './soloDeal.ts';
 import { generateQrMatrix } from '../utils/qrSvg.ts';
 import { UI_TEXT } from '../utils/i18n.ts';
 import { ROLES } from './roles.ts';
@@ -1937,6 +1938,17 @@ test('[Dusk notice] a Lover dragged down is not told they were hanged; an heir i
 });
 
 test('[Role pool] a small table says which roles its random deal leaves out', () => {
-  assert.deepEqual(ALL_ROLE_IDS.filter((r) => !inRandomDeal(6, r)).sort(), ['cupid', 'hunter', 'tanner', 'traitor', 'wolf_pup']);
-  for (let i = 0; i < 300; i++) assert.ok(generateBalancedRoster(6).every((r) => inRandomDeal(6, r)));
+  let a = 7;
+  const rng = () => ((a = (a * 48271) % 2147483647) - 1) / 2147483646;
+  for (let n = 4; n <= 20; n++) {
+    const online = new Set<RoleId>();
+    const solo = new Set<RoleId>();
+    for (let i = 0; i < 700; i++) {
+      for (const r of generateBalancedRoster(n, undefined, rng)) online.add(r);
+      for (const r of dealSoloRoster(n, rng)) solo.add(r);
+    }
+    // both ways: nothing dealt is named as left out, and nothing left out goes unnamed
+    assert.deepEqual(ALL_ROLE_IDS.filter((r) => inRandomDeal(n, r)).sort(), [...online].sort(), `online and Moderator, ${n} seats`);
+    assert.deepEqual(ALL_ROLE_IDS.filter((r) => inRandomDeal(n, r, true)).sort(), [...solo].sort(), `Solo, ${n} seats`);
+  }
 });

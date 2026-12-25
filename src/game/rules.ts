@@ -90,9 +90,15 @@ const SMALL_TABLE = 6;
 /** Is this role dealt (or allowed as a preference) at this table size? */
 export const dealtAtSize = (tableSize: number, role: RoleId) => tableSize > SMALL_TABLE || (role !== 'cupid' && role !== 'hunter');
 
-/** May a random deal hold this role? (Below 7 seats the Tanner, Wolf Pup and Traitor are not in the draw either.) */
-export const inRandomDeal = (tableSize: number, role: RoleId) =>
-  dealtAtSize(tableSize, role) && (tableSize > SMALL_TABLE || (role !== 'tanner' && role !== 'wolf_pup' && role !== 'traitor'));
+/**
+ * May a random deal hold this role at this size (every role allowed)? The thresholds of generateBalancedRoster;
+ * canPreferRole drops the Cursed where one bite would end the match. `soloDefault`: Chơi với máy with the full role
+ * set also trades a Wolf for the Traitor at 7 seats (soloDeal.ts).
+ */
+export const inRandomDeal = (tableSize: number, role: RoleId, soloDefault = false) =>
+  canPreferRole(tableSize, role) &&
+  (tableSize >= 7 || (role !== 'tanner' && role !== 'wolf_pup')) &&
+  (tableSize >= 8 || role !== 'traitor' || (soloDefault && tableSize === 7));
 
 /** `tableSize` is the number of seats at the start of the match, not the number still alive. */
 export const witchCanPoison = (round: number, tableSize: number) => round > 1 || tableSize > SMALL_TABLE;

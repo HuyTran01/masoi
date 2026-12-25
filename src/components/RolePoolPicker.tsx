@@ -12,10 +12,12 @@ interface RolePoolPickerProps {
   disabled?: boolean;
   /** Table size: the balance hint runs the real dealer for this many players. */
   playerCount: number;
+  /** Chơi với máy: its default deal differs at 7 seats. */
+  solo?: boolean;
 }
 
 /** Toggle chips choosing which roles the random dealer may use (undefined = all). */
-export default function RolePoolPicker({ value, onChange, lang, disabled, playerCount }: RolePoolPickerProps) {
+export default function RolePoolPicker({ value, onChange, lang, disabled, playerCount, solo }: RolePoolPickerProps) {
   const vi = lang === 'vi';
   const isOn = (id: RoleId) => !value || value.includes(id);
   const toggle = (id: RoleId) => {
@@ -27,7 +29,7 @@ export default function RolePoolPicker({ value, onChange, lang, disabled, player
   const roles = Object.values(ROLES).sort((a, b) => (FACTION_ORDER[a.faction] ?? 3) - (FACTION_ORDER[b.faction] ?? 3));
   const onRoles = roles.filter((r) => isOn(r.id));
   // Enabled, but never dealt at this table size.
-  const skipped = onRoles.filter((r) => !inRandomDeal(playerCount, r.id));
+  const skipped = onRoles.filter((r) => !inRandomDeal(playerCount, r.id, solo && !value));
   // The dealer always picks a roster within +-3, so the raw sum of all enabled weights means nothing; ask the dealer instead.
   const poolKey = value ? [...value].sort().join(',') : 'all';
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -99,7 +101,7 @@ export default function RolePoolPicker({ value, onChange, lang, disabled, player
               type="button"
               aria-pressed={on}
               disabled={disabled || locked}
-              title={`${full} (${w > 0 ? '+' : ''}${w})${locked ? (vi ? ' · Luôn có' : ' · Always on') : ''}${skipped.includes(r) ? (vi ? ` · Không chia ở bàn ${playerCount} người` : ` · Not dealt at ${playerCount} players`) : ''}`}
+              title={`${full} (${w > 0 ? '+' : ''}${w})${locked ? (vi ? ' · Luôn có' : ' · Always on') : ''}${skipped.includes(r) ? (vi ? ` · Không chia ngẫu nhiên ở bàn ${playerCount} người` : ` · Not dealt at random at ${playerCount} players`) : ''}`}
               onClick={() => toggle(r.id)}
               className={`min-h-touch px-3 rounded-cut border-2 text-caption font-bold inline-flex items-center gap-1 cursor-pointer disabled:cursor-default ${
                 on ? `bg-surface-2 ${tn.on}` : 'border-edge text-fg-muted'
@@ -117,7 +119,7 @@ export default function RolePoolPicker({ value, onChange, lang, disabled, player
       </div>
       {skipped.length > 0 && (
         <p data-testid="role-pool-skipped" className="text-caption text-fg-muted">
-          {vi ? `Bàn ${playerCount} người không chia ` : `Not dealt at ${playerCount} players: `}
+          {vi ? `Bàn ${playerCount} người không chia ngẫu nhiên ` : `Not dealt at random at ${playerCount} players: `}
           {skipped.map((r) => r.name[lang].replace(/\s*\(.*\)\s*$/, '')).join(', ')}.
         </p>
       )}
