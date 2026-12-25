@@ -422,3 +422,17 @@ test('a page from before the beat is not dropped for keeping quiet', { timeout: 
   assert.equal(r.seat(1).connected, true);
   assert.equal(r.sockets[1].readyState, 1);
 });
+
+test('a phone lost during the night is not heard of by the others before morning', { timeout: 30_000 }, async (t) => {
+  const r = await beatingTable(t, [BEAT, BEAT]);
+  for (let i = 0; i < 90 && !(r.match().phase === 'night' && !r.match().gate); i++) await r.pass(1000);
+  assert.ok(r.match().phase === 'night' && !r.match().gate, r.match().phase);
+  await r.pass(BEAT);
+  const last = r.lose(1);
+  const heard = r.sockets[0].got.length;
+  await r.pass(last + BEAT + 17_000 - Date.now());
+  assert.equal(r.seat(1).connected, false);
+  assert.equal(r.match().phase, 'night', 'the night ended too soon for this to prove anything');
+  const told = r.sockets[0].got.slice(heard).filter((m) => JSON.stringify(m).includes('"connected":false') || m.view?.outs?.[r.ids[1]]);
+  assert.deepEqual(told, []);
+});
