@@ -11,23 +11,40 @@ const roles = (seats: GMPlayerSeat[]) => seats.map((s) => s.roleId);
 
 test('with nothing owed the table takes the server as it is', () => {
   const server = { status: 'setup' as const, updatedAt: 2, seats: [seat(1, 'seer'), seat(2, 'villager')] };
-  assert.deepEqual(readHostRoom(server, host()).merge([seat(1, 'seer', null), seat(2, 'villager', null)]), server.seats);
+  assert.deepEqual(readHostRoom(server, host())!.merge([seat(1, 'seer', null), seat(2, 'villager', null)]), server.seats);
 });
 
 test('a seat with a phone, removed while offline, does not come back when the server still has it', () => {
   const server = { status: 'setup' as const, updatedAt: 2, seats: [seat(1, 'seer'), seat(2, 'werewolf'), seat(3, 'witch')] };
   const known = new Set(['p_1', 'p_2', 'p_3']);
   const here = [seat(1, 'seer'), seat(2, 'werewolf')];
-  assert.deepEqual(readHostRoom(server, host({ unsent: true, known })).merge(here).map((s) => s.id), ['p_1', 'p_2']);
+  assert.deepEqual(readHostRoom(server, host({ unsent: true, known }))!.merge(here).map((s) => s.id), ['p_1', 'p_2']);
   // Nothing failed any more, yet an older table still arrives: the removed seat stays removed.
-  assert.deepEqual(readHostRoom(server, host({ known })).merge(here).map((s) => s.id), ['p_1', 'p_2']);
+  assert.deepEqual(readHostRoom(server, host({ known }))!.merge(here).map((s) => s.id), ['p_1', 'p_2']);
 });
 
 test('a phone that added a seat of its own to a full table is still taken in', () => {
   const server = { status: 'setup' as const, updatedAt: 2, seats: [seat(1, 'seer'), seat(2, 'werewolf'), seat(3, 'villager', 'late', 'p_x1_3')] };
   const known = new Set(['p_1', 'p_2']);
   for (const unsent of [false, true]) {
-    const merged = readHostRoom(server, host({ unsent, known })).merge([seat(1, 'seer'), seat(2, 'werewolf')]);
+    const merged = readHostRoom(server, host({ unsent, known }))!.merge([seat(1, 'seer'), seat(2, 'werewolf')]);
     assert.deepEqual(merged.map((s) => s.id), ['p_1', 'p_2', 'p_x1_3']);
   }
+});
+
+test('an old answer that lands after "new match" was accepted never brings last match\'s roles back', () => {
+  const dealt = [seat(1, 'villager'), seat(2, 'seer')];
+  // Asked before the reset, answered after it: the server still said the old match was on.
+  const late = { status: 'in_match' as const, updatedAt: 5, seats: [seat(1, 'werewolf'), seat(2, 'witch')] };
+  assert.equal(readHostRoom(late, host({ seen: 9 })), null);
+  // Without a number to go by (the page was reloaded), a running match is still not this table's.
+  const read = readHostRoom(late, host());
+  assert.deepEqual(roles(read!.merge(dealt)), ['villager', 'seer']);
+  assert.equal(read!.behind, true);
+});
+
+test('an old answer from the same seating never takes back a role the moderator has since set', () => {
+  const late = { status: 'setup' as const, updatedAt: 5, seats: [seat(1, 'villager')] };
+  assert.equal(readHostRoom(late, host({ seen: 6 })), null);
+  assert.ok(readHostRoom(late, host({ seen: 5 })), 'the same table again is news to nobody, and harmless');
 });

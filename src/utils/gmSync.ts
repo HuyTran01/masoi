@@ -13,16 +13,23 @@ export interface HostSide {
   released: ReadonlySet<string>;
   /** Every seat id this table has had: one of these that is gone was removed here, and stays removed. */
   known?: ReadonlySet<string>;
+  /** The highest `updatedAt` the server has shown this machine. */
+  seen?: number;
 }
 
-/** `behind`: the server's table is older than this one, so this one has to be sent again. */
+/**
+ * Null: an answer older than one already heard (polls and socket messages can arrive out of order), to be ignored.
+ * `behind`: the server's table is older than this one, so this one has to be sent again.
+ */
 export function readHostRoom(
   room: Pick<GMRoomHostState, 'seats' | 'status' | 'updatedAt'>,
   host: HostSide,
-): { behind: boolean; merge: (prev: GMPlayerSeat[]) => GMPlayerSeat[] } {
+): { behind: boolean; merge: (prev: GMPlayerSeat[]) => GMPlayerSeat[] } | null {
+  if (room.updatedAt < (host.seen ?? 0)) return null;
   const { started, released } = host;
   // A server still playing the match this table dropped holds last match's roles, which the whole village has seen.
-  const oldMatch = host.resetOwed && room.status === 'in_match';
+  // With nothing running here, a running match is that one, whether or not the reset is still owed.
+  const oldMatch = room.status === 'in_match' && (host.resetOwed || !started);
   const behind = oldMatch || host.unsent;
   const merge = (prev: GMPlayerSeat[]) => {
     const theirs = room.seats.filter((x) => !host.known?.has(x.id) || prev.some((s) => s.id === x.id));

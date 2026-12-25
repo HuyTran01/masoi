@@ -270,14 +270,21 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const knownSeatsRef = React.useRef<Set<string>>(new Set(stored?.knownSeats));
   for (const s of seats) knownSeatsRef.current.add(s.id);
 
+  /** The newest version of the room the server has shown this machine. */
+  const seenRef = React.useRef<number>(0);
+
   const applyIncomingHostRoom = React.useCallback((room: GMRoomHostState) => {
-    const { behind, merge } = readHostRoom(room, {
+    const read = readHostRoom(room, {
+      seen: seenRef.current,
       started: isGameStartedRef.current,
       resetOwed: pendingResetMatchRef.current,
       unsent: unsentRef.current,
       released: releaseSeatIdsRef.current,
       known: knownSeatsRef.current,
     });
+    if (!read) return;
+    seenRef.current = room.updatedAt;
+    const { behind, merge } = read;
     // Behind: no skip, so the render below sends ours again.
     skipNextSyncRef.current = !behind;
     setSeats(merge);
@@ -288,7 +295,10 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const takeRequests = React.useCallback((list: GMHostRequest[] | undefined) => {
     setRequests((list ?? []).map((r) => ({ ...r, until: Date.now() + r.ttlMs })));
   }, []);
-  useEffect(() => setRequests([]), [roomId]);
+  useEffect(() => {
+    setRequests([]);
+    seenRef.current = 0; // another room counts its own versions
+  }, [roomId]);
   useEffect(() => {
     if (!requests.length) return;
     const wait = Math.max(0, Math.min(...requests.map((r) => r.until)) - Date.now()) + 50;
@@ -436,6 +446,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         const data = await res.json().catch(() => null);
         unsentRef.current = !data?.ok;
         if (data?.ok) {
+          // Anything asked before this answer is now out of date.
+          seenRef.current = Math.max(seenRef.current, data.room?.updatedAt ?? 0);
           if (shouldResetMatch) {
             pendingResetMatchRef.current = false;
             setResetsHeard((n) => n + 1);
