@@ -50,7 +50,7 @@ export const AgrouEmoteWheel: React.FC<AgrouEmoteWheelProps> = ({
       ) : (
         // Two rows on a phone, one scrolling row on wider screens: the village stays in sight while choosing.
         <div className="flex flex-col gap-1 sm:max-lg:flex-row">
-          <div role="group" aria-label={t.emotes3dLabel} className="grid grid-cols-6 gap-1 sm:max-lg:flex sm:max-lg:min-w-0 sm:max-lg:flex-[6]">
+          <div role="group" aria-label={t.emotes3dLabel} className="grid grid-cols-6 gap-0.5 sm:max-lg:flex sm:max-lg:min-w-0 sm:max-lg:flex-[6]">
             {AGROU_EMOTES.map((em) => {
               const Icon = EMOTE_ICON[em.id];
               return (

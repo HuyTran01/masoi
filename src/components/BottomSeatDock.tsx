@@ -473,7 +473,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   return (
     <>
       {activeToolPopover === 'props' && !offline && (
-        <div className="[grid-area:extra] relative z-30 justify-self-center w-full min-w-0 max-w-md sm:max-lg:max-w-2xl pointer-events-auto">
+        <div className="[grid-area:extra] relative z-30 justify-self-center w-full min-w-0 max-w-md sm:max-lg:max-w-2xl lg:min-w-[18rem] pointer-events-auto">
           <AgrouEmoteWheel
             lang={lang}
             isDayPhase={!night}

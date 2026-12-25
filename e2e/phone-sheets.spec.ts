@@ -72,6 +72,10 @@ test('Solo day on phones: the chat spares the clock, the lookup sheet and the em
       await page.getByTestId('chat-drawer').getByRole('button', { name: 'Đóng', exact: true }).click();
     }
   }
+  // the desktop strip is its narrowest: every emote still takes a finger
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByTestId('toggle-props-popover-btn').click();
+  for (const emote of await page.locator('[data-testid^="emote-btn-"]').all()) expect((await emote.boundingBox())!.width).toBeGreaterThanOrEqual(44);
   await page.context().close();
 });
 
