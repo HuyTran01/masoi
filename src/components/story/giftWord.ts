@@ -316,7 +316,7 @@ function pick(chapters: StoryChapter[], players: StoryPlayer[], dealt: RoleId[],
   if (f) return { key: 'DUYEN', fact: f };
   if (winner === 'draw') return { key: 'HUE', fact: players.some((p) => p.isAlive) ? { how: quiet(chapters) ? 'QUIET' : 'ALIVE' } : {} };
   if (me.isAlive && side(dealt[seat]) === 'villager' && !wolfSide) return { key: 'THO', fact: {} };
-  if (death && !wolfSide) return { key: 'NHO', fact: at(death.c) };
+  if (death) return { key: 'NHO', fact: at(death.c) };
   return { key: 'VUI', fact: {} };
 }
 
