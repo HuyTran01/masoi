@@ -198,5 +198,5 @@ export function accountError(lang: Language, data: AccountRefusal, fallback: str
   }
   // The same code answers a one-time sign-in code: its own rule is that the new password differs from it.
   if (data?.code === 'INVALID_PASSWORD' && data.error?.includes('mã tạm')) return 'Use 6 or more characters, not the temporary code.';
-  return ACCOUNT_EN[data?.code || ''] || fallback;
+  return ACCOUNT_EN[data?.code || ''] || (data?.error ? serverText(data.error, 'en') : fallback);
 }
