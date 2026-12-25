@@ -43,3 +43,33 @@ export function serverText(text: string, lang: Language | undefined): string {
   }
   return /[À-ỹĐđ]/.test(text) ? 'That did not work. Please try again.' : text;
 }
+
+const ACCOUNT_EN: Record<string, string> = {
+  WEAK_PASSWORD: 'That password is too easy to guess or contains your username. Choose another.',
+  INVALID_CREDENTIALS: 'Wrong username or password.',
+  ACCOUNT_LOCKED: 'This account is locked.',
+  GAME_CLOSED: 'The game is closed for now. Playing against bots still works.',
+  TOO_MANY_ACCOUNTS: 'Too many new accounts from this network today. You can still play as a guest.',
+  USERNAME_TAKEN: 'That username is taken. Choose another or sign in.',
+  INVALID_USERNAME: 'Username must be 3–32 characters (letters, numbers, _, ., - or @).',
+  INVALID_PASSWORD: 'Password must be 6–128 characters.',
+  INVALID_DISPLAY_NAME: 'Display name: 2–40 characters, not posing as GM or system.',
+  CODE_EXPIRED: 'That temporary code has expired. Ask the game owner for a new one.',
+  RATE_LIMITED: 'Too many tries. Wait a minute.',
+  CONFLICT: 'The password was just changed somewhere else.',
+  ACCOUNT_NOT_FOUND: 'Account not found.',
+};
+
+type AccountRefusal = { code?: string; error?: string; retryAfterSec?: number; otherDevice?: boolean } | null;
+
+/** The account forms: Vietnamese shows the server's line, English its own by code. */
+export function accountError(lang: Language, data: AccountRefusal, fallback: string): string {
+  if (lang === 'vi') return data?.error || fallback;
+  if (data?.code === 'TOO_MANY_ATTEMPTS') {
+    const other = data.otherDevice ? ', or use a device that has signed in before' : '';
+    return `Too many wrong tries. Try again in ${Math.ceil((data.retryAfterSec ?? 60) / 60)} min${other}.`;
+  }
+  // The same code answers a one-time sign-in code: its own rule is that the new password differs from it.
+  if (data?.code === 'INVALID_PASSWORD' && data.error?.includes('mã tạm')) return 'Use 6 or more characters, not the temporary code.';
+  return ACCOUNT_EN[data?.code || ''] || fallback;
+}

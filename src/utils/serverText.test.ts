@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { RealtimeRoomManager } from '../server/realtimeRooms';
 import { realtimeClient } from './realtimeClient';
-import { serverText, SERVER_TEXT_RULES } from './serverText';
+import { serverText, accountError, SERVER_TEXT_RULES } from './serverText';
 
 const VIETNAMESE = /[À-ỹĐđ]/;
 const user = (id: string) => ({ id, name: id, avatar: '🙂', elo: 1000 });
@@ -44,4 +44,19 @@ test('the client hands refusals, removals and closed rooms to the screen in the 
   emit({ type: 'room:closed', code: 'ONL-1', reason: 'Câu mới chưa có luật dịch.' });
   off();
   assert.deepEqual(seen, ['The room is full.', 'The host removed you from the room.', 'That did not work. Please try again.']);
+});
+
+test('the account forms tell an English player the real reason', () => {
+  const say = (code: string, error = '') => accountError('en', { code, error }, 'fallback');
+  assert.equal(say('USERNAME_TAKEN'), 'That username is taken. Choose another or sign in.');
+  assert.equal(say('CODE_EXPIRED'), 'That temporary code has expired. Ask the game owner for a new one.');
+  assert.equal(say('RATE_LIMITED'), 'Too many tries. Wait a minute.');
+  assert.equal(say('INVALID_PASSWORD', 'Mật khẩu mới cần ít nhất 6 ký tự và khác mã tạm.'), 'Use 6 or more characters, not the temporary code.');
+  // every refusal code of the account routes has a line of its own
+  const router = readFileSync('src/server/apiRouter.ts', 'utf8');
+  for (const code of ['USERNAME_TAKEN', 'INVALID_USERNAME', 'INVALID_PASSWORD', 'INVALID_DISPLAY_NAME', 'CODE_EXPIRED', 'ACCOUNT_NOT_FOUND']) {
+    assert.match(router, new RegExp(`'${code}'`));
+    assert.notEqual(say(code), 'fallback', code);
+  }
+  assert.equal(accountError('vi', { code: 'USERNAME_TAKEN', error: 'Tên này có rồi' }, 'x'), 'Tên này có rồi');
 });
