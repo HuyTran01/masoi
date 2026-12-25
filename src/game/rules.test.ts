@@ -38,6 +38,7 @@ import { withoutToldReason,
   findHumanNightStepIndex,
   getHumanRoleWakeGuidance,
   computeAutoGMBotNightStepAction,
+  fillPackBites,
   computeSmartBotDayVotes,
   pickSmartBotHunterTarget,
   extractChatVoteSignals,
@@ -1898,4 +1899,26 @@ test('the dawn board after a death film does not say the film over again', () =>
   assert.equal(withoutToldReason(board, null), board);
   assert.equal(withoutToldReason(board, 'Bạn đã cắn Lan.'), board);
   assert.equal(withoutToldReason({ privateNotice: null }, told).privateNotice, null);
+});
+
+test('[Solo pack] bot packmates bite what the human Wolf leaves open, as Online does', () => {
+  const p = (id: string, roleId: RoleId, isAlive = true): Player => ({ id, name: id, avatar: '🙂', roleId, isAlive });
+  const table = [p('me', 'werewolf'), p('w2', 'werewolf'), p('v1', 'villager'), p('v2', 'seer'), p('v3', 'witch')];
+  const none = { wolfTargetId: null, secondWolfTargetId: null };
+  const rng = () => 0;
+
+  // nothing picked: the pack still bites, and twice when enraged
+  assert.equal(fillPackBites(table, 'me', none, { frenzy: false, rng }).wolfTargetId, 'v1');
+  const two = fillPackBites(table, 'me', none, { frenzy: true, rng });
+  assert.ok(two.wolfTargetId && two.secondWolfTargetId && two.wolfTargetId !== two.secondWolfTargetId);
+  // one pick while enraged: the human's stays, the pack adds the other
+  const one = fillPackBites(table, 'me', { wolfTargetId: 'v2', secondWolfTargetId: null }, { frenzy: true, rng });
+  assert.deepEqual(one, { wolfTargetId: 'v2', secondWolfTargetId: 'v1' });
+  // a victim named in the pack channel wins over the pack's own choice, not over the board
+  assert.equal(fillPackBites(table, 'me', none, { frenzy: false, wishId: 'v3', rng }).wolfTargetId, 'v3');
+  assert.equal(fillPackBites(table, 'me', { wolfTargetId: 'v2' }, { frenzy: false, wishId: 'v3', rng }).wolfTargetId, 'v2');
+  // alone in the pack, or not a Wolf at all: nothing is chosen for him
+  const alone = [p('me', 'werewolf'), p('w2', 'werewolf', false), p('v1', 'villager')];
+  assert.deepEqual(fillPackBites(alone, 'me', none, { frenzy: true, rng }), none);
+  assert.deepEqual(fillPackBites(table, 'v1', none, { frenzy: true, rng }), none);
 });

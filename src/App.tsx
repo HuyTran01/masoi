@@ -161,6 +161,7 @@ import {
   buildBotDayDiscussionLines,
   getStepInitialTimerSeconds,
   prepareNightStartForHuman,
+  fillPackBites,
   buildNightSkillCutsceneForStep,
   shouldAutoAdvanceOnTimerZero,
   resolveHunterTimeoutTarget,
@@ -190,7 +191,7 @@ import { dealSoloDeck } from './game/soloDeal';
 import { buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, followsPack, packBallot, packSwitchLine, packVoteWish, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
 import { GHOST_REPLIERS, canSeeGhostChat, canSeeWolfChat, replyMayUseAi, scriptedAfterMatchReply, scriptedDefence, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedTableReply, tabAtPhaseChange, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, writeDraft, carryDraft, type ChatChannel, type ChatDrafts } from './game/chatChannels';
 import { createReplyLane, REPLY_QUIET_MS, type ReplyLane } from './game/replyLane';
-import { isPackRole, soloSpeakers } from './game/chatChannels';
+import { isPackRole, namedPrey, soloSpeakers } from './game/chatChannels';
 import { askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
 import { MENU_TEXT } from './utils/i18nMenu';
@@ -4250,6 +4251,16 @@ export default function App() {
     finishGame(f.winner, f.reason, f.players, f.round);
   }, [pendingSoloFinish, gmAnnouncement, nightDeathCinematic, pendingDawnAfterDeath, finishGame]);
 
+  /** What the bot pack bites next to the human Wolf; a victim he named in the pack channel since the last verdict counts. */
+  const soloPackBites = (primary: string | null, second: string | null) => {
+    const msgs = messagesRef.current;
+    let from = msgs.length;
+    while (from > 0 && !/^(lynch|tie)_/.test(msgs[from - 1].id)) from--;
+    const said = msgs.slice(from).filter((m) => m.isWolf && m.senderId === me.id).reverse();
+    const wish = said.map((m) => namedPrey(m.text, players)).find(Boolean);
+    return fillPackBites(players, me.id, { wolfTargetId: primary, secondWolfTargetId: second }, { frenzy: wolfPupFrenzy, wishId: wish?.id, claimerIds: extractChatVoteSignals(msgs, players).seerClaims?.map((c) => c.by) });
+  };
+
   // Resolve Night Actions -> Transition to Day with Authentic Real-Life GM Morning Briefing
   const handleResolveNight = useCallback((overrides?: { hunterTargetId?: string | null }) => {
     if (waitForNightAi(() => handleResolveNightRef.current(overrides))) return;
@@ -4324,10 +4335,11 @@ export default function App() {
     }
     const isHumanLivingWolf =
       me.isAlive && (me.roleId === 'werewolf' || me.roleId === 'wolf_pup');
-    const hasLivingAiPackmate = players.some(
-      (p) => p.id !== me.id && p.isAlive && (p.roleId === 'werewolf' || p.roleId === 'wolf_pup')
-    );
-    if ((!isHumanLivingWolf || hasLivingAiPackmate) && (!wolfTarget || (wolfPupFrenzy && !secondTarget))) {
+    if (isHumanLivingWolf) {
+      const bites = soloPackBites(wolfTarget, secondTarget);
+      wolfTarget = bites.wolfTargetId;
+      secondTarget = bites.secondWolfTargetId;
+    } else if (!wolfTarget || (wolfPupFrenzy && !secondTarget)) {
       const act = computeAutoGMBotNightStepAction(
         'werewolf',
         players,
@@ -4723,6 +4735,11 @@ export default function App() {
   const handleAdvanceNightStep = useCallback((overrides?: { hunterTargetId?: string | null }) => {
     if (phase !== 'night') return;
     if (gameMode === 'online') return;
+    if (nightSchedule[nightStepIndex]?.key === 'werewolf' && me.isAlive && isPackRole(me.roleId)) {
+      const bites = soloPackBites(tonightWolfVictimId, secondWolfTargetId);
+      setTonightWolfVictimId(bites.wolfTargetId);
+      setSecondWolfTargetId(bites.secondWolfTargetId);
+    }
     const nextIdx = nightStepIndex + 1;
     if (nextIdx < nightSchedule.length) {
       const nextStep = nightSchedule[nextIdx] || null;
@@ -4743,6 +4760,10 @@ export default function App() {
     nightSchedule,
     myNightStepIdx,
     handleResolveNight,
+    players,
+    tonightWolfVictimId,
+    secondWolfTargetId,
+    wolfPupFrenzy,
   ]);
 
   // Confirm Night Action (Plays 3D skill cast cutscene first without ever short-circuiting resolveNightActions!)

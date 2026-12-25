@@ -545,6 +545,27 @@ export function getHumanRoleWakeGuidance(
 }
 
 /**
+ * Solo, as the wolf call ends: bot packmates bite what the human Wolf left open (Online does the same in its engine).
+ * The human's own picks stand; with no pick on the board, a victim he named in the pack channel tonight comes first.
+ */
+export function fillPackBites(
+  players: Player[],
+  humanId: string,
+  bites: Pick<NightActions, 'wolfTargetId' | 'secondWolfTargetId'>,
+  options: { frenzy: boolean; wishId?: string | null; claimerIds?: readonly string[]; rng?: () => number }
+): { wolfTargetId: string | null; secondWolfTargetId: string | null } {
+  const wolves = players.filter((p) => p.isAlive && (p.roleId === 'werewolf' || p.roleId === 'wolf_pup'));
+  let first = bites.wolfTargetId ?? null;
+  let second = bites.secondWolfTargetId ?? null;
+  if (wolves.some((w) => w.id === humanId) && wolves.length > 1) {
+    const claimers = options.claimerIds ?? [];
+    first ??= (options.wishId !== second ? options.wishId : null) || pickPackPrey(players, claimers, second, options.rng);
+    if (options.frenzy) second ??= pickPackPrey(players, claimers, first, options.rng);
+  }
+  return { wolfTargetId: first, secondWolfTargetId: second };
+}
+
+/**
  * Computes rule-compliant AI Bot night decisions for a given night step.
  */
 export function computeAutoGMBotNightStepAction(
