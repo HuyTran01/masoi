@@ -29,7 +29,8 @@ export default defineConfig({
   webServer: {
     command: `PORT=${e2ePort} npm run dev`,
     url: `http://127.0.0.1:${e2ePort}`,
-    reuseExistingServer: !process.env.CI,
+    // Only a script that started the server itself says so: otherwise whatever holds the port is somebody else's.
+    reuseExistingServer: Boolean(process.env.E2E_REUSE),
     timeout: 120_000,
     // Its own data folder. On the default one, a dev server running elsewhere loads this run's rooms, plays them out
     // by the clock and pays their ELO a second time.

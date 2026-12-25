@@ -55,7 +55,7 @@ export function scanPayload(payload: any, viewerId: string, truth: Truth): strin
       if (keyed && typeof x === 'string' && x === keyed.roleId && x !== 'villager' && !packmate(x)) out.add(`${path}.${k}=${x} (role map)`);
       if (k === 'actorIds' && Array.isArray(x) && x.some((id) => others.has(id) && !packmate(others.get(id)!.roleId))) out.add(`${path}.actorIds exposes who acted`);
       if (k === 'wolfPackPicks' && !isWolf(me.roleId) && x && Object.keys(x).length) out.add(`${path}.wolfPackPicks sent to ${me.roleId}`);
-      if (k === 'mySeerInspection' && me.roleId === 'seer') continue;
+      if ((k === 'mySeerInspection' || k === 'mySeerLog') && me.roleId === 'seer') continue;
       if (k === 'seerInspection' && x && me.roleId !== 'seer') out.add(`${path}.seerInspection sent to ${me.roleId}`);
       walk(x, `${path}.${k}`);
     }

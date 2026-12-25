@@ -166,6 +166,45 @@ test('a covered Seer: the bot knows what the seat was told, and the owner reads 
   assert.equal(mgr.getMatchViewForUser('OUT', 'p2')!.mySeerInspection?.playerId ?? m().seerInspectionsByPlayer.p2.playerId, looked);
 });
 
+test('a Seer away for several nights comes back to every look of the seat, and only that seat gets them', () => {
+  const { mgr, m, bots, drop, rejoin } = table({ p1: 'werewolf', p2: 'seer' });
+  /** Ticks to the Seer's step of night `round`. The Wolf bites bots and nobody is lynched, so the match lasts. */
+  const toLook = (round: number) => {
+    for (let i = 0; i < 80 && !(m().phase === 'night' && m().round === round && m().nightSchedule[m().nightStepIndex]?.key === 'seer'); i++) {
+      if (m().phase === 'day_voting') m().botVotePlan = [];
+      if (m().phase === 'night' && m().nightSchedule[m().nightStepIndex]?.key === 'werewolf') mgr.submitNightAction('OUT', 'p1', { actionType: 'wolf_bite', targetId: bots.find((id) => m().players.find((x) => x.id === id)!.isAlive)! }, m().phaseStartedAt + 1);
+      mgr.tickRoom('OUT', m().phaseEndsAt + 1);
+    }
+    assert.equal(`${m().phase} ${m().round} ${m().nightSchedule[m().nightStepIndex]?.key}`, `night ${round} seer`);
+  };
+  const looked: string[] = [];
+  for (const [round, targetId] of [[1, 'p3'], [2, 'p1']] as const) {
+    toLook(round);
+    assert.equal(mgr.submitNightAction('OUT', 'p2', { actionType: 'seer_inspect', targetId }, m().phaseStartedAt + 1).ok, true);
+    looked.push(targetId);
+  }
+  toLook(3);
+  Object.assign(m(), { phaseEndsAt: m().phaseStartedAt + 200_000 });
+  const gone = m().phaseStartedAt + 100;
+  drop('p2', gone);
+  mgr.tickRoom('OUT', gone + 61_000);
+  assert.deepEqual(botSeerMemory(m(), 'p2').checked, looked, 'the bot knows both looks, not only the last');
+  assert.deepEqual(botSeerMemory(m(), 'p2').wolves, ['p1']);
+  looked.push(m().nightActions.seerTargetId!);
+  toLook(4);
+  looked.push(m().nightActions.seerTargetId!);
+  assert.equal(new Set(looked).size, 4, 'no look is wasted on somebody already seen');
+  mgr.tickRoom('OUT', m().phaseEndsAt + 1);
+  for (let i = 0; i < 20 && m().phase === 'night'; i++) mgr.tickRoom('OUT', m().phaseEndsAt + 1);
+  assert.ok(rejoin('p2', m().phaseStartedAt + 1).ok);
+
+  const log = mgr.getMatchViewForUser('OUT', 'p2')!.mySeerLog!;
+  assert.deepEqual(log.map((l) => [l.round, l.playerId]), looked.map((id, i) => [i + 1, id]));
+  assert.deepEqual(log.map((l) => l.roleId), looked.map((id) => (id === 'p1' ? 'werewolf' : 'villager')), 'alignment only');
+  for (const p of m().players) if (p.id !== 'p2') assert.equal('mySeerLog' in mgr.getMatchViewForUser('OUT', p.id)!, false, `${p.id} was sent the Seer's looks`);
+  assert.equal('mySeerLog' in mgr.getMatchViewForUser('OUT', 'nobody')!, false);
+});
+
 test('gone in the middle of a vote: the bot votes; back again the vote can still be changed', () => {
   const { mgr, m, p, bots, drop, rejoin, until } = table({ p1: 'werewolf' });
   until(() => m().phase === 'day_voting');

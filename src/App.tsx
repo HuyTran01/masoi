@@ -739,7 +739,7 @@ export default function App() {
   const [deferredGameOver, setDeferredGameOver] = useState<{ view: OnlinePlayerMatchView; serverNow?: number } | null>(null);
   // night pick just clicked: ignore stale room:match_state selections until it lands (ms timestamp)
   const pendingNightPickUntilRef = useRef(0);
-  const lastNotebookSeerKeyRef = useRef<string>('');
+  const notedSeerLooksRef = useRef(new Set<string>()); // `matchId:round:targetId` already in the notebook
   const avatarConfigRef = useRef<AgrouAvatarConfig>(avatarConfig);
   const currentUserRef = useRef<UserProfileData>(currentUser);
   const langRef = useRef<Language>(lang);
@@ -3247,7 +3247,7 @@ export default function App() {
         lastOnlineStepKeyRef.current = '';
         lastOnlinePhaseRef.current = null;
         onlineGateRef.current = null;
-        lastNotebookSeerKeyRef.current = '';
+        notedSeerLooksRef.current.clear();
         processedOnlineCutscenesRef.current.clear();
         playedLocalCutscenesRef.current.clear();
         clearSkillCutscenes();
@@ -3459,49 +3459,56 @@ export default function App() {
       const curLang = langRef.current;
       const curT = UI_TEXT[curLang];
 
-      if (view.mySeerInspection && view.mySeerInspection.round === view.round) {
-        const inspected = syncedPlayers.find((p) => p.id === view.mySeerInspection!.playerId);
-        if (inspected) {
-          const isWolf = view.mySeerInspection.isWerewolf;
-          const resText = `${inspected.name}: ${
-            isWolf ? `🐺 ${ROLES.werewolf.name[curLang]}` : `🛡️ ${ROLES.villager.name[curLang]}`
-          }`;
-          setSeerInspectResult(resText);
-          setSuspectTags((prev) => {
-            const nextTag = isWolf ? 'wolf_suspect' : 'trusted';
-            return prev[inspected.id] === nextTag ? prev : { ...prev, [inspected.id]: nextTag };
+      const lookNow = view.mySeerInspection?.round === view.round ? view.mySeerInspection : null;
+      const seerText = (name: string, isWolf: boolean) =>
+        `${name}: ${isWolf ? `🐺 ${ROLES.werewolf.name[curLang]}` : `🛡️ ${ROLES.villager.name[curLang]}`}`;
+      const tagSeen = (id: string, isWolf: boolean) =>
+        setSuspectTags((prev) => {
+          const nextTag = isWolf ? 'wolf_suspect' : 'trusted';
+          return prev[id] === nextTag ? prev : { ...prev, [id]: nextTag };
+        });
+      // All looks of this seat, so that coming back after nights away shows what the bot saw on each of them.
+      for (const look of view.mySeerLog ?? (lookNow ? [lookNow] : [])) {
+        const inspected = syncedPlayers.find((p) => p.id === look.playerId);
+        const seerNbKey = `${view.matchId}:${look.round}:${look.playerId}`;
+        if (!inspected || notedSeerLooksRef.current.has(seerNbKey)) continue;
+        notedSeerLooksRef.current.add(seerNbKey);
+        const isWolf = look.isWerewolf;
+        tagSeen(inspected.id, isWolf);
+        setNotebook((prevNb) => {
+          const withEntry = updateNotebookPlayerEntry(prevNb, inspected.id, {
+            trust: isWolf ? 'wolf_lock' : 'trusted',
+            guessedRole: isWolf ? 'werewolf' : 'villager',
           });
-          const seerNbKey = `${view.matchId}:${view.round}:${inspected.id}`;
-          if (lastNotebookSeerKeyRef.current !== seerNbKey) {
-            lastNotebookSeerKeyRef.current = seerNbKey;
-            setNotebook((prevNb) => {
-              const withEntry = updateNotebookPlayerEntry(prevNb, inspected.id, {
-                trust: isWolf ? 'wolf_lock' : 'trusted',
-                guessedRole: isWolf ? 'werewolf' : 'villager',
-              });
-              return appendNotebookTimelineEvent(withEntry, {
-                round: view.round,
-                phaseLabel: curLang === 'vi' ? `Đêm ${view.round}` : `Night ${view.round}`,
-                text: `🔮 ${resText}`,
-                tone: 'clue',
-              });
-            });
-            const seerCutsceneKey = `online_seer_${seerNbKey}`;
-            if (viewer?.isAlive && !processedOnlineCutscenesRef.current.has(seerCutsceneKey)) {
-              processedOnlineCutscenesRef.current.add(seerCutsceneKey);
-              enqueueSkillCutscenes([
-                {
-                  id: seerCutsceneKey,
-                  kind: 'seer',
-                  actorIds: [viewer.id],
-                  primaryTargetId: inspected.id,
-                  seerIsWolf: isWolf,
-                  durationMs: 2200,
-                  label: curLang === 'vi' ? '🔮 Tiên Tri Soi Bài' : '🔮 Seer Divination',
-                },
-              ]);
-            }
-          }
+          return appendNotebookTimelineEvent(withEntry, {
+            round: look.round,
+            phaseLabel: curLang === 'vi' ? `Đêm ${look.round}` : `Night ${look.round}`,
+            text: `🔮 ${seerText(inspected.name, isWolf)}`,
+            tone: 'clue',
+          });
+        });
+        const seerCutsceneKey = `online_seer_${seerNbKey}`;
+        if (look.round === view.round && viewer?.isAlive && !processedOnlineCutscenesRef.current.has(seerCutsceneKey)) {
+          processedOnlineCutscenesRef.current.add(seerCutsceneKey);
+          enqueueSkillCutscenes([
+            {
+              id: seerCutsceneKey,
+              kind: 'seer',
+              actorIds: [viewer.id],
+              primaryTargetId: inspected.id,
+              seerIsWolf: isWolf,
+              durationMs: 2200,
+              label: curLang === 'vi' ? '🔮 Tiên Tri Soi Bài' : '🔮 Seer Divination',
+            },
+          ]);
+        }
+      }
+
+      if (lookNow) {
+        const inspected = syncedPlayers.find((p) => p.id === lookNow.playerId);
+        if (inspected) {
+          setSeerInspectResult(seerText(inspected.name, lookNow.isWerewolf));
+          tagSeen(inspected.id, lookNow.isWerewolf);
         }
       } else if (stepChanged || view.phase !== 'night') {
         setSeerInspectResult(null);
@@ -3944,7 +3951,7 @@ export default function App() {
         lastSeenAnnouncementKeyRef.current = '';
         lastSeenCinematicKeyRef.current = '';
         lastSeenGameOverMatchIdRef.current = 0;
-        lastNotebookSeerKeyRef.current = '';
+        notedSeerLooksRef.current.clear();
         setOnlineMatchView(null);
         // The match can start while the waiting room is folded: close whatever was opened on Home.
         setShowFriendsModal(false);
