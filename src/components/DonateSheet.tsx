@@ -65,7 +65,7 @@ export function DonateSheet({ lang, onClose }: { lang: Language; onClose: () => 
               <Download className="w-5 h-5 shrink-0" aria-hidden />
               {t.save}
             </a>
-            <Button data-testid="donate-copy" onClick={copy} className="flex-1 !px-2 [@media(max-height:500px)]:!px-1 min-h-[48px]">
+            <Button data-testid="donate-copy" onClick={copy} className="flex-1 !px-2 [@media(max-height:500px)]:!px-3 min-h-[48px]">
               {copied ? <Check className="w-5 h-5 shrink-0" aria-hidden /> : <Copy className="w-5 h-5 shrink-0" aria-hidden />}
               <span aria-live="polite">{copied ? t.copied : t.copy}</span>
             </Button>

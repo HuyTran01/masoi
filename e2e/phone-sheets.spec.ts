@@ -87,6 +87,15 @@ test('nothing is cut or wrapped on the narrowest upright and sideways screens', 
     expect(names.y + names.height, card).toBeLessThanOrEqual(footer.y);
   }
 
+  // Donate, short screen: the copy icon does not sit on the button's left edge.
+  await page.goto('/');
+  await page.getByTestId('title-menu-btn').click();
+  await page.getByTestId('menu-donate-btn').click();
+  await page.waitForTimeout(800); // the sheet slides in
+  const copy = await box(page, 'donate-copy');
+  const icon = (await page.getByTestId('donate-copy').locator('svg').boundingBox())!;
+  expect(icon.x - copy.x).toBeGreaterThanOrEqual(10);
+
   await page.context().close();
 });
 
