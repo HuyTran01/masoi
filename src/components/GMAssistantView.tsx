@@ -804,7 +804,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   // BUG-12: Canonical wake order: #5 Nhân Bản → #10 Cupid → #15 Bảo Vệ → #18 Thợ Săn → #20 Ma Sói & Sói Con → #30 Phù Thủy → #40 Tiên Tri
   const nightSteps = [
     hasDoppel &&
-      call('doppelganger', ['Nhân Bản thức dậy, chọn một người làm hình mẫu.', 'Doppelganger, wake up and pick a role model.'], ['', '']),
+      call('doppelganger', ['Nhân Bản thức dậy, chọn một người làm hình mẫu.', 'Doppelgänger, wake up and pick a role model.'], ['', '']),
     hasCupid &&
       call('cupid', ['Cupid thức dậy, chọn hai người làm tình nhân.', 'Cupid, wake up and link two Lovers.'], ['Vỗ vai hai người được chọn.', 'Touch the two on the shoulder.']),
     has('bodyguard') &&

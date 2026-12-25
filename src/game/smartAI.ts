@@ -95,7 +95,7 @@ export const STORYLINE_CATALOG: Record<StorylineId, StorylineMeta> = {
     icon: '🎭',
     label: {
       vi: '🎭 Bẫy Kẻ Chán Đời — Đòn Tâm Lý',
-      en: '🎭 Jester Mindgame — Psychological Trap',
+      en: '🎭 Tanner Mindgame — Psychological Trap',
     },
     description: {
       vi: 'Kẻ Chán Đời tung mồi nhử tinh vi khiến cả làng phân vân Sói thật hay bẫy treo cổ.',
@@ -2141,8 +2141,8 @@ export function answerBeginnerQuestion(folded: string, lang: Language): string[]
   if (/(toi nen lam gi|minh nen lam gi|lam gi bay gio|phai lam gi|what should i do|what do i do)/.test(folded)) {
     return [
       tr(lang, {
-        vi: 'Mẹo cho người mới: hãy nói lý do khi nghi ai, để ý ai đổi phiếu phút chót, và đừng im lặng quá lâu. Xem mẹo riêng cho vai của bạn trong thẻ vai hoặc Bách khoa vai trò.',
-        en: 'Newbie tip: give a reason when you suspect someone, watch last-second vote swaps, and don’t stay silent too long. Your role card and the Role Encyclopedia have role-specific tips.',
+        vi: 'Mẹo cho người mới: hãy nói lý do khi nghi ai, để ý ai đổi phiếu phút chót, và đừng im lặng quá lâu. Xem mẹo riêng cho vai của bạn trong thẻ vai hoặc Cẩm nang vai.',
+        en: 'Newbie tip: give a reason when you suspect someone, watch last-second vote swaps, and don’t stay silent too long. Your role card and the Role guide have role-specific tips.',
       }),
     ];
   }

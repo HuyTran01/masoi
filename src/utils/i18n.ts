@@ -191,7 +191,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     closeAction: 'Đóng',
     closeEsc: 'Đóng',
     backToTitleEsc: 'Về Sảnh Chính [Esc]',
-    drawerChatTitle: 'Chat Làng & Khu Vực Ma',
+    drawerChatTitle: 'Chat Làng & Hồn Ma',
     drawerGMTitle: 'Trợ Lý Quản Trò Bàn Chơi Thực Tế',
     drawerCardsTitle: 'Phát Thẻ Bài Bí Mật Qua Điện Thoại',
     drawerLeaderboardTitle: 'Bảng Xếp Hạng Cao Thủ Ma Sói',

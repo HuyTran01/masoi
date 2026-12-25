@@ -150,7 +150,7 @@ test('Solo day: Back closes chat, then the notebook, never the match', async ({ 
       return false;
     }, { timeout: 60_000, intervals: [500] })
     .toBe(true);
-  for (const button of [page.getByRole('button', { name: 'Chat Làng & Khu Vực Ma' }), page.getByTestId('hud-role-list-btn')]) {
+  for (const button of [page.getByRole('button', { name: 'Chat Làng & Hồn Ma' }), page.getByTestId('hud-role-list-btn')]) {
     await button.click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await back(page);
@@ -419,7 +419,7 @@ test('a rematch closes the notebook over the new role card and keeps the unsent 
         return guest.getByTestId('day-discussion-console').isVisible();
       }, { timeout: 120_000, intervals: [700] })
       .toBe(true);
-    await guest.getByRole('button', { name: 'Chat Làng & Khu Vực Ma' }).click();
+    await guest.getByRole('button', { name: 'Chat Làng & Hồn Ma' }).click();
     const box = guest.getByTestId('chat-message-input');
     if (await box.isVisible()) {
       await expect(box).toHaveValue('đang gõ dở');

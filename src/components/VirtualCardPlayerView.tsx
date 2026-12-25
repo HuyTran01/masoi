@@ -824,7 +824,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
                     villagers: isVi ? 'Dân Làng thắng' : 'Villagers win',
                     werewolves: isVi ? 'Ma Sói thắng' : 'Werewolves win',
                     lovers: isVi ? 'Tình Nhân thắng' : 'Lovers win',
-                    tanner: isVi ? 'Chán Đời thắng' : 'Tanner wins',
+                    tanner: isVi ? 'Kẻ Chán Đời thắng' : 'Tanner wins',
                     draw: isVi ? 'Hòa' : 'Draw',
                   }[playerView.result]
                 }

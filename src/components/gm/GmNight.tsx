@@ -44,7 +44,7 @@ interface GmNightProps {
 
 /** First night with real cards, once the seats are known: whose choice the next tap records. */
 const ASK: Partial<Record<RoleId, [string, string]>> = {
-  doppelganger: ['Nhân Bản chọn ai? Chạm người đó.', 'Whom does the Doppelganger copy? Tap them.'],
+  doppelganger: ['Nhân Bản chọn ai? Chạm người đó.', 'Whom does the Doppelgänger copy? Tap them.'],
   bodyguard: ['Bảo Vệ che chở ai? Chạm người đó.', 'Whom does the Bodyguard protect? Tap them.'],
   hunter: ['Thợ Săn ghim ai? Chạm người đó.', 'Whom does the Hunter mark? Tap them.'],
   werewolf: ['Sói cắn ai? Chạm người đó.', 'Whom do the Wolves bite? Tap them.'],

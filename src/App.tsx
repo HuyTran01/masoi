@@ -529,7 +529,7 @@ export default function App() {
 
   const [lobbyResetKey, setLobbyResetKey] = useState<number>(0);
 
-  // Authentic Real-Life AI Game Master Dawn/Dusk Announcements & Night Death Cinematic
+  // Authentic Real-Life Auto-GM Dawn/Dusk Announcements & Night Death Cinematic
   const [gmAnnouncement, setGmAnnouncement] = useState<GMAnnouncementData | null>(null);
   const [lastDawnAnnouncement, setLastDawnAnnouncement] = useState<GMAnnouncementData | null>(null);
   const [aimedCampfire, setAimedCampfire] = useState<boolean>(false);
@@ -4561,7 +4561,7 @@ export default function App() {
     const gmChatMessage: ChatMessage = {
       id: `sys_dawn_${Date.now()}_${round}`,
       senderId: 'sys',
-      senderName: lang === 'vi' ? '🎙️ Quản Trò AI' : '🎙️ AI Game Master',
+      senderName: lang === 'vi' ? '🎙️ Quản Trò Máy' : '🎙️ Auto-GM',
       text: mayorCheck.transferredToName
         ? `${dawnAnnouncement.chatMessageText}\n👑 ${
             lang === 'vi'
@@ -5223,7 +5223,7 @@ export default function App() {
         const tieMsg: ChatMessage = {
           id: `tie_${Date.now()}_${round}`,
           senderId: 'sys',
-          senderName: lang === 'vi' ? '🎙️ Quản Trò AI' : '🎙️ AI Game Master',
+          senderName: lang === 'vi' ? '🎙️ Quản Trò Máy' : '🎙️ Auto-GM',
           text: tieAnnouncement.chatMessageText,
           timestamp: Date.now(),
           isSystem: true,
@@ -5329,7 +5329,7 @@ export default function App() {
       const duskMsg: ChatMessage = {
         id: `lynch_${Date.now()}_${round}`,
         senderId: 'sys',
-        senderName: lang === 'vi' ? '🎙️ Quản Trò AI' : '🎙️ AI Game Master',
+        senderName: lang === 'vi' ? '🎙️ Quản Trò Máy' : '🎙️ Auto-GM',
         text: mayorCheck.transferredToName
           ? `${duskAnnouncement.chatMessageText}\n👑 ${
               lang === 'vi'

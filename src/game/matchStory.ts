@@ -369,7 +369,7 @@ function sentence(e: StoryEvent, ch: StoryChapter, names: string[], lang: Langua
     case 'copy': return tr(`${who(e.by)} chọn noi theo ${n(e.to)}.`, `${who(e.by)} chose to follow ${n(e.to)}.`);
     case 'heir': {
       const r = ROLES[e.role].name[lang];
-      return tr(`Nhân Bản ${n(e.by)} thừa kế vai ${r}.`, `The Doppelganger ${n(e.by)} inherited the role of ${r}.`);
+      return tr(`Nhân Bản ${n(e.by)} thừa kế vai ${r}.`, `The Doppelgänger ${n(e.by)} inherited the role of ${r}.`);
     }
     case 'shot': return tr(`${who(e.by)} gục xuống, đạn đã ghim hạ ${who(e.to)}.`, `${who(e.by)} fell, and the marked shot took ${who(e.to)}.`);
     case 'grief': return tr(`${who(e.to)} chết theo người yêu ${n(e.with)}.`, `${who(e.to)} died of grief for ${n(e.with)}.`);
@@ -392,7 +392,7 @@ function sentence(e: StoryEvent, ch: StoryChapter, names: string[], lang: Langua
 const WIN_LINE: Record<string, [string, string]> = {
   villagers: ['Dân làng thắng.', 'The village wins.'],
   werewolves: ['Phe Sói thắng.', 'The wolves win.'],
-  lovers: ['Cặp đôi thắng.', 'The lovers win.'],
+  lovers: ['Tình Nhân thắng.', 'The lovers win.'],
   tanner: ['Kẻ Chán Đời thắng.', 'The Tanner wins.'],
   draw: ['Hòa: cả làng không còn ai.', 'A draw: nobody survived.'],
   quiet: ['Hòa: ba ngày đêm liền không ai chết.', 'A draw: three days and nights in a row without a death.'],

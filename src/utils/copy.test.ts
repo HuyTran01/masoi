@@ -38,3 +38,21 @@ test('the Solo notebook blames a tie on the tie, not on the blank votes', () => 
   assert.match(app, /Không ai bị treo cổ \(\$\{tally\.abstainCount > 0 && !tally\.isTie \?/);
   assert.match(app, /No execution \(\$\{tally\.abstainCount > 0 && !tally\.isTie \?/);
 });
+
+test('one thing has one name on every screen', () => {
+  assert.deepEqual(gone([
+    ['src/App.tsx', /Quản Trò AI|AI Game Master/],
+    ['src/components/GameOverModal.tsx', /Sổ tay|'Notes'|Cặp đôi/],
+    ['src/components/PauseModal.tsx', /N sổ tay|N notebook/],
+    ['src/components/VirtualCardPlayerView.tsx', /'Chán Đời thắng'/],
+    ['src/components/GMAssistantView.tsx', /'Doppelganger,/],
+    ['src/components/gm/GmNight.tsx', /the Doppelganger /],
+    ['src/components/SocialLoginModal.tsx', /[Tt]ên tài khoản phải|usernameLabel: 'Tên tài khoản'/],
+    ['src/game/matchStory.ts', /The Doppelganger |Cặp đôi thắng/],
+    ['src/game/smartAI.ts', /Jester|Bách khoa vai trò|Role Encyclopedia/],
+    ['src/game/roles.ts', /No Mark|No Target|Moderator/],
+    ['src/game/rules.ts', /Moderator note|the Moderator /],
+    ['src/game/autoGM.ts', /Khu Vực Ma|Ghost Area|Secret GM Tap|now a Ghost Soul/],
+    ['src/utils/i18n.ts', /Khu Vực Ma/],
+  ]), []);
+});

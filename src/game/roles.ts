@@ -63,7 +63,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     },
     instructions: {
       vi: 'Quản trò gọi: Tiên Tri thức dậy, chọn 1 người. Quản trò ra dấu (Ngón tay cái lên = Dân, Chỉ xuống = Sói).',
-      en: 'When summoned, point to a target. Moderator signals: Thumbs up = Good, Thumbs down = Wolf.',
+      en: 'When summoned, point to a target. Game Master signals: Thumbs up = Good, Thumbs down = Wolf.',
     },
     guideForNewbie: {
       vi: 'Đừng vội vàng lộ diện ngay ngày 1 kẻo bị Sói cắn đêm 2! Hãy để dành thông tin đến khi có bằng chứng quan trọng hoặc được bảo vệ.',
@@ -111,7 +111,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     },
     instructions: {
       vi: 'Quản trò thông báo nạn nhân bị sói cắn. Phù thủy quyết định có dùng bình cứu không, và có dùng bình độc với ai không.',
-      en: 'Moderator reveals who wolves attacked. Decide whether to use Heal potion or Poison potion.',
+      en: 'Game Master reveals who wolves attacked. Decide whether to use Heal potion or Poison potion.',
     },
     guideForNewbie: {
       vi: 'Bình cứu thường nên dùng ngay đêm 1 hoặc 2 để giữ số lượng dân làng. Bình độc chỉ dùng khi rất chắc chắn kẻ đó là Sói.',
@@ -131,15 +131,15 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     wakeOrder: 18,
     description: {
       vi: 'Mỗi đêm thức dậy để ghim nòng súng vào 1 người (hoặc chọn Không ghim). Nếu Thợ Săn chết vào ban đêm (Sói cắn, Bình Độc, chết theo Tình Nhân), phát súng lập tức bắn hạ người đang bị ghim theo cùng — xuyên qua cả Khiên Bảo Vệ và Bình Cứu Phù Thủy. Nếu bị treo cổ ban ngày, súng không kích hoạt.',
-      en: 'Wakes each night to aim at one player (or choose No Mark). If the Hunter dies at night (wolf bite, poison, or Lover bond), the shot fires automatically at their marked target — piercing both Bodyguard shields and Witch healing. If lynched during the day, the gun does not fire.',
+      en: 'Wakes each night to aim at one player (or choose “Mark no one”). If the Hunter dies at night (wolf bite, poison, or Lover bond), the shot fires automatically at their marked target — piercing both Bodyguard shields and Witch healing. If lynched during the day, the gun does not fire.',
     },
     instructions: {
       vi: 'Mỗi đêm thức dậy chọn 1 người để ghim đạn hoặc bấm Không ghim để giữ an toàn.',
-      en: 'Wake each night to mark 1 target or choose No Target.',
+      en: 'Wake each night to mark 1 target or choose “Mark no one”.',
     },
     guideForNewbie: {
       vi: 'Hãy ghim kẻ bạn nghi là Ma Sói nhất mỗi đêm (hoặc chọn Không ghim nếu chưa chắc để tránh bắn nhầm phe Dân). Đạn xuyên mọi lớp bảo vệ!',
-      en: 'Mark your top Werewolf suspect each night, or pick No Target if unsure so you do not shoot an ally — your bullet pierces all saves!',
+      en: 'Mark your top Werewolf suspect each night, or pick “Mark no one” if unsure so you do not shoot an ally — your bullet pierces all saves!',
     },
     icon: 'crosshair',
     color: '#5F3B22',
@@ -159,7 +159,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     },
     instructions: {
       vi: 'Thức dậy đêm đầu tiên, chọn 2 người bất kỳ (có thể ghép chính mình). Quản trò chạm vai 2 tình nhân để họ biết mặt nhau.',
-      en: 'Awake on night 1, pick two players (can include yourself). Moderator touches their shoulders to reveal each other.',
+      en: 'Awake on night 1, pick two players (can include yourself). Game Master touches their shoulders to reveal each other.',
     },
     guideForNewbie: {
       vi: 'Nếu 2 tình nhân thuộc 2 phe khác nhau (Dân + Sói), họ trở thành Phe Thứ Ba và phải tiêu diệt toàn bộ người khác để thắng!',

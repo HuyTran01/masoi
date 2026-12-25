@@ -409,7 +409,7 @@ export function resolveNightActions(
       summary.push(tr(`Tiên Tri đã soi thấu ${target.name} thuộc ${isWerewolf ? 'Phe Ma Sói' : 'Phe Dân Làng'}.`, `The Seer saw that ${target.name} belongs to the ${isWerewolf ? 'Werewolves' : 'Village'}.`));
       const stealthNote =
         target.roleId === 'traitor'
-          ? tr(' (Lưu ý cho Quản Trò: Kẻ Phản Bội tuy theo phe Sói nhưng khi Tiên Tri soi sẽ luôn hiện là Dân Làng 👍).', ' (Moderator note: the Traitor sides with the wolves but always reads as Villager 👍 to the Seer.)')
+          ? tr(' (Lưu ý cho Quản Trò: Kẻ Phản Bội tuy theo phe Sói nhưng khi Tiên Tri soi sẽ luôn hiện là Dân Làng 👍).', ' (GM note: the Traitor sides with the wolves but always reads as Villager 👍 to the Seer.)')
           : target.roleId === 'wolf_pup'
           ? tr(' (Lưu ý: Sói Con hiện kết quả là Ma Sói 👎).', ' (Note: the Wolf Pup reads as Werewolf 👎.)')
           : '';
@@ -599,7 +599,7 @@ export function resolveNightActions(
         logicExplanations.push({
           badge: tr('🔥 Di Chúc Sói Con', '🔥 Wolf Pup Legacy'),
           title: tr(`Sói Con ${victim.name} chết → Đêm tới Đàn Sói được cắn 2 người!`, `Wolf Pup ${victim.name} dies → the pack bites 2 next night!`),
-          detail: tr(`Vì ${victim.name} giữ vai Sói Con và đã thiệt mạng, nội tại Cuồng Nộ được kích hoạt: vào Đêm kế tiếp, Quản Trò cho Đàn Sói chọn cắn tới 2 nạn nhân.`, `${victim.name} was the Wolf Pup, so the pack is enraged: next night the Moderator lets them choose up to 2 victims.`),
+          detail: tr(`Vì ${victim.name} giữ vai Sói Con và đã thiệt mạng, nội tại Cuồng Nộ được kích hoạt: vào Đêm kế tiếp, Quản Trò cho Đàn Sói chọn cắn tới 2 nạn nhân.`, `${victim.name} was the Wolf Pup, so the pack is enraged: next night the Game Master lets them choose up to 2 victims.`),
           category: 'special',
         });
       }

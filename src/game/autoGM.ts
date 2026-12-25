@@ -1656,7 +1656,7 @@ export function buildPrivateHumanNightNotice(params: {
     notices.push(
       lang === 'vi'
         ? '👻 Bạn đã tử trận trong đêm qua! Từ giờ bạn trở thành Hồn Ma — hãy giữ im lặng ở kênh chung và quan sát ván đấu.'
-        : '👻 You perished last night! You are now a Ghost Soul — stay silent in public chat and watch the village.'
+        : '👻 You perished last night! You are now a Ghost — stay silent in public chat and watch the village.'
     );
   }
 
@@ -1664,7 +1664,7 @@ export function buildPrivateHumanNightNotice(params: {
     notices.push(
       lang === 'vi'
         ? '🌓 Mật báo Quản Trò: Đêm qua Sói đã cắn bạn, nhưng dòng máu Bán Sói đã thức tỉnh! Bạn KHÔNG chết và từ Đêm sau sẽ thức dậy cùng đàn Ma Sói.'
-        : '🌓 Secret GM Tap: Wolves bit you last night, awakening your Cursed blood! You survived and will wake with the Werewolf pack next night.'
+        : '🌓 Secret GM note: Wolves bit you last night, awakening your Cursed blood! You survived and will wake with the Werewolf pack next night.'
     );
   }
 
@@ -1677,7 +1677,7 @@ export function buildPrivateHumanNightNotice(params: {
     notices.push(
       lang === 'vi'
         ? '👑 Mật báo Quản Trò: Đêm qua Ma Sói đã tấn công bạn, nhưng nội tại Già Làng đã cứu bạn một mạng! Bạn chỉ còn 1 mạng duy nhất.'
-        : '👑 Secret GM Tap: Werewolves attacked you last night, but your Elder fortitude saved you! You now have 1 life remaining.'
+        : '👑 Secret GM note: Werewolves attacked you last night, but your Elder fortitude saved you! You now have 1 life remaining.'
     );
   }
 
@@ -1686,7 +1686,7 @@ export function buildPrivateHumanNightNotice(params: {
     notices.push(
       lang === 'vi'
         ? `🪞 Mật báo Quản Trò: Hình mẫu của bạn đã ngã xuống đêm qua — bạn chính thức kế thừa thân phận ${newRoleName}!`
-        : `🪞 Secret GM Tap: Your role model died last night — you have officially inherited the ${newRoleName} role!`
+        : `🪞 Secret GM note: Your role model died last night — you have officially inherited the ${newRoleName} role!`
     );
   }
 
@@ -1703,7 +1703,7 @@ export function buildPrivateHumanNightNotice(params: {
       notices.push(
         lang === 'vi'
           ? `💘 Mật báo Quản Trò: Đêm qua mũi tên Cupid đã ghép đôi bạn với ${partner.name} (#${seat}). Hai bạn cùng sống, cùng chết!`
-          : `💘 Secret GM Tap: Cupid bound you as Lovers with ${partner.name} (#${seat}). You live and die together!`
+          : `💘 Secret GM note: Cupid bound you as Lovers with ${partner.name} (#${seat}). You live and die together!`
       );
     }
   }
@@ -1871,8 +1871,8 @@ export function buildDawnGMAnnouncement(params: {
       ? [
           humanDeathReason,
           tr(lang, {
-            vi: '👻 Bạn đã thành Hồn Ma — toàn bộ vai trò trong làng đã được mở khóa để bạn theo dõi (chat & mic phòng chính bị khóa; dùng Khu Vực Ma).',
-            en: '👻 You are now a Ghost — all village roles are unlocked for spectating (main-room chat & mic locked; use the Ghost Area).',
+            vi: '👻 Bạn đã thành Hồn Ma — toàn bộ vai trò trong làng đã được mở khóa để bạn theo dõi (chat & mic phòng chính bị khóa; dùng chat Hồn Ma).',
+            en: '👻 You are now a Ghost — all village roles are unlocked for spectating (main-room chat & mic locked; use the Ghosts chat).',
           }),
         ].join('\n')
       : basePrivateNotice;
@@ -2153,14 +2153,14 @@ export function buildDuskGMAnnouncement(params: {
     privateNotice =
       tr(lang, {
         vi: '👻 Bạn đã bị loại tại pháp trường! Từ giờ bạn là Hồn Ma — hãy giữ im lặng ở kênh chung và quan sát cuộc chơi.',
-        en: '👻 You were eliminated at the gallows! You are now a Ghost Soul — stay silent in public chat and watch the match.',
+        en: '👻 You were eliminated at the gallows! You are now a Ghost — stay silent in public chat and watch the match.',
       });
   } else if (beforeMe?.roleId === 'doppelganger' && afterMe && afterMe.roleId !== 'doppelganger' && afterMe.isAlive) {
     const newRoleName = ROLES[afterMe.roleId].name[lang] || ROLES[afterMe.roleId].name.vi;
     privateNotice =
       tr(lang, {
         vi: `🪞 Mật báo Quản Trò: Hình mẫu của bạn vừa bị treo cổ — bạn chính thức kế thừa thân phận ${newRoleName}!`,
-        en: `🪞 Secret GM Tap: Your role model was just executed — you have inherited the ${newRoleName} role!`,
+        en: `🪞 Secret GM note: Your role model was just executed — you have inherited the ${newRoleName} role!`,
       });
   }
 
