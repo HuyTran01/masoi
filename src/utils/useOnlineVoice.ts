@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
-import { realtimeClient, type TransportMode } from './realtimeClient';
+import { normalizeClientCode, realtimeClient, type TransportMode } from './realtimeClient';
 import {
   fetchVoiceIceConfig,
   RoomVoiceMesh,
@@ -366,7 +366,7 @@ function useMicLane(o: {
 }
 
 export function useOnlineVoice({
-  enabled,
+  enabled: asked,
   onlineRoomCode,
   userPlayerId,
   channel,
@@ -390,6 +390,16 @@ export function useOnlineVoice({
   const mainStreamRef = useRef<MediaStream | null>(null);
   const sideStreamRef = useRef<MediaStream | null>(null);
   const isOnlineWsVoiceRef = useRef(false);
+  // Another tab of this player took the seat: this one lets go of the mic and both links until it takes it back.
+  const [elsewhere, setElsewhere] = useState(false);
+  useEffect(() => {
+    setElsewhere(false);
+    return realtimeClient.subscribe((evt) => {
+      if (evt.type !== 'room:superseded' && evt.type !== 'room:joined') return;
+      if (normalizeClientCode(evt.code) === normalizeClientCode(onlineRoomCode ?? '')) setElsewhere(evt.type === 'room:superseded');
+    });
+  }, [onlineRoomCode]);
+  const enabled = asked && !elsewhere;
   isOnlineWsVoiceRef.current = Boolean(
     enabled && onlineRoomCode && userPlayerId && wsStatus === 'connected' && transportMode === 'ws'
   );

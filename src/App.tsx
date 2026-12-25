@@ -956,7 +956,9 @@ export default function App() {
   useEffect(
     () =>
       realtimeClient.subscribe((evt) => {
-        if (evt.type === 'room:superseded') setRoomSuperseded(true);
+        if (evt.type !== 'room:superseded') return;
+        setRoomSuperseded(true);
+        setIsMicOn(false); // taking the seat back never reopens the mic by itself
       }),
     []
   );

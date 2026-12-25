@@ -223,7 +223,8 @@ async function mountWolf(t: TestContext) {
   }
   Object.assign(globalThis, { window: globalThis, MediaStream: Stream, HTMLIFrameElement: class {}, document: { ...listeners, nodeType: 9 }, IS_REACT_ACT_ENVIRONMENT: true });
   let asked = 0;
-  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => new Stream([fakeTrack(`device${++asked}`)]) } });
+  const tracks: Track[] = [];
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => new Stream([tracks[tracks.push(fakeTrack(`device${++asked}`)) - 1]]) } });
   const server = new Set<(evt: ServerWsEvent) => void>();
   t.mock.method(realtimeClient, 'getStatus', () => 'connected' as const);
   t.mock.method(realtimeClient, 'getTransportMode', () => 'ws' as const);
@@ -264,7 +265,8 @@ async function mountWolf(t: TestContext) {
   const answer = (links?: number) =>
     act(async () => server.forEach((fn) => fn({ type: 'room:voice_ice', code: 'RM01', mode: 'sfu', iceServers: [], links } as unknown as ServerWsEvent)));
   const status = (s: 'connected' | 'disconnected') => act(async () => onStatus(s));
-  return { hook, log, mic, answer, status, unmount: () => act(async () => root.unmount()) };
+  const say = (evt: object) => act(async () => server.forEach((fn) => fn(evt as ServerWsEvent)));
+  return { hook, log, mic, answer, status, say, tracks, unmount: () => act(async () => root.unmount()) };
 }
 
 test('leaving the village for the pack hands the village link exactly what a mute hands it', async (t) => {
@@ -340,6 +342,22 @@ test('an open mic whose link to the room is gone shows connecting, not talking',
   await v.mic(false);
   await v.status('disconnected');
   assert.equal(v.hook.connecting, false, 'off stays off');
+  await v.unmount();
+});
+
+test('a seat taken over by another tab lets go of the microphone and both voice links', async (t) => {
+  const v = await mountWolf(t);
+  await v.answer(2);
+  await v.mic(true);
+  v.log.length = 0;
+  await v.say({ type: 'room:superseded', code: 'RM01' });
+  assert.deepEqual(v.log.filter((l) => l.endsWith('stop')).sort(), ['living stop', 'wolf stop']);
+  assert.deepEqual(v.tracks.map((tr) => tr.readyState), ['ended'], 'the microphone itself is released');
+  v.log.length = 0;
+  await v.mic(false);
+  await v.say({ type: 'room:joined', code: 'RM01' }); // taken back
+  await v.answer(2);
+  assert.deepEqual(v.log.filter((l) => l.includes(' start ')).sort(), ['living start none', 'wolf start none']);
   await v.unmount();
 });
 
