@@ -60,3 +60,10 @@ test('the account forms tell an English player the real reason', () => {
   }
   assert.equal(accountError('vi', { code: 'USERNAME_TAKEN', error: 'Tên này có rồi' }, 'x'), 'Tên này có rồi');
 });
+
+test('the server’s lines name no technology and do not speak of the player as somebody else', () => {
+  const core = readFileSync('src/server/realtimeCore.ts', 'utf8') + readFileSync('src/server/apiRouter.ts', 'utf8');
+  assert.doesNotMatch(core, /Internal message error|tải lại trang \(F5\)|Người chơi này đang hoạt động/);
+  assert.equal(serverText('Bạn đang ở phòng này trên máy hoặc tab khác.', 'en'), 'You are in this room in another tab or device.');
+  assert.equal(serverText('Máy chủ gặp lỗi, thử lại nhé.', 'en'), 'The server hit an error. Try again.');
+});

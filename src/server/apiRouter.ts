@@ -2021,7 +2021,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           !holdsCookie
         ) {
           return jsonResponse(
-            { ok: false, error: 'Người chơi này đang hoạt động trong phòng với phiên khác.' },
+            { ok: false, error: 'Bạn đang ở phòng này trên máy hoặc tab khác.' },
             403
           );
         }

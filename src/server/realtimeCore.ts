@@ -2523,7 +2523,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               sendJson(ws, {
                 type: 'error',
                 code: 'RELOAD_REQUIRED',
-                message: 'Máy chủ vừa cập nhật — vui lòng tải lại trang (F5) để vào phòng.',
+                message: 'Máy chủ vừa cập nhật — vui lòng tải lại trang để vào phòng.',
               });
               return;
             }
@@ -2639,7 +2639,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             ) {
               sendJson(ws, {
                 type: 'error',
-                message: 'Người chơi này đang hoạt động trong phòng với phiên khác.',
+                message: 'Bạn đang ở phòng này trên máy hoặc tab khác.',
               });
               return;
             }
@@ -2676,7 +2676,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                 if (!tokenMatches && !secretMatches && !cookieProof) {
                   sendJson(ws, {
                     type: 'error',
-                    message: 'Người chơi này đang hoạt động trong phòng trên một kết nối khác.',
+                    message: 'Bạn đang ở phòng này trên một kết nối khác.',
                   });
                   return;
                 }
@@ -3269,7 +3269,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             return;
           }
         } catch {
-          sendJson(ws, { type: 'error', message: 'Internal message error' });
+          sendJson(ws, { type: 'error', message: 'Máy chủ gặp lỗi, thử lại nhé.' });
         }
       };
 
