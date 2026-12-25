@@ -43,6 +43,10 @@ interface RoleRevealRosterProps {
 
 export const VICTORY_CONFETTI = { particleCount: 100, spread: 75, zIndex: 40, colors: ['#b3261a', '#e9ae2b', '#34498a', '#e0759a'] };
 
+export const longestWord = (name: string) => Math.max(1, ...name.split(/\s+/).map((w) => w.length));
+/** Font size that lets `letters` of a bold name fit the card (or seat) it is in, its `@container`. */
+export const fitName = (letters: number, most = 13, em = 0.66) => `clamp(10px, calc(100cqw / ${(em * Math.max(1, letters)).toFixed(2)}), ${most}px)`;
+
 const FACTION_TONE = { villager: 'text-calm', werewolf: 'text-danger', neutral: 'text-accent' } as const;
 
 /** "Cupid (Thần Tình Yêu)" -> "Cupid": the gloss is only on the big card. */
@@ -122,13 +126,15 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
                 )}
               </span>
               <span className="@container relative block py-0.5 [@media(max-height:400px)]:py-0 border-t-2 border-ink text-center leading-tight">
-                {/* On the picture's bottom corner; a sideways phone's picture is too short, so there it sits beside the name
-                    (only the name's line makes room: a narrowed role line would wrap and push the second row away). */}
+                {/* On the picture's bottom corner at every size: beside the name it cut ten-letter names on a sideways
+                    phone, where the "was" line lies on it and lets the tap through. */}
                 {addable && (
-                  <span className={`absolute left-0 bottom-full flex ${entries.length <= 8 ? '[@media(max-height:500px)]:bottom-auto [@media(max-height:500px)]:-top-6' : ''}`}>{renderAction!(player.id!)}</span>
+                  <span className="absolute left-0 bottom-full flex">{renderAction!(player.id!)}</span>
                 )}
-                {/* The moderator's cards are never truncated: a long name takes a second line. ponytail: 0.61em per letter is an estimate; measure the text if a name is ever cut */}
-                <span data-card-name className={`block text-[13px] leading-tight font-bold break-words line-clamp-2 [@media(max-height:500px)]:![font-size:var(--fit)] [@media(max-height:500px)]:tracking-[-0.04em] [@media(max-height:500px)]:!leading-4 ${compact ? '' : '[@media(max-height:500px)]:truncate'} ${isMe ? 'text-accent' : ''} ${addable && entries.length <= 8 ? '[@media(max-height:500px)]:pl-6' : ''}`} style={{ '--fit': `clamp(10px, calc((100cqw - ${addable && entries.length <= 8 ? 24 : 0}px) / ${(0.61 * Math.max(1, player.name.length)).toFixed(2)}), 13px)` } as React.CSSProperties} title={player.name}>{player.name}</span>
+                {/* The moderator's cards are never truncated: a long name takes a second line. A word is never broken in
+                    two: the letters shrink until the longest one fits (the whole name on a sideways phone's one line).
+                    ponytail: 0.61em per letter is an estimate; measure the text if a name is ever cut */}
+                <span data-card-name className={`block [font-size:var(--word)] leading-tight font-bold break-words line-clamp-2 [@media(max-height:500px)]:![font-size:var(--fit)] [@media(max-height:500px)]:tracking-[-0.04em] [@media(max-height:500px)]:!leading-4 ${compact ? '' : '[@media(max-height:500px)]:truncate'} ${isMe ? 'text-accent' : ''}`} style={{ '--fit': fitName(player.name.length, 13, 0.61), '--word': fitName(longestWord(player.name)) } as React.CSSProperties} title={player.name}>{player.name}</span>
                 {/* My card is framed; the word stays for screen readers only. */}
                 {isMe && <span className="sr-only">{vi ? '(bạn)' : '(you)'}</span>}
                 <span className={`block text-[13px] leading-tight font-semibold tracking-tight ${FACTION_TONE[role.faction]}`}>{shortRoleName(roleName)}</span>

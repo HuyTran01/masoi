@@ -1,4 +1,5 @@
 import RolePoolPicker from './RolePoolPicker';
+import { fitName, longestWord } from './RoleRevealRoster';
 import { ALL_ROLE_IDS } from '../game/rules';
 import React, { useState, useEffect, useRef, useCallback, useSyncExternalStore } from 'react';
 import { useFocusTrap } from '../hooks/useFocusTrap';
@@ -1298,7 +1299,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
             <li
               key={peer ? peer.id : `empty_${i}`}
               data-testid={peer ? `lobby-seat-filled-${i + 1}` : `lobby-seat-empty-${i + 1}`}
-              className={`relative min-w-0 rounded-cut flex flex-col items-center justify-center ${
+              className={`@container relative min-w-0 rounded-cut flex flex-col items-center justify-center ${
                 compact
                   ? stretchSeats ? '' : 'px-0.5 h-[88px] gap-0.5'
                   : 'min-h-[124px] sm:min-h-[116px] max-sm:portrait:!min-h-[96px] max-sm:portrait:!py-1 [@media(max-height:500px)]:!min-h-[78px] gap-0.5 px-1 py-2 [@media(max-height:500px)]:pt-1 [@media(max-height:500px)]:pb-0'
@@ -1316,7 +1317,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                   {/* -mt = own height + the column's gap. Narrow cards follow SeatTile: 20 px in the right corner, clear of the eyes. */}
                   {peer.away && !isSelf && isLateAway(peer.id) && <AwayMark label={m.lostLink(peer.name)} className={seatMarkClass} />}
                   {peer.reviewing && !(peer.away && isLateAway(peer.id)) && <ReviewMark label={m.viewingResult(peer.name)} className={`${seatMarkClass} self-end`} />}
-                  <span className={`pointer-events-none relative w-full text-center text-xs leading-4 font-bold ${stretchSeats ? 'shrink-0 truncate' : 'break-words line-clamp-2'}`} title={peer.name}>
+                  <span className={`pointer-events-none relative w-full text-center text-xs leading-4 font-bold ${stretchSeats ? 'shrink-0 truncate' : '[font-size:var(--word)] break-words line-clamp-2'}`} style={stretchSeats || isSelf ? undefined : ({ '--word': fitName(longestWord(peer.name), 12) } as React.CSSProperties)} title={peer.name}>
                     {/* five a row: "AI Bot #15" would be cut to the same "AI Bot…" six times */}
                     {isSelf ? t.lbYou : peer.name.replace(/\s*\(Bot\)$/, '').replace(stretchSeats && effectiveSize > 12 ? /^AI (?=Bot)/ : /$^/, '')}
                   </span>

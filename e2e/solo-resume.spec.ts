@@ -524,6 +524,21 @@ async function sweepSidewaysResult(page: Page, who: string) {
     }
 }
 
+/** Card names that show an ellipsis, a lost second line, or a word broken over two lines. */
+const cutNames = (page: Page) =>
+  page.getByTestId('role-reveal-roster').locator('[data-card-name]').evaluateAll((names) =>
+    names.flatMap((el) => {
+      const text = el.firstChild as Text;
+      const broken = [...text.data.matchAll(/\S+/g)].some((m) => {
+        const r = document.createRange();
+        r.setStart(text, m.index);
+        r.setEnd(text, m.index + m[0].length);
+        return r.getClientRects().length > 1;
+      });
+      return broken || el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight + 1 ? [text.data] : [];
+    })
+  );
+
 const NAMES = ['Khách 807', 'Đức Huy', 'Thảo My', 'Minh Hoàng', 'Tuấn Kiệt', 'Bảo Châu', 'Quỳnh Anh', 'Phương Linh'];
 for (const [lang, winner] of [['vi', 'tanner'], ['en', 'werewolves']]) {
   // the longest verdict line of each language
@@ -565,8 +580,10 @@ test('result on a sideways phone shows all 8 role cards at every size (Online ho
   const contexts = [await browser.newContext(), await browser.newContext()];
   try {
     const [host, guest] = await Promise.all(
-      contexts.map(async (c) => {
+      contexts.map(async (c, i) => {
         await c.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+        // ten letters each, one without a space
+        await c.addInitScript((name) => sessionStorage.setItem('werewolf_guest_name', name), ['Nguyễnhoàn', 'Ngọc Quyên'][i]);
         const page = await c.newPage();
         await page.setViewportSize({ width: 390, height: 844 });
         await page.goto('/');
@@ -616,6 +633,10 @@ test('result on a sideways phone shows all 8 role cards at every size (Online ho
           await expect(page.getByTestId('game-over-modal')).toBeVisible({ timeout: 20_000 });
         }
         await sweepSidewaysResult(page, `${who} ${lang}`);
+        for (const [width, height] of [[844, 390], [640, 375], [360, 740], [390, 844]]) {
+          await page.setViewportSize({ width, height });
+          await expect.poll(() => cutNames(page), { message: `${who} ${lang} ${width}x${height}: names cut or broken` }).toEqual([]);
+        }
       }
     }
 

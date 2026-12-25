@@ -101,7 +101,8 @@ export default function MatchScroll({ story, players, winner, lang, coveredId, o
     >
       <style>{CSS}</style>
       <header className="shrink-0 flex items-center gap-2 px-3 py-2 text-ivory">
-        <h2 className="flex-1 min-w-0 truncate font-title text-name">{tx.title}</h2>
+        {/* Two lines before a cut: the English title is longer than a phone's header has room for. */}
+        <h2 className="flex-1 min-w-0 line-clamp-2 font-title text-lead sm:text-name leading-tight">{tx.title}</h2>
         {/* Never `disabled`: a disabled button drops focus to the page, and Escape would miss the scroll. */}
         <Button variant="primary" data-testid="story-save-btn" onClick={() => void save()} aria-busy={status === 'drawing'} className="!min-h-11 whitespace-nowrap">
           <Download className="w-4 h-4" aria-hidden />
