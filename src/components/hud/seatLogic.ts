@@ -90,8 +90,13 @@ export function chipSpec(kind: HudKind, n: number, width: number, picking: boole
     if (n > 8) {
       // Two rows up to 16, three beyond. Where 44px tiles do not fit (8 across on a 360px phone) the row
       // bleeds into the frame's 8px padding.
-      const cols = Math.ceil(n / (n <= 16 ? 2 : 3));
-      const gap = cols >= 8 ? 1 : 4;
+      let cols = Math.ceil(n / (n <= 16 ? 2 : 3));
+      let gap = cols >= 8 ? 1 : 4;
+      // Narrower than 360px (the frame is `width` + 16): close the gap first, then take fewer across and one more row.
+      if (cols * 44 + (cols - 1) * gap > width + 16) {
+        gap = 1;
+        cols = Math.min(cols, Math.floor((width + 16 + gap) / (44 + gap)));
+      }
       const w = Math.min(60, Math.max(44, fit(cols, gap)));
       return { w, face: Math.min(w, short ? 36 : 44), named: picking && n <= 12, gap, cols, stacked: true };
     }

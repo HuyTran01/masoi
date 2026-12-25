@@ -477,7 +477,7 @@ test('a voice link that says goodbye after its seat has gone is heard without a 
     const before = v1.got.length;
     // what a client's voice link and page may still send
     for (const type of ['room:sfu', 'room:sfu_side']) await v1.send({ type, op: 'close', reqId: 'late' });
-    for (const type of ['room:voice_leave', 'room:voice_side_leave', 'room:voice_join', 'room:voice_side_join', 'room:here', 'room:pose']) await v1.send({ type });
+    for (const type of ['room:voice_leave', 'room:voice_side_leave', 'room:voice_join', 'room:voice_side_join', 'room:voice_ice', 'room:here', 'room:pose']) await v1.send({ type });
     await v1.send({ type: 'room:sfu', op: 'session', reqId: 'late2' });
     assert.deepEqual(v1.got.slice(before).filter((m) => m.type === 'error'), [], how);
     t.done();

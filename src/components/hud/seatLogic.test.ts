@@ -65,18 +65,25 @@ test('only the pack button names the second bite', () => {
   assert.deepEqual(actionTargets('hunter', 'a', 'b'), ['a']);
 });
 
-test('9-20 seats on an upright phone: all on screen in 2 rows (3 past 16), 44px or more', () => {
-  for (const screen of [360, 390, 430]) {
-    for (let n = 9; n <= 20; n++) {
+test('9-20 seats on an upright phone: all on screen from 320px, 44px or more, 2 rows (3 past 16) from 360px', () => {
+  for (let screen = 320; screen <= 430; screen++) {
+    for (let n = 4; n <= 20; n++) {
       for (const picking of [false, true]) {
         const c = chipSpec('P', n, screen - 16, picking);
+        if (n <= 8) {
+          // one small row (4px side padding) or a named grid of four
+          const wide = picking ? c.cols * c.w + (c.cols - 1) * c.gap : n * c.w + (n - 1) * c.gap + 8;
+          assert.ok(!c.stacked && wide <= screen - 8, `${screen} ${n} overflows`); // it starts 8px in
+          continue;
+        }
         assert.ok(c.stacked && c.w >= 44, `${screen} ${n} ${c.w}`);
+        // the stacked grid bleeds into the frame's padding, so the whole screen is its width
         assert.ok(c.cols * c.w + (c.cols - 1) * c.gap <= screen, `${screen} ${n} overflows`);
-        assert.equal(Math.ceil(n / c.cols), n <= 16 ? 2 : 3, `${screen} ${n} rows`);
+        const rows = Math.ceil(n / c.cols);
+        assert.ok(screen >= 360 ? rows === (n <= 16 ? 2 : 3) : rows <= 3, `${screen} ${n}: ${rows} rows`);
       }
     }
   }
-  assert.ok(!chipSpec('P', 8, 374, false).stacked);
 });
 
 test('landscape phones: the seat grid never outgrows its frame, and takes its own row instead of a third', () => {
