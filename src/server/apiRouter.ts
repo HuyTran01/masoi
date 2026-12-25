@@ -2572,6 +2572,10 @@ export function createApiRouter(options: ApiRouterOptions) {
           // This request found the phase run out: a chat or prop hook alone would leave the sockets in the old one.
           if (tickRes.changed && (hookKind === 'chat' || hookKind === 'prop' || hookKind === 'emote')) hooks?.onRoomMutated?.(code, 'state');
         }
+        // The action's own tick may have moved the phase: a ballot or a line alone leaves sockets and voice channels behind.
+        if (tickRes.changed && (hushedGatePress || ['votes', 'chat', 'prop', 'emote'].includes(hookKind))) {
+          hooks?.onRoomMutated?.(code, 'state', { hostChanged: tickRes.hostChanged });
+        }
 
         return jsonResponse({
           ok: true,
