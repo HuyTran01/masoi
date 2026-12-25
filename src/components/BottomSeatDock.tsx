@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useState, useRef } from 'react';
 import { useScrollFade } from './hud/useScrollFade';
 import type { Dispatch, SetStateAction, RefObject } from 'react';
 import { AgrouEmoteWheel } from './AgrouEmoteWheel';
@@ -135,9 +135,15 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   const dockMic = showMic && (activeDrawer !== 'chat' || vh <= 450);
   // A browser that blocks audio until a tap: without this a listener hears nothing and is never told.
   const hearBtn = gameMode === 'online' && onlineVoice.audioBlocked && activeDrawer !== 'chat';
-  // every button that stands beside the seats: the cards are sized to what is left
   const walkBtn = Boolean(onToggleWalk) && !me.isAlive;
-  const toolCount = 1 + (showEmotes ? 1 : 0) + (dockMic ? 1 : 0) + (hearBtn ? 1 : 0) + (walkBtn ? 1 : 0) + (gameMode === 'gm' ? 2 : 0);
+  // The room the buttons beside the seats take (44px + 4 gap each), read off the row itself: a count kept by hand
+  // missed a button twice.
+  const toolsRef = useRef<HTMLDivElement>(null);
+  const [toolsW, setToolsW] = useState(0);
+  useLayoutEffect(() => {
+    const row = [...(toolsRef.current?.children ?? [])] as HTMLElement[];
+    setToolsW(row.reduce((sum, b) => sum + (b.offsetWidth ? b.offsetWidth + 4 : 0), 0));
+  });
   // The bar's real width: on a notched phone held sideways it is narrower than the window.
   const [barW, setBarW] = useState(0);
   useLayoutEffect(() => {
@@ -149,7 +155,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
     return () => watch.disconnect();
   }, []);
   const inner = barW || screenW - 16;
-  const beside = inner - 250 - toolCount * 48 - 16;
+  const beside = inner - 250 - toolsW - 16;
   // landscape phones: from 15 seats the two rows take the whole width (wide one-line cards) and the buttons go below
   const oneRow = players.length * 48 - 4;
   const ownRow = kind === 'S' && !stackedDock(kind, screenW) && oneRow > beside && (oneRow <= inner || players.length >= 15 || seatsNeedOwnRow(players.length, beside));
@@ -527,6 +533,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
       )}
 
       <div
+        ref={toolsRef}
         className={`[grid-area:tools] flex items-center gap-1 pointer-events-auto ${kind === 'L' && !voting ? 'justify-end' : ''}`}
       >
         <IconButton label={t.drawerChatTitle} data-testid="hud-chat-btn" aria-pressed={activeDrawer === 'chat'} onClick={() => toggleDrawerPanel('chat')} className={tool}>

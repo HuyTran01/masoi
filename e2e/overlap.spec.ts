@@ -281,3 +281,25 @@ for (const lang of ['vi', 'en'] as const) {
     await closeChat();
   });
 }
+
+// A window too low for two rows but wide enough for the "back to my seat" button, which stands beside the seats too.
+test('standing up on a wide low window: no seat card runs under a button beside the row', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1024, height: 480 } });
+  const page = await context.newPage();
+  await startSolo(page, 'villager', 12);
+  await toDay(page, 'walk', false);
+  await page.keyboard.down('w');
+  await page.waitForTimeout(900);
+  await page.keyboard.up('w');
+  await expect(page.getByTestId('return-to-seat-btn')).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const cards = [...document.querySelectorAll('[data-testid^="dock-player-"]')].map((e) => e.getBoundingClientRect());
+        const tools = [...document.querySelector('[data-testid="hud-chat-btn"]')!.parentElement!.children].map((e) => e.getBoundingClientRect()).filter((r) => r.width);
+        return tools.filter((t) => cards.some((r) => r.left < t.right - 1 && r.right > t.left + 1 && r.top < t.bottom - 1 && r.bottom > t.top + 1)).length;
+      })
+    )
+    .toBe(0);
+  await context.close();
+});
