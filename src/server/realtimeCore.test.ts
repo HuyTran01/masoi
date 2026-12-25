@@ -91,11 +91,11 @@ test('room:voice_ice rejects unbound sockets, strips :53 while preserving :5349,
     });
     await core.ready;
 
-    // 1. Unbound socket is rejected without calling TURN API
+    // 1. Unbound socket gets nothing and the TURN API is not called (no error either: a late ask after leaving)
     const unbound = makeMockSocket();
     const hUnbound = core.onConnection(unbound.sock, '127.0.0.1');
     hUnbound.onMessage(JSON.stringify({ type: 'room:voice_ice', code: 'TURN1' }));
-    assert.equal(unbound.sent[0]?.type, 'error');
+    assert.deepEqual(unbound.sent, []);
     assert.equal(fetchCalls, 0);
 
     // Join room TURN1 with two users
@@ -122,8 +122,9 @@ test('room:voice_ice rejects unbound sockets, strips :53 while preserving :5349,
     await waitForMessage(c2.sent, (m) => m.type === 'room:joined');
 
     // Socket bound to TURN1 requesting ice for wrong room TURN2 is rejected
+    const before = c1.sent.length;
     h1.onMessage(JSON.stringify({ type: 'room:voice_ice', code: 'TURN2' }));
-    assert.equal(c1.sent.at(-1)?.type, 'error');
+    assert.equal(c1.sent.length, before);
     assert.equal(fetchCalls, 0);
 
     // 2. Concurrent requests coalesce into 1 TURN fetch, strip :53, keep :5349, never leak apiToken
