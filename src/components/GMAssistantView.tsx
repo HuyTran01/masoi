@@ -1182,7 +1182,9 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       data-phase={phaseSkin}
       // Daylight is the dimmer sheet of shell paper: this screen is held in a dark room.
       style={phaseSkin === 'day' ? ({ '--bg': 'var(--color-paper-2)', '--surface': 'var(--color-paper)', '--surface-2': '#d3ba84' } as React.CSSProperties) : undefined}
-      className="relative isolate flex-1 min-h-0 flex flex-col bg-bg text-fg"
+      // Held sideways, the notch is on one side: the table keeps clear of both, inside its own light so no dark strip
+      // shows by day.
+      className="relative isolate flex-1 min-h-0 flex flex-col bg-bg text-fg pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
     >
       <div className="absolute inset-0 -z-10">
         <GmScene />

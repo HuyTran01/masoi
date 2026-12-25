@@ -287,7 +287,7 @@ export function GmSettings({ focusSeat, ...props }: GmSetupProps & { focusSeat: 
                     value={seat.roleId || ''}
                     onChange={(e) => props.onRole(i, e.target.value as RoleId | '')}
                     aria-label={vi ? `Vai của ${seat.name}` : `Role of ${seat.name}`}
-                    className={`${FIELD} !text-sm flex-1 min-w-0`}
+                    className={`${FIELD} flex-1 min-w-0`}
                   >
                     <option value="">{vi ? 'Chưa có vai' : 'No role yet'}</option>
                     {Object.values(ROLES).map((r) => (

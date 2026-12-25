@@ -210,13 +210,30 @@ const RESERVE_NETLIFY_BADGE =
 
 const ACTIVE_MATCH_SNAPSHOT_KEY = 'werewolf_active_match_v1';
 const AUTH_TOKEN_STORAGE_KEY = 'werewolf_auth_token';
+// An Online change older than this when it reaches the screen makes no sound.
+const LATE_SOUND_MS = 4000;
 // The password changed under this device and it has not signed in since: "<account id> <room it was put out of>".
 const SESSION_CUT_KEY = 'werewolf_session_cut';
 /** The server ended the session: the password changed, or (`!` in the stored line) too many wrong ones. */
 const cut = (code?: string) => code === 'SESSION_REVOKED' || code === 'SESSION_CLOSED' || code === 'ACCOUNT_LOCKED';
 /** First letter of the stored line, when the reason is not a changed password. */
 const CUT_MARK: Record<string, string> = { SESSION_CLOSED: '!', ACCOUNT_LOCKED: '#' };
-const readSessionCut = () => (localStorage.getItem(SESSION_CUT_KEY) || '-').replace(/^[!#]/, '').split(' ');
+// With all cookies blocked every touch of localStorage throws: then memory is all this visit has.
+const storedItem = (key: string, blocked: string | null = null) => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return blocked;
+  }
+};
+const forgetSessionCut = () => {
+  try {
+    localStorage.removeItem(SESSION_CUT_KEY);
+  } catch {
+    // nothing was kept
+  }
+};
+const readSessionCut = () => (storedItem(SESSION_CUT_KEY) || '-').replace(/^[!#]/, '').split(' ');
 
 interface SavedAIMatchSnapshot {
   savedAt: number;
@@ -1452,7 +1469,7 @@ export default function App() {
     })
       .then(async (res) => {
         // Signed out (or switched account) while this was in flight: the answer is about an old session.
-        if (cancelled || localStorage.getItem(AUTH_TOKEN_STORAGE_KEY) !== token) return;
+        if (cancelled || storedItem(AUTH_TOKEN_STORAGE_KEY, token) !== token) return;
         if (res.status === 401 || res.status === 404) {
           expireSessionRef.current(token, (await res.json().catch(() => null))?.code);
           return;
@@ -1606,6 +1623,7 @@ export default function App() {
   // Sync Ambient BGM with current phase (strictly ONLY during 3D 'playing' mode)
   useEffect(() => {
     // GM views set their own night flag.
+    sound.setOnlineRoom(gameMode === 'online');
     if (shellState !== 'gm_host' && shellState !== 'gm_player') {
       sound.setNight(phase === 'night' && (shellState === 'playing' || shellState === 'paused'), {
         solo: gameMode === 'ai_practice',
@@ -2374,7 +2392,7 @@ export default function App() {
       // After the reason: another tab reads it the moment the token goes.
       localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
     } catch {
-      return;
+      // blocked or full: nothing is remembered, but the sign-in is over all the same
     }
     if (cut(code) || code === 'ACCOUNT_NOT_FOUND') dropOnlineSeat();
     else if (lobbyRoomCode) {
@@ -2395,7 +2413,7 @@ export default function App() {
     const held = refused ?? authToken;
     if (!held || passwordChange.busy) return;
     const room = currentRoom(); // read now: a refused re-join clears it before the answer is back
-    const stored = localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+    const stored = storedItem(AUTH_TOKEN_STORAGE_KEY);
     // Renewed elsewhere: take that one. Somebody else's is not ours to take while we are being asked about ours.
     if (stored && stored !== held && tokenUserId(stored) === tokenUserId(held)) return setAuthToken(stored);
     fetch('/api/accounts/me', { headers: { Authorization: `Bearer ${held}` } })
@@ -2430,7 +2448,7 @@ export default function App() {
     if (authToken) setRoomStatusNotice((n) => (n?.expired ? null : n));
     if (authToken) {
       const [id, code] = readSessionCut();
-      localStorage.removeItem(SESSION_CUT_KEY);
+      forgetSessionCut();
       // ponytail: held in memory, so a reload after signing in forgets the offer; the room code still works.
       if (id && id !== '-') setRejoin(code && id === currentUser.id ? { id, code } : null);
       realtimeClient.refreshAuthToken(authToken);
@@ -3293,6 +3311,9 @@ export default function App() {
       onlineClockOffsetRef.current = onlineClockOffsetRef.current
         ? Math.max(onlineClockOffsetRef.current, offsetSample)
         : offsetSample;
+      // A device that comes back late (locked screen, dropped link, reload) says nothing: alone in the room, its voice
+      // would tell whose turn it was. Judged by the server's clock, the same for every role.
+      const late = Date.now() + onlineClockOffsetRef.current - view.phaseStartedAt > LATE_SOUND_MS;
       onlinePhaseEndsAtRef.current = view.phaseEndsAt;
       onlineStepCapSecRef.current =
         view.phase === 'night' && typeof view.currentNightStep?.humanDurationSec === 'number'
@@ -3342,7 +3363,7 @@ export default function App() {
         setCupidLovers(null);
         setDoppelgangerTargetId(null);
         setShellState('playing');
-        sound.playNightBell();
+        if (!late) sound.playNightBell();
       }
       lastOnlineMatchIdRef.current = view.matchId;
 
@@ -3358,7 +3379,7 @@ export default function App() {
 
       // Public sounds play a fixed beat after the server's send time, so a slower delivery does not shift them.
       const beatMs = Math.min(450, Math.max(0, effectiveServerNow + 450 - (Date.now() + onlineClockOffsetRef.current)));
-      const onBeat = (play: () => void) => void window.setTimeout(play, beatMs);
+      const onBeat = (play: () => void) => void (late || window.setTimeout(play, beatMs));
 
       const myId = currentUserRef.current.id;
       const myCosmetics = avatarConfigRef.current;
@@ -3693,7 +3714,7 @@ export default function App() {
             onBeat(() =>
               sound.playGMAnnouncement(ann.kind, ann.victims.length > 0, ann.spokenNarration, curLang)
             );
-            if (view.deathCinematic.mode === 'victim_death') sound.playGhostWail(7.6);
+            if (view.deathCinematic.mode === 'victim_death' && !late) sound.playGhostWail(7.6);
           }
           appendAnnouncementToNotebook(ann);
         }
@@ -8411,7 +8432,7 @@ export default function App() {
         setRoomSuperseded={setRoomSuperseded}
         roomStatusNotice={(roomStatusNotice?.limit && lobbyModalState.isOpen && lobbyModalState.mode === 'online') || (roomStatusNotice?.expired && showProfileModal) || (roomStatusNotice?.tone === 'host' && roomStatusNotice.action && showMyRoleModal) ? null : roomStatusNotice?.ask && (roomStatusNotice.ask.held === lobbyRoomCode || shellState === 'gameover') ? { ...roomStatusNotice, text: roomStatusNotice.ask.lobbyText } : roomStatusNotice}
         setRoomStatusNotice={(next) => {
-          if (roomStatusNotice?.expired) localStorage.removeItem(SESSION_CUT_KEY); // dismissed: forget the seat too
+          if (roomStatusNotice?.expired) forgetSessionCut(); // dismissed: forget the seat too
           setRoomStatusNotice(next);
         }}
       >

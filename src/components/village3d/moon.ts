@@ -29,14 +29,19 @@ const discTexture = (size: number) =>
       [190, 170, 110, 80, 0.16], [300, 150, 62, 48, 0.12], [330, 270, 92, 70, 0.18], [200, 320, 66, 52, 0.14],
       [140, 250, 48, 62, 0.1], [285, 365, 56, 40, 0.13], [370, 190, 40, 46, 0.11],
     ];
-    g.filter = 'blur(14px)'; // soft-edged "seas", not stickers
+    // Soft-edged "seas", not stickers. A gradient each: Safari has no ctx.filter to blur them with.
     for (const [x, y, rx, ry, a] of seas) {
-      g.fillStyle = `rgba(92,52,36,${a})`;
-      g.beginPath();
-      g.ellipse(x, y, rx, ry, (x + y) % 3, 0, Math.PI * 2);
-      g.fill();
+      g.save();
+      g.translate(x, y);
+      g.rotate((x + y) % 3);
+      g.scale(rx, ry);
+      const soft = g.createRadialGradient(0, 0, 0, 0, 0, 1.2);
+      soft.addColorStop(0.6, `rgba(92,52,36,${a})`);
+      soft.addColorStop(1, 'rgba(92,52,36,0)');
+      g.fillStyle = soft;
+      g.fillRect(-1.2, -1.2, 2.4, 2.4);
+      g.restore();
     }
-    g.filter = 'none';
     g.fillStyle = 'rgba(120,86,60,0.12)';
     for (let i = 0; i < 900; i++) g.fillRect((i * 197.3) % 512, (i * 331.7) % 512, 1 + (i % 2), 1 + (i % 2));
     g.strokeStyle = 'rgba(30,26,23,0.18)';

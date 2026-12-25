@@ -101,7 +101,7 @@ export function GmShell({
         value={lang}
         onChange={(e) => handleChangeLanguage(e.target.value as Language)}
         aria-label={lang === 'vi' ? 'Ngôn ngữ' : 'Language'}
-        className="min-h-11 bg-surface-2 border-2 border-edge text-sm font-bold rounded-cut px-2 text-fg cursor-pointer"
+        className="min-h-11 bg-surface-2 border-2 border-edge text-base font-bold rounded-cut px-2 text-fg cursor-pointer"
       >
         <option value="vi">VI</option>
         <option value="en">EN</option>
@@ -113,7 +113,8 @@ export function GmShell({
     <div
       data-testid={isHostShell ? 'gm-host-standalone-shell' : 'gm-player-standalone-shell'}
       data-phase="night"
-      className="h-dvh w-screen flex flex-col bg-bg text-fg"
+      // Held sideways, the notch is on one side: the player's phone keeps clear of both (the host's table does it itself).
+      className={`h-dvh w-screen flex flex-col bg-bg text-fg ${isHostShell ? '' : 'pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]'}`}
     >
       {isHostShell ? (
         <GMAssistantView

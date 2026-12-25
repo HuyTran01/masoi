@@ -1,4 +1,5 @@
 import { Language, NightSkillCutsceneKind, PropType, RoleId } from '../types/game';
+import { deviceName } from './deviceName';
 
 export type AudioBiome =
   | 'san_dinh'
@@ -401,7 +402,39 @@ class SoundEngine {
       };
       window.addEventListener?.('pointerup', onFirstGesture, { once: true });
       window.addEventListener?.('keyup', onFirstGesture, { once: true });
+
+      // iOS Safari drops speak() until one was made inside a tap, and carries a tap through timers of 1 s at most:
+      // the narrator's queued lines never qualify. An empty line on the first tap opens the door for them.
+      // Only a click is surely a gesture to Safari (a swipe ends in touchend too), and a refused line reports nothing:
+      // ask again on the next click until one is heard from.
+      let voiceOpened = false;
+      const openVoice = (e: Event) => {
+        if (!e.isTrusted || voiceOpened || this.captionsOnly || !('speechSynthesis' in window)) return;
+        try {
+          const nothing = new SpeechSynthesisUtterance('');
+          nothing.volume = 0;
+          nothing.onstart = nothing.onend = () => (voiceOpened = true);
+          window.speechSynthesis.speak(nothing);
+        } catch {
+          // ignore
+        }
+      };
+      const wake = (e: Event) => e.isTrusted && this.wakeCtx();
+      window.addEventListener?.('click', openVoice, true);
+      window.addEventListener?.('touchend', wake, true);
+      window.addEventListener?.('click', wake, true);
+      if (typeof document !== 'undefined') {
+        document.addEventListener?.('visibilitychange', () => {
+          if (!document.hidden) this.wakeCtx();
+        });
+      }
     }
+  }
+
+  /** A locked screen or a phone call leaves the context 'suspended', or 'interrupted' on Safari. */
+  private wakeCtx() {
+    const ctx = this.ctx;
+    if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume?.()?.catch(() => {});
   }
 
   private readStorageFlag(key: string): boolean {
@@ -422,6 +455,15 @@ class SoundEngine {
   }
 
   private mutedLine: ((line: string) => void) | null = null;
+  private captionsOnly = false;
+
+  /**
+   * iOS 27 lets a spoken line kill an open microphone (WebKit bug 218815): in an Online room an iPhone or iPad shows
+   * the narrator's lines instead. The same for every role, mic open or not.
+   */
+  public setOnlineRoom(online: boolean): void {
+    this.captionsOnly = online && typeof navigator !== 'undefined' && /^iP(hone|ad)/.test(deviceName(navigator.userAgent ?? '', navigator.maxTouchPoints));
+  }
 
   /**
    * Every narrator line passes through `speakLocalized`; with sound off it is handed here instead, for a
@@ -518,9 +560,7 @@ class SoundEngine {
       }
     }
 
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-    }
+    this.wakeCtx();
 
     if (!this.preloadStarted) {
       this.preloadStarted = true;
@@ -960,7 +1000,7 @@ class SoundEngine {
     lang: Language = 'vi',
     options?: { pitch?: number; rate?: number; volume?: number; delayMs?: number }
   ): boolean {
-    if (!this.canPlaySfx()) {
+    if (!this.canPlaySfx() || this.captionsOnly) {
       this.mutedLine?.(text);
       return false;
     }
@@ -986,7 +1026,7 @@ class SoundEngine {
 
       this.ttsQueueTimer = window.setTimeout(() => {
         this.ttsQueueTimer = null;
-        if (!this.canPlaySfx() || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        if (!this.canPlaySfx() || this.captionsOnly || typeof window === 'undefined' || !('speechSynthesis' in window)) {
           return;
         }
         try {

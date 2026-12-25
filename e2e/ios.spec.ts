@@ -1,0 +1,242 @@
+// What Safari on an iPhone does differently from the desktop the other specs run on.
+import { test, expect, type Browser, type Page } from '@playwright/test';
+
+const PHONE = { viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true };
+
+async function open(browser: Browser, init?: string): Promise<{ page: Page; errors: string[] }> {
+  const context = await browser.newContext(PHONE);
+  await context.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+  if (init) await context.addInitScript(init);
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/');
+  return { page, errors };
+}
+
+/** Under 16px iOS Safari zooms the whole page in on focus and stays there. */
+const smallFields = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLInputElement>('input,select,textarea')]
+      .filter((e) => e.getClientRects().length && !/checkbox|radio|range|file|hidden/.test(e.type) && parseFloat(getComputedStyle(e).fontSize) < 16)
+      .map((e) => `${e.tagName} ${e.getAttribute('aria-label') ?? e.dataset.testid} ${getComputedStyle(e).fontSize}`),
+  );
+
+test('with all cookies blocked (every storage access throws) signing up does not crash the game', async ({ browser }) => {
+  const { page, errors } = await open(
+    browser,
+    `for (const k of ['localStorage', 'sessionStorage']) Object.defineProperty(window, k, { get() { throw new DOMException('blocked', 'SecurityError'); } });`,
+  );
+  await page.getByTestId('title-login-account-btn').tap();
+  await page.getByTestId('account-tab-register').tap();
+  await page.getByTestId('register-username-input').fill(`ios${Date.now().toString(36)}`);
+  await page.getByTestId('register-displayname-input').fill('Máy Khoá');
+  await page.getByTestId('register-password-input').fill('matkhau-thu-9182');
+  await page.getByTestId('register-confirm-input').fill('matkhau-thu-9182');
+  const registered = page.waitForResponse((r) => r.url().endsWith('/api/accounts/register'));
+  await page.getByTestId('register-submit-btn').tap();
+  expect((await registered).ok()).toBe(true);
+  await expect(page.getByTestId('account-auth-modal')).toBeHidden();
+  await expect(page.getByTestId('title-profile-btn')).toContainText('Máy Khoá');
+  await page.getByTestId('title-play-online-btn').tap();
+  await expect(page.getByTestId('lobby-seat-filled-1').first()).toBeVisible();
+  expect(errors).toEqual([]);
+  await page.context().close();
+});
+
+test('nothing that is typed into makes the page zoom, and Send keeps the keyboard up', async ({ browser }) => {
+  const { page } = await open(browser);
+  // The waiting room has its chat only after a match, while somebody is still on the result screen: say there is one.
+  await page.routeWebSocket(/\/ws/, (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((raw) => {
+      const data = JSON.parse(String(raw));
+      if (data.room?.participants) data.room.reviewing = ['usr_still_reading'];
+      ws.send(JSON.stringify(data));
+    });
+  });
+  await page.reload();
+  await page.getByTestId('title-play-online-btn').tap();
+  await expect(page.getByTestId('lobby-seat-filled-1').first()).toBeVisible();
+  await page.getByTestId('lobby-chat-btn').tap();
+  const field = page.getByTestId('lobby-chat-input');
+  await field.tap();
+  expect.soft(await smallFields(page), 'waiting room').toEqual([]);
+  await field.fill('chào làng');
+  await page.getByTestId('lobby-chat-send-btn').tap();
+  await expect(field).toHaveValue('');
+  await expect.soft(field, 'a button that takes the focus closes the phone keyboard').toBeFocused();
+  await page.context().close();
+});
+
+test('nothing at the moderator table makes the page zoom either', async ({ browser }) => {
+  const { page } = await open(browser);
+  await page.getByTestId('title-play-gm-btn').tap();
+  await page.getByTestId('lobby-open-gm-panel-btn').tap();
+  await expect(page.getByTestId('gm-host-room-code')).toBeVisible();
+  expect.soft(await smallFields(page), 'moderator table').toEqual([]);
+  await page.getByTestId('gm-menu-btn').tap();
+  await page.getByTestId('gm-mode-physical-cards-btn').tap();
+  if (!(await page.getByTestId('gm-seat-card-1').isVisible())) await page.getByTestId('gm-player-list-toggle').tap();
+  await expect(page.getByTestId('gm-seat-card-1')).toBeVisible();
+  expect.soft(await smallFields(page), 'moderator seats').toEqual([]);
+  await page.context().close();
+});
+
+test('the notch covers nothing at the moderator table held sideways', async ({ browser, browserName }) => {
+  test.skip(browserName !== 'chromium', 'only Chromium can be given safe-area insets');
+  const { page } = await open(browser);
+  await page.setViewportSize({ width: 844, height: 342 });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: 47, right: 47, bottom: 21 } });
+  await page.reload();
+  await page.getByTestId('title-play-gm-btn').tap();
+  await page.getByTestId('lobby-open-gm-panel-btn').tap();
+  await expect(page.getByTestId('gm-host-room-code')).toBeVisible();
+  const outside = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('[data-testid=gm-host-standalone-shell] :is(button,input,select)')]
+        .map((e) => [e, e.getBoundingClientRect()] as const)
+        .filter(([, r]) => r.width && (r.left < 46 || r.right > innerWidth - 46))
+        .map(([e, r]) => `${e.getAttribute('aria-label') ?? e.textContent?.trim()} ${Math.round(r.left)}..${Math.round(r.right)}`),
+    );
+  await expect.poll(outside).toEqual([]);
+  await page.context().close();
+});
+
+/** A narrator that only writes down its lines: headless browsers may have no voice of the game's languages. */
+const RECORDING_NARRATOR = `
+  window.__said = [];
+  window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+  Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: {
+    getVoices: () => [{ lang: 'vi-VN', name: 'Linh' }], cancel() {}, speak: (u) => u.text && window.__said.push(u.text) } });
+  localStorage.setItem('werewolf_bgm_muted', 'true'); // only effects are left to hear
+  localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 60, botStepSec: 20, dayDiscussSec: 90, dayVoteSec: 60 }));
+`;
+
+/** Loudest thing heard from now on; the effects bus idles at 0.0001. */
+const listen = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as { __loud: number; __said: string[]; __audio: { peak(): number }; __ear?: number };
+    w.__loud = 0;
+    w.__said.length = 0;
+    w.__ear ??= window.setInterval(() => (w.__loud = Math.max(w.__loud, w.__audio.peak())), 30);
+  });
+const heard = (page: Page) => page.evaluate(() => ({ said: (window as unknown as { __said: string[] }).__said, loud: (window as unknown as { __loud: number }).__loud > 0.01 }));
+
+test('a device back in the middle of the night says nothing, whatever its role', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const players: { page: Page; link: { cut: boolean; frames: number; sockets: { close(): Promise<void> }[] } }[] = [];
+  for (let i = 0; i < 4; i++) {
+    const { page } = await open(browser, RECORDING_NARRATOR);
+    const link: (typeof players)[number]['link'] = { cut: false, frames: 0, sockets: [] };
+    await page.routeWebSocket(/\/ws/, (ws) => {
+      if (link.cut) return void ws.close();
+      const server = ws.connectToServer();
+      link.sockets.push(ws);
+      server.onMessage((m) => {
+        if (link.cut) return;
+        if (String(m).includes('currentNightStep')) link.frames++;
+        ws.send(m);
+      });
+    });
+    await page.route('**/api/rooms/**', (r) => (link.cut ? r.abort() : r.continue()));
+    await page.reload();
+    players.push({ page, link });
+  }
+  const [host, ...guests] = players;
+  await host.page.getByTestId('title-play-online-btn').tap();
+  await expect(host.page.getByTestId('lobby-seat-filled-1').first()).toBeVisible();
+  const code = (await host.page.getByTestId('lobby-room-code').innerText()).trim();
+  for (const g of guests) {
+    await g.page.getByTestId('title-play-online-btn').tap();
+    await g.page.getByTestId('lobby-subtab-join').tap();
+    await g.page.getByTestId('lobby-join-code-input').fill(code);
+    await g.page.getByTestId('lobby-join-submit-btn').tap();
+    await expect(g.page.getByTestId('lobby-guest-readonly-badge')).toBeAttached();
+  }
+  await host.page.getByTestId('lobby-start-online-btn').tap();
+  const enter = async ({ page }: (typeof players)[number]) => {
+    await page.getByTestId('role-card').tap();
+    await page.getByTestId('role-card-enter-match-btn').tap();
+  };
+  // Three read their card and lock their phones; the night falls when the fourth has read hers.
+  const [stays, ...away] = players;
+  for (const p of away) await enter(p);
+  for (const p of away) {
+    p.link.cut = true;
+    for (const s of p.link.sockets) await s.close().catch(() => {});
+  }
+  await listen(stays.page);
+  await enter(stays);
+  await expect.poll(async () => (await heard(stays.page)).said.length, { message: 'on time, the role is called' }).toBeGreaterThan(0);
+  expect((await heard(stays.page)).loud).toBe(true);
+  await stays.page.waitForTimeout(6000);
+  for (const p of away) {
+    await listen(p.page);
+    p.link.frames = 0;
+    p.link.cut = false;
+  }
+  for (const p of away) await expect.poll(() => p.link.frames, { message: 'back in the night', timeout: 40_000 }).toBeGreaterThan(0);
+  await stays.page.waitForTimeout(3000);
+  for (const [i, p] of away.entries()) expect.soft(await heard(p.page), `player ${i + 2}`).toEqual({ said: [], loud: false });
+  for (const p of players) await p.page.context().close();
+});
+
+test('a village rebuilt after a lost context throws nothing again', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const { page } = await open(browser, `${RECORDING_NARRATOR} localStorage.setItem('werewolf_pref_role', 'villager');`);
+  const props = page.getByTestId('toggle-props-popover-btn');
+  for (let match = 1; ; match++) {
+    await page.getByTestId('title-quick-play-ai-btn').tap();
+    await page.getByTestId('role-card').tap();
+    await page.getByTestId('role-card-enter-match-btn').tap();
+    let day = false;
+    for (let i = 0; i < 60 && !day; i++) {
+      for (const id of ['blindfold-skip-night-btn', 'night-death-continue-btn', 'gm-announcement-continue-btn']) {
+        await page.getByTestId(id).tap({ timeout: 300 }).catch(() => {});
+      }
+      day = (await props.isVisible()) && (await page.getByTestId('gm-announcement-overlay').count()) === 0;
+    }
+    if (day) break;
+    expect(match, 'a living villager by day within three matches').toBeLessThan(3);
+    await page.evaluate(() => sessionStorage.clear());
+    await page.goto('/');
+  }
+  await listen(page);
+  await props.tap();
+  await page.getByTestId('prop-btn-tomato').tap();
+  await page.locator('[data-testid^="dock-player-"]:not([disabled])').nth(1).tap();
+  await expect.poll(async () => (await heard(page)).loud).toBe(true);
+  await page.getByTestId('hud-pause-btn').tap(); // the bots throw nothing while the game is paused
+  await page.waitForTimeout(5000);
+  await listen(page);
+  const village = page.getByTestId('village-3d-canvas').locator('canvas');
+  await village.evaluate((c: HTMLCanvasElement) => {
+    (window as unknown as { __old: HTMLCanvasElement }).__old = c;
+    (c.getContext('webgl2') ?? c.getContext('webgl'))!.getExtension('WEBGL_lose_context')!.loseContext();
+  });
+  await expect.poll(() => village.evaluate((c) => c !== (window as unknown as { __old: Element }).__old)).toBe(true);
+  await page.waitForTimeout(3000);
+  expect((await heard(page)).loud).toBe(false);
+  await page.context().close();
+});
+
+test('the 3D village comes back after Safari takes the graphics context a second time', async ({ browser }) => {
+  const { page } = await open(browser);
+  await page.getByTestId('title-quick-play-ai-btn').tap();
+  await page.getByTestId('role-card').tap();
+  await page.getByTestId('role-card-enter-match-btn').tap();
+  const village = page.getByTestId('village-3d-canvas').locator('canvas');
+  await expect(village).toBeVisible();
+  for (const round of [1, 2]) {
+    await page.waitForTimeout(11_000); // apart in time, as two app switches are: not a context that dies at once
+    await village.evaluate((c: HTMLCanvasElement) => {
+      (window as unknown as { __old: HTMLCanvasElement }).__old = c;
+      (c.getContext('webgl2') ?? c.getContext('webgl'))!.getExtension('WEBGL_lose_context')!.loseContext();
+    });
+    await expect.poll(() => village.evaluate((c) => c !== (window as unknown as { __old: Element }).__old), { message: `loss ${round}`, timeout: 10_000 }).toBe(true);
+    await expect(page.getByTestId('village-2d-fallback'), `loss ${round}`).toHaveCount(0);
+  }
+  await page.context().close();
+});
