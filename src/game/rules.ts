@@ -342,7 +342,7 @@ export function resolveNightActions(
       logicExplanations.push({
         badge: tr('🪞 Nhân Bản', '🪞 Doppelgänger'),
         title: tr(`${doppel.name} chọn hình mẫu ${target.name}`, `${doppel.name} picks ${target.name} as their model`),
-        detail: tr(`Nếu ${target.name} (${ROLES[target.roleId].name.vi}) chết ở bất kỳ vòng nào, ${doppel.name} sẽ lập tức kế thừa vai trò đó với quyền năng còn mới.`, `If ${target.name} (${ROLES[target.roleId].name.en}) dies in any round, ${doppel.name} immediately inherits that role with fresh powers.`),
+        detail: tr(`Nếu ${target.name} (${ROLES[target.roleId].name.vi}) chết ở bất kỳ vòng nào, ${doppel.name} sẽ lập tức nhận vai đó với bình thuốc, quyền năng mới.`, `If ${target.name} (${ROLES[target.roleId].name.en}) dies in any round, ${doppel.name} immediately takes that role with fresh potions and powers.`),
         category: 'info',
       });
     }

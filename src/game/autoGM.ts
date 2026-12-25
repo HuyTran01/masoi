@@ -2180,7 +2180,7 @@ export function buildDuskGMAnnouncement(params: {
     // only the Lover link drags a second person down by day
     privateNotice = tr(lang, {
       vi: '👻 Tình nhân của bạn bị treo cổ, bạn chết theo. Từ giờ bạn là Hồn Ma — hãy giữ im lặng ở kênh chung và quan sát cuộc chơi.',
-      en: '👻 Your Lover was executed and you died with them. You are now a Ghost Soul — stay silent in public chat and watch the match.',
+      en: '👻 Your Lover was executed and you died with them. You are now a Ghost — stay silent in public chat and watch the match.',
     });
   } else if (beforeMe?.isAlive && isHumanDead) {
     privateNotice =
@@ -2193,7 +2193,7 @@ export function buildDuskGMAnnouncement(params: {
     privateNotice =
       tr(lang, {
         vi: `🪞 Mật báo Quản Trò: Hình mẫu của bạn vừa qua đời — bạn chính thức kế thừa thân phận ${newRoleName}!`,
-        en: `🪞 Secret GM Tap: Your role model just died — you have inherited the ${newRoleName} role!`,
+        en: `🪞 Secret GM note: Your role model just died — you have inherited the ${newRoleName} role!`,
       });
   }
 
