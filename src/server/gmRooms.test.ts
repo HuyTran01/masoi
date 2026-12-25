@@ -803,3 +803,16 @@ test('a phone that comes back keeps the village name it was given, after the oth
   assert.equal(mgr.joinAsPlayer('GM-6003', { id: 'u_b', name: first }, { playerToken: b.ok ? b.playerToken : '' }).ok, true);
   assert.equal(names()[1], second);
 });
+
+test('the moderator who signs in or out keeps the table: the secret proves it, a new id alone does not', () => {
+  const mgr = new GMRoomManager();
+  const seats = [{ id: 'p_1', name: 'An' }, { id: 'p_2', name: 'Binh' }];
+  const made = mgr.syncFromHost('GM-2002', 'guest_1', { seats });
+  assert.ok(made.ok);
+  if (!made.ok) return;
+  const again = mgr.syncFromHost('GM-2002', 'acc_new', { seats }, made.hostSecret);
+  assert.equal(again.ok, true);
+  for (const wrong of [undefined, 'not-the-secret']) {
+    assert.equal(mgr.syncFromHost('GM-2002', 'acc_other', { seats }, wrong).ok, false);
+  }
+});
