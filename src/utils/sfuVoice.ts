@@ -21,8 +21,9 @@ const ICE_RELAY_GRACE_MS = 350;
 const PULL_RETRY_DELAYS_MS = [400, 1000, 2000, 4000, 4000, 4000, 4000, 4000];
 const RECOVERY_DELAYS_MS = [0, 800, 2000, 4000, 8000, 8000];
 const CONNECT_WATCHDOG_MS = 10_000;
-// Cloudflare's documented reuse window: an older session that never carried anything may have been reclaimed.
-const SESSION_REUSE_MS = 30_000;
+// A session that never carried anything is reclaimed after about 15 s (measured: publish answered at 14 s idle
+// and hung from 16 s; pull answered at 10 s and hung at 16 s), whatever the documented window says.
+const SESSION_REUSE_MS = 10_000;
 const DISCONNECTED_GRACE_MS = 4000;
 const RECONCILE_MS = 3000;
 
@@ -444,6 +445,17 @@ export class SfuVoice {
     return err instanceof Error && /Chưa có phiên SFU/i.test(err.message);
   }
 
+  /**
+   * A publish or pull failed on a session that never connected: the SFU may have reclaimed it, and a call on a
+   * reclaimed one hangs rather than failing. Nothing more is tried on it; a new one takes its place.
+   */
+  private abandonSession(pc: RTCPeerConnection): boolean {
+    if (this.closed || this.pc !== pc || pc.connectionState !== 'new') return false;
+    this.sessionReady = false;
+    this.requestRecovery();
+    return true;
+  }
+
   /** Rebuild the session (DO restart, dead ICE, failed SDP): join_voice re-sends peers so they get pulled again. */
   private async recoverSession(): Promise<void> {
     if (this.closed) return;
@@ -507,7 +519,7 @@ export class SfuVoice {
         await this.rollbackPending(pc);
         // An expired session is not a network fault: replace it now, without backoff (we already hold the op queue).
         if (SfuVoice.isMissingSession(err)) await this.recoverSession();
-        else this.requestRecovery();
+        else if (!this.abandonSession(pc)) this.requestRecovery();
       }
     }
   }
@@ -624,6 +636,7 @@ export class SfuVoice {
     } catch (err) {
       // (a failed renegotiation has already asked for its rebuild above)
       if (SfuVoice.isMissingSession(err)) recover();
+      else if (pc && this.abandonSession(pc)) needsRecovery = true;
     } finally {
       for (const e of entries) {
         this.pullingUsers.delete(e.userId);
