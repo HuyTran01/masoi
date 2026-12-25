@@ -150,6 +150,32 @@ test('room invites reach friends only, from the seat that browser really holds',
   core.closeAll();
 });
 
+test('room invites: asking two friends one after the other reaches both, one friend is not pestered', async () => {
+  const { store, core, socket } = await hub();
+  const [a, b, c] = ['usr_host', 'usr_first', 'usr_second'];
+  const jar: Record<string, string> = {};
+  for (const id of [a, b, c]) jar[id] = await claimed(store, id);
+  const presence = new PresenceTracker();
+  for (const id of [b, c]) {
+    presence.markWsConnected({ userId: id, displayName: id, avatar: 'x' });
+    const asked = await sendFriendRequest(store, presence, { sender: { userId: a, displayName: 'A', avatar: 'x' }, targetUserId: id });
+    await respondToFriendRequest(store, { userId: id, requestId: asked.ok ? asked.request.id : '', decision: 'accept' });
+  }
+  const identify = async (id: string) => {
+    const s = socket(jar[id]);
+    await s.send({ type: 'presence:identify', user: { userId: id, displayName: id, avatar: 'x' } });
+    return s;
+  };
+  const [first, second] = [await identify(b), await identify(c)];
+  const host = socket(jar[a]);
+  await host.send({ type: 'room:join', code: 'PARTY', user: { id: a, name: 'A' } });
+  for (const target of [b, c, b]) await host.send({ type: 'friend:invite', targetUserId: target, roomCode: 'PARTY' });
+  await wait();
+  assert.equal(invites(first).length, 1);
+  assert.equal(invites(second).length, 1);
+  core.closeAll();
+});
+
 test('names: look-alikes of the game master are refused, ordinary names are not', () => {
   for (const n of ['Quản\u200bTrò', 'Quản Trò'.normalize('NFD'), 'Quản_Trị Viên', 'Admin', 'admin123', 'S\u0443stem', '\u3164\u3164\u3164', '\u200b\u200b', 'abc\u202Egnùh', 'Ｓｙｓｔｅｍ']) {
     assert.equal(isReservedName(n), true, JSON.stringify(n));

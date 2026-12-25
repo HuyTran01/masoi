@@ -107,7 +107,8 @@ interface SocketMeta {
   actAt: number;
   poseFlipAt: number;
   poseFlipCount: number;
-  lastInviteAt?: number;
+  /** When each friend was last asked over, on this socket. */
+  lastInviteAt?: Map<string, number>;
   clientIp: string;
   connectedAt: number;
   /** Last message from this socket; unset until one arrives. */
@@ -2475,8 +2476,12 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
           return;
         }
         const now = Date.now();
-        if (now - (meta.lastInviteAt ?? 0) < 1500) return;
-        meta.lastInviteAt = now;
+        // Per friend: two friends asked one after the other must both hear it.
+        // ponytail: kept for the life of the socket; bounded by WS message limits.
+        const asked = (meta.lastInviteAt ??= new Map());
+        if (now - (asked.get(targetUserId) ?? 0) < 1500) return;
+        if (asked.size > 100) asked.clear();
+        asked.set(targetUserId, now);
         // Nobody at this table needs asking to it, and the pop-up would let a dead player ping a living one.
         if (roomManager.getRoom(roomCode)!.participants.some((p) => p.id === targetUserId)) return;
         const sender = roomManager.getRoom(roomCode)!.participants.find((p) => p.id === fromUserId)!;
