@@ -529,8 +529,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     return () => sound.setNight(false);
   }, [currentPhase]);
 
-  const triggerRoleVoice = (roleId: RoleId) => {
-    sound.playRoleCallout(roleId, lang);
+  const triggerRoleVoice = (roleId: RoleId, line?: string) => {
+    sound.playRoleCallout(roleId, lang, line);
   };
 
   const joinUrl =
@@ -1424,10 +1424,10 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             }}
             // The role lines of the night powers; a seat-finding call just reads its own sentence.
             onPlayCallout={(id) =>
-              // The recorded Witch line offers the poison, which a small table's first night keeps locked.
-              FIND_ONLY.includes(id) || (id === 'witch' && !witchCanPoison(roundNumber, players.length))
+              FIND_ONLY.includes(id)
                 ? void sound.speakLocalized(activeNightStep.say, lang)
-                : triggerRoleVoice(id)
+                // The Witch's own line offers the poison, which a small table's first night keeps locked.
+                : triggerRoleVoice(id, id === 'witch' && !witchCanPoison(roundNumber, players.length) ? activeNightStep.say : undefined)
             }
             onResolve={handleResolveNight}
             undoCount={undoStack.length}
