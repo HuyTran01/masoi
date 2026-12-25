@@ -2123,3 +2123,117 @@ test('a phone the moderator takes off is told at once, or on reconnect, with its
   assert.deepEqual(await waitForMessage(connect().sent, (m) => m.type === 'gm:player_removed'), told);
   core.closeAll();
 });
+
+test('a wolf on the HTTP fallback and one on the socket see each other\'s pick, and nobody else is told', async () => {
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+  await core.ready;
+  const clients = ['w1', 'w2', 'v1', 'v2', 'v3', 'v4'].map((id) => {
+    const m = makeMockSocket();
+    return { id, ...m, h: core.onConnection(m.sock, '127.0.0.1') };
+  });
+  const secrets: string[] = [];
+  for (const c of clients) {
+    c.h.onMessage(JSON.stringify({ type: 'room:join', code: 'HWOLF', user: { id: c.id, name: c.id }, villageSize: 6 }));
+    secrets.push(String((await waitForMessage(c.sent, (m) => m.type === 'room:joined')).playerSecret));
+  }
+  const customRoles = Object.fromEntries(clients.map((c) => [c.id, c.id.startsWith('w') ? 'werewolf' as const : 'villager' as const]));
+  assert.equal(startPast(core.roomManager, 'HWOLF', 'w1', { customRoles }).ok, true);
+  const http = async (path: string, body?: object) =>
+    (await core.apiRouter.handleRequest(new Request(`http://localhost/api/rooms/HWOLF/${path}`, {
+      headers: { 'content-type': 'application/json', 'x-room-player-secret': secrets[1] },
+      ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+    }))).json() as Promise<any>;
+  const version = core.roomManager.getRoom('HWOLF')!.version!;
+  for (const c of clients) c.sent.length = 0;
+
+  assert.equal((await http('action', { userId: 'w2', action: 'night_action', actionType: 'wolf_bite', targetId: 'v1' })).ok, true);
+  const pushed = clients[0].sent.filter((m) => m.type === 'room:match_state') as any[];
+  assert.equal(pushed.at(-1)?.view.wolfPackPicks?.w2?.primary, 'v1', 'the socket wolf is not told');
+  for (const c of clients.slice(2)) assert.deepEqual(c.sent, [], `${c.id} must hear nothing`);
+
+  clients[0].h.onMessage(JSON.stringify({ type: 'room:night_action', code: 'HWOLF', action: { actionType: 'wolf_bite', targetId: 'v2' } }));
+  await new Promise((r) => setTimeout(r, 20));
+  const poll = await http(`state?userId=w2&sinceVersion=${version}&since=${Date.now()}`);
+  assert.equal(poll.matchView?.wolfPackPicks?.w1?.primary, 'v2', 'the HTTP wolf keeps being told nothing changed');
+  core.closeAll();
+});
+
+test('a socket replaced by the same player\'s reconnect forgets the seat in what survives hibernation', async () => {
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+  await core.ready;
+  const old = makeMockSocket();
+  let kept: { userId?: string | null; roomCode?: string | null } = {};
+  old.sock.onAttachmentChange = (att) => (kept = att);
+  const join = (playerSecret?: string) => JSON.stringify({ type: 'room:join', code: 'ZOMB', user: { id: 'z1', name: 'z1' }, playerSecret });
+  core.onConnection(old.sock, '127.0.0.1').onMessage(join());
+  const secret = String((await waitForMessage(old.sent, (m) => m.type === 'room:joined')).playerSecret);
+  assert.equal(kept.userId, 'z1');
+  // the link died without a close: the same player comes back on a new socket
+  const next = makeMockSocket();
+  core.onConnection(next.sock, '127.0.0.1').onMessage(join(secret));
+  await waitForMessage(next.sent, (m) => m.type === 'room:joined');
+  assert.deepEqual([kept.userId, kept.roomCode], [null, null]);
+  core.closeAll();
+});
+
+/** A running 4-seat match: three seats on mock sockets, and HTTP calls made with the first one's seat. */
+async function httpBesideSockets(code: string, ids: string[], opts: Partial<Parameters<typeof createRealtimeCore>[0]> = {}) {
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true, ...opts });
+  await core.ready;
+  const clients = ids.map((id) => {
+    const m = makeMockSocket();
+    return { id, ...m, h: core.onConnection(m.sock, '127.0.0.1') };
+  });
+  const secrets: string[] = [];
+  for (const c of clients) {
+    c.h.onMessage(JSON.stringify({ type: 'room:join', code, user: { id: c.id, name: c.id }, villageSize: 4 }));
+    secrets.push(String((await waitForMessage(c.sent, (m) => m.type === 'room:joined')).playerSecret));
+  }
+  const call = async (path: string, body?: object, headers: Record<string, string> = {}) =>
+    core.apiRouter.handleRequest(new Request(`http://localhost/api/${path}`, {
+      headers: { 'content-type': 'application/json', 'x-room-player-secret': secrets[0], ...headers },
+      ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+    }));
+  return { core, clients, call };
+}
+
+test('an HTTP chat that lands as the phase runs out tells the sockets the phase moved', async () => {
+  const { core, clients, call } = await httpBesideSockets('HPHASE', ['p1', 'p2', 'p3', 'p4']);
+  assert.equal(startPast(core.roomManager, 'HPHASE', 'p1').ok, true);
+  const match = core.roomManager.getMatchState('HPHASE')!;
+  for (let i = 0; i < 40 && match.phase === 'night'; i++) {
+    match.phaseEndsAt = Date.now() - 1;
+    await core.tick(Date.now());
+  }
+  assert.equal(match.phase, 'day_discussion');
+  match.phaseEndsAt = Date.now() - 1;
+  for (const c of clients) c.sent.length = 0;
+  const alive = match.players.find((p) => p.id === 'p1')!.isAlive;
+  await call('rooms/HPHASE/action', { userId: 'p1', action: 'chat', message: { id: 'h1', text: 'hi', isGhost: !alive } });
+  assert.notEqual(match.phase, 'day_discussion', 'the request did not move the phase');
+  assert.ok(clients[1].sent.some((m: any) => m.type === 'room:match_state' && m.view.phase === match.phase), 'sockets left in the old phase');
+  core.closeAll();
+});
+
+test('a host on the HTTP fallback who is doing things is not taken for idle', async () => {
+  const { core, call } = await httpBesideSockets('HHOST', ['h1', 'h2']);
+  (core.roomManager as any).rooms.get('HHOST').hostLastActiveAt = 1; // long idle, then they do something
+  await call('rooms/HHOST/action', { userId: 'h1', action: 'chat', message: { id: 'x1', text: 'hi' } });
+  assert.equal(core.roomManager.getRoom('HHOST')!.hostId, 'h1');
+  core.closeAll();
+});
+
+test('proving a guest seat in the middle of the night sends the others nothing', async () => {
+  let saves = 0;
+  const { core, clients, call } = await httpBesideSockets('HPROVE', ['usr_pv1', 'usr_pv2', 'usr_pv3', 'usr_pv4'], { onScheduleAlarm: () => saves++ });
+  assert.equal(startPast(core.roomManager, 'HPROVE', 'usr_pv1').ok, true);
+  const handed = await call('social/overview?userId=usr_pv1');
+  const cookie = String(handed.headers.get('set-cookie')).split(';')[0];
+  for (const c of clients) c.sent.length = 0;
+  saves = 0;
+  const res = (await (await call('rooms/HPROVE/action', { userId: 'usr_pv1', action: 'prove' }, { cookie })).json()) as { proven: boolean };
+  assert.equal(res.proven, true);
+  for (const c of clients) assert.deepEqual(c.sent, [], `${c.id} heard somebody come back`);
+  assert.ok(saves > 0, 'the proof is forgotten when the room sleeps');
+  core.closeAll();
+});

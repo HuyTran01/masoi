@@ -98,8 +98,9 @@ import {
 export interface ApiRouterHooks {
   onRoomMutated?: (
     code: string,
-    kind: 'state' | 'match_started' | 'kicked' | 'chat' | 'prop' | 'emote' | 'votes' | 'deleted',
+    kind: 'state' | 'match_started' | 'kicked' | 'chat' | 'prop' | 'emote' | 'votes' | 'deleted' | 'night_pick' | 'quiet',
     extra?: {
+      nightPick?: { userId: string; actionType: string };
       kickedId?: string;
       message?: RealtimeChatMessage;
       propEvent?: RealtimePropEvent;
@@ -2222,7 +2223,12 @@ export function createApiRouter(options: ApiRouterOptions) {
           playerPoses[uid] = pose;
         }
         const roomVersion = sanitizedRoom.version ?? 0;
+        // Night picks move without a version bump (nothing may move mid-step): whoever is shown them, the pack
+        // and the ghosts, gets the whole answer.
+        const nightView = afterMatch?.phase === 'night' ? mgr.getMatchViewForUser(code, userId, now) : null;
         const isUnchanged =
+          !nightView?.wolfPackPicks &&
+          !nightView?.ghostNightState &&
           !shardsMerged &&
           !tickRes.changed &&
           // Pack and ghost lines do not move the version; the sanitized room holds them only for their readers.
@@ -2280,13 +2286,17 @@ export function createApiRouter(options: ApiRouterOptions) {
         if (!mgr.verifyPlayerSecret(code, userId, playerSecret)) {
           return jsonResponse({ ok: false, error: 'Mã xác thực người chơi không hợp lệ.' }, 403);
         }
+        // As on the socket: a host who does things is not idle. (`prove` is the page's own, not the player's.)
+        if (action !== 'prove' && action !== 'pose') mgr.markActive(code, userId, now);
 
         if (action === 'prove') {
           const proven = await holdsGuest(userId, readHeader(req, 'cookie'));
           if (proven) {
             mgr.proveGuest(code, userId);
             await saveOnlineRoomManager(mgr, code);
-            hooks?.onRoomMutated?.(code, 'state');
+            // A page proves its seat whenever it comes back: in the night the others must not hear of that, but the
+            // proof still has to be saved.
+            hooks?.onRoomMutated?.(code, mgr.isHushed(code) ? 'quiet' : 'state');
           }
           return jsonResponse({ ok: true, proven });
         }
@@ -2568,8 +2578,14 @@ export function createApiRouter(options: ApiRouterOptions) {
           beforePhase === 'night' &&
           afterMatch?.phase === 'night' &&
           afterMatch.nightStepIndex === beforeStep;
-        if (!isSilentMidStepNightAction && !hushedGatePress) {
+        if (isSilentMidStepNightAction) {
+          hooks?.onRoomMutated?.(code, 'night_pick', { nightPick: { userId, actionType: String(body.actionType) } });
+        } else if (!hushedGatePress) {
           hooks?.onRoomMutated?.(code, hookKind, hookExtra);
+        }
+        // The action's own tick may have moved the phase: a ballot or a line alone leaves sockets and voice channels behind.
+        if (tickRes.changed && (hushedGatePress || ['votes', 'chat', 'prop', 'emote'].includes(hookKind))) {
+          hooks?.onRoomMutated?.(code, 'state', { hostChanged: tickRes.hostChanged });
         }
 
         return jsonResponse({

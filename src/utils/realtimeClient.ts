@@ -235,6 +235,18 @@ class WerewolfRealtimeClient {
   private rejoinedFor = '';
   /** Clicks of one game phase made while the socket was down; sent only if the server is still in that phase. */
   private heldClicks: Array<{ code: string; phase: string; payload: Record<string, unknown> }> = [];
+  /** Game clicks written to the room socket with no pong since: it may be dead without a word. */
+  private unprovenClicks: Array<{ code: string; phase: string; payload: Record<string, unknown> }> = [];
+  /** Pings the room socket has not answered: a pong vouches only for what went before its own ping. */
+  private roomPingsOut = 0;
+  /** Night presses over HTTP go one at a time; `lostPresses` tells a queued confirm that its pick never landed. */
+  private nightChain: Promise<unknown> = Promise.resolve();
+  private lostPresses = 0;
+  private roomPingedAt = 0;
+  /** Chat written to a room socket and not heard back: a socket that had gone dead swallows it without a word. */
+  private unheardChat = new Map<string, { code: string; message: RealtimeChatMessage; at: number }>();
+  /** Those of them that did not go out again with the queue; the next room:state shows which still have to. */
+  private chatToResend: string[] = [];
   /** Last server truth, re-emitted when a game action does not get through. */
   private lastView: { event: Extract<ServerWsEvent, { type: 'room:match_state' }>; at: number } | null = null;
   private lastVotes: ServerWsEvent | null = null;
@@ -442,6 +454,7 @@ class WerewolfRealtimeClient {
       const before = this.roomLastInboundAt;
       try {
         room.send(JSON.stringify({ type: 'ping' }));
+        this.roomPingsOut += 1;
       } catch {
         // ignore
       }
@@ -519,6 +532,8 @@ class WerewolfRealtimeClient {
 
   private closeRoomSocket(resetState = true) {
     this.clearRoomTimers();
+    // Whatever replaces the socket, the clicks it may have swallowed are kept.
+    this.holdUnprovenClicks();
     if (this.roomWs) {
       try {
         this.roomWs.onopen = null;
@@ -549,10 +564,11 @@ class WerewolfRealtimeClient {
     }
     // Wi-Fi without internet closes nothing: ping a quiet room, and replace the socket if no answer comes.
     // A busy match sends enough on its own, so this adds no traffic there.
-    let pingedAt = 0;
+    this.roomPingedAt = 0;
     this.roomPingTimer = window.setInterval(() => {
       if (this.roomWs === socket && socket.readyState === WebSocket.OPEN) {
-        if (pingedAt && this.roomLastInboundAt < pingedAt) {
+        if (this.roomPingedAt && this.roomLastInboundAt < this.roomPingedAt) {
+          if (Date.now() - this.roomPingedAt < ROOM_CHECK_MS) return; // a click's ping, not answered yet
           // not socket.close(): on a dead link its close event can take minutes
           const code = this.roomWsCode!;
           this.closeRoomSocket(false);
@@ -560,16 +576,24 @@ class WerewolfRealtimeClient {
           this.revertToServerState(code); // what was clicked into the dead link is not on the server
           return;
         }
-        pingedAt = 0;
+        this.roomPingedAt = 0;
         if (Date.now() - this.roomLastInboundAt > ROOM_QUIET_MS) {
-          pingedAt = Date.now();
+          this.roomPingedAt = Date.now();
           socket.send(JSON.stringify({ type: 'ping' }));
+          this.roomPingsOut += 1;
         }
       } else if (this.roomPingTimer !== null) {
         window.clearInterval(this.roomPingTimer);
         this.roomPingTimer = null;
       }
     }, ROOM_CHECK_MS);
+  }
+
+  /** The socket they were written to is gone: they go out again if the phase has not moved (see heldClicks). */
+  private holdUnprovenClicks() {
+    // older than anything held while the socket was down
+    this.heldClicks.unshift(...this.unprovenClicks);
+    this.unprovenClicks = [];
   }
 
   private ensureRoomSocket(rawCode: string, replayIfReconnect = false) {
@@ -639,9 +663,11 @@ class WerewolfRealtimeClient {
         this.roomReconnectFailures = 0;
         this.roomReconnectAttempt = 0;
         this.roomLastInboundAt = Date.now();
+        this.roomPingsOut = 0;
         this.startRoomPingTimer(socket);
         if (isReconnect && this.activeRoomJoin && normalizeClientCode(this.activeRoomJoin.code) === code) {
           this.lastRoomVersion = 0;
+          this.markChatForResend(this.roomPendingQueue);
           const secret = this.getPlayerSecret(code, this.activeRoomJoin.user.id);
           socket.send(
             JSON.stringify({
@@ -672,6 +698,8 @@ class WerewolfRealtimeClient {
       socket.onmessage = (evt) => {
         if (this.roomWs !== socket) return;
         this.roomLastInboundAt = Date.now();
+        // every ping sent has its answer: whatever was written before the last of them arrived
+        if (String(evt.data).startsWith('{"type":"pong"') && --this.roomPingsOut <= 0) this.unprovenClicks = [];
         this.handleInboundWsRaw(String(evt.data), flags);
       };
 
@@ -682,6 +710,7 @@ class WerewolfRealtimeClient {
           this.roomOpenTimer = null;
         }
         this.roomWs = null;
+        this.holdUnprovenClicks();
         this.notifyRoomDown();
         if (this.roomPingTimer !== null) {
           window.clearInterval(this.roomPingTimer);
@@ -704,7 +733,8 @@ class WerewolfRealtimeClient {
             this.roomReconnectTimer = window.setTimeout(() => {
               this.roomReconnectTimer = null;
               if (this.activeRoomJoin && this.transportMode === 'ws') {
-                this.ensureRoomSocket(code, false);
+                // a seat already held (back from HTTP) still has to be asked for on the next socket
+                this.ensureRoomSocket(code, replayIfReconnect);
               }
             }, WS_INITIAL_RETRY_MS);
           }
@@ -828,6 +858,10 @@ class WerewolfRealtimeClient {
         }
       } else if (data.type === 'room:host_changed') {
         this.lastHostChangeTsByCode.set(data.code, data.timestamp);
+      } else if (data.type === 'room:chat') {
+        this.unheardChat.delete(data.message.id);
+      } else if (data.type === 'error' && data.chatId) {
+        this.unheardChat.delete(data.chatId); // refused: the screen says so and offers its own retry
       } else if (data.type === 'room:kicked') {
         if (
           this.activeRoomJoin &&
@@ -875,6 +909,19 @@ class WerewolfRealtimeClient {
     }
     this.emit(data);
     if (data.type === 'room:match_state') this.releaseHeldClicks(data.code, data.view);
+    if (data.type === 'room:state') this.resendUnheardChat(data.room);
+  }
+
+  /** Back in the room after a dead socket: send what the room does not have. The server keeps one copy per id. */
+  private resendUnheardChat(room: RealtimeRoomState) {
+    for (const m of room.chatMessages || []) this.unheardChat.delete(m.id);
+    const due = this.chatToResend;
+    this.chatToResend = [];
+    for (const id of due) {
+      const lost = this.unheardChat.get(id);
+      // ponytail: one more try, and only while the line is fresh; an ack from the server would be the next step
+      if (lost && lost.code === normalizeClientCode(room.code) && Date.now() - lost.at < 90_000) this.send({ type: 'room:chat', code: lost.code, message: lost.message });
+    }
   }
 
   private attachSocketHandlers(socket: WebSocket, flags: { serverFullNotified: boolean }) {
@@ -1044,11 +1091,17 @@ class WerewolfRealtimeClient {
     }, delay);
   }
 
+  private markChatForResend(queued: Array<Record<string, unknown>>) {
+    const waiting = new Set(queued.map((p) => (p.message as RealtimeChatMessage | undefined)?.id));
+    this.chatToResend = [...this.unheardChat.keys()].filter((id) => !waiting.has(id));
+  }
+
   private switchToHttpTransport() {
     // Stays "down" until an HTTP request proves otherwise.
     const wasDown = this.isRoomDown();
     // closeRoomSocket() empties the room queue: take the clicks out first
     const roomQueued = this.roomPendingQueue.splice(0);
+    this.markChatForResend(roomQueued);
     this.clearWsOpenTimer();
     this.clearWsPingTimer();
     this.clearWsUpgradeProbe();
@@ -1400,6 +1453,7 @@ class WerewolfRealtimeClient {
     }
 
     this.emit({ type: 'room:state', room });
+    this.resendUnheardChat(room);
 
     if (data.playerPoses && typeof data.playerPoses === 'object') {
       this.emit({ type: 'room:poses', code: room.code, poses: data.playerPoses });
@@ -1634,9 +1688,13 @@ class WerewolfRealtimeClient {
 
     const chatId = action === 'chat' ? (extra.message as { id?: string } | undefined)?.id : undefined;
     const failed = () => {
+      if (action === 'night_action') this.lostPresses += 1;
       if (REVERTIBLE_ACTIONS.has(action) && this.isCurrentRoom(code)) this.revertToServerState(code);
     };
-    const lost = (message: string) => this.emit({ type: 'error', message, ...(chatId ? { chatId } : {}) });
+    const lost = (message: string) => {
+      if (chatId) this.unheardChat.delete(chatId); // shown as unsent: the retry button is now the only way out
+      this.emit({ type: 'error', message, ...(chatId ? { chatId } : {}) });
+    };
     try {
       const res = await fetch(`/api/rooms/${encodeURIComponent(code)}/action`, {
         method: 'POST',
@@ -1838,11 +1896,17 @@ class WerewolfRealtimeClient {
         break;
       case 'room:night_action': {
         const action = (payload.action || {}) as Record<string, unknown>;
-        void this.sendRoomActionHttp(code, 'night_action', {
-          actionType: action.actionType,
-          targetId: action.targetId ?? null,
-          secondTargetId: action.secondTargetId ?? null,
-        });
+        const lost = this.lostPresses;
+        // In turn: a confirm must not overtake its pick, nor go without one that never landed.
+        this.nightChain = this.nightChain.then(() =>
+          action.actionType === 'confirm_done' && this.lostPresses !== lost
+            ? undefined
+            : this.sendRoomActionHttp(code, 'night_action', {
+                actionType: action.actionType,
+                targetId: action.targetId ?? null,
+                secondTargetId: action.secondTargetId ?? null,
+              })
+        );
         break;
       }
       case 'room:day_ready':
@@ -1871,13 +1935,33 @@ class WerewolfRealtimeClient {
   private releaseHeldClicks(code: string, view: OnlinePlayerMatchView) {
     const held = this.heldClicks;
     this.heldClicks = [];
-    for (const click of held) {
-      if (click.code === normalizeClientCode(code) && click.phase === phaseOf(view)) this.send(click.payload);
-    }
+    const due = held.filter((c) => c.code === normalizeClientCode(code) && c.phase === phaseOf(view));
+    const kind = (p: Record<string, unknown>) => `${p.type}:${(p.action as { actionType?: string } | undefined)?.actionType ?? ''}`;
+    const last = new Map(due.map((c) => [kind(c.payload), c.payload]));
+    // Not what the server already has: sent again, it would overrule a packmate who chose since.
+    for (const click of due) if (!this.viewShows(view, last.get(kind(click.payload))!)) this.send(click.payload);
+  }
+
+  private viewShows(view: OnlinePlayerMatchView, press: Record<string, unknown>): boolean {
+    const me = this.activeRoomJoin?.user.id ?? '';
+    if (press.type === 'room:vote') return (view.votes?.find((v) => v.voterId === me)?.targetId ?? '') === press.targetId;
+    if (press.type !== 'room:night_action') return false;
+    const { actionType, targetId } = press.action as { actionType: string; targetId?: string | null };
+    const bite = view.wolfPackPicks?.[me];
+    return Boolean(view.hasConfirmedNightStep)
+      || (actionType === 'wolf_bite' && bite?.primary === targetId)
+      || (actionType === 'wolf_second_bite' && bite?.secondary === targetId);
   }
 
   private send(payload: Record<string, unknown>) {
     this.connect();
+    // Behind a press still held: sent straight, it would be overruled by the older one when that goes out.
+    const behind = normalizeClientCode(String(payload.code || ''));
+    const view = this.lastView?.event.view;
+    if (view && PHASE_CLICKS.has(String(payload.type)) && this.heldClicks.some((c) => c.code === behind)) {
+      this.heldClicks.push({ code: behind, phase: phaseOf(view), payload });
+      return;
+    }
     if (this.transportMode === 'http') {
       this.dispatchHttpPayload(payload);
       return;
@@ -1896,6 +1980,15 @@ class WerewolfRealtimeClient {
       const seen = this.lastView?.event;
       if (this.roomWs && this.roomWsCode === targetCode && this.roomWs.readyState === WebSocket.OPEN) {
         this.roomWs.send(JSON.stringify(payload));
+        if (PHASE_CLICKS.has(type) && seen) {
+          // A quiet night gives a dead socket away only after many seconds: ask for an answer to this click now.
+          // Every press is kept, in order: a confirm must never go again without the pick before it.
+          if (this.unprovenClicks.length > 30) this.unprovenClicks.shift();
+          this.unprovenClicks.push({ code: targetCode, phase: phaseOf(seen.view), payload });
+          if (!this.roomPingedAt || this.roomLastInboundAt >= this.roomPingedAt) this.roomPingedAt = Date.now();
+          this.roomWs.send(JSON.stringify({ type: 'ping' }));
+          this.roomPingsOut += 1;
+        }
       } else if (PHASE_CLICKS.has(type) && seen && normalizeClientCode(seen.code) === targetCode) {
         if (this.heldClicks.length > 30) this.heldClicks.shift();
         this.heldClicks.push({ code: targetCode, phase: phaseOf(seen.view), payload });
@@ -2113,6 +2206,11 @@ class WerewolfRealtimeClient {
   }
 
   sendChat(code: string, message: RealtimeChatMessage) {
+    if (this.transportMode === 'ws') {
+      // over HTTP a lost send says so by itself
+      if (this.unheardChat.size > 20) this.unheardChat.delete(this.unheardChat.keys().next().value!);
+      this.unheardChat.set(message.id, { code: normalizeClientCode(code), message, at: Date.now() });
+    }
     this.send({ type: 'room:chat', code, message });
   }
 

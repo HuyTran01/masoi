@@ -38,7 +38,7 @@ class FakeSocket {
   }
 }
 const store = new Map([['werewolf_lang', 'en']]);
-let fetchImpl: (url: string) => Promise<unknown> = async () => ({});
+let fetchImpl: (url: string, init?: any) => Promise<unknown> = async () => ({});
 Object.assign(globalThis, {
   window: {
     location: { protocol: 'http:', host: 'x' },
@@ -50,7 +50,7 @@ Object.assign(globalThis, {
   },
   document: { hidden: false, addEventListener: (e: string, fn: (e?: { type: string }) => void) => winListeners.set(e, fn) },
   WebSocket: FakeSocket,
-  fetch: (url: string) => fetchImpl(url),
+  fetch: (url: string, init?: unknown) => fetchImpl(url, init),
   localStorage: { getItem: (k: string) => store.get(k) ?? null },
 });
 
@@ -157,6 +157,146 @@ test('clicks queued for a phase that passed while offline are dropped; chat and 
   assert.deepEqual(rejoinDuring('day_discussion'), ['room:chat', 'room:day_ready']);
   assert.deepEqual(rejoinDuring('day_voting'), ['room:chat']);
   realtimeClient.leaveRoom('PHAS', 'u1');
+});
+
+test('a chat line typed into a link that has gone dead is sent again once we are back, and never twice', () => {
+  realtimeClient.createOrJoinRoom({ code: 'CHAT', user });
+  const first = roomSockets('CHAT')[0];
+  first.open();
+  const line = (id: string) => ({ id, senderId: 'u1', senderName: 'u1', text: 'hi', timestamp: 1, isSystem: false });
+  const heard = (type: string, body: object) => ({ data: JSON.stringify({ type, code: 'CHAT', ...body }) });
+  realtimeClient.sendChat('CHAT', line('m1'));
+  first.onmessage!(heard('room:chat', { message: line('m1') }));
+  realtimeClient.sendChat('CHAT', line('m2')); // into the void
+  realtimeClient.sendChat('CHAT', line('m3')); // lands, but its echo is lost
+  first.drop();
+  realtimeClient.sendChat('CHAT', line('m4')); // queued while down
+  const next = roomSockets('CHAT').at(-1)!;
+  next.open();
+  const chats = () => next.sent.filter((m) => m.type === 'room:chat').map((m) => (m as unknown as { message: { id: string } }).message.id);
+  const state = heard('room:state', { room: { code: 'CHAT', participants: [], chatMessages: [line('m1'), line('m3')] } });
+  next.onmessage!(state);
+  next.onmessage!(state);
+  assert.deepEqual(chats(), ['m4', 'm2']);
+  realtimeClient.leaveRoom('CHAT', 'u1');
+});
+
+test('a click swallowed by a dead socket is found out within seconds and sent again in the same phase', () => {
+  const realNow = Date.now;
+  let skew = 0;
+  Date.now = () => realNow() + skew;
+  const last = (ms: number) => timers.filter((t) => !t.cleared && t.ms === ms).at(-1)!;
+  const state = (phase: string) => ({ data: JSON.stringify({ type: 'room:match_state', code: 'LOST', serverNow: 1, view: { matchId: 1, round: 1, phase, nightStepIndex: 0, votes: [] } }) });
+  const votes = (s: FakeSocket) => s.sent.filter((m) => m.type === 'room:vote').length;
+  try {
+    realtimeClient.createOrJoinRoom({ code: 'LOST', user });
+    const first = roomSockets('LOST')[0];
+    first.open();
+    first.onmessage!(state('day_voting'));
+    skew += 1;
+    realtimeClient.sendVote('LOST', 'u1', 'u2');
+    assert.equal(first.sent.at(-1)!.type, 'ping', 'nothing asks the server to answer');
+    skew += 2000;
+    last(5000).fn();
+    assert.equal(roomSockets('LOST').length, 1, 'a slow link is not a dead one');
+    skew += 3000;
+    last(5000).fn();
+    const next = roomSockets('LOST')[1];
+    next.open();
+    next.onmessage!(state('day_voting'));
+    assert.equal(votes(next), 1);
+    // answered: the click arrived, a later drop must not send it again
+    next.onmessage!({ data: '{"type":"pong"}' });
+    next.drop();
+    last(5000)?.fn();
+    timers.filter((t) => !t.cleared && t.ms < 8000).at(-1)!.fn();
+    const third = roomSockets('LOST')[2];
+    third.open();
+    third.onmessage!(state('day_voting'));
+    assert.equal(votes(third), 0);
+  } finally {
+    Date.now = realNow;
+    realtimeClient.leaveRoom('LOST', 'u1');
+  }
+});
+
+const viewOf = (code: string, phase: string, extra: object = {}) => ({ data: JSON.stringify({ type: 'room:match_state', code, serverNow: 1, view: { matchId: 1, round: 1, phase, nightStepIndex: 0, votes: [], ...extra } }) });
+const presses = (s: FakeSocket) =>
+  (s.sent as Array<{ type: string; targetId?: string; action?: { actionType: string; targetId?: string } }>).flatMap((m) =>
+    m.type === 'room:vote' ? [`vote:${m.targetId}`] : m.action ? [`${m.action.actionType}:${m.action.targetId ?? ''}`] : []);
+function seatedIn(code: string, phase: string) {
+  realtimeClient.createOrJoinRoom({ code, user });
+  const socket = roomSockets(code)[0];
+  socket.open();
+  socket.onmessage!(viewOf(code, phase));
+  return socket;
+}
+/** The reconnect a dropped room socket books, opened. */
+function reopened(code: string) {
+  timers.filter((t) => !t.cleared && t.ms < 8000).at(-1)!.fn();
+  const socket = roomSockets(code).at(-1)!;
+  socket.open();
+  return socket;
+}
+
+test('picks and their confirm swallowed by a dead socket all go again, in order, both bites too', () => {
+  const first = seatedIn('PAIR', 'night');
+  realtimeClient.sendNightAction('PAIR', { actionType: 'wolf_bite', targetId: 'x' });
+  realtimeClient.sendNightAction('PAIR', { actionType: 'wolf_second_bite', targetId: 'y' });
+  realtimeClient.sendNightAction('PAIR', { actionType: 'wolf_bite', targetId: 'z' });
+  realtimeClient.sendNightAction('PAIR', { actionType: 'confirm_done' });
+  first.drop();
+  const next = reopened('PAIR');
+  next.onmessage!(viewOf('PAIR', 'night'));
+  assert.deepEqual(presses(next), ['wolf_bite:x', 'wolf_second_bite:y', 'wolf_bite:z', 'confirm_done:']);
+  realtimeClient.leaveRoom('PAIR', 'u1');
+});
+
+test('a pong for an earlier press does not vouch for the one after it', () => {
+  const first = seatedIn('PONG', 'day_voting');
+  realtimeClient.sendVote('PONG', 'u1', 'a');
+  realtimeClient.sendVote('PONG', 'u1', 'b');
+  first.onmessage!({ data: '{"type":"pong"}' }); // the answer to a's ping
+  first.drop();
+  const next = reopened('PONG');
+  next.onmessage!(viewOf('PONG', 'day_voting'));
+  assert.equal(presses(next).at(-1), 'vote:b');
+  realtimeClient.leaveRoom('PONG', 'u1');
+});
+
+test('a ballot cast on the new socket before the view waits behind the one still held', () => {
+  const first = seatedIn('LATE', 'day_voting');
+  realtimeClient.sendVote('LATE', 'u1', 'a');
+  first.drop();
+  const next = reopened('LATE');
+  realtimeClient.sendVote('LATE', 'u1', 'b');
+  next.onmessage!(viewOf('LATE', 'day_voting'));
+  assert.deepEqual(presses(next), ['vote:a', 'vote:b']);
+  realtimeClient.leaveRoom('LATE', 'u1');
+});
+
+test('a swallowed click survives the socket being replaced because the network came back', () => {
+  const first = seatedIn('ONLN', 'day_voting');
+  realtimeClient.sendVote('ONLN', 'u1', 'a');
+  const before = timers.length;
+  winListeners.get('online')!({ type: 'online' });
+  timers.slice(before).find((t) => !t.cleared && t.ms === 2500 && t.fn.toString().includes('closeRoomSocket'))!.fn();
+  const next = roomSockets('ONLN').at(-1)!;
+  assert.notEqual(next, first);
+  next.open();
+  next.onmessage!(viewOf('ONLN', 'day_voting'));
+  assert.deepEqual(presses(next), ['vote:a']);
+  realtimeClient.leaveRoom('ONLN', 'u1');
+});
+
+test('what the returning view already shows is not sent again', () => {
+  const first = seatedIn('HAVE', 'night');
+  realtimeClient.sendNightAction('HAVE', { actionType: 'wolf_bite', targetId: 'x' });
+  first.drop();
+  const next = reopened('HAVE');
+  next.onmessage!(viewOf('HAVE', 'night', { wolfPackPicks: { u1: { primary: 'x' } } }));
+  assert.deepEqual(presses(next), [], 'a packmate who chose since would be overruled');
+  realtimeClient.leaveRoom('HAVE', 'u1');
 });
 
 test('a room socket that goes silent without closing is replaced, and a hung reconnect is retried', () => {
@@ -424,4 +564,65 @@ test('a resent rejoin that fails again waits for the next good poll and never hu
   await cycle();
   assert.ok(hurried() <= 1, 'one socket try once it lands');
   realtimeClient.leaveRoom('QQQQ', 'u1');
+});
+
+// Runs last: the client is still on HTTP transport, as after an outage.
+test('back from HTTP, a room socket that dies before it opens still asks for the seat on the next one', async () => {
+  fetchImpl = async () => ({ status: 200, json: async () => ({ ok: true, playerSecret: 's', rooms: [] }) });
+  assert.equal(realtimeClient.getTransportMode(), 'http');
+  realtimeClient.createOrJoinRoom({ code: 'BACK', user });
+  await new Promise((r) => setImmediate(r));
+  timers.forEach((t) => (t.cleared = true));
+  winListeners.get('online')!();
+  timers.filter((t) => !t.cleared && t.ms <= 500).at(-1)!.fn();
+  sockets.at(-1)!.open(); // the probe: WebSocket works again
+  roomSockets('BACK').at(-1)!.drop(); // still flapping: the room's own socket fails the first time
+  timers.filter((t) => !t.cleared && t.ms === 1500).at(-1)!.fn();
+  const next = roomSockets('BACK').at(-1)!;
+  next.open();
+  assert.deepEqual(next.sent.map((m) => m.type), ['room:join']);
+  realtimeClient.leaveRoom('BACK', 'u1');
+});
+
+// Runs last: it walks the client onto HTTP and back.
+test('over HTTP a confirm waits for its pick and is dropped with it, and a line that failed is not sent twice', async () => {
+  const tick = () => new Promise((r) => setImmediate(r));
+  const reply = (body: unknown) => ({ status: 200, json: async () => body });
+  const asked: string[] = [];
+  let failPick!: (e: Error) => void;
+  fetchImpl = async (url, init?: { body?: string }) => {
+    if (url.includes('/action')) {
+      const body = JSON.parse(init!.body!) as { action: string; actionType?: string };
+      asked.push(body.actionType ?? body.action);
+      if (body.actionType === 'wolf_bite') return new Promise((_, reject) => (failPick = reject));
+      throw new Error('offline');
+    }
+    return reply({ ok: true, playerSecret: 's', rooms: [], room: { code: 'TWIN', version: 1, status: 'waiting' } });
+  };
+  timers.forEach((t) => (t.cleared = true));
+  realtimeClient.setPlayerSecret('TWIN', 'u1', 's');
+  realtimeClient.createOrJoinRoom({ code: 'TWIN', user });
+  roomSockets('TWIN')[0].open();
+  events.length = 0;
+  realtimeClient.sendChat('TWIN', { id: 'lost1', senderId: 'u1', senderName: 'x', text: 'hi', timestamp: 1 });
+  (realtimeClient as any).switchToHttpTransport(); // the socket was dead: the line goes again, over HTTP
+  for (let i = 0; i < 5; i++) await tick();
+  assert.ok(events.some((e) => e.type === 'error' && e.chatId === 'lost1'), 'not reported as unsent');
+
+  realtimeClient.sendNightAction('TWIN', { actionType: 'wolf_bite', targetId: 'x' });
+  realtimeClient.sendNightAction('TWIN', { actionType: 'confirm_done' });
+  await tick();
+  assert.deepEqual(asked.slice(-1), ['wolf_bite'], 'the confirm overtook its pick');
+  failPick(new Error('offline'));
+  for (let i = 0; i < 5; i++) await tick();
+  assert.ok(!asked.includes('confirm_done'), 'the turn would be locked with no pick');
+
+  winListeners.get('online')!();
+  timers.filter((t) => !t.cleared && t.ms <= 500).at(-1)!.fn();
+  sockets.at(-1)!.open();
+  const room = roomSockets('TWIN').at(-1)!;
+  room.open();
+  room.onmessage!({ data: JSON.stringify({ type: 'room:state', room: { code: 'TWIN', participants: [], chatMessages: [] } }) });
+  assert.ok(!room.sent.some((m) => m.type === 'room:chat'), 'marked unsent on screen, yet sent behind their back');
+  realtimeClient.leaveRoom('TWIN', 'u1');
 });

@@ -10,7 +10,10 @@ import { Button } from '../ui/Button';
 
 // Loaded only when asked for: the pictures and the picture maker stay out of the first load.
 const MatchScroll = lazyPanel(() => import('./MatchScroll').then((m) => m.default));
-const WordGift = lazyPanel(() => import('./WordGift').then((m) => m.default));
+// Comes by itself with the result: a tab left open across a deploy simply has no gift, no alarm over the cards.
+const WordGift = React.lazy(() =>
+  import('./WordGift').catch(() => ({ default: (() => null) as unknown as typeof import('./WordGift').default }))
+);
 
 /** The player's own red paper: the word the scholar gives this seat. Nothing without a story or a seat. */
 export function GiftButton(props: { story?: MatchStory | null; players: Player[]; winner: string; seat: number; lang: Language }) {

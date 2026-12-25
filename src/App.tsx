@@ -3518,6 +3518,8 @@ export default function App() {
             setSelectedTargetId(view.mySeerInspection.playerId);
           } else {
             setHasInspectedTonight(false);
+            // A view without the look (a failed send, a refusal): the server does not have it, so let them press again.
+            setIsSeerInspectPending(false);
             if (sel.targetId) {
               setSeerTargetTonightId(sel.targetId);
               setSelectedTargetId(sel.targetId);
