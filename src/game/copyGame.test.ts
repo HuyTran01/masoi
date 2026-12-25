@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import type { Player, RoleId } from '../types/game';
 import { ROLES } from './roles';
@@ -70,4 +71,9 @@ test('the match tale names a self-matching Cupid once, and the heir’s role wit
   assert.equal(say({ t: 'cupid', by: 0, a: 0, b: 3 }, 'vi'), 'Cupid An se duyên mình với Du.');
   assert.equal(say({ t: 'cupid', by: 0, a: 3, b: 0 }, 'en'), 'An the Cupid tied their own thread to Du.');
   assert.equal(say({ t: 'heir', by: 2, role: 'cursed', from: 3 }, 'en'), 'The Doppelgänger Ca inherited the role of Cursed.');
+});
+
+test('two Seer claimers are not “all”, in either language', () => {
+  const src = readFileSync('src/game/smartAI.ts', 'utf8');
+  assert.doesNotMatch(src, /all claim Seer|join\(' vs '\);\n\s+const text = tr\(lang, \{\n\s+vi: `Căng thẳng/);
 });

@@ -1868,10 +1868,10 @@ export function generateScheduledDiscussionBeats(
       const names = seerClaimersNow
         .map((id) => alive.find((p) => p.id === id)?.name)
         .filter(Boolean)
-        .join(' vs ');
+        .join(lang === 'en' ? ' and ' : ' và ');
       const text = tr(lang, {
         vi: `Căng thẳng tột độ rồi: ${names} cùng nhận Tiên Tri! Chỉ 1 người thật thôi — hôm nay phải soi cực kỹ!`,
-        en: `Huge clash: ${names} all claim Seer! Only one of them is real — focus the vote right here!`,
+        en: `Huge clash: ${names} each claim Seer! Only one of them is real — focus the vote right here!`,
       });
       pushBeat(reactor, text);
     }
