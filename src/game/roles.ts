@@ -226,7 +226,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     faction: 'villager',
     wakeOrder: 0,
     description: {
-      vi: 'Có sức sống kiên cường, sống sót sau lần cắn đầu tiên của Ma Sói (cần 2 lần cắn mới chết). Nhưng nếu bị dân làng treo cổ, mọi người mất hết sức mạnh!',
+      vi: 'Có sức sống kiên cường, sống sót sau lần cắn đầu tiên của Ma Sói (cần 2 lần cắn mới chết). Nhưng nếu bị dân làng treo cổ, phe Dân mất hết phép!',
       en: 'Tough veteran. Survives the first werewolf bite (requires 2 attacks to die). If lynched by villagers, all villagers lose powers!',
     },
     instructions: {
@@ -250,7 +250,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     faction: 'neutral',
     wakeOrder: 5,
     description: {
-      vi: 'Đêm đầu tiên chọn 1 người mẫu. Khi người đó chết, bạn sẽ lập tức kế thừa toàn bộ vai trò và phe phái của họ!',
+      vi: 'Đêm đầu chọn 1 người làm mẫu. Khi người đó chết, bạn sẽ lập tức kế thừa toàn bộ vai trò và phe phái của họ!',
       en: 'Picks a model on night 1. When that target dies, inherits their role and allegiance immediately.',
     },
     instructions: {

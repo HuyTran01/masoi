@@ -31,3 +31,14 @@ test('the wolves’ win line counts one as one and keeps “vs” out of Vietnam
   assert.match(checkWinCondition(players, undefined, { lang: 'en' }).reason, /\(1 wolf, 1 villager\)/);
   assert.match(checkWinCondition(players, undefined, { lang: 'vi' }).reason, /\(1 Sói, 1 Dân\)/);
 });
+
+test('the Elder and the Doppelgänger cards say what the game does', () => {
+  // only the Village side loses its powers when the Elder is lynched
+  assert.match(ROLES.elder.description.vi, /phe Dân mất hết phép/);
+  assert.doesNotMatch(ROLES.doppelganger.description.vi, /người mẫu/);
+  assert.match(ROLES.doppelganger.description.vi, /1 người làm mẫu/);
+  const players = seats(['doppelganger', 'seer', 'werewolf', 'villager']);
+  const night = resolveNightActions(players, { doppelgangerTargetId: 'p1' } as never, 1);
+  const detail = JSON.stringify(night.result.logicExplanations);
+  assert.doesNotMatch(detail, /trạng thái kỹ năng|and their state/);
+});
