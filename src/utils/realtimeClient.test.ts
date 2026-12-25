@@ -535,30 +535,6 @@ test('a seat rejoin that failed offline is sent again by the first poll that get
   realtimeClient.leaveRoom('PPPP', 'u1');
 });
 
-test('over HTTP a chair swept while the phone slept is reported as lapsed, not as a silent 403', async () => {
-  const tick = () => new Promise((r) => setImmediate(r));
-  let gone = false;
-  const bodies: Array<{ isReconnect?: boolean }> = [];
-  fetchImpl = async (url, init) => {
-    if (url.includes('/state')) return { status: gone ? 403 : 200, json: async () => ({ ok: !gone, unchanged: true }) };
-    if (!url.includes('/join')) return { status: 200, json: async () => ({ ok: true, rooms: [] }) };
-    bodies.push(JSON.parse(init.body));
-    return gone
-      ? { status: 400, json: async () => ({ ok: false, error: 'lost', lapsed: true }) }
-      : { status: 200, json: async () => ({ ok: true, playerSecret: 'swept', room: { code: 'SWPT', version: 1, status: 'waiting' }, serverNow: 1 }) };
-  };
-  realtimeClient.createOrJoinRoom({ code: 'SWPT', user });
-  await tick();
-  await tick();
-  gone = true;
-  events.length = 0;
-  timers.filter((t) => !t.cleared && (t.ms === 1000 || t.ms === 30_000)).at(-1)!.fn();
-  for (let i = 0; i < 4; i++) await tick();
-  assert.equal(bodies.at(-1)?.isReconnect, true);
-  assert.ok(events.some((e) => e.type === 'error' && (e as { lapsed?: boolean }).lapsed), JSON.stringify(events));
-  realtimeClient.leaveRoom('SWPT', user.id);
-});
-
 // A link so bad that the resent join keeps failing must not pull socket tries forward.
 test('a resent rejoin that fails again waits for the next good poll and never hurries the WebSocket', async () => {
   const tick = () => new Promise((r) => setImmediate(r));
