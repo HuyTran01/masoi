@@ -2003,7 +2003,7 @@ export default function App() {
             if (d.kind !== 'night' || nightAiTokenRef.current !== aiToken || phaseRef.current !== 'night') return;
             const u = nightDecisionToActions(d);
             if (u.doppelgangerTargetId) setDoppelgangerTargetId(u.doppelgangerTargetId);
-            if (u.cupidLovers) {
+            if (u.cupidLovers && !(botUpdates.cupidLovers ?? currentActions.cupidLovers)?.includes(me.id)) {
               const [l1, l2] = u.cupidLovers;
               setCupidLovers([l1, l2]);
               setPlayers((prev) =>
@@ -4400,7 +4400,7 @@ export default function App() {
       const a = aiOf('doppelganger');
       if (a?.doppelgangerTargetId) resolvedDoppelTarget = a.doppelgangerTargetId;
     }
-    if (round === 1 && !humanIs('cupid')) {
+    if (round === 1 && !humanIs('cupid') && !resolvedCupidLovers?.includes(me.id)) {
       const a = aiOf('cupid');
       if (a?.cupidLovers) resolvedCupidLovers = a.cupidLovers;
     }
