@@ -449,7 +449,7 @@ export const AGROU_EMOTES: AgrouEmoteOption[] = [
   {
     id: 'accuse',
     icon: '👉',
-    label: { vi: 'Chỉ Mặt', en: 'Accuse',},
+    label: { vi: 'Chỉ Mặt', en: 'Point',},
     bubble: { vi: '👉 Rất đáng nghi!', en: '👉 Looking sus!',},
   },
   {

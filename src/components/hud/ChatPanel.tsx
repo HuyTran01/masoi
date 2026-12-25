@@ -74,7 +74,7 @@ export function ChatTabs({ chatTab, setChatTab, phase, me, lang }: { chatTab: Ch
           aria-selected={chatTab === tab}
           data-testid={`chat-${tab}-tab-btn`}
           onClick={() => setChatTab(tab)}
-          className={`min-h-11 px-2.5 inline-flex items-center gap-1.5 rounded-cut border-b-4 text-[0.875rem] font-bold whitespace-nowrap cursor-pointer ${
+          className={`min-h-11 px-2.5 sm:max-[720px]:px-1 inline-flex items-center gap-1.5 rounded-cut border-b-4 text-[0.875rem] font-bold whitespace-nowrap cursor-pointer ${
             chatTab === tab ? `bg-surface-2 ${CHANNEL[tab].edge} ${CHANNEL[tab].text}` : 'border-transparent text-fg-muted'
           }`}
         >

@@ -27,7 +27,7 @@ export function DrawerTabs({ lang, active, onShowNotebook, onShowRoles }: {
           aria-selected={tab.id === active}
           data-testid={`drawer-tab-${tab.id}`}
           onClick={tab.id === active ? undefined : tab.show}
-          className={`min-h-11 px-3 rounded-cut border-b-4 text-[0.9375rem] font-bold whitespace-nowrap cursor-pointer ${
+          className={`min-h-11 px-3 sm:max-[720px]:px-1.5 rounded-cut border-b-4 text-[0.9375rem] font-bold whitespace-nowrap cursor-pointer ${
             tab.id === active ? 'bg-surface-2 border-accent text-fg' : 'border-transparent text-fg-muted'
           }`}
         >

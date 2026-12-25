@@ -114,6 +114,46 @@ test('nothing is cut or wrapped on the narrowest upright and sideways screens', 
   await page.context().close();
 });
 
+const toDay = async (page: Page) => {
+  for (const id of ['title-quick-play-ai-btn', 'role-card', 'role-card-enter-match-btn']) await page.getByTestId(id).click();
+  await expect
+    .poll(async () => {
+      if (await page.getByTestId('day-discussion-console').isVisible()) return true;
+      for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn', 'blindfold-skip-night-btn', 'role-console-confirm-btn']) {
+        const b = page.getByTestId(id).first();
+        if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
+      }
+      if (await page.getByTestId('active-night-role-console').isVisible()) await page.locator('[data-testid^="dock-player-"]:not([disabled])').last().click({ timeout: 800 }).catch(() => {});
+      return false;
+    }, { timeout: 90_000, intervals: [500] })
+    .toBe(true);
+  for (const id of ['night-death-continue-btn', 'gm-announcement-continue-btn']) await page.getByTestId(id).first().click({ timeout: 2000 }).catch(() => {});
+};
+
+test('side drawers on a small tablet: the tabs clear the close button and the dock moves only as far as needed', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const page = await open(browser, 673, 841);
+  await page.goto('/');
+  await toDay(page);
+  await page.getByTestId('hud-role-list-btn').click();
+  await page.waitForTimeout(600);
+  const close = (await page.getByRole('button', { name: 'Đóng nhật ký' }).boundingBox())!;
+  const tab = (await page.getByTestId('drawer-tab-roles').boundingBox())!;
+  expect(tab.x + tab.width, 'last tab under the close button').toBeLessThanOrEqual(close.x);
+
+  await page.setViewportSize({ width: 768, height: 1024 });
+  const gap = async (drawer: string) => {
+    await page.waitForTimeout(600);
+    const dockRight = await page.locator('[data-tour-id="bottom-dock"]').evaluate((el) => el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight));
+    return (await box(page, drawer)).x - dockRight;
+  };
+  expect(await gap('agrou-notebook-drawer')).toBeLessThanOrEqual(20);
+  await page.getByRole('button', { name: 'Đóng nhật ký' }).click();
+  await page.getByRole('button', { name: 'Chat Làng & Hồn Ma' }).click();
+  expect(await gap('chat-drawer')).toBeLessThanOrEqual(20);
+  await page.context().close();
+});
+
 test('English emote labels stay inside their tiles on a 360 phone', async ({ browser }) => {
   test.setTimeout(150_000);
   const page = await open(browser, 360, 740);
@@ -133,9 +173,14 @@ test('English emote labels stay inside their tiles on a 360 phone', async ({ bro
     .toBe(true);
   for (const id of ['night-death-continue-btn', 'gm-announcement-continue-btn']) await page.getByTestId(id).first().click({ timeout: 2000 }).catch(() => {});
   await page.getByTestId('toggle-props-popover-btn').click();
-  const out = await page.locator('[data-testid^="emote-btn-"] span, [data-testid^="prop-btn-"] span').evaluateAll((spans) =>
+  const spilled = () => page.locator('[data-testid^="emote-btn-"] span, [data-testid^="prop-btn-"] span').evaluateAll((spans) =>
     spans.filter((s) => s.getBoundingClientRect().width > s.parentElement!.clientWidth).map((s) => s.textContent));
-  expect(out).toEqual([]);
+  expect(await spilled()).toEqual([]);
+  await page.setViewportSize({ width: 1280, height: 800 }); // the desktop tiles are the narrowest
+  await page.waitForTimeout(600);
+  // ("Dance" grazes the frame by a fraction of a pixel; no label may be wider than its whole tile)
+  expect(await page.locator('[data-testid^="emote-btn-"] span').evaluateAll((spans) =>
+    spans.filter((s) => s.getBoundingClientRect().width > s.parentElement!.getBoundingClientRect().width).map((s) => s.textContent))).toEqual([]);
   await page.context().close();
 });
 

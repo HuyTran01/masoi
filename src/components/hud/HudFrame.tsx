@@ -15,7 +15,7 @@ export function useHud() {
 
 /** Width the right-hand drawer takes (`Sheet`; the chat one is narrower on tall screens); the dock moves left of it. */
 export const drawerWidth = (w: number, h: number, chat = false) =>
-  w < 640 ? 0 : h <= 500 ? Math.max(320, Math.min(416, w - 484)) : chat ? 360 : 416;
+  w < 640 ? 0 : h <= 500 ? Math.max(320, Math.min(416, w - 484)) : Math.max(272, Math.min(chat ? 360 : 352, w / 2 - 64));
 
 /** Full-screen HUD layout: the top bar and toasts are pinned, the thumbstick and bottom bar stack from the floor. */
 export function HudFrame({ reserveBadge, hidden = false, children }: { reserveBadge: boolean; hidden?: boolean; children: ReactNode }) {
