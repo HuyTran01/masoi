@@ -80,6 +80,28 @@ test('Solo day on phones: the chat spares the clock, the lookup sheet and the em
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByTestId('toggle-props-popover-btn').click();
   for (const emote of await page.locator('[data-testid^="emote-btn-"]').all()) expect((await emote.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+  // The narrow phone: the chat pushes the village up, and the far seats must still clear the clock. A mayor's name is
+  // never dropped for lack of room, so make a far seat the mayor: hidden behind the dial is then the only way to fail.
+  await page.setViewportSize({ width: 360, height: 740 });
+  const mayor = await page.evaluate(() => {
+    const match = JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!);
+    const far = [match.players[4], match.players[3]].find((p) => p.isAlive);
+    sessionStorage.setItem('werewolf_active_match_v1', JSON.stringify({ ...match, mayorId: far.id }));
+    return far.name as string;
+  });
+  await page.reload();
+  await page.getByTestId('resume-match-btn').click();
+  await page.getByTestId('gm-announcement-continue-btn').first().click({ timeout: 3000 }).catch(() => {});
+  await page.getByRole('button', { name: 'Chat Làng & Hồn Ma' }).click();
+  await page.waitForTimeout(3000);
+  const under = await page.evaluate((name) => {
+    const d = document.querySelector('[data-testid="moon-dial"]')!.getBoundingClientRect();
+    const plate = [...document.querySelectorAll<HTMLElement>('[data-testid="player-nameplate"]')].find((p) => p.textContent!.includes(name));
+    if (!plate || plate.style.display === 'none') return 'not drawn';
+    const r = plate.lastElementChild!.getBoundingClientRect();
+    return Math.max(0, Math.round(Math.min(r.bottom, d.bottom) - r.top));
+  }, mayor);
+  expect(under, `px of ${mayor}'s plate under the clock`).toBe(0);
   await page.context().close();
 });
 
