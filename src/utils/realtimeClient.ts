@@ -595,12 +595,13 @@ class WerewolfRealtimeClient {
     }, ROOM_CHECK_MS);
   }
 
-  /** The socket they were written to is gone: they go out again if the phase has not moved (see heldClicks). */
+  /** Runs after the press before it, whether that one got through or not. */
   private inTurn(run: () => unknown) {
     this.pressesOut += 1;
-    this.pressChain = this.pressChain.then(run).finally(() => (this.pressesOut -= 1));
+    this.pressChain = this.pressChain.then(run).catch(() => undefined).finally(() => (this.pressesOut -= 1));
   }
 
+  /** The socket they were written to is gone: they go out again if the phase has not moved (see heldClicks). */
   private holdUnprovenClicks() {
     // older than anything held while the socket was down
     this.heldClicks.unshift(...this.unprovenClicks);

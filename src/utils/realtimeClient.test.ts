@@ -720,3 +720,13 @@ test('voice commands go out on an open room socket while the shared one is down'
   assert.equal(realtimeClient.sendSfuOp('VOXX', { reqId: 'r2', op: 'session' }), false);
   realtimeClient.leaveRoom('VOXX', 'u1');
 });
+
+test('a press that throws does not stop the ones after it', async () => {
+  const client = realtimeClient as any;
+  let ran = false;
+  client.inTurn(() => Promise.reject(new Error('the join it waited for failed')));
+  client.inTurn(() => void (ran = true));
+  await tick();
+  assert.equal(ran, true);
+  assert.equal(client.pressesOut, 0);
+});
