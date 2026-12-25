@@ -3995,6 +3995,7 @@ export default function App() {
 
       if (nextMode === 'online') {
         leftRoomCodeRef.current = null;
+        setRestoreRoomCode(null); // answered: a lobby opened later must not treat it as still being fetched back
         setActiveOnlineRoomCode(effectiveRoomCode);
         onlineClockOffsetRef.current = 0;
         onlinePhaseEndsAtRef.current = 0;
@@ -7985,7 +7986,9 @@ export default function App() {
         onLiveRoomCodeChange={(code, seats) => {
           setLobbyRoomCode(code);
           setLobbySeats(seats);
-          if (code) joinLinkFlow.seated();
+          if (!code) return;
+          setRestoreRoomCode(null); // answered, as above
+          joinLinkFlow.seated();
         }}
         restoreRoomCode={restoreRoomCode}
         onRestoreFailed={(why, reason) => {

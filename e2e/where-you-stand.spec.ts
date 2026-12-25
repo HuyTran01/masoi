@@ -111,3 +111,27 @@ test('an invite taken with the friends sheet up leaves the joined room in view',
   await guest.getByTestId('lobby-leave-room-btn').first().click({ timeout: 10_000 });
   await expect.poll(() => server.roomManager.getRoom(code)?.participants.length).toBe(1);
 });
+
+test('a reload long ago does not turn a mistyped code into "could not rejoin"', async ({ browser }) => {
+  const page = await open(browser);
+  const code = await hostRoom(page);
+  await page.getByTestId('lobby-fill-bots-btn').first().click();
+  await expect.poll(() => server.roomManager.getRoom(code)!.participants.length).toBeGreaterThan(3);
+  await page.getByTestId('lobby-start-online-btn').click();
+  await expect(page.getByTestId('role-card')).toBeVisible();
+  await page.reload();
+  await page.getByTestId('role-card').click();
+  await page.getByTestId('role-card-enter-match-btn').click();
+  await page.keyboard.press('KeyP');
+  await page.getByTestId('pause-leave-btn').click();
+  await page.getByRole('dialog').getByRole('button', { name: /Rời|Thoát/ }).last().click();
+
+  await page.getByTestId('title-play-online-btn').click();
+  await page.getByTestId('lobby-leave-room-btn').first().click();
+  await page.getByTestId('lobby-join-code-input').fill('ONL-0000');
+  await page.getByTestId('lobby-join-submit-btn').click();
+  await expect(page.getByText('ONL-0000').first()).toBeVisible();
+  await page.waitForTimeout(1000);
+  await expect(page.getByTestId('lobby-join-code-input')).toBeVisible();
+  await expect(page.getByTestId('room-status-notice')).toHaveCount(0);
+});
