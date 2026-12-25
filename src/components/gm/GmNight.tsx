@@ -155,8 +155,11 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
         setActions((prev) => {
           let wolf = prev.wolfTargetId;
           let second = prev.secondWolfTargetId;
-          if (wolf === p.id) wolf = null;
-          else if (second === p.id) second = null;
+          if (wolf === p.id) {
+            // With two bites the other one moves up: the button must never say "Bite nobody" while one still dies.
+            wolf = second;
+            second = null;
+          } else if (second === p.id) second = null;
           else if (!wolf) wolf = p.id;
           else if (frenzy && !second) second = p.id;
           else wolf = p.id;

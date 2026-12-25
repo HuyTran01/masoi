@@ -107,3 +107,17 @@ for (const reload of [false, true]) {
     await expect(phone.getByTestId('gm-player-roles-btn')).toBeVisible();
   });
 }
+
+test('two bites after the Wolf Pup: taking the first back leaves the second one on the button', async ({ page: host }) => {
+  await openPanel(host);
+  await deal(host, ['wolf_pup', 'werewolf', 'villager', 'villager', 'villager', 'villager', 'villager']);
+  await start(host);
+  await finishNight(host);
+  await hang(host, 1);
+  await callTo(host, /Ma Sói/);
+  await seat(host, 3).click();
+  await seat(host, 4).click();
+  await seat(host, 3).click();
+  await expect(seat(host, 4)).toHaveAttribute('aria-pressed', 'true');
+  await expect(move(host)).toHaveText(/Mới cắn 1 người/);
+});
