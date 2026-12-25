@@ -41,6 +41,8 @@ const VIEW = {
   packLocked: false,
   // Only while a gate waits (counts, and after a lynch who is still reading): see gates.test.ts.
   gate: false,
+  // Only the seat that looked gets the key (see standIn.test).
+  mySeerLog: false,
   // Only once somebody is out, as told by day: see standIn.test.ts.
   outs: false,
 } satisfies Record<keyof OnlinePlayerMatchView, boolean>;

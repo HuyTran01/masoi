@@ -103,6 +103,7 @@ function wire(c: Client, page: Page) {
     const truth = c.uid && !serverOver(c.uid) ? serverPlayers(c.uid) : [];
     const seen = (json as any)?.view?.mySeerInspection;
     if (seen) c.inspected.add(seen.playerId ?? seen.targetId);
+    for (const l of (json as any)?.view?.mySeerLog ?? []) c.inspected.add(l.playerId);
     for (const l of scanPayload(json, c.uid, truth.filter((p) => !c.inspected.has(p.id) || p.id === c.uid))) c.leaks.add(`${kind} ${l}`);
   };
   page.on('websocket', (ws) => ws.on('framereceived', (f) => check('ws', String(f.payload))));

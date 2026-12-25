@@ -167,7 +167,9 @@ export interface OnlineMatchState {
   nightSkillEvents: NightSkillCutsceneEvent[];
   wolfPackPicks: Record<string, { primary?: string; secondary?: string }>;
   stepConfirmedBy: Record<string, boolean>;
+  /** Each seat's latest look; seerLogByPlayer keeps them all, for an owner who comes back after several nights. */
   seerInspectionsByPlayer: Record<string, OnlineSeerInspection>;
+  seerLogByPlayer?: Record<string, OnlineSeerInspection[]>;
   botWitchActedTonight: boolean;
   botComputedStepKey?: string | null;
   knownWolfIdsByBotSeer: string[];
@@ -299,6 +301,8 @@ export interface OnlinePlayerMatchView {
   wolfPackPicks: Record<string, { primary?: string; secondary?: string }> | null;
   dyingWolfVictimIds: string[];
   mySeerInspection: OnlineSeerInspection | null;
+  /** Every look made from the viewer's own seat, by them or by the bot covering it. Only that seat gets the key. */
+  mySeerLog?: OnlineSeerInspection[];
   votes: VoteRecord[];
   dayReadyUserIds: string[];
   dayReadyRequiredCount: number;
@@ -1394,7 +1398,7 @@ function advanceNightStepOrResolveDawn(
   // A covered Seer's look belongs to the seat: its owner reads it on coming back.
   if (result.seerInspection) {
     for (const p of beforePlayers) {
-      if (p.roleId === 'seer' && match.standIn?.[p.id]) match.seerInspectionsByPlayer[p.id] = { ...result.seerInspection, round: match.round };
+      if (p.roleId === 'seer' && match.standIn?.[p.id]) recordSeerLook(match, p.id, { ...result.seerInspection, round: match.round });
     }
   }
   const botSeer = keepBotSeerKnowledge(match, beforePlayers);
@@ -1413,6 +1417,13 @@ function advanceNightStepOrResolveDawn(
   match.pendingDawnHunterShots = [...(result.hunterShots || [])];
 
   return finalizeDawn(match, ctx, now);
+}
+
+/** One look per night and seat; a later write for the same night replaces it. */
+function recordSeerLook(match: OnlineMatchState, seatId: string, look: OnlineSeerInspection): void {
+  match.seerInspectionsByPlayer[seatId] = look;
+  const logs = (match.seerLogByPlayer ??= {});
+  logs[seatId] = [...(logs[seatId] ?? []).filter((l) => l.round !== look.round), look];
 }
 
 /** The bot Seer's private results die with it: an heir (Doppelganger) starts from nothing. */
@@ -1578,11 +1589,13 @@ export function standInFor(match: OnlineMatchState, ctx: MatchRoomBridge, userId
   if (was) return true;
   delete match.dayReadyByPlayer[userId];
   // The bot knows what this seat was told, no more.
-  const seen = p.roleId === 'seer' ? match.seerInspectionsByPlayer[userId] : undefined;
+  const latest = match.seerInspectionsByPlayer[userId];
+  const seen = p.roleId === 'seer' ? (match.seerLogByPlayer?.[userId] ?? (latest ? [latest] : [])) : [];
   if (p.roleId === 'seer') claimBotSeerMemory(match, userId);
-  if (seen && !(match.checkedIdsByBotSeer ?? []).includes(seen.playerId)) {
-    (match.checkedIdsByBotSeer ??= []).push(seen.playerId);
-    if (seen.isWerewolf && !match.knownWolfIdsByBotSeer.includes(seen.playerId)) match.knownWolfIdsByBotSeer.push(seen.playerId);
+  for (const look of seen) {
+    if ((match.checkedIdsByBotSeer ?? []).includes(look.playerId)) continue;
+    (match.checkedIdsByBotSeer ??= []).push(look.playerId);
+    if (look.isWerewolf && !match.knownWolfIdsByBotSeer.includes(look.playerId)) match.knownWolfIdsByBotSeer.push(look.playerId);
   }
   if (match.phase === 'night' && !match.gate) takeOverNightStep(match, ctx, userId);
   if (match.phase === 'day_voting' && !match.gate && !match.dayVotes.some((v) => v.voterId === userId && v.targetId)) {
@@ -2039,12 +2052,7 @@ export function applyOnlineNightAction(
       }
       match.nightActions.seerTargetId = target.id;
       const isWerewolf = isWolfRole(target.roleId);
-      match.seerInspectionsByPlayer[userId] = {
-        playerId: target.id,
-        roleId: target.roleId,
-        isWerewolf,
-        round: match.round,
-      };
+      recordSeerLook(match, userId, { playerId: target.id, roleId: target.roleId, isWerewolf, round: match.round });
       recordStepSkillCutscenes(match, currentStep);
       return { ok: true };
     }
@@ -2544,16 +2552,16 @@ export function buildPlayerMatchView(
     ? getDyingWolfVictimsForWitch(match.players, match.nightActions, match.wolfPupFrenzy)
     : [];
 
-  const rawSeer = match.seerInspectionsByPlayer[viewerId] ?? null;
-  const mySeerInspection: OnlineSeerInspection | null = rawSeer
-    ? {
-        playerId: rawSeer.playerId,
-        // Mask exact hidden villager/traitor role while Seer is alive — Seer only learns alignment!
-        roleId: canSeeAll ? rawSeer.roleId : rawSeer.isWerewolf ? 'werewolf' : 'villager',
-        isWerewolf: rawSeer.isWerewolf,
-        round: rawSeer.round,
-      }
-    : null;
+  // Mask exact hidden villager/traitor role while Seer is alive — Seer only learns alignment!
+  const asTold = (l: OnlineSeerInspection): OnlineSeerInspection => ({
+    playerId: l.playerId,
+    roleId: canSeeAll ? l.roleId : l.isWerewolf ? 'werewolf' : 'villager',
+    isWerewolf: l.isWerewolf,
+    round: l.round,
+  });
+  const rawSeer = match.seerInspectionsByPlayer[viewerId];
+  const mySeerInspection = rawSeer ? asTold(rawSeer) : null;
+  const mySeerLog = match.seerLogByPlayer?.[viewerId]?.map(asTold);
 
   const announcement = buildPersonalizedAnnouncement(match, viewerId, viewer, lang);
   const deathCinematic =
@@ -2618,6 +2626,7 @@ export function buildPlayerMatchView(
     wolfPackPicks,
     dyingWolfVictimIds,
     mySeerInspection,
+    ...(mySeerLog ? { mySeerLog } : {}),
     votes: match.dayVotes.map((v) => ({ ...v })),
     dayReadyUserIds,
     dayReadyRequiredCount,
