@@ -104,7 +104,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
   const processedEmotesRef = useRef<Set<string>>(new Set());
   const [webglUnavailable, setWebglUnavailable] = useState(false);
   const [sceneEpoch, setSceneEpoch] = useState(0); // bumped to rebuild after a lost WebGL context
-  const lostAtRef = useRef(-Infinity);
+  const lostAtRef = useRef(0);
 
   useEffect(() => onFlatChange?.(webglUnavailable), [webglUnavailable, onFlatChange]);
 
@@ -130,8 +130,9 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
     const initialBiome = stateRef.current.mapBiome || 'san_dinh';
     const world = createSceneRenderer(container, graphicsQuality, initialBiome, () => {
       // Safari takes the context of a page left in the background, again and again: flat only if it dies at once.
-      if (performance.now() - lostAtRef.current < 10_000) return setWebglUnavailable(true);
-      lostAtRef.current = performance.now();
+      // (Date.now: Safari's performance.now() stands still while the phone sleeps.)
+      if (Date.now() - lostAtRef.current < 10_000) return setWebglUnavailable(true);
+      lostAtRef.current = Date.now();
       window.setTimeout(() => setSceneEpoch((n) => n + 1), 1000);
     });
     if (!world) return;
@@ -586,8 +587,6 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
       moon.dispose();
       dawnGlance.dispose();
       envRefl?.dispose();
-      processedPropsRef.current.clear();
-      processedEmotesRef.current.clear();
       renderer.dispose();
       renderer.forceContextLoss(); // free the GL context now; browsers cap live contexts
       renderer.domElement.remove();

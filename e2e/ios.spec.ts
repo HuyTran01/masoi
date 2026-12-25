@@ -183,6 +183,45 @@ test('a device back in the middle of the night says nothing, whatever its role',
   for (const p of players) await p.page.context().close();
 });
 
+test('a village rebuilt after a lost context throws nothing again', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const { page } = await open(browser, `${RECORDING_NARRATOR} localStorage.setItem('werewolf_pref_role', 'villager');`);
+  const props = page.getByTestId('toggle-props-popover-btn');
+  for (let match = 1; ; match++) {
+    await page.getByTestId('title-quick-play-ai-btn').tap();
+    await page.getByTestId('role-card').tap();
+    await page.getByTestId('role-card-enter-match-btn').tap();
+    let day = false;
+    for (let i = 0; i < 60 && !day; i++) {
+      for (const id of ['blindfold-skip-night-btn', 'night-death-continue-btn', 'gm-announcement-continue-btn']) {
+        await page.getByTestId(id).tap({ timeout: 300 }).catch(() => {});
+      }
+      day = (await props.isVisible()) && (await page.getByTestId('gm-announcement-overlay').count()) === 0;
+    }
+    if (day) break;
+    expect(match, 'a living villager by day within three matches').toBeLessThan(3);
+    await page.evaluate(() => sessionStorage.clear());
+    await page.goto('/');
+  }
+  await listen(page);
+  await props.tap();
+  await page.getByTestId('prop-btn-tomato').tap();
+  await page.locator('[data-testid^="dock-player-"]:not([disabled])').nth(1).tap();
+  await expect.poll(async () => (await heard(page)).loud).toBe(true);
+  await page.getByTestId('hud-pause-btn').tap(); // the bots throw nothing while the game is paused
+  await page.waitForTimeout(5000);
+  await listen(page);
+  const village = page.getByTestId('village-3d-canvas').locator('canvas');
+  await village.evaluate((c: HTMLCanvasElement) => {
+    (window as unknown as { __old: HTMLCanvasElement }).__old = c;
+    (c.getContext('webgl2') ?? c.getContext('webgl'))!.getExtension('WEBGL_lose_context')!.loseContext();
+  });
+  await expect.poll(() => village.evaluate((c) => c !== (window as unknown as { __old: Element }).__old)).toBe(true);
+  await page.waitForTimeout(3000);
+  expect((await heard(page)).loud).toBe(false);
+  await page.context().close();
+});
+
 test('the 3D village comes back after Safari takes the graphics context a second time', async ({ browser }) => {
   const { page } = await open(browser);
   await page.getByTestId('title-quick-play-ai-btn').tap();
