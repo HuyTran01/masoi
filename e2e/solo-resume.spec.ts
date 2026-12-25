@@ -822,3 +822,17 @@ test('the flat board on a narrow phone: ten-letter names read whole and no seat 
     await page.setViewportSize({ width: 360, height: 740 });
   }
 });
+
+test('reload before the role card is put away deals it again', async ({ page }) => {
+  await page.addInitScript({ path: 'e2e/quiet-audio.js' });
+  await page.goto('/');
+  await page.getByTestId('title-quick-play-ai-btn').click();
+  await expect(page.getByTestId('role-card')).toBeVisible();
+  await resume(page);
+  await expect(page.getByTestId('role-card')).toBeVisible();
+  await page.getByTestId('role-card').click();
+  await page.getByTestId('role-card-enter-match-btn').click();
+  await resume(page);
+  await expect(page.getByTestId('moon-dial')).toBeVisible();
+  await expect(page.getByTestId('role-card')).toBeHidden();
+});

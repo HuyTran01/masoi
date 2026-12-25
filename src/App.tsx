@@ -251,6 +251,8 @@ interface SavedAIMatchSnapshot {
   cursedWolfSince?: Record<string, number>;
   dawnKilledNames?: string[];
   dawnKilledIds?: string[];
+  /** The card dealt at the start was never put away: a reload deals it face down again. */
+  roleCardUnread?: boolean;
   eventBanner: string;
   /** A guided match: its tips come back after a reload. */
   tutorial?: boolean;
@@ -6151,6 +6153,7 @@ export default function App() {
         aiBrain: aiBrainRef.current,
         cursedWolfSince: serializeCursedWolfSince(),
         eventBanner,
+        roleCardUnread: isRoleCardInitialOpen || undefined,
         tutorial: tutorialTipsOn(),
         pendingNight: pendingNightTransition ?? undefined,
         verdict: (pendingNightTransition && gmAnnouncement) || undefined,
@@ -6164,7 +6167,7 @@ export default function App() {
     }
     };
     // Phase/round/step changes, every ballot and a verdict are saved right away; other state changes are debounced.
-    const phaseKey = `${phase}|${round}|${nightStepIndex}|${pendingNightTransition ? 'verdict' : ''}|${pendingSoloFinish ? 'finished' : ''}|${votes.map((v) => v.voterId + v.targetId).join()}`;
+    const phaseKey = `${phase}|${round}|${nightStepIndex}|${pendingNightTransition ? 'verdict' : ''}|${pendingSoloFinish ? 'finished' : ''}|${isRoleCardInitialOpen}|${votes.map((v) => v.voterId + v.targetId).join()}`;
     if (phaseKey !== lastSnapshotPhaseKeyRef.current) {
       lastSnapshotPhaseKeyRef.current = phaseKey;
       save();
@@ -6176,6 +6179,7 @@ export default function App() {
     shellState,
     gameMode,
     showOnboardingTour,
+    isRoleCardInitialOpen,
     pendingNightTransition,
     gmAnnouncement,
     pendingSoloFinish,
@@ -6298,6 +6302,10 @@ export default function App() {
     setSavedMatchSnapshot(null);
     resumingNightRef.current = savedMatchSnapshot.phase === 'night';
     setShellState('playing');
+    if (savedMatchSnapshot.roleCardUnread) {
+      setIsRoleCardInitialOpen(true);
+      setShowMyRoleModal(true);
+    }
     if (savedMatchSnapshot.finished) {
       // Straight to the result: finishGame records it once and drops the snapshot.
       if (savedMatchSnapshot.roomId) setRoomId(savedMatchSnapshot.roomId);
