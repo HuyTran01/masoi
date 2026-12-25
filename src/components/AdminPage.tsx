@@ -439,6 +439,10 @@ export function modelForProvider(next: 'openai' | 'workers_ai', model: string): 
   return next === 'openai' ? (workers ? '' : model) : workers ? model : WORKERS_AI_DEFAULT_MODEL;
 }
 
+/** The per-network box: back at the default it showed while unset, it stays unset and keeps following the daily limit. */
+export const netFieldValue = (n: number, atFocus: number | undefined, daily: number): number | undefined =>
+  atFocus === undefined && n === Math.ceil(daily / 3) ? undefined : n;
+
 /** A box left blank keeps what it held when entered: saved as 0 it would lift the limit. */
 export function numberOnBlur(draft: string, before: number, min: number, max?: number): number {
   const n = draft === '' ? before : Number(draft);
@@ -794,6 +798,7 @@ function Panel({
     } else setLoadFailed(true);
   }, [token, onLogout]);
   // Once per mount: a new token (password change) must not reload over unsaved form edits.
+  const netAtFocus = useRef<number | undefined>(undefined);
   useEffect(() => void load(), []);
   // Live view of the call log: refresh only the usage block so unsaved form edits are never overwritten.
   const loadUsage = useCallback(async () => {
@@ -1047,7 +1052,9 @@ function Panel({
               </Field>
               <Field label={t.netLimitLabel}>
                 {/* Unset shows what applies: a third of the daily limit. Saved only once it is edited. */}
-                <NumInput value={s.netDailyLimit ?? Math.ceil(s.dailyLimit / 3)} min={0} max={100000} onChange={(n) => (n !== (s.netDailyLimit ?? Math.ceil(s.dailyLimit / 3)) ? set('netDailyLimit', n) : undefined)} testId="admin-netlimit" />
+                <div onFocus={() => (netAtFocus.current = s.netDailyLimit)}>
+                  <NumInput value={s.netDailyLimit ?? Math.ceil(s.dailyLimit / 3)} min={0} max={100000} onChange={(n) => set('netDailyLimit', netFieldValue(n, netAtFocus.current, s.dailyLimit))} testId="admin-netlimit" />
+                </div>
               </Field>
               <Field label={t.chatLimitLabel}>
                 <NumInput value={s.chatReplyLimit} min={0} max={10000} onChange={(n) => set('chatReplyLimit', n)} testId="admin-chatlimit" />

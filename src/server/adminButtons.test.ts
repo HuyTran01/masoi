@@ -221,3 +221,10 @@ test('switching the AI provider does not keep a model the new one cannot run', a
   assert.equal(modelForProvider('openai', '@cf/meta/llama'), '');
   assert.equal(modelForProvider('openai', 'gpt-4.1'), 'gpt-4.1');
 });
+
+test('the per-network box typed back to its default stays unset', async () => {
+  const { netFieldValue } = await import('../components/AdminPage.tsx');
+  assert.equal(netFieldValue(200, undefined, 600), undefined);
+  assert.equal(netFieldValue(150, undefined, 600), 150);
+  assert.equal(netFieldValue(200, 50, 600), 200);
+});
