@@ -198,11 +198,16 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
   const isBlindfolded = isNight && Boolean(me?.isAlive) && !isPlayerAwakeAtNight;
   const t = UI_TEXT[lang];
   const abstainCount = votesMap[CAMPFIRE_ABSTAIN_ID] || 0;
-  // The HUD's vote board (`vote-prints`) shows every player and takes the taps: under it the table keeps only the fire.
-  const [boardBottom, setBoardBottom] = useState(0);
+  // The HUD's vote board (`vote-prints`) shows every player and takes the taps: beside it the table keeps only the fire.
+  // It hangs under the clock on a wide screen (positive: its bottom edge) and sits over the dock on a phone (negative:
+  // the height it and everything under it take), so the fire goes to whichever side is free.
+  const [boardEdge, setBoardEdge] = useState(0);
   useEffect(() => {
-    if (phase !== 'day_voting') return setBoardBottom(0);
-    const read = () => setBoardBottom(Math.round(document.querySelector('[data-testid="vote-prints"]')?.getBoundingClientRect().bottom ?? 0));
+    if (phase !== 'day_voting') return setBoardEdge(0);
+    const read = () => {
+      const r = document.querySelector('[data-testid="vote-prints"]')?.getBoundingClientRect();
+      setBoardEdge(!r ? 0 : Math.round(r.top < window.innerHeight / 2 ? r.bottom : r.top - window.innerHeight));
+    };
     read();
     const id = setInterval(read, 400);
     return () => clearInterval(id);
@@ -290,13 +295,14 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
       className="fixed inset-0 z-0 overflow-hidden select-none flex items-center justify-center"
       style={{
         background: isNight ? theme.nightBg : theme.dayBg,
-        paddingTop: boardBottom,
+        paddingTop: Math.max(boardEdge, 0),
+        paddingBottom: Math.max(-boardEdge, 0),
       }}
     >
       <Backdrop2D mapBiome={mapBiome} phase={phase} round={round} isTitleScreen={Boolean(isTitleScreen)} isNight={isNight} />
 
       {/* Short landscape: one list for every table size, between the top HUD and the dock */}
-      {short && !boardBottom && !isBlindfolded && (
+      {short && !boardEdge && !isBlindfolded && (
         <div
           data-testid="village-2d-short-list"
           className="absolute inset-x-2 z-20 grid content-start auto-rows-max grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-1.5 overflow-y-auto"
@@ -309,7 +315,7 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
       )}
 
       {/* Mobile Compact 2-Column Grid for >= 9 Players so seats never overlap on narrow screens */}
-      {players.length >= 9 && !boardBottom && !short && (
+      {players.length >= 9 && !boardEdge && !short && (
         <div
           data-testid="village-2d-mobile-grid"
           className="relative z-20 flex sm:hidden flex-col items-center gap-2.5 w-full max-w-[370px] px-3 pt-14 pb-24"
@@ -358,7 +364,7 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
       {/* Interactive Campfire Circle Container */}
       <div
         className={`relative w-full max-w-[920px] h-[440px] sm:h-[520px] max-h-full items-center justify-center ${
-          short && !boardBottom ? 'hidden' : players.length >= 9 ? 'hidden sm:flex' : 'flex'
+          short && !boardEdge ? 'hidden' : players.length >= 9 ? 'hidden sm:flex' : 'flex'
         }`}
       >
         {/* Central Animated Campfire (Clickable during day_voting to abstain) */}
@@ -404,7 +410,7 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
 
         {/* Villager Seats Arranged Around Campfire */}
         {!isBlindfolded &&
-          !boardBottom &&
+          !boardEdge &&
           players.map((p, idx) => {
             const count = Math.max(1, players.length);
             const angle = seatAngle(idx, count);
