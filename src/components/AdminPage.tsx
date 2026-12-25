@@ -433,6 +433,12 @@ function PasswordInput({
   );
 }
 
+/** The model box when the provider changes: neither side can run the other's model id (Workers AI's start with @cf/). */
+export function modelForProvider(next: 'openai' | 'workers_ai', model: string): string {
+  const workers = model.startsWith('@cf/');
+  return next === 'openai' ? (workers ? '' : model) : workers ? model : WORKERS_AI_DEFAULT_MODEL;
+}
+
 /** A box left blank keeps what it held when entered: saved as 0 it would lift the limit. */
 export function numberOnBlur(draft: string, before: number, min: number, max?: number): number {
   const n = draft === '' ? before : Number(draft);
@@ -971,15 +977,7 @@ function Panel({
                 value={s.provider}
                 onChange={(e) => {
                   const next = e.target.value as PublicSettings['provider'];
-                  const nextModel =
-                    next === 'openai'
-                      ? s.model === WORKERS_AI_DEFAULT_MODEL
-                        ? ''
-                        : s.model
-                      : !s.model || s.model === 'gpt-4o-mini'
-                        ? WORKERS_AI_DEFAULT_MODEL
-                        : s.model;
-                  setS({ ...s, provider: next, model: nextModel });
+                  setS({ ...s, provider: next, model: modelForProvider(next, s.model) });
                 }}
                 data-testid="admin-provider"
               >

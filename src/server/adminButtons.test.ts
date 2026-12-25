@@ -213,3 +213,11 @@ test('English sign-in and sign-up refusals say what is actually wrong', async ()
   assert.equal(authErrorText({ code: 'USERNAME_TAKEN', error: 'Tên đã có' }, 'vi', fallback), 'Tên đã có');
   assert.equal(authErrorText({ code: 'INVALID_USERNAME' }, 'en', fallback), fallback);
 });
+
+test('switching the AI provider does not keep a model the new one cannot run', async () => {
+  const { modelForProvider } = await import('../components/AdminPage.tsx');
+  assert.match(modelForProvider('workers_ai', 'gpt-4.1'), /^@cf\//);
+  assert.equal(modelForProvider('workers_ai', '@cf/meta/llama'), '@cf/meta/llama');
+  assert.equal(modelForProvider('openai', '@cf/meta/llama'), '');
+  assert.equal(modelForProvider('openai', 'gpt-4.1'), 'gpt-4.1');
+});
