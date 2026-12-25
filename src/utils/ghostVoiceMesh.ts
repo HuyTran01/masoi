@@ -388,6 +388,8 @@ export class RoomVoiceMesh {
   private audioSenders = new Map<string, RTCRtpSender>();
   // One SDP/ICE operation at a time per peer: overlapping offers/answers/candidates caused glare and dropped early candidates.
   private peerQueues = new Map<string, Promise<void>>();
+  /** Peers that got our track while an offer was pending, so it is not in that exchange. */
+  private owedOffers = new Set<string>();
   private audioPlayback: RemoteAudioPlayback;
   private unsubscribeWs: (() => void) | null = null;
   private onPeersChange?: (peers: VoicePeerInfo[]) => void;
@@ -504,6 +506,8 @@ export class RoomVoiceMesh {
           this.audioSenders.set(peerId, added);
           if (pc.signalingState === 'stable') {
             void this.initiateOffer(peerId);
+          } else {
+            this.owedOffers.add(peerId); // an exchange is under way: offer this track once it has settled
           }
         } catch {
           // ignore track add error on closed peer
@@ -662,6 +666,9 @@ export class RoomVoiceMesh {
       } else if (signal.kind === 'ice' && signal.candidate) {
         await pc.addIceCandidate(new RTCIceCandidate(signal.candidate));
       }
+      if (signal.kind !== 'ice' && pc.signalingState === 'stable' && this.owedOffers.delete(remoteUserId)) {
+        await this.doInitiateOffer(remoteUserId);
+      }
     } catch {
       // ignore stale ICE/SDP errors
     }
@@ -678,6 +685,7 @@ export class RoomVoiceMesh {
       this.peers.delete(remoteUserId);
     }
     this.audioSenders.delete(remoteUserId);
+    this.owedOffers.delete(remoteUserId);
     this.peerQueues.delete(remoteUserId);
     this.audioPlayback.remove(remoteUserId);
   }
