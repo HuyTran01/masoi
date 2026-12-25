@@ -188,7 +188,12 @@ test('a seat removed while the lost "new match" is still unsent does not come ba
 test('the Doppelganger\'s news comes back after the hanging is undone and made again', async ({ page: host }) => {
   await hangTheModel(host, ['doppelganger', 'seer', 'werewolf', 'villager', 'villager', 'villager', 'villager']);
   await tap(host, 'gm-heir-done');
+  // Back from dawn into a night already told: the village has its eyes open, so the news stays away.
+  await finishNight(host);
   await host.getByRole('button', { name: /^Hoàn tác/ }).click();
+  await expect(move(host)).toBeVisible();
+  await expect(host.getByTestId('gm-heir-note')).toHaveCount(0);
+  await host.getByRole('button', { name: /^Hoàn tác/ }).click(); // and back before the hanging
   await seat(host, 2).click();
   await tap(host, 'gm-execute-lynch-btn');
   await expect(host.getByTestId('gm-heir-note')).toBeVisible();

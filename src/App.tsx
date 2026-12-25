@@ -997,8 +997,9 @@ export default function App() {
     []
   );
   useEffect(() => {
-    if (shellState === 'title') setRoomSuperseded(false);
-  }, [shellState]);
+    // With a room still held (folded) the notice is true; "leave room" drops the code without leaving Home.
+    if (shellState === 'title' && !lobbyRoomCode) setRoomSuperseded(false);
+  }, [shellState, lobbyRoomCode]);
   type RoomNotice = {
     tone: 'host' | 'closed';
     text: string;
