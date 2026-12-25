@@ -80,3 +80,8 @@ test('Vietnamese lines read like Vietnamese', () => {
     ['src/game/rules.ts', /hồi sinh an toàn|mục tiêu hình mẫu|quyên sinh chết|xuyên qua 2 mạng Già Làng/],
   ]), []);
 });
+
+test('screen readers hear the language on screen', () => {
+  assert.match(readFileSync('src/components/RoomLobbyModal.tsx', 'utf8'), /aria-label=\{`\$\{cnt\} \$\{t\.lbSeats\}`\}/);
+  assert.deepEqual(gone([['src/components/AvatarPreview3D.tsx', /title="Adventurer Preview"/]]), []);
+});

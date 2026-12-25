@@ -1222,7 +1222,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         {/* In the sideways drawer the presets wrap together, not one orphan */}
         <div className={compact ? 'flex gap-1.5' : 'contents'}>
           {[6, 8, 12, 16].map((cnt) => (
-            <Button key={cnt} aria-label={`${cnt} ${m.playerCount}`} aria-pressed={effectiveSize === cnt} onClick={() => handleChangeSize(cnt)} className="!px-0 w-11">
+            <Button key={cnt} aria-label={`${cnt} ${t.lbSeats}`} aria-pressed={effectiveSize === cnt} onClick={() => handleChangeSize(cnt)} className="!px-0 w-11">
               {cnt}
             </Button>
           ))}

@@ -108,7 +108,7 @@ const Fallback2DAvatarPreview: React.FC<{
       className="w-full h-full flex flex-col items-center justify-center relative select-none rounded-xl overflow-hidden"
       style={{ background: theme.bgCss }}
     >
-      <PlayerPortrait seat={seat} avatar={{ hat, cloakColor }} size={160} title="Adventurer Preview" />
+      <PlayerPortrait seat={seat} avatar={{ hat, cloakColor }} size={160} title={lang === 'vi' ? 'Xem trước nhân vật' : 'Adventurer Preview'} />
       {hatMeta && (
         <span className="mt-1 px-2.5 py-0.5 rounded-full bg-indigo-950/85 border border-hoe/70 text-xs font-bold text-ivory">
           {hatMeta.icon} {hatMeta.label[lang] || hatMeta.label.vi}
