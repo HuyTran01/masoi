@@ -1447,9 +1447,10 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           seconds={timerSeconds}
           running={isTimerRunning}
           onRunning={setIsTimerRunning}
-          onSeconds={(s, everyDay) => {
+          onSeconds={(s) => {
+            // Set before the clock ever ran today, it is the table's discussion length; after that it is today's only.
+            if (!isTimerRunning && timerSeconds === customDiscussDefaultSec) setCustomDiscussDefaultSec(s);
             setTimerSeconds(s);
-            if (everyDay) setCustomDiscussDefaultSec(s);
           }}
           votes={votes}
           onVotes={setVotes}

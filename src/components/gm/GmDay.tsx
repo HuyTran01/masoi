@@ -41,8 +41,7 @@ interface GmDayProps {
   seconds: number;
   running: boolean;
   onRunning: (running: boolean) => void;
-  /** `everyDay`: set before the clock ran, so it is the table's discussion length; after that it is today's only. */
-  onSeconds: (seconds: number, everyDay: boolean) => void;
+  onSeconds: (seconds: number) => void;
   votes: string[];
   onVotes: (votes: string[]) => void;
   onLynch: () => void;
@@ -145,18 +144,18 @@ export function GmDay(props: GmDayProps) {
         lang={lang}
         read={
           <div className="ui-panel w-full max-w-md mx-auto flex items-center gap-1.5 !p-2">
-            <Button onClick={() => props.onSeconds(Math.max(5, seconds - 15), !counted)} className="!px-2">
+            <Button onClick={() => props.onSeconds(Math.max(5, seconds - 15))} className="!px-2">
               −15
             </Button>
             <NumericDraftInput
               min={5}
               max={600}
               value={seconds}
-              onCommit={(s) => props.onSeconds(s, !counted)}
+              onCommit={props.onSeconds}
               aria-label={vi ? 'Số giây còn lại' : 'Seconds left'}
               className="flex-1 min-w-0 text-center bg-transparent font-title text-[3rem] leading-[1.15] tabular-nums text-accent rounded-cut"
             />
-            <Button onClick={() => props.onSeconds(Math.min(600, seconds + 15), !counted)} className="!px-2">
+            <Button onClick={() => props.onSeconds(Math.min(600, seconds + 15))} className="!px-2">
               +15
             </Button>
             {/* Away from the vote button: a double tap on start must not open the vote. */}
