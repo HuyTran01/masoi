@@ -96,6 +96,13 @@ test('nothing is cut or wrapped on the narrowest upright and sideways screens', 
   const icon = (await page.getByTestId('donate-copy').locator('svg').boundingBox())!;
   expect(icon.x - copy.x).toBeGreaterThanOrEqual(10);
 
+  // The menu at 360: every label on one line, so all the rows are one height.
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('/');
+  await page.getByTestId('title-menu-btn').click();
+  const tops = [];
+  for (const id of ['guide-option-tutorial-btn', 'guide-option-rules-btn', 'menu-leaderboard-btn', 'menu-history-btn', 'menu-feedback-btn']) tops.push((await box(page, id)).height);
+  expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
   await page.context().close();
 });
 
