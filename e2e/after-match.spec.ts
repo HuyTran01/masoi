@@ -72,7 +72,8 @@ test('back to the room one by one, a newcomer between two matches, reloads on bo
         ws.onMessage((raw) => {
           server.send(raw);
           const msg = JSON.parse(String(raw));
-          if (sayLateGoodbye && msg.type === 'room:leave') server.send(JSON.stringify({ type: 'room:sfu', op: 'close', code: msg.code, reqId: 'late' }));
+          // a moment later, as the real one does: at once it would still find the seat
+          if (sayLateGoodbye && msg.type === 'room:leave') setTimeout(() => server.send(JSON.stringify({ type: 'room:sfu', op: 'close', code: msg.code, reqId: 'late' })), 300);
         });
       })
     );
