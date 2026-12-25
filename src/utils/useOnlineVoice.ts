@@ -563,12 +563,17 @@ export function useOnlineVoice({
     mainStreamRef.current?.getAudioTracks().forEach((tr) => (tr.enabled = false));
   }, []);
 
+  // An open mic with no way to the room is not talking: show it connecting until the link is back.
+  const [roomDown, setRoomDown] = useState(false);
+  useEffect(() => realtimeClient.subscribeRoomDown(setRoomDown), [onlineRoomCode]);
+  const cutOff = Boolean(onlineRoomCode) && isMicOn && (wsStatus !== 'connected' || roomDown);
+
   const onPack = micLink === 'side';
   return {
     voicePeers: onPack ? sideLink.peers : mainLink.peers,
     speakers,
     micLevel: onPack ? pack.level : main.level,
-    isMicConnecting: onPack ? pack.connecting || (packMic && !packLive) : main.connecting,
+    isMicConnecting: cutOff || (onPack ? pack.connecting || (packMic && !packLive) : main.connecting),
     audioBlocked: mainLink.blocked || sideLink.blocked,
     unlockAudio,
     mutedPeerIds,

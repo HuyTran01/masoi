@@ -127,12 +127,17 @@ async function mountVoice(t: TestContext) {
   const track = { kind: 'audio', readyState: 'live', muted: false, enabled: true, stop() {} };
   const stream = { getAudioTracks: () => [track], getTracks: () => [track] };
   Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => stream } });
-  const server = { ice: (() => {}) as (evt: ServerWsEvent) => void, transport: (() => {}) as (mode: 'ws' | 'http') => void };
+  const server = {
+    ice: (() => {}) as (evt: ServerWsEvent) => void,
+    transport: (() => {}) as (mode: 'ws' | 'http') => void,
+    status: (() => {}) as (s: 'connected' | 'disconnected') => void,
+  };
+  const downs = new Set<(down: boolean) => void>();
   t.mock.method(realtimeClient, 'getStatus', () => 'connected' as const);
   t.mock.method(realtimeClient, 'getTransportMode', () => 'ws' as const);
-  t.mock.method(realtimeClient, 'subscribeStatus', () => () => {});
+  t.mock.method(realtimeClient, 'subscribeStatus', (fn: typeof server.status) => ((server.status = fn), () => {}));
   t.mock.method(realtimeClient, 'subscribeTransport', (fn: typeof server.transport) => ((server.transport = fn), () => {}));
-  t.mock.method(realtimeClient, 'subscribeRoomDown', () => () => {});
+  t.mock.method(realtimeClient, 'subscribeRoomDown', (fn: (down: boolean) => void) => (downs.add(fn), fn(false), () => void downs.delete(fn)));
   t.mock.method(realtimeClient, 'subscribe', (fn: typeof server.ice) => ((server.ice = fn), () => {}));
   t.mock.method(realtimeClient, 'requestVoiceIce', () => true);
   /** What each new transport was started with, and every stream handed to it later. */
@@ -162,6 +167,8 @@ async function mountVoice(t: TestContext) {
     mic,
     answer: () => act(async () => server.ice({ type: 'room:voice_ice', code: 'RM01', mode: 'sfu', iceServers: [] } as unknown as ServerWsEvent)),
     http: () => act(async () => server.transport('http')),
+    status: (s: 'connected' | 'disconnected') => act(async () => server.status(s)),
+    roomDown: (down: boolean) => act(async () => downs.forEach((fn) => fn(down))),
     unmount: () => act(async () => root.unmount()),
   };
 }
@@ -313,6 +320,26 @@ test('whoever is heard in the village is lit, with no second link, and stays lit
   assert.deepEqual(v.hook.speakers, ['mate'], 'a pause between words does not put the light out');
   await pass(600);
   assert.deepEqual(v.hook.speakers, []);
+  await v.unmount();
+});
+
+test('an open mic whose link to the room is gone shows connecting, not talking', async (t) => {
+  const v = await mountVoice(t);
+  await v.answer();
+  await v.mic(true);
+  assert.equal(v.hook.connecting, false);
+  await v.status('disconnected');
+  assert.equal(v.hook.connecting, true, 'nothing is being sent');
+  await v.status('connected');
+  await v.answer();
+  assert.equal(v.hook.connecting, false);
+  await v.roomDown(true); // the room's own socket drops alone: the shared one stays up
+  assert.equal(v.hook.connecting, true);
+  await v.roomDown(false);
+  assert.equal(v.hook.connecting, false);
+  await v.mic(false);
+  await v.status('disconnected');
+  assert.equal(v.hook.connecting, false, 'off stays off');
   await v.unmount();
 });
 

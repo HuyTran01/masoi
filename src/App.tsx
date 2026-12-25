@@ -2141,7 +2141,7 @@ export default function App() {
     gameMode === 'online' && shellState === 'playing'
       ? [
           ...onlineVoice.speakers.flatMap((id) => players.find((p) => p.id === id)?.name ?? []),
-          ...(isMicOn && voice.audience !== 'locked' && onlineVoice.micLevel > 22 ? [me.name] : []),
+          ...(isMicOn && voice.audience !== 'locked' && !onlineVoice.isMicConnecting && onlineVoice.micLevel > 22 ? [me.name] : []),
         ].join('\n')
       : '';
   useEffect(() => {
