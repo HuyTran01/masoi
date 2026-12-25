@@ -455,7 +455,7 @@ export const AGROU_EMOTES: AgrouEmoteOption[] = [
   {
     id: 'clap',
     icon: '👏',
-    label: { vi: 'Vỗ Tay', en: 'Applaud',},
+    label: { vi: 'Vỗ Tay', en: 'Clap',},
     bubble: { vi: '👏 Suy luận hay lắm!', en: '👏 Great deduction!',},
   },
   {
@@ -473,7 +473,7 @@ export const AGROU_EMOTES: AgrouEmoteOption[] = [
   {
     id: 'dance',
     icon: '💃',
-    label: { vi: 'Nhảy Múa', en: 'Campfire Dance',},
+    label: { vi: 'Nhảy Múa', en: 'Dance',},
     bubble: { vi: '💃 Quẩy quanh lửa trại!', en: '💃 Campfire groove!',},
   },
 ];

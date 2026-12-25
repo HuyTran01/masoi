@@ -110,6 +110,31 @@ test('nothing is cut or wrapped on the narrowest upright and sideways screens', 
   await page.context().close();
 });
 
+test('English emote labels stay inside their tiles on a 360 phone', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const page = await open(browser, 360, 740);
+  await page.addInitScript(() => localStorage.setItem('werewolf_lang', 'en'));
+  await page.goto('/');
+  for (const id of ['title-quick-play-ai-btn', 'role-card', 'role-card-enter-match-btn']) await page.getByTestId(id).click();
+  await expect
+    .poll(async () => {
+      if (await page.getByTestId('day-discussion-console').isVisible()) return true;
+      for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'blindfold-skip-night-btn', 'role-console-confirm-btn']) {
+        const b = page.getByTestId(id).first();
+        if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
+      }
+      if (await page.getByTestId('active-night-role-console').isVisible()) await page.locator('[data-testid^="dock-player-"]:not([disabled])').last().click({ timeout: 800 }).catch(() => {});
+      return false;
+    }, { timeout: 90_000, intervals: [500] })
+    .toBe(true);
+  for (const id of ['night-death-continue-btn', 'gm-announcement-continue-btn']) await page.getByTestId(id).first().click({ timeout: 2000 }).catch(() => {});
+  await page.getByTestId('toggle-props-popover-btn').click();
+  const out = await page.locator('[data-testid^="emote-btn-"] span, [data-testid^="prop-btn-"] span').evaluateAll((spans) =>
+    spans.filter((s) => s.getBoundingClientRect().width > s.parentElement!.clientWidth).map((s) => s.textContent));
+  expect(out).toEqual([]);
+  await page.context().close();
+});
+
 test('menus on a phone: hold to change the table size, tap the code to copy, friends update by themselves', async ({ browser }) => {
   test.setTimeout(150_000);
   let page = await open(browser, 390, 844);
