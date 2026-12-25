@@ -534,7 +534,7 @@ export function awardsOf(story: MatchStory, names: string[], lang: Language): St
     out.push({
       title: tr('Oan nhất', 'Most wronged'),
       text: wronged
-        .map((w) => tr(`${names[w.seat]}: ${ROLES[w.role].name.vi} mà lãnh ${w.votes} phiếu treo`, `${names[w.seat]}: only the ${ROLES[w.role].name.en}, yet hanged with ${w.votes} votes`))
+        .map((w) => tr(`${names[w.seat]}: ${ROLES[w.role].name.vi} mà lãnh ${w.votes} phiếu treo`, `${names[w.seat]}: innocent ${ROLES[w.role].name.en}, hanged with ${w.votes} ${w.votes === 1 ? 'vote' : 'votes'}`))
         .join('. '),
     });
   }

@@ -43,7 +43,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     },
     guideForNewbie: {
       vi: 'Đừng hùa theo vote quá vội vàng. Hãy tạo ra các giả thuyết hợp lý để vu khống hoặc bảo vệ đồng đội một cách khéo léo.',
-      en: 'Do not rush votes together. Blend in, support innocent theories, and sacrifice a teammate only if unavoidable.',
+      en: 'Do not rush votes together. Blend in, back fair-sounding theories, and sacrifice a teammate only if unavoidable.',
     },
     icon: 'skull',
     color: '#8E1B1B',
@@ -67,7 +67,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     },
     guideForNewbie: {
       vi: 'Đừng vội vàng lộ diện ngay ngày 1 kẻo bị Sói cắn đêm 2! Hãy để dành thông tin đến khi có bằng chứng quan trọng hoặc được bảo vệ.',
-      en: 'Do not claim Seer on day 1 unless crucial; wolves will kill you! Wait for Bodyguard or clear suspect.',
+      en: 'Do not claim Seer on day 1 unless crucial; wolves will kill you! Wait for a Bodyguard or a clear suspect.',
     },
     icon: 'eye',
     color: '#4B3F8F',
@@ -155,11 +155,11 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     wakeOrder: 10,
     description: {
       vi: 'Vào đêm đầu tiên, bắn 2 mũi tên ghép đôi 2 người chơi thành tình nhân. Nếu một người chết, người kia sẽ chết theo vì đau buồn.',
-      en: 'On night 1, couples two players in love. If one dies, the other dies immediately of broken heart.',
+      en: 'On night 1, couples two players in love. If one dies, the other dies immediately of a broken heart.',
     },
     instructions: {
       vi: 'Thức dậy đêm đầu tiên, chọn 2 người bất kỳ (có thể ghép chính mình). Quản trò chạm vai 2 tình nhân để họ biết mặt nhau.',
-      en: 'Awake on night 1, pick two players (can include yourself). Game Master touches their shoulders to reveal each other.',
+      en: 'Wake on night 1, pick two players (can include yourself). Game Master touches their shoulders to reveal each other.',
     },
     guideForNewbie: {
       vi: 'Nếu 2 tình nhân thuộc 2 phe khác nhau (Dân + Sói), họ trở thành Phe Thứ Ba và phải tiêu diệt toàn bộ người khác để thắng!',
@@ -255,7 +255,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     },
     instructions: {
       vi: 'Đêm 1 chọn 1 người làm mục tiêu sao chép. Quản trò ghi nhớ vai trò của người đó.',
-      en: 'Awaken on night 1, point to chosen player. Wait for their demise to become their role.',
+      en: 'Awaken on night 1, point to a player. Wait for their demise to become their role.',
     },
     guideForNewbie: {
       vi: 'Chọn người chơi dày dạn kinh nghiệm hoặc có vẻ sở hữu vai trò quyền năng để kế thừa lợi thế lớn.',

@@ -59,7 +59,7 @@ export const MatchHistoryView: React.FC<{ lang: Language; currentUser: UserProfi
                   {!s.unrated && elo(s.eloDelta)}
                 </div>
                 <div className="text-caption text-fg-muted">
-                  {fmtDate(s.createdAt)} · {s.rounds} {isVi ? 'đêm' : 'nights'} · {s.playerCount} {isVi ? 'người' : 'players'} · {s.roomCode}
+                  {fmtDate(s.createdAt)} · {s.rounds} {isVi ? 'đêm' : s.rounds === 1 ? 'night' : 'nights'} · {s.playerCount} {isVi ? 'người' : 'players'} · {s.roomCode}
                 </div>
                 {role && <div className="text-caption text-accent">{role.name[lang] || role.name.vi}</div>}
               </li>
@@ -84,7 +84,7 @@ export const MatchHistoryView: React.FC<{ lang: Language; currentUser: UserProfi
               {record.covered && <div className="text-caption text-fg-muted">{isVi ? 'Máy chơi hộ tới hết ván: không tính thắng' : 'A bot played to the end: not your win'}</div>}
               <div className="text-caption text-fg-muted">
                 {/* A Solo table carries a made-up "ONL-…" code, so name the mode unless the game really was Online. */}
-                {fmtDate(record.date)} · {record.rounds} {isVi ? 'đêm' : 'nights'} · {record.playersCount} {isVi ? 'người' : 'players'} ·{' '}
+                {fmtDate(record.date)} · {record.rounds} {isVi ? 'đêm' : record.rounds === 1 ? 'night' : 'nights'} · {record.playersCount} {isVi ? 'người' : 'players'} ·{' '}
                 {record.id.startsWith('match_onl_') ? record.roomId : record.roomId.startsWith('GM-') ? tx.gm : tx.playBots}
               </div>
               <details>

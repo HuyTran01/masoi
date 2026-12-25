@@ -2754,7 +2754,7 @@ export default function App() {
     setVotes((prev) => [...prev.filter((v) => v.voterId !== botId), { voterId: botId, targetId: d2.target }]);
     // A bot that changes its mind says why in one short line; the sentence is checked against the vote that was really cast.
     const lastTalk = [...messagesRef.current].reverse().find((m) => !m.isSystem && !m.isGhost && !m.isWolf && m.senderId !== botId);
-    const say = voteSayFor(rview, d2, { hadVote: true, arguer: lastTalk ? plainName(lastTalk.senderName) : 'mọi người' });
+    const say = voteSayFor(rview, d2, { hadVote: true, arguer: lastTalk ? plainName(lastTalk.senderName) : c.lang === 'vi' ? 'mọi người' : 'Everyone' });
     setMessages((prev) => [
       ...prev,
       { id: `bot_rv_${Date.now()}_${botId}`, senderId: botId, senderName: bot.name, text: say[c.lang], timestamp: Date.now() },
@@ -5742,7 +5742,7 @@ export default function App() {
               text:
                 lang === 'vi'
                   ? `🪞 Đã chọn ${target.name} làm hình mẫu sao chép vai trò.`
-                  : `🪞 Selected ${target.name} as your role copy model.`,
+                  : `🪞 Picked ${target.name} as your role model.`,
               tone: 'clue',
             })
           );

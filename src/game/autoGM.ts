@@ -1250,7 +1250,7 @@ export function buildBotDayDiscussionLines(
           en: [
             `It’s Day 1 — does anyone have an early read? ${S}, who are you watching first?`,
             `Day 1 information is still thin, so I want to hear ${S}’s thoughts before deciding.`,
-            `Let’s stay sharp on Round 1 — ${S}, who seems the most composed around the fire?`,
+            `Let’s stay sharp on Round 1 — ${S}, who should we watch first?`,
             `Let’s get everyone talking around the campfire! ${S}, who gives you the strangest vibe?`,
           ],
         })
@@ -2393,7 +2393,7 @@ export function determineEndOfNightCinematic(params: {
         reasonText:
           lang === 'vi'
             ? `Đêm đã tàn — con mồi ${confirmedWolfVictim.name} không nhận được phép màu nào và đã gục ngã dưới nanh vuốt của bầy Sói!`
-            : `As night ends, ${confirmedWolfVictim.name} received no salvation and fell to the Werewolf hunt!`,
+            : `As night ends, ${confirmedWolfVictim.name} got no miracle and fell to the wolves!`,
       };
     }
   }

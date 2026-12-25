@@ -2459,7 +2459,7 @@ const WIN_REASON_EN: Record<string, string> = {
   villagers: 'All Werewolves have been eliminated. The Village wins!',
   werewolves: 'The Werewolves have taken over the village!',
   lovers: 'The cross-faction Lovers survived together and win!',
-  tanner: 'The Tanner fooled the village into hanging him and wins alone!',
+  tanner: 'The Tanner fooled the village into hanging them and wins alone!',
   draw: 'Nobody survived. The match is a draw!',
   quiet: 'Draw: three days and nights in a row without a death',
 };

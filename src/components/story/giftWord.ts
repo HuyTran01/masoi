@@ -92,7 +92,7 @@ export const LINES: Record<string, Array<[string, string]>> = {
   OAN_VOTES: [
     ['Ngày {d}, {c} lá phiếu treo nhầm {n}.', 'Day {d}: {c} votes hanged {n} by mistake.'],
     ['{n} không phải Sói, vậy mà ngày {d} lãnh {c} phiếu.', '{n} was no wolf, yet collected {c} votes on day {d}.'],
-    ['{c} người chỉ tay, ngày {d} {n} lên giàn oan.', '{c} fingers pointed, and on day {d} an innocent {n} hanged.'],
+    ['{c} phiếu dồn vào, ngày {d} {n} lên giàn oan.', '{c} votes came down, and on day {d} an innocent {n} hanged.'],
   ],
   TRAT: [
     ['{t} {d}, {n} ra tay, {o} lãnh đủ. Nhầm nhà rồi!', '{t} {d}: {n} struck and {o} took it. Wrong house!'],

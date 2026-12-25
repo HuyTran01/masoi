@@ -56,3 +56,17 @@ test('one thing has one name on every screen', () => {
     ['src/utils/i18n.ts', /Khu Vực Ma/],
   ]), []);
 });
+
+test('English lines are grammatical, singulars included', () => {
+  assert.deepEqual(gone([
+    ['src/components/MatchHistoryView.tsx', /isVi \? 'đêm' : 'nights'/],
+    ['src/components/gm/Table.tsx', /vi \? ' phiếu' : ' votes'/],
+    ['src/components/RoleCardModal.tsx', /read as villager/],
+    ['src/App.tsx', /as your role copy model|arguer: [^}]*: 'mọi người' \}/],
+    ['src/server/onlineMatchEngine.ts', /into hanging him/],
+    ['src/game/roles.ts', /of broken heart|Awake on night|point to chosen player|for Bodyguard or clear suspect|support innocent theories/],
+    ['src/game/matchStory.ts', /only the \$\{ROLES/],
+    ['src/game/autoGM.ts', /seems the most composed|received no salvation/],
+    ['src/components/story/giftWord.ts', /\{c\} fingers pointed|\{c\} người chỉ tay/],
+  ]), []);
+});
