@@ -1711,6 +1711,9 @@ export function buildPrivateHumanNightNotice(params: {
   return notices.length > 0 ? notices.join('\n') : null;
 }
 
+/** The last sentence of a spoken board, which sends the village on: a board that ends the match drops it. */
+const NEXT_STEP_TAIL = / (?:Xin mời mọi người|Mời mọi người|Let the discussion|Begin your discussion|Màn đêm thứ|Close your eyes as)[^!]*\.$/;
+
 /**
  * Builds an authentic, real-life Werewolf Game Master Morning/Dawn Announcement.
  * STRICT ZERO-LEAK RULE:
@@ -1847,6 +1850,8 @@ export function buildDawnGMAnnouncement(params: {
       dayBarSummary = `💀 Last night (${victims.length} dead): ${victimLabelList}`;
     }
   }
+
+  if (checkWinCondition(afterPlayers).isOver) spokenNarration = spokenNarration.replace(NEXT_STEP_TAIL, '');
 
   // Two quiet days behind and a quiet night: say what today decides (not on a dawn that already ends the match).
   if (params.lastDeathRound !== undefined && !victims.length && round - params.lastDeathRound >= QUIET_DRAW_ROUNDS && !checkWinCondition(afterPlayers).isOver) {
@@ -2117,6 +2122,8 @@ export function buildDuskGMAnnouncement(params: {
       en: `⚖️ [Day ${round} Dusk] ${name} (#${seat}) received the most votes (${count}) and was executed!`,
     });
   }
+
+  if (checkWinCondition(afterPlayers, lynchedVictim?.id).isOver) spokenNarration = spokenNarration.replace(NEXT_STEP_TAIL, '');
 
   const quiet = params.lastDeathRound === undefined || victims.length ? 0 : round - params.lastDeathRound;
   if (quiet >= QUIET_DRAW_ROUNDS) {
