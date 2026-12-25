@@ -842,8 +842,11 @@ test('reload before the role card is put away deals it again', async ({ page }) 
   await page.goto('/');
   await page.getByTestId('title-quick-play-ai-btn').click();
   await expect(page.getByTestId('role-card')).toBeVisible();
+  const roles = async () => (await page.evaluate(() => JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!).players.map((p: { roleId: string }) => p.roleId))) as string[];
+  const dealt = await roles();
   await resume(page);
   await expect(page.getByTestId('role-card')).toBeVisible();
+  expect(await roles()).toEqual(dealt);
   await page.getByTestId('role-card').click();
   await page.getByTestId('role-card-enter-match-btn').click();
   await resume(page);
@@ -863,3 +866,17 @@ test('the notebook says what the Seer learned about a villager: not a wolf, and 
   await expect.poll(async () => (await notes()).timeline.map((e) => e.text)).toContain(`🔮 ${target.name} không phải Sói`);
   expect(JSON.stringify(await notes())).not.toContain('"guessedRole":"villager"');
 });
+
+for (const key of ['Escape', 'c']) {
+  test(`a role card put away with ${key} stays away after a reload`, async ({ page }) => {
+    await page.addInitScript({ path: 'e2e/quiet-audio.js' });
+    await page.goto('/');
+    await page.getByTestId('title-quick-play-ai-btn').click();
+    await expect(page.getByTestId('role-card')).toBeVisible();
+    await page.keyboard.press(key);
+    await expect(page.getByTestId('role-card')).toBeHidden();
+    await resume(page);
+    await expect(page.getByTestId('moon-dial')).toBeVisible();
+    await expect(page.getByTestId('role-card')).toBeHidden();
+  });
+}

@@ -881,6 +881,10 @@ export default function App() {
   useEffect(() => {
     if (phase === 'game_over') setShowMyRoleModal(false);
   }, [phase]);
+  // However the card was put away (button, Back, Esc, C), it has been read: one place, not one line per key.
+  useEffect(() => {
+    if (!showMyRoleModal) setIsRoleCardInitialOpen(false);
+  }, [showMyRoleModal]);
 
   // Automated Game Master ("Quản Trò Máy") Sequential Night & Rule State
   const [nightStepIndex, setNightStepIndex] = useState<number>(
