@@ -355,7 +355,7 @@ export function resolveNightActions(
         logicExplanations.push({
           badge: tr('💘 Cupid Ghép Đôi', '💘 Cupid Pairing'),
           title: tr(`${p1.name} & ${p2.name} trở thành Tình Nhân`, `${p1.name} & ${p2.name} become Lovers`),
-          detail: tr(`Hai người đã gắn kết sinh tử (${ROLES[p1.roleId].name.vi} + ${ROLES[p2.roleId].name.vi}). Nếu 1 trong 2 người chết (do Sói cắn, trúng độc, bị bắn hoặc bị treo cổ), người còn lại sẽ lập tức quyên sinh chết theo.`, `Their lives are now tied (${ROLES[p1.roleId].name.en} + ${ROLES[p2.roleId].name.en}). If either one dies (bitten, poisoned, shot or hanged), the other dies with them at once.`),
+          detail: tr(`Hai người đã gắn kết sinh tử (${ROLES[p1.roleId].name.vi} + ${ROLES[p2.roleId].name.vi}). Nếu 1 trong 2 người chết (do Sói cắn, trúng độc, bị bắn hoặc bị treo cổ), người còn lại sẽ lập tức chết theo.`, `Their lives are now tied (${ROLES[p1.roleId].name.en} + ${ROLES[p2.roleId].name.en}). If either one dies (bitten, poisoned, shot or hanged), the other dies with them at once.`),
           category: 'info',
         });
       }
