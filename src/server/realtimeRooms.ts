@@ -181,7 +181,7 @@ export interface StoredOnlineRoomSnapshot {
   nextProfiles?: Record<string, Partial<RealtimeParticipant>>;
   /** Server only: each seat's network, and who is kept out until the room closes. */
   seatNets?: Record<string, string>;
-  banned?: { ids: string[]; nets: string[] };
+  banned?: { ids: string[]; nets: string[]; pardoned?: string[] };
 }
 
 const DEFAULT_TIMER: RealtimeTimerConfig = {
@@ -311,7 +311,7 @@ export class RealtimeRoomManager {
   /** The network each seat was last taken from. Never sent to a client. */
   private seatNets = new Map<string, Map<string, string>>();
   /** Who the host put out; lasts as long as the room. */
-  private banned = new Map<string, { ids: Set<string>; nets: Set<string> }>();
+  private banned = new Map<string, { ids: Set<string>; nets: Set<string>; pardoned: Set<string> }>();
   private playerSecrets = new Map<string, Map<string, string>>();
   private provenGuests = new Map<string, Set<string>>();
   private kickedSecrets = new Map<string, Map<string, string>>();
@@ -826,7 +826,11 @@ export class RealtimeRoomManager {
       provenGuests: Array.from(this.provenGuests.get(code) ?? []),
       nextProfiles: Object.fromEntries(this.nextProfiles.get(code) ?? []),
       seatNets: Object.fromEntries(this.seatNets.get(code) ?? []),
-      banned: { ids: [...(this.banned.get(code)?.ids ?? [])], nets: [...(this.banned.get(code)?.nets ?? [])] },
+      banned: {
+        ids: [...(this.banned.get(code)?.ids ?? [])],
+        nets: [...(this.banned.get(code)?.nets ?? [])],
+        pardoned: [...(this.banned.get(code)?.pardoned ?? [])],
+      },
     };
   }
 
@@ -846,7 +850,7 @@ export class RealtimeRoomManager {
     this.provenGuests.set(code, new Set(snapshot.provenGuests || []));
     this.nextProfiles.set(code, new Map(Object.entries(snapshot.nextProfiles || {})));
     this.seatNets.set(code, new Map(Object.entries(snapshot.seatNets || {})));
-    this.banned.set(code, { ids: new Set(snapshot.banned?.ids), nets: new Set(snapshot.banned?.nets) });
+    this.banned.set(code, { ids: new Set(snapshot.banned?.ids), nets: new Set(snapshot.banned?.nets), pardoned: new Set(snapshot.banned?.pardoned) });
     this.kickedSecrets.set(code, new Map(Object.entries(snapshot.kickedSecrets || {})));
     this.lapsedSecrets.set(code, new Map(Object.entries(snapshot.lapsedSecrets || {})));
     this.recentProps.set(
@@ -1250,7 +1254,7 @@ export class RealtimeRoomManager {
     const ban = this.banned.get(room.code);
     if (ban?.ids.has(userId)) return `Chủ phòng đã mời bạn ra khỏi phòng ${room.code}.`;
     // A network is shared (4G, a café): it holds guests only, and this one may never have been in.
-    if (net && !userId.startsWith('acc_') && ban?.nets.has(net)) return `Phòng ${room.code} không nhận khách từ mạng này. Đăng nhập tài khoản để vào.`;
+    if (net && !userId.startsWith('acc_') && ban?.nets.has(net) && !ban.pardoned.has(userId)) return `Phòng ${room.code} không nhận khách từ mạng này. Đăng nhập tài khoản để vào.`;
     const nets = this.seatNets.get(room.code);
     if (net && !userId.startsWith('acc_') && net !== nets?.get(room.hostId)) {
       const guests = room.participants.filter((p) => !p.isBot && !p.id.startsWith('acc_') && nets?.get(p.id) === net).length;
@@ -1353,6 +1357,16 @@ export class RealtimeRoomManager {
     return Boolean(expected) && safeSecretEqual(expected!, secret);
   }
 
+  /** The host asks somebody back by hand: the ban lifts for that one person, their network stays closed to others. */
+  pardon(rawCode: string, requesterId: string, targetId: string): boolean {
+    const code = normalizeRoomCode(rawCode);
+    const ban = this.banned.get(code);
+    if (!ban || this.rooms.get(code)?.hostId !== requesterId) return false;
+    ban.ids.delete(targetId);
+    ban.pardoned.add(targetId);
+    return true;
+  }
+
   kickParticipant(
     rawCode: string,
     requesterId: string,
@@ -1374,8 +1388,9 @@ export class RealtimeRoomManager {
     if (!target) return { ok: false, error: 'Người chơi không còn trong phòng.' };
     // A seat whose link dropped is only cleared: hosts tidy up a friend who fell out and will be back.
     if (!target.isBot && target.connected !== false) {
-      const ban = this.banned.get(code) ?? { ids: new Set<string>(), nets: new Set<string>() };
+      const ban = this.banned.get(code) ?? { ids: new Set<string>(), nets: new Set<string>(), pardoned: new Set<string>() };
       ban.ids.add(targetId);
+      ban.pardoned.delete(targetId);
       const nets = this.seatNets.get(code);
       const net = nets?.get(targetId);
       const hostNet = nets?.get(requesterId);
