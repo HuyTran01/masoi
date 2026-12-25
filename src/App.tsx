@@ -540,7 +540,7 @@ export default function App() {
 
   const [lobbyResetKey, setLobbyResetKey] = useState<number>(0);
 
-  // Authentic Real-Life AI Game Master Dawn/Dusk Announcements & Night Death Cinematic
+  // Authentic Real-Life Auto-GM Dawn/Dusk Announcements & Night Death Cinematic
   const [gmAnnouncement, setGmAnnouncement] = useState<GMAnnouncementData | null>(null);
   const [lastDawnAnnouncement, setLastDawnAnnouncement] = useState<GMAnnouncementData | null>(null);
   const [aimedCampfire, setAimedCampfire] = useState<boolean>(false);
@@ -2769,7 +2769,7 @@ export default function App() {
     setVotes((prev) => [...prev.filter((v) => v.voterId !== botId), { voterId: botId, targetId: d2.target }]);
     // A bot that changes its mind says why in one short line; the sentence is checked against the vote that was really cast.
     const lastTalk = [...messagesRef.current].reverse().find((m) => !m.isSystem && !m.isGhost && !m.isWolf && m.senderId !== botId);
-    const say = voteSayFor(rview, d2, { hadVote: true, arguer: lastTalk ? plainName(lastTalk.senderName) : 'mọi người' });
+    const say = voteSayFor(rview, d2, { hadVote: true, arguer: lastTalk ? plainName(lastTalk.senderName) : c.lang === 'vi' ? 'mọi người' : 'Everyone' });
     setMessages((prev) => [
       ...prev,
       { id: `bot_rv_${Date.now()}_${botId}`, senderId: botId, senderName: bot.name, text: say[c.lang], timestamp: Date.now() },
@@ -3186,8 +3186,8 @@ export default function App() {
     if (!toPack) {
       setEventBanner(
         lang === 'vi'
-          ? '📒 Đã gửi tóm tắt Sổ Tay Suy Luận vào chat làng!'
-          : '📒 Shared your Deduction Notebook summary to village chat!'
+          ? '📒 Đã gửi tóm tắt Nhật ký vào chat làng!'
+          : '📒 Shared your Log summary to village chat!'
       );
     }
     setIsNotebookOpen(false);
@@ -3934,7 +3934,7 @@ export default function App() {
           extraNotices.push(
             tr(curLang, {
               vi: `💘 Mật báo Quản Trò: Bạn đã ghép đôi ${p1.name} (#${idx1 + 1}) và ${p2.name} (#${idx2 + 1}) thành Tình Nhân sinh tử!`,
-              en: `💘 Secret GM Tap: You linked ${p1.name} (#${idx1 + 1}) and ${p2.name} (#${idx2 + 1}) as star-crossed Lovers!`,
+              en: `💘 Secret GM note: You linked ${p1.name} (#${idx1 + 1}) and ${p2.name} (#${idx2 + 1}) as star-crossed Lovers!`,
             })
           );
         }
@@ -3949,7 +3949,7 @@ export default function App() {
           extraNotices.push(
             tr(curLang, {
               vi: `💘 Mật báo Quản Trò: Đêm qua mũi tên Cupid đã ghép đôi bạn với ${partner.name} (#${partnerIdx + 1}). Hai bạn cùng sống, cùng chết!`,
-              en: `💘 Secret GM Tap: Cupid bound you as Lovers with ${partner.name} (#${partnerIdx + 1}). You live and die together!`,
+              en: `💘 Secret GM note: Cupid bound you as Lovers with ${partner.name} (#${partnerIdx + 1}). You live and die together!`,
             })
           );
         }
@@ -4588,7 +4588,7 @@ export default function App() {
     const gmChatMessage: ChatMessage = {
       id: `sys_dawn_${Date.now()}_${round}`,
       senderId: 'sys',
-      senderName: lang === 'vi' ? '🎙️ Quản Trò AI' : '🎙️ AI Game Master',
+      senderName: lang === 'vi' ? '🎙️ Quản Trò Máy' : '🎙️ Auto-GM',
       text: mayorCheck.transferredToName
         ? `${dawnAnnouncement.chatMessageText}\n👑 ${
             lang === 'vi'
@@ -5250,8 +5250,8 @@ export default function App() {
             phaseLabel: lang === 'vi' ? `Ngày ${round}` : `Day ${round}`,
             text:
               lang === 'vi'
-                ? `⚖️ Không ai bị treo cổ (${tally.abstainCount > 0 ? `${tally.abstainCount} phiếu trắng` : 'hòa phiếu'}).`
-                : `⚖️ No execution (${tally.abstainCount > 0 ? `${tally.abstainCount} abstain` : 'tied vote'}).`,
+                ? `⚖️ Không ai bị treo cổ (${tally.abstainCount > 0 && !tally.isTie ? `${tally.abstainCount} phiếu trắng` : 'hòa phiếu'}).`
+                : `⚖️ No execution (${tally.abstainCount > 0 && !tally.isTie ? `${tally.abstainCount} abstain` : 'tied vote'}).`,
             tone: 'info',
             detail: announcementTimelineEvent(tieAnnouncement, lang).detail,
           })
@@ -5259,7 +5259,7 @@ export default function App() {
         const tieMsg: ChatMessage = {
           id: `tie_${Date.now()}_${round}`,
           senderId: 'sys',
-          senderName: lang === 'vi' ? '🎙️ Quản Trò AI' : '🎙️ AI Game Master',
+          senderName: lang === 'vi' ? '🎙️ Quản Trò Máy' : '🎙️ Auto-GM',
           text: tieAnnouncement.chatMessageText,
           timestamp: Date.now(),
           isSystem: true,
@@ -5365,7 +5365,7 @@ export default function App() {
       const duskMsg: ChatMessage = {
         id: `lynch_${Date.now()}_${round}`,
         senderId: 'sys',
-        senderName: lang === 'vi' ? '🎙️ Quản Trò AI' : '🎙️ AI Game Master',
+        senderName: lang === 'vi' ? '🎙️ Quản Trò Máy' : '🎙️ Auto-GM',
         text: mayorCheck.transferredToName
           ? `${duskAnnouncement.chatMessageText}\n👑 ${
               lang === 'vi'
@@ -5778,7 +5778,7 @@ export default function App() {
               text:
                 lang === 'vi'
                   ? `🪞 Đã chọn ${target.name} làm hình mẫu sao chép vai trò.`
-                  : `🪞 Selected ${target.name} as your role copy model.`,
+                  : `🪞 Picked ${target.name} as your role model.`,
               tone: 'clue',
             })
           );
@@ -6850,14 +6850,14 @@ export default function App() {
           sound.playCardFlip();
           const msg =
             lang === 'vi'
-              ? `👑 Chủ phòng cũ (${evt.previousHostName}) đã rời đi — Bạn vừa trở thành Chủ Phòng mới!`
+              ? `👑 Chủ phòng cũ (${evt.previousHostName}) đã rời đi — Bạn vừa trở thành Chủ phòng mới!`
               : `👑 Previous host (${evt.previousHostName}) left — You are now the new Room Host!`;
           setRoomStatusNotice({ tone: 'host', text: msg, ofRoom: true });
           setEventBanner(msg);
         } else if (isOnlineSessionActive) {
           const msg =
             lang === 'vi'
-              ? `👑 ${evt.newHostName} vừa trở thành Chủ Phòng mới.`
+              ? `👑 ${evt.newHostName} vừa trở thành Chủ phòng mới.`
               : `👑 ${evt.newHostName} is now the new Room Host.`;
           setRoomStatusNotice({ tone: 'host', text: msg, ofRoom: true });
           setEventBanner(msg);

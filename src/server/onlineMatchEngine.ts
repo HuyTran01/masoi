@@ -1716,7 +1716,7 @@ export function publishOuts(match: OnlineMatchState, ctx: MatchRoomBridge, now: 
     else delete match.shownOut![p.id];
     const line =
       out === 'left' ? [`${p.name} đã rời ván, máy chơi hộ.`, `${p.name} left, a bot plays their seat.`]
-      : out && !was ? [`${p.name} mất mạng.`, `${p.name} lost connection.`]
+      : out && !was ? [`${p.name} rớt mạng.`, `${p.name} lost connection.`]
       : !out ? [`${p.name} đã vào lại.`, `${p.name} is back.`]
       : null;
     if (line) {
@@ -2320,8 +2320,8 @@ function buildPersonalizedAnnouncement(
         privateNotice = [
           cin?.reasonText || null,
           lang === 'vi'
-            ? '👻 Bạn đã thành Hồn Ma — toàn bộ vai trò trong làng đã được mở khóa để bạn theo dõi (Chat chính bị khóa, chỉ nhắn ở Kênh Hồn Ma).'
-            : '👻 You are now a Ghost — all village roles are unlocked for spectating (Main chat locked, use Ghost Chat only).',
+            ? '👻 Bạn đã thành Hồn Ma — toàn bộ vai trò trong làng đã được mở khóa để bạn theo dõi (Chat chính bị khóa, chỉ nhắn ở chat Hồn Ma).'
+            : '👻 You are now a Ghost — all village roles are unlocked for spectating (Main chat locked, use the Ghost chat only).',
         ]
           .filter(Boolean)
           .join('\n');
@@ -2362,7 +2362,7 @@ function buildPersonalizedAnnouncement(
         privateNotice =
           lang === 'vi'
             ? '👻 Bạn đã bị loại tại pháp trường! Từ giờ bạn là Hồn Ma — hãy giữ im lặng ở kênh chung và quan sát cuộc chơi.'
-            : '👻 You were executed at the gallows! You are now a Ghost Soul — stay silent in public chat and spectate the match.';
+            : '👻 You were executed at the gallows! You are now a Ghost — stay silent in public chat and spectate the match.';
       } else if (
         beforeMe?.roleId === 'doppelganger' &&
         viewer.roleId !== 'doppelganger' &&
@@ -2469,7 +2469,7 @@ const WIN_REASON_EN: Record<string, string> = {
   villagers: 'All Werewolves have been eliminated. The Village wins!',
   werewolves: 'The Werewolves have taken over the village!',
   lovers: 'The cross-faction Lovers survived together and win!',
-  tanner: 'The Tanner fooled the village into hanging him and wins alone!',
+  tanner: 'The Tanner fooled the village into hanging them and wins alone!',
   draw: 'Nobody survived. The match is a draw!',
   quiet: 'Draw: three days and nights in a row without a death',
 };

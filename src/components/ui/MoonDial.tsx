@@ -21,7 +21,7 @@ export interface MoonDialProps {
 
 const TEXT = {
   vi: { night: 'ĐÊM', day: 'NGÀY', voting: 'BỎ PHIẾU', paused: 'TẠM DỪNG', left: (s: number) => `còn ${s} giây` },
-  en: { night: 'NIGHT', day: 'DAY', voting: 'VOTE', paused: 'PAUSED', left: (s: number) => `${s} seconds left` },
+  en: { night: 'NIGHT', day: 'DAY', voting: 'VOTE', paused: 'PAUSED', left: (s: number) => `${s} ${s === 1 ? 'second' : 'seconds'} left` },
 };
 
 const RESPONSIVE = 'w-[104px] h-[104px] sm:w-[118px] sm:h-[118px] [@media(max-height:500px)]:w-[78px] [@media(max-height:500px)]:h-[78px]';

@@ -44,7 +44,7 @@ interface GmNightProps {
 
 /** First night with real cards, once the seats are known: whose choice the next tap records. */
 const ASK: Partial<Record<RoleId, [string, string]>> = {
-  doppelganger: ['Nhân Bản chọn ai? Chạm người đó.', 'Whom does the Doppelganger copy? Tap them.'],
+  doppelganger: ['Nhân Bản chọn ai? Chạm người đó.', 'Whom does the Doppelgänger copy? Tap them.'],
   bodyguard: ['Bảo Vệ che chở ai? Chạm người đó.', 'Whom does the Bodyguard protect? Tap them.'],
   hunter: ['Thợ Săn ghim ai? Chạm người đó.', 'Whom does the Hunter mark? Tap them.'],
   werewolf: ['Sói cắn ai? Chạm người đó.', 'Whom do the Wolves bite? Tap them.'],
@@ -189,7 +189,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
                   : healed
                     ? `${vi ? 'Đã chọn cứu' : 'Heal chosen'}: ${calledName(lang, players, healed.id)}.`
                     : dying.length
-                      ? vi ? 'Chỉ tay vào người bị cắn, chạm họ để cứu.' : 'Point at the victim; tap them to heal.'
+                      ? vi ? 'Chỉ tay vào người bị cắn, chạm họ để cứu.' : `Point at ${dying.length > 1 ? 'a' : 'the'} victim; tap them to heal.`
                       : vi ? 'Không ai cần cứu.' : 'Nobody to heal.',
                 poisonUsed
                   ? vi ? 'Hết bình độc.' : 'No poison left.'

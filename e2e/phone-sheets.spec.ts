@@ -65,7 +65,7 @@ test('Solo day on phones: the chat spares the clock, the lookup sheet and the em
     await page.getByTestId('toggle-props-popover-btn').click();
 
     if (width >= 640) {
-      await page.getByRole('button', { name: 'Chat Làng & Khu Vực Ma' }).click();
+      await page.getByRole('button', { name: 'Chat Làng & Hồn Ma' }).click();
       await page.waitForTimeout(600);
       const chat = await overlaps(page);
       expect(chat.pairs.filter((p) => p.includes('moon-dial') && p.includes('chat-drawer')), size).toEqual([]);

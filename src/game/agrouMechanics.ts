@@ -910,8 +910,8 @@ export function formatNotebookShareSummary(
 
   if (parts.length === 0) {
     return lang === 'vi'
-      ? '📒 Sổ tay: Mình đang quan sát thêm manh mối quanh lửa trại!'
-      : '📒 Notebook: Still observing clues around the campfire!';
+      ? '📒 Nhật ký: Mình đang quan sát thêm manh mối quanh lửa trại!'
+      : '📒 Log: Still observing clues around the campfire!';
   }
 
   return `📒 ${parts.join(' · ')}`;

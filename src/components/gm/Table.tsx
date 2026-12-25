@@ -229,7 +229,7 @@ function Seat({ p, i, n, shape, edge, lang, state, onPick, mute, plain }: SeatsP
             <Seal size={big ? 44 : 34} className="!rotate-0">
               {votes}
             </Seal>
-            <span className="sr-only">{vi ? ' phiếu' : ' votes'}</span>
+            <span className="sr-only">{vi ? ' phiếu' : votes === 1 ? ' vote' : ' votes'}</span>
           </span>
         </>
       )}

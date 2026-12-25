@@ -296,7 +296,7 @@ export const VERSES: Record<'vi' | 'en', Record<string, { open: [string, string]
     },
     tanner: {
       open: ['One sly old soul had but one plan:', 'to fool the village, every man.'],
-      end: ['The strings are cut, he hits the ground,', 'and laughs the loudest laugh around.'],
+      end: ['The strings are cut, the Tanner drops,', 'and laughs a laugh that never stops.'],
     },
     draw: {
       open: ['The moon hung dim, the lanes were blind,', 'and no one knew another’s mind.'],
@@ -337,7 +337,7 @@ function sceneOf(e: StoryEvent, roles: RoleId[]): { rank: number; art: StoryScen
   }
 }
 
-function sentence(e: StoryEvent, ch: StoryChapter, names: string[], lang: Language): string {
+export function sentence(e: StoryEvent, ch: StoryChapter, names: string[], lang: Language): string {
   const tr = (vi: string, en: string) => (lang === 'en' ? en : vi);
   const n = (s?: Seat) => (s === undefined || s < 0 ? '?' : names[s]);
   // "Cupid (Thần Tình Yêu)" -> "Cupid": the gloss is for the role card, not a sentence.
@@ -365,11 +365,14 @@ function sentence(e: StoryEvent, ch: StoryChapter, names: string[], lang: Langua
     case 'cupid':
       return e.by === undefined
         ? tr(`${n(e.a)} và ${n(e.b)} thành đôi.`, `${n(e.a)} and ${n(e.b)} fell in love.`)
+        : e.by === e.a || e.by === e.b
+        // A Cupid in their own match is named once.
+        ? tr(`${who(e.by)} se duyên mình với ${n(e.by === e.a ? e.b : e.a)}.`, `${who(e.by)} tied their own thread to ${n(e.by === e.a ? e.b : e.a)}.`)
         : tr(`${who(e.by)} se duyên ${n(e.a)} với ${n(e.b)}.`, `${who(e.by)} tied ${n(e.a)} to ${n(e.b)}.`);
     case 'copy': return tr(`${who(e.by)} chọn noi theo ${n(e.to)}.`, `${who(e.by)} chose to follow ${n(e.to)}.`);
     case 'heir': {
-      const r = ROLES[e.role].name[lang];
-      return tr(`Nhân Bản ${n(e.by)} thừa kế vai ${r}.`, `The Doppelganger ${n(e.by)} inherited the role of ${r}.`);
+      const r = ROLES[e.role].name[lang].replace(/\s*\(.*\)$/, '');
+      return tr(`Nhân Bản ${n(e.by)} thừa kế vai ${r}.`, `The Doppelgänger ${n(e.by)} inherited the role of ${r}.`);
     }
     case 'shot': return tr(`${who(e.by)} gục xuống, đạn đã ghim hạ ${who(e.to)}.`, `${who(e.by)} fell, and the marked shot took ${who(e.to)}.`);
     case 'grief': return tr(`${who(e.to)} chết theo người yêu ${n(e.with)}.`, `${who(e.to)} died of grief for ${n(e.with)}.`);
@@ -392,7 +395,7 @@ function sentence(e: StoryEvent, ch: StoryChapter, names: string[], lang: Langua
 const WIN_LINE: Record<string, [string, string]> = {
   villagers: ['Dân làng thắng.', 'The village wins.'],
   werewolves: ['Phe Sói thắng.', 'The wolves win.'],
-  lovers: ['Cặp đôi thắng.', 'The lovers win.'],
+  lovers: ['Tình Nhân thắng.', 'The lovers win.'],
   tanner: ['Kẻ Chán Đời thắng.', 'The Tanner wins.'],
   draw: ['Hòa: cả làng không còn ai.', 'A draw: nobody survived.'],
   quiet: ['Hòa: ba ngày đêm liền không ai chết.', 'A draw: three days and nights in a row without a death.'],
@@ -402,7 +405,7 @@ const WIN_LINE: Record<string, [string, string]> = {
 const WIN_BANNER: Record<keyof typeof WIN_LINE, [string, string]> = {
   villagers: ['DÂN LÀNG THẮNG', 'THE VILLAGE WINS'],
   werewolves: ['SÓI THẮNG', 'THE WOLVES WIN'],
-  lovers: ['CẶP ĐÔI THẮNG', 'THE LOVERS WIN'],
+  lovers: ['TÌNH NHÂN THẮNG', 'THE LOVERS WIN'],
   tanner: ['CHÁN ĐỜI THẮNG', 'THE TANNER WINS'],
   draw: ['HÒA: KHÔNG CÒN AI', 'A DRAW: NO ONE LEFT'],
   quiet: ['HÒA: BA ĐÊM YÊN ẮNG', 'A DRAW: THREE QUIET NIGHTS'],
@@ -534,7 +537,7 @@ export function awardsOf(story: MatchStory, names: string[], lang: Language): St
     out.push({
       title: tr('Oan nhất', 'Most wronged'),
       text: wronged
-        .map((w) => tr(`${names[w.seat]}: ${ROLES[w.role].name.vi} mà lãnh ${w.votes} phiếu treo`, `${names[w.seat]}: only the ${ROLES[w.role].name.en}, yet hanged with ${w.votes} votes`))
+        .map((w) => tr(`${names[w.seat]}: ${ROLES[w.role].name.vi} mà lãnh ${w.votes} phiếu treo`, `${names[w.seat]}: innocent ${ROLES[w.role].name.en}, hanged with ${w.votes} ${w.votes === 1 ? 'vote' : 'votes'}`))
         .join('. '),
     });
   }

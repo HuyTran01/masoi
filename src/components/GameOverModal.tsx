@@ -21,12 +21,12 @@ import { GiftButton, StoryButton } from './story/StoryButton';
 
 const TEXT = {
   vi: {
-    title: { werewolves: 'Phe Sói thắng: Sói đã chiếm nửa làng', villagers: 'Phe Dân thắng: hết Sói', lovers: 'Cặp đôi thắng: chỉ còn hai người', tanner: 'Kẻ Chán Đời thắng: đã bị cả làng treo cổ', draw: 'Hòa: không còn ai sống', quiet: 'Hòa: ba ngày đêm liền không ai chết' },
+    title: { werewolves: 'Phe Sói thắng: Sói đã chiếm nửa làng', villagers: 'Phe Dân thắng: hết Sói', lovers: 'Tình Nhân thắng: chỉ còn hai người', tanner: 'Kẻ Chán Đời thắng: đã bị cả làng treo cổ', draw: 'Hòa: không còn ai sống', quiet: 'Hòa: ba ngày đêm liền không ai chết' },
     you: { won: 'Bạn thắng', lost: 'Bạn thua', draw: 'Hòa', none: 'Không tính thắng' },
     nights: (n: number) => `${n} đêm`,
     moments: 'Khoảnh khắc chính',
     chat: 'Chat',
-    notes: 'Sổ tay',
+    notes: 'Nhật ký',
     covered: 'Máy chơi hộ tới hết ván: không tính thắng',
   },
   en: {
@@ -35,7 +35,7 @@ const TEXT = {
     nights: (n: number) => `${n} ${n === 1 ? 'night' : 'nights'}`,
     moments: 'Key moments',
     chat: 'Chat',
-    notes: 'Notes',
+    notes: 'Log',
     covered: 'A bot played to the end: not your win',
   },
 } as const;

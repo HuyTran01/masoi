@@ -38,12 +38,12 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
       en: 'Wakes up each night with fellow wolves to eliminate an innocent villager. Pretends to be peaceful by day.',
     },
     instructions: {
-      vi: 'Thức dậy cùng bầy, chọn mục tiêu bằng ám hiệu không phát ra tiếng động. Tránh tấn công trùng lặp người được bảo vệ nếu đoán được.',
+      vi: 'Thức dậy cùng bầy, chọn mục tiêu bằng ám hiệu không phát ra tiếng động. Đoán được ai đang được che thì đừng cắn.',
       en: 'Wake with the pack, agree silently on your target, and mislead the village during day vote.',
     },
     guideForNewbie: {
       vi: 'Đừng hùa theo vote quá vội vàng. Hãy tạo ra các giả thuyết hợp lý để vu khống hoặc bảo vệ đồng đội một cách khéo léo.',
-      en: 'Do not rush votes together. Blend in, support innocent theories, and sacrifice a teammate only if unavoidable.',
+      en: 'Do not rush votes together. Blend in, back fair-sounding theories, and sacrifice a teammate only if unavoidable.',
     },
     icon: 'skull',
     color: '#8E1B1B',
@@ -62,12 +62,12 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
       en: 'Each night, checks one player to discover whether they belong to the Villagers or Werewolves.',
     },
     instructions: {
-      vi: 'Quản trò gọi: Tiên Tri thức dậy, chọn 1 người. Quản trò ra dấu (Ngón tay cái lên = Dân, Chỉ xuống = Sói).',
-      en: 'When summoned, point to a target. Moderator signals: Thumbs up = Good, Thumbs down = Wolf.',
+      vi: 'Quản trò gọi: Tiên Tri thức dậy, chọn 1 người. Quản trò ra dấu (ngón cái lên = Dân, xuống = Sói).',
+      en: 'When summoned, point to a target. Game Master signals: Thumbs up = Good, Thumbs down = Wolf.',
     },
     guideForNewbie: {
       vi: 'Đừng vội vàng lộ diện ngay ngày 1 kẻo bị Sói cắn đêm 2! Hãy để dành thông tin đến khi có bằng chứng quan trọng hoặc được bảo vệ.',
-      en: 'Do not claim Seer on day 1 unless crucial; wolves will kill you! Wait for Bodyguard or clear suspect.',
+      en: 'Do not claim Seer on day 1 unless crucial; wolves will kill you! Wait for a Bodyguard or a clear suspect.',
     },
     icon: 'eye',
     color: '#4B3F8F',
@@ -110,8 +110,8 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
       en: 'Holds two potent potions: 1 Elixir of Life to save a wolf victim, and 1 Poison bottle to eliminate anyone.',
     },
     instructions: {
-      vi: 'Quản trò thông báo nạn nhân bị sói cắn. Phù thủy quyết định có dùng bình cứu không, và có dùng bình độc với ai không.',
-      en: 'Moderator reveals who wolves attacked. Decide whether to use Heal potion or Poison potion.',
+      vi: 'Quản trò thông báo nạn nhân bị sói cắn. Phù Thủy quyết định có dùng bình cứu không, và có dùng bình độc với ai không.',
+      en: 'Game Master reveals who wolves attacked. Decide whether to use Heal potion or Poison potion.',
     },
     guideForNewbie: {
       vi: 'Bình cứu thường nên dùng ngay đêm 1 hoặc 2 để giữ số lượng dân làng. Bình độc chỉ dùng khi rất chắc chắn kẻ đó là Sói.',
@@ -131,15 +131,15 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     wakeOrder: 18,
     description: {
       vi: 'Mỗi đêm thức dậy để ghim nòng súng vào 1 người (hoặc chọn Không ghim). Nếu Thợ Săn chết vào ban đêm (Sói cắn, Bình Độc, chết theo Tình Nhân), phát súng lập tức bắn hạ người đang bị ghim theo cùng — xuyên qua cả Khiên Bảo Vệ và Bình Cứu Phù Thủy. Nếu bị treo cổ ban ngày, súng không kích hoạt.',
-      en: 'Wakes each night to aim at one player (or choose No Mark). If the Hunter dies at night (wolf bite, poison, or Lover bond), the shot fires automatically at their marked target — piercing both Bodyguard shields and Witch healing. If lynched during the day, the gun does not fire.',
+      en: 'Wakes each night to aim at one player (or choose “Mark no one”). If the Hunter dies at night (wolf bite, poison, or Lover bond), the shot fires automatically at their marked target — piercing both Bodyguard shields and Witch healing. If lynched during the day, the gun does not fire.',
     },
     instructions: {
       vi: 'Mỗi đêm thức dậy chọn 1 người để ghim đạn hoặc bấm Không ghim để giữ an toàn.',
-      en: 'Wake each night to mark 1 target or choose No Target.',
+      en: 'Wake each night to mark 1 target or choose “Mark no one”.',
     },
     guideForNewbie: {
       vi: 'Hãy ghim kẻ bạn nghi là Ma Sói nhất mỗi đêm (hoặc chọn Không ghim nếu chưa chắc để tránh bắn nhầm phe Dân). Đạn xuyên mọi lớp bảo vệ!',
-      en: 'Mark your top Werewolf suspect each night, or pick No Target if unsure so you do not shoot an ally — your bullet pierces all saves!',
+      en: 'Mark your top Werewolf suspect each night, or pick “Mark no one” if unsure so you do not shoot an ally — your bullet pierces all saves!',
     },
     icon: 'crosshair',
     color: '#5F3B22',
@@ -155,11 +155,11 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     wakeOrder: 10,
     description: {
       vi: 'Vào đêm đầu tiên, bắn 2 mũi tên ghép đôi 2 người chơi thành tình nhân. Nếu một người chết, người kia sẽ chết theo vì đau buồn.',
-      en: 'On night 1, couples two players in love. If one dies, the other dies immediately of broken heart.',
+      en: 'On night 1, couples two players in love. If one dies, the other dies immediately of a broken heart.',
     },
     instructions: {
       vi: 'Thức dậy đêm đầu tiên, chọn 2 người bất kỳ (có thể ghép chính mình). Quản trò chạm vai 2 tình nhân để họ biết mặt nhau.',
-      en: 'Awake on night 1, pick two players (can include yourself). Moderator touches their shoulders to reveal each other.',
+      en: 'Wake on night 1, pick two players (can include yourself). Game Master touches their shoulders to reveal each other.',
     },
     guideForNewbie: {
       vi: 'Nếu 2 tình nhân thuộc 2 phe khác nhau (Dân + Sói), họ trở thành Phe Thứ Ba và phải tiêu diệt toàn bộ người khác để thắng!',
@@ -183,7 +183,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     },
     instructions: {
       vi: 'Thức dậy cùng đàn sói mỗi đêm. Khi chết, kích hoạt hiệu ứng cuồng nộ cho đàn vào đêm sau.',
-      en: 'Wake with pack. Upon your death, moderator unlocks 2 kills for wolves on the next night.',
+      en: 'Wake with pack. Upon your death, the Game Master unlocks 2 kills for wolves on the next night.',
     },
     guideForNewbie: {
       vi: 'Có thể chủ động tạo kịch bản hy sinh ở giữa ván để đàn sói có đòn kết liễu 2 mạng đêm sau.',
@@ -226,11 +226,11 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     faction: 'villager',
     wakeOrder: 0,
     description: {
-      vi: 'Có sức sống kiên cường, sống sót sau lần cắn đầu tiên của Ma Sói (cần 2 lần cắn mới chết). Nhưng nếu bị dân làng treo cổ, mọi người mất hết sức mạnh!',
+      vi: 'Có sức sống kiên cường, sống sót sau lần cắn đầu tiên của Ma Sói (cần 2 lần cắn mới chết). Nhưng nếu bị dân làng treo cổ, phe Dân mất hết phép!',
       en: 'Tough veteran. Survives the first werewolf bite (requires 2 attacks to die). If lynched by villagers, all villagers lose powers!',
     },
     instructions: {
-      vi: 'Không thức ban đêm. Quản trò ghi nhớ già làng còn 2 mạng đối với sói cắn.',
+      vi: 'Không thức ban đêm. Quản trò ghi nhớ Già Làng còn 2 mạng đối với sói cắn.',
       en: 'No active night call. Has 2 lives specifically against werewolf bites.',
     },
     guideForNewbie: {
@@ -250,12 +250,12 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     faction: 'neutral',
     wakeOrder: 5,
     description: {
-      vi: 'Đêm đầu tiên chọn 1 người mẫu. Khi người đó chết, bạn sẽ lập tức kế thừa toàn bộ vai trò và phe phái của họ!',
+      vi: 'Đêm đầu chọn 1 người làm mẫu. Khi người đó chết, bạn sẽ lập tức kế thừa toàn bộ vai trò và phe phái của họ!',
       en: 'Picks a model on night 1. When that target dies, inherits their role and allegiance immediately.',
     },
     instructions: {
       vi: 'Đêm 1 chọn 1 người làm mục tiêu sao chép. Quản trò ghi nhớ vai trò của người đó.',
-      en: 'Awaken on night 1, point to chosen player. Wait for their demise to become their role.',
+      en: 'Awaken on night 1, point to a player. Wait for their demise to become their role.',
     },
     guideForNewbie: {
       vi: 'Chọn người chơi dày dạn kinh nghiệm hoặc có vẻ sở hữu vai trò quyền năng để kế thừa lợi thế lớn.',
@@ -279,7 +279,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     },
     instructions: {
       vi: 'Khi bị Sói cắn, quản trò gõ vai thông báo bạn đã hóa Sói và thức dậy cùng bầy từ đêm tiếp theo.',
-      en: 'If bitten, moderator secretly informs you of your transformation into a wolf.',
+      en: 'If bitten, the Game Master secretly informs you of your transformation into a wolf.',
     },
     guideForNewbie: {
       vi: 'Hãy linh hoạt thích ứng! Trước khi biến hình hãy tìm cách thắng cùng dân; khi đã thành sói hãy quay sang trợ giúp đàn sói.',
@@ -306,7 +306,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
       en: 'Does not wake at night. Discern who your wolf allies are and mislead village lynch votes.',
     },
     guideForNewbie: {
-      vi: 'Sẵn sàng hy sinh chịu chết thay cho Sói chúa nếu điều đó giữ an toàn cho đàn sói.',
+      vi: 'Sẵn sàng chịu chết thay để giữ an toàn cho bầy Sói.',
       en: 'Be willing to take the fall if it protects real wolves and secures majority victory.',
     },
     icon: 'drama',

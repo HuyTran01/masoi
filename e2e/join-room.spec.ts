@@ -269,7 +269,7 @@ test('Folded waiting room: a host opening Game Master hands the room over, a rem
     await host.keyboard.press('Escape');
     await host.getByTestId('title-play-gm-btn').click();
     await expect(host.getByTestId('room-status-notice')).toContainText(`Bạn đã rời phòng ${code}.`);
-    await expect(guest.getByText(/Bạn vừa trở thành Chủ Phòng mới/)).toBeVisible();
+    await expect(guest.getByText(/Bạn vừa trở thành Chủ phòng mới/)).toBeVisible();
     await expect(guest.getByTestId('title-room-seat')).toHaveText('1/8');
     await guest.getByTestId('title-play-online-btn').click();
     await expect(guest.getByTestId('lobby-start-online-btn')).toBeVisible();

@@ -43,6 +43,7 @@ import { Tabs } from './menu/Tabs';
 import { Sheet } from './ui/Sheet';
 import { FactionSeal } from './art/FactionSeal';
 import { isLinkErrorText, realtimeClient } from '../utils/realtimeClient';
+import { serverText } from '../utils/serverText';
 import type {
   OpenRoomSummary,
   RealtimeChatMessage,
@@ -661,13 +662,13 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
           sound.playPhaseMo();
           setLobbyNotice(
             lang === 'vi'
-              ? `Chủ phòng cũ (${evt.previousHostName}) ${evt.reason === 'afk' ? 'treo máy quá lâu' : 'đã rời đi'} — Bạn vừa trở thành Chủ Phòng mới!`
+              ? `Chủ phòng cũ (${evt.previousHostName}) ${evt.reason === 'afk' ? 'treo máy quá lâu' : 'đã rời đi'} — Bạn vừa trở thành Chủ phòng mới!`
               : `Previous host (${evt.previousHostName}) ${evt.reason === 'afk' ? 'went AFK' : 'left'} — You are now the Room Host!`
           );
         } else {
           setLobbyNotice(
             lang === 'vi'
-              ? `${evt.newHostName} vừa trở thành Chủ Phòng mới.`
+              ? `${evt.newHostName} vừa trở thành Chủ phòng mới.`
               : `${evt.newHostName} is now the new Room Host.`
           );
         }
@@ -1048,7 +1049,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         );
         const data = await res.json().catch(() => ({ exists: false }));
         if (!res.ok || !data.exists) {
-          setJoinError(data.error ?? t.lbGMRoomNotFound(clean));
+          setJoinError(data.error ? serverText(data.error, lang) : t.lbGMRoomNotFound(clean));
           setIsJoining(false);
           return;
         }
@@ -1221,7 +1222,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         {/* In the sideways drawer the presets wrap together, not one orphan */}
         <div className={compact ? 'flex gap-1.5' : 'contents'}>
           {[6, 8, 12, 16].map((cnt) => (
-            <Button key={cnt} aria-label={`${cnt} ${m.playerCount}`} aria-pressed={effectiveSize === cnt} onClick={() => handleChangeSize(cnt)} className="!px-0 w-11">
+            <Button key={cnt} aria-label={`${cnt} ${t.lbSeats}`} aria-pressed={effectiveSize === cnt} onClick={() => handleChangeSize(cnt)} className="!px-0 w-11">
               {cnt}
             </Button>
           ))}

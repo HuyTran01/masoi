@@ -336,7 +336,7 @@ export function getHumanRoleWakeGuidance(
       wakesTonight: false,
       headline: tr(lang, {
         vi: `👻 Bạn đã tử trận (${roleName})`,
-        en: `👻 You are a Ghost Soul (${roleName})`,
+        en: `👻 You are a Ghost (${roleName})`,
       }),
       subtext: tr(lang, {
         vi: 'Hồn ma có thể tự do bay lượn quan sát làng nhưng không còn quyền năng ban đêm.',
@@ -1257,7 +1257,7 @@ export function buildBotDayDiscussionLines(
               tr(lang, {
                 vi: [
                   'Đêm qua bình yên, không ai tử trận! Chắc chắn Bảo Vệ đã che chở đúng người hoặc Phù Thủy đã dùng Bình Cứu.',
-                  'Trời sáng mà đủ mặt cả làng — tin tốt đấy, nhưng đừng chủ quan vì bầy Sói vẫn đang ẩn nấp!',
+                  'Đêm qua làng không mất ai — tin tốt đấy, nhưng đừng chủ quan vì bầy Sói vẫn đang ẩn nấp!',
                   'Không có ai chết đêm qua! Có thể có phép cứu người, hoặc bầy Sói vừa va phải Già Làng hay Bán Sói rồi.',
                 ],
                 en: [
@@ -1279,7 +1279,7 @@ export function buildBotDayDiscussionLines(
           en: [
             `It’s Day 1 — does anyone have an early read? ${S}, who are you watching first?`,
             `Day 1 information is still thin, so I want to hear ${S}’s thoughts before deciding.`,
-            `Let’s stay sharp on Round 1 — ${S}, who seems the most composed around the fire?`,
+            `Let’s stay sharp on Round 1 — ${S}, who should we watch first?`,
             `Let’s get everyone talking around the campfire! ${S}, who gives you the strangest vibe?`,
           ],
         })
@@ -1685,7 +1685,7 @@ export function buildPrivateHumanNightNotice(params: {
     notices.push(
       lang === 'vi'
         ? '👻 Bạn đã tử trận trong đêm qua! Từ giờ bạn trở thành Hồn Ma — hãy giữ im lặng ở kênh chung và quan sát ván đấu.'
-        : '👻 You perished last night! You are now a Ghost Soul — stay silent in public chat and watch the village.'
+        : '👻 You perished last night! You are now a Ghost — stay silent in public chat and watch the village.'
     );
   }
 
@@ -1693,7 +1693,7 @@ export function buildPrivateHumanNightNotice(params: {
     notices.push(
       lang === 'vi'
         ? '🌓 Mật báo Quản Trò: Đêm qua Sói đã cắn bạn, nhưng dòng máu Bán Sói đã thức tỉnh! Bạn KHÔNG chết và từ Đêm sau sẽ thức dậy cùng đàn Ma Sói.'
-        : '🌓 Secret GM Tap: Wolves bit you last night, awakening your Cursed blood! You survived and will wake with the Werewolf pack next night.'
+        : '🌓 Secret GM note: Wolves bit you last night, awakening your Cursed blood! You survived and will wake with the Werewolf pack next night.'
     );
   }
 
@@ -1706,7 +1706,7 @@ export function buildPrivateHumanNightNotice(params: {
     notices.push(
       lang === 'vi'
         ? '👑 Mật báo Quản Trò: Đêm qua Ma Sói đã tấn công bạn, nhưng nội tại Già Làng đã cứu bạn một mạng! Bạn chỉ còn 1 mạng duy nhất.'
-        : '👑 Secret GM Tap: Werewolves attacked you last night, but your Elder fortitude saved you! You now have 1 life remaining.'
+        : '👑 Secret GM note: Werewolves attacked you last night, but your Elder fortitude saved you! You now have 1 life remaining.'
     );
   }
 
@@ -1715,7 +1715,7 @@ export function buildPrivateHumanNightNotice(params: {
     notices.push(
       lang === 'vi'
         ? `🪞 Mật báo Quản Trò: Hình mẫu của bạn đã ngã xuống đêm qua — bạn chính thức kế thừa thân phận ${newRoleName}!`
-        : `🪞 Secret GM Tap: Your role model died last night — you have officially inherited the ${newRoleName} role!`
+        : `🪞 Secret GM note: Your role model died last night — you have officially inherited the ${newRoleName} role!`
     );
   }
 
@@ -1732,7 +1732,7 @@ export function buildPrivateHumanNightNotice(params: {
       notices.push(
         lang === 'vi'
           ? `💘 Mật báo Quản Trò: Đêm qua mũi tên Cupid đã ghép đôi bạn với ${partner.name} (#${seat}). Hai bạn cùng sống, cùng chết!`
-          : `💘 Secret GM Tap: Cupid bound you as Lovers with ${partner.name} (#${seat}). You live and die together!`
+          : `💘 Secret GM note: Cupid bound you as Lovers with ${partner.name} (#${seat}). You live and die together!`
       );
     }
   }
@@ -1840,7 +1840,7 @@ export function buildDawnGMAnnouncement(params: {
         '“Trời đã sáng rồi! Mời cả làng mở mắt dậy. Tin vui cho ngôi làng: đêm qua là một đêm hoàn toàn bình yên, KHÔNG có ai thiệt mạng cả! Mời mọi người bắt đầu thảo luận.”';
       spokenNarration = `Trời đã sáng rồi! Mời cả làng mở mắt dậy. Đêm qua là một đêm bình yên, không có ai thiệt mạng cả! Hiện tại vẫn còn ${aliveCount} người sống sót. Mời mọi người bắt đầu thảo luận.`;
       chatMessageText = `☀️ [Sáng Ngày ${round}] Trời đã sáng! Đêm qua là một đêm bình yên — KHÔNG có ai tử trận (${aliveCount}/${totalCount} còn sống).`;
-      dayBarSummary = 'Đêm qua bình yên — Không có ai chết';
+      dayBarSummary = 'Đêm qua bình yên — không có ai chết';
     } else if (victims.length === 1) {
       const v = victims[0];
       headline = `Đêm qua, ${v.name} (#${v.seatNumber}) đã thiệt mạng!`;
@@ -1861,20 +1861,20 @@ export function buildDawnGMAnnouncement(params: {
     if (victims.length === 0) {
       headline = 'It was a peaceful night — Nobody died!';
       gmQuote = `“Dawn has broken! Everyone, open your eyes. Good news for the village: last night was peaceful — nobody died! (${aliveCount}/${totalCount} alive). Let the discussion begin.”`;
-      spokenNarration = `Dawn has broken! Everyone, open your eyes. Good news, last night was peaceful and nobody died. ${aliveCount} villagers remain alive. Let the discussion begin.`;
+      spokenNarration = `Dawn has broken! Everyone, open your eyes. Good news, last night was peaceful and nobody died. ${aliveCount} ${aliveCount === 1 ? 'villager remains' : 'villagers remain'} alive. Let the discussion begin.`;
       chatMessageText = `☀️ [Day ${round} Dawn] Dawn breaks! Last night was peaceful — 0 deaths (${aliveCount}/${totalCount} alive).`;
       dayBarSummary = 'Peaceful night — 0 deaths';
     } else if (victims.length === 1) {
       const v = victims[0];
       headline = `${v.name} (#${v.seatNumber}) perished last night!`;
-      gmQuote = `“Dawn has broken! Everyone, open your eyes. Sadly, ${v.name} (#${v.seatNumber}) did not survive the night! ${aliveCount}/${totalCount} villagers remain alive. Discuss and find the Werewolves!”`;
-      spokenNarration = `Dawn has broken! Everyone, open your eyes. Sadly, ${v.name} did not survive the night. ${aliveCount} villagers remain alive. Begin your discussion.`;
+      gmQuote = `“Dawn has broken! Everyone, open your eyes. Sadly, ${v.name} (#${v.seatNumber}) did not survive the night! ${aliveCount}/${totalCount} still alive. Discuss and find the Werewolves!”`;
+      spokenNarration = `Dawn has broken! Everyone, open your eyes. Sadly, ${v.name} did not survive the night. ${aliveCount} ${aliveCount === 1 ? 'villager remains' : 'villagers remain'} alive. Begin your discussion.`;
       chatMessageText = `☀️ [Day ${round} Dawn] Dawn breaks! ${v.name} (#${v.seatNumber}) perished last night (${aliveCount}/${totalCount} alive).`;
       dayBarSummary = `💀 Last night: #${v.seatNumber} ${v.name} died`;
     } else {
       headline = `A bloody night — ${victims.length} villagers perished!`;
       gmQuote = `“Dawn has broken! Everyone, open your eyes. A grim night has passed — ${victims.length} villagers fell: ${victimLabelList}! Only ${aliveCount}/${totalCount} remain alive.”`;
-      spokenNarration = `Dawn has broken! Everyone, open your eyes. A grim night has passed, and ${victims.length} villagers perished: ${victimNameList}. Only ${aliveCount} villagers remain alive.`;
+      spokenNarration = `Dawn has broken! Everyone, open your eyes. A grim night has passed, and ${victims.length} villagers perished: ${victimNameList}. Only ${aliveCount} ${aliveCount === 1 ? 'villager remains' : 'villagers remain'} alive.`;
       chatMessageText = `☀️ [Day ${round} Dawn] Dawn breaks! ${victims.length} perished last night: ${victimLabelList} (${aliveCount}/${totalCount} alive).`;
       dayBarSummary = `💀 Last night (${victims.length} dead): ${victimLabelList}`;
     }
@@ -1905,8 +1905,8 @@ export function buildDawnGMAnnouncement(params: {
       ? [
           humanDeathReason,
           tr(lang, {
-            vi: '👻 Bạn đã thành Hồn Ma — toàn bộ vai trò trong làng đã được mở khóa để bạn theo dõi (chat & mic phòng chính bị khóa; dùng Khu Vực Ma).',
-            en: '👻 You are now a Ghost — all village roles are unlocked for spectating (main-room chat & mic locked; use the Ghost Area).',
+            vi: '👻 Bạn đã thành Hồn Ma — toàn bộ vai trò trong làng đã được mở khóa để bạn theo dõi (chat & mic phòng chính bị khóa; dùng chat Hồn Ma).',
+            en: '👻 You are now a Ghost — all village roles are unlocked for spectating (main-room chat & mic locked; use the Ghost chat).',
           }),
         ].join('\n')
       : basePrivateNotice;
@@ -1986,6 +1986,8 @@ export function enrichDuskAnnouncementVotes(
   return { ...announcement, chatMessageText, voteBreakdown: weightedEntries, votingMayorId: doubled };
 }
 
+const votesEn = (n: number) => `${n} ${n === 1 ? 'vote' : 'votes'}`;
+
 /**
  * Builds an authentic, real-life Werewolf Game Master Dusk/Vote Verdict Announcement
  * right after Day Voting concludes and before the village falls asleep for the next Night.
@@ -2058,7 +2060,7 @@ export function buildDuskGMAnnouncement(params: {
         tag =
           lang === 'vi'
             ? `⚖️ Bị treo cổ (${vCnt} phiếu)`
-            : `⚖️ Executed (${vCnt} votes)`;
+            : `⚖️ Executed (${votesEn(vCnt)})`;
       } else {
         // Strict Werewolf zero-leak rule: never announce Cupid/Lover as the cause of death publicly
         tag = lang === 'vi' ? '💀 Đã tử trận' : '💀 Eliminated';
@@ -2136,15 +2138,15 @@ export function buildDuskGMAnnouncement(params: {
     const name = lynchedVictim.name;
     headline = tr(lang, {
       vi: `${name} (#${seat}) bị treo cổ với ${count} phiếu!`,
-      en: `${name} (#${seat}) executed with ${count} votes!`,
+      en: `${name} (#${seat}) was executed with ${votesEn(count)}!`,
     });
     gmQuote = tr(lang, {
       vi: `“Hết giờ bỏ phiếu! Với ${count} phiếu bầu cao nhất, cả làng đã quyết định đưa ${name} (#${seat}) lên giá treo cổ! Màn đêm thứ ${nextRound} đang buông xuống, mời mọi người đi ngủ.”`,
-      en: `“Voting is closed! With ${count} votes, the village sends ${name} (#${seat}) to the gallows! ${aliveCount}/${totalCount} remain alive as Night ${nextRound} falls.”`,
+      en: `“Voting is closed! With ${votesEn(count)}, the village sends ${name} (#${seat}) to the gallows! ${aliveCount}/${totalCount} remain alive as Night ${nextRound} falls.”`,
     });
     spokenNarration = tr(lang, {
       vi: `Hết giờ bỏ phiếu! Với ${count} phiếu bầu, ${name} đã bị cả làng đưa lên giá treo cổ. Hiện còn ${aliveCount} người sống sót. Màn đêm thứ ${nextRound} sắp buông xuống, mời cả làng đi ngủ.`,
-      en: `Voting is closed! With ${count} votes, ${name} has been executed by the village. Close your eyes as Night ${nextRound} begins.`,
+      en: `Voting is closed! With ${votesEn(count)}, ${name} has been executed by the village. Close your eyes as Night ${nextRound} begins.`,
     });
     chatMessageText = tr(lang, {
       vi: `⚖️ [Hoàng Hôn Ngày ${round}] ${name} (#${seat}) nhận nhiều phiếu nhất (${count} phiếu) và bị treo cổ!`,
@@ -2193,7 +2195,7 @@ export function buildDuskGMAnnouncement(params: {
     privateNotice =
       tr(lang, {
         vi: '👻 Bạn đã bị loại tại pháp trường! Từ giờ bạn là Hồn Ma — hãy giữ im lặng ở kênh chung và quan sát cuộc chơi.',
-        en: '👻 You were eliminated at the gallows! You are now a Ghost Soul — stay silent in public chat and watch the match.',
+        en: '👻 You were eliminated at the gallows! You are now a Ghost — stay silent in public chat and watch the match.',
       });
   } else if (beforeMe?.roleId === 'doppelganger' && afterMe && afterMe.roleId !== 'doppelganger' && afterMe.isAlive) {
     const newRoleName = ROLES[afterMe.roleId].name[lang] || ROLES[afterMe.roleId].name.vi;
@@ -2433,7 +2435,7 @@ export function determineEndOfNightCinematic(params: {
         reasonText:
           lang === 'vi'
             ? `Đêm đã tàn — con mồi ${confirmedWolfVictim.name} không nhận được phép màu nào và đã gục ngã dưới nanh vuốt của bầy Sói!`
-            : `As night ends, ${confirmedWolfVictim.name} received no salvation and fell to the Werewolf hunt!`,
+            : `As night ends, ${confirmedWolfVictim.name} got no miracle and fell to the wolves!`,
       };
     }
   }

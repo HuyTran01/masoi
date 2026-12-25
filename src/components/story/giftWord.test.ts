@@ -213,7 +213,7 @@ function lie(story: MatchStory, players: Player[], winner: string, seat: number)
     HUE: () => winner === 'draw' && (fact.how ? players.some((p) => p.isAlive) : players.every((p) => !p.isAlive)),
     THO: () => me.isAlive,
     NHO: () => !me.isAlive && has(dies),
-    VUI: () => true,
+    VUI: () => me.isAlive,
   };
   if (!ok[key]()) return `${key} is not on record for seat ${seat}: ${line}`;
   // Only the two of them are named, and only the night, day or count of that moment is printed.
@@ -246,4 +246,42 @@ test('thousands of played matches: everyone gets a word and no sentence says wha
   assert.deepEqual(lies.slice(0, 8), [], `${lies.length} false sentences`);
   // The random table reaches nearly every word; the rest have their own case above.
   assert.ok(seen.size >= Object.keys(WORDS).length - 2, `reached ${[...seen.keys()].join(' ')}`);
+});
+
+test('a word about living through a night is never given to somebody that night killed', () => {
+  const key = (c: Omit<Case, 'key' | 'winner'>) => {
+    const { story, players } = build(c as Case);
+    return giftFor(story, players, 'villagers', c.seat, 'vi')!.key;
+  };
+  const poison: StoryEvent = { t: 'poison', by: 3, to: 5 };
+  // turned, but poisoned the same night
+  assert.notEqual(key({ seat: 5, roles: { 5: 'cursed' }, ch: [['night', 2, [{ t: 'bite', to: 5, out: 'turn' }, poison]]], dead: [5] }), 'HOA');
+  // the Elder's first life is gone and so is the Elder
+  assert.notEqual(key({ seat: 5, roles: { 5: 'elder' }, ch: [['night', 2, [{ t: 'bite', to: 5, out: 'elder' }, poison]]], dead: [5] }), 'LI');
+  // guarded from the wolves and killed all the same: neither a blessing for them nor a save for the guard
+  const guarded: Case['ch'] = [['night', 2, [{ t: 'bite', to: 5, out: 'guard', by: 2 }, poison]]];
+  assert.notEqual(key({ seat: 5, ch: guarded, dead: [5] }), 'PHUC');
+  assert.notEqual(key({ seat: 2, ch: guarded, dead: [5] }), 'KHIEN');
+  assert.notEqual(key({ seat: 3, ch: [['night', 2, [{ t: 'bite', to: 5, out: 'heal', by: 3 }, { t: 'shot', by: 4, to: 5 }]]], dead: [5] }), 'CUU');
+  // the Traitor has no tail to hide
+  assert.notEqual(key({ seat: 5, roles: { 5: 'traitor' }, ch: [['night', 2, [{ t: 'bite', to: 5, out: 'dead' }]]], dead: [5] }), 'LO');
+});
+
+test('whoever did not live to the end never gets the word for having played the whole match', () => {
+  const deaths: StoryEvent[] = [
+    { t: 'bite', to: 5, out: 'dead' }, { t: 'poison', by: 3, to: 5 }, { t: 'shot', by: 4, to: 5 },
+    { t: 'grief', to: 5, with: 6 }, { t: 'lynch', to: 5, votes: 3 }, { t: 'fell', to: 5 },
+  ];
+  const wrong: string[] = [];
+  for (const role of Object.keys(ROLES) as RoleId[]) {
+    for (const e of deaths) {
+      for (const winner of ['villagers', 'werewolves', 'lovers', 'tanner', 'draw']) {
+        const k: Case['ch'][number] = e.t === 'lynch' ? ['day', 2, [e]] : ['night', 2, [e]];
+        const { story, players } = build({ seat: 5, roles: { 5: role }, ch: [k], dead: [5] } as unknown as Case);
+        const key = giftFor(story, players, winner, 5, 'vi')!.key;
+        if (key === 'VUI' || key === 'THO') wrong.push(`${role} ${e.t} ${winner}: ${key}`);
+      }
+    }
+  }
+  assert.deepEqual(wrong, []);
 });

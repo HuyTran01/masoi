@@ -95,7 +95,7 @@ export const STORYLINE_CATALOG: Record<StorylineId, StorylineMeta> = {
     icon: '🎭',
     label: {
       vi: '🎭 Bẫy Kẻ Chán Đời — Đòn Tâm Lý',
-      en: '🎭 Jester Mindgame — Psychological Trap',
+      en: '🎭 Tanner Mindgame — Psychological Trap',
     },
     description: {
       vi: 'Kẻ Chán Đời tung mồi nhử tinh vi khiến cả làng phân vân Sói thật hay bẫy treo cổ.',
@@ -517,25 +517,18 @@ function normalizeChatLineKey(text: string): string {
   return text.toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
-function claimUniqueRoundLine(
+export function claimUniqueRoundLine(
   brain: AIMatchBrain,
   round: number,
   candidates: string[],
-  lang: Language,
   rng: () => number
 ): string {
   if (!brain.usedChatLinesByRound) brain.usedChatLinesByRound = {};
   const used = brain.usedChatLinesByRound[round] ?? [];
   const usedSet = new Set(used.map(normalizeChatLineKey));
   const fresh = candidates.filter((c) => !usedSet.has(normalizeChatLineKey(c)));
-  let chosen = fresh.length > 0 ? pickFrom(fresh, rng) : pickFrom(candidates, rng);
-  if (usedSet.has(normalizeChatLineKey(chosen))) {
-    const suffix =
-      lang === 'vi'
-        ? ` (Ngày ${round}, lượt ${used.length + 1})`
-        : ` (Day ${round}, note #${used.length + 1})`;
-    chosen = `${chosen}${suffix}`;
-  }
+  // ponytail: once every candidate is used a line repeats; write more candidates if it is heard too often.
+  const chosen = pickFrom(fresh.length > 0 ? fresh : candidates, rng);
   brain.usedChatLinesByRound[round] = [...used, chosen];
   return chosen;
 }
@@ -1458,7 +1451,7 @@ export function generateScheduledDiscussionBeats(
     text: string,
     extra?: { claimedRole?: RoleId; targetId?: string; checkResult?: 'wolf' | 'good' }
   ) => {
-    const uniqueText = claimUniqueRoundLine(brain, round, [text], lang, rng);
+    const uniqueText = claimUniqueRoundLine(brain, round, [text], rng);
     usedSpeakers.add(speaker.id);
     brain.spokenCounts[speaker.id] = (brain.spokenCounts[speaker.id] ?? 0) + 1;
     recordPublicChatMessage(brain, {
@@ -1602,7 +1595,7 @@ export function generateScheduledDiscussionBeats(
       realSeerAccusedId = target.id;
       adjustPublicSuspicion(brain, target.id, CLAIM_SUSPICION);
       const text = tr(lang, {
-        vi: `Tôi lên vai luôn: tôi là Tiên Tri thật! Đêm qua tôi đã soi ${target.name} và kết quả là MA SÓI — đề nghị cả làng treo cổ ${target.name} ngay hôm nay!`,
+        vi: `Tôi nói luôn: tôi là Tiên Tri thật! Đêm qua tôi đã soi ${target.name} và kết quả là MA SÓI — đề nghị cả làng treo cổ ${target.name} ngay hôm nay!`,
         en: `Stepping forward now: I am the real Seer! I inspected ${target.name} and saw WEREWOLF — we must vote ${target.name} out today!`,
       });
       pushBeat(botSeer, text, {
@@ -1745,15 +1738,13 @@ export function generateScheduledDiscussionBeats(
       const votedForObj = prevVote
         ? players.find((p) => p.id === prevVote.targetId)
         : null;
-      const votedName = votedForObj
-        ? votedForObj.name
-        : tr(lang, {
-          vi: 'mục tiêu lệch nhịp',
-          en: 'an off-wagon target',
-        });
+      const voted = tr(lang, {
+        vi: votedForObj ? `đã bỏ phiếu cho ${votedForObj.name}` : 'đã bỏ phiếu trắng',
+        en: votedForObj ? `voted for ${votedForObj.name}` : 'voted blank',
+      });
       const voteText = tr(lang, {
-        vi: `Lật lại lịch sử phiếu Ngày ${prevSnapshot.round}: ${prevVoteTarget.name} đã bỏ phiếu cho ${votedName} — hành động đó rất đáng nghi!`,
-        en: `Checking Day ${prevSnapshot.round}’s vote log: ${prevVoteTarget.name} voted for ${votedName} — that vote trail looks very suspicious!`,
+        vi: `Lật lại lịch sử phiếu Ngày ${prevSnapshot.round}: ${prevVoteTarget.name} ${voted} — hành động đó rất đáng nghi!`,
+        en: `Checking Day ${prevSnapshot.round}’s vote log: ${prevVoteTarget.name} ${voted} — that vote trail looks very suspicious!`,
       });
       crossText =
         lang === 'vi'
@@ -1875,10 +1866,10 @@ export function generateScheduledDiscussionBeats(
       const names = seerClaimersNow
         .map((id) => alive.find((p) => p.id === id)?.name)
         .filter(Boolean)
-        .join(' vs ');
+        .join(lang === 'en' ? ' and ' : ' và ');
       const text = tr(lang, {
-        vi: `Căng thẳng tột độ rồi: ${names} cùng nhận Tiên Tri! Chắc chắn 1 trong 2 là Ma Sói giả danh — hôm nay phải soi cực kỹ!`,
-        en: `Huge clash: ${names} are BOTH claiming Seer! One of them is 100% a lying Wolf — focus the vote right here!`,
+        vi: `Căng thẳng tột độ rồi: ${names} cùng nhận Tiên Tri! Chỉ 1 người thật thôi — hôm nay phải soi cực kỹ!`,
+        en: `Huge clash: ${names} each claim Seer! Only one of them is real — focus the vote right here!`,
       });
       pushBeat(reactor, text);
     }
@@ -1989,8 +1980,8 @@ export function generateGallowsDefenseBeat(
     claimedRole = leader.roleId;
     const roleLabel = ROLES[leader.roleId].name[lang] || ROLES[leader.roleId].name.vi;
     text = tr(lang, {
-      vi: `Bình tĩnh đã! Tôi là ${roleLabel} đang âm thầm giữ mạng cho làng — mất tôi đêm nay bầy Sói sẽ làm loạn mất!`,
-      en: `Hold on! I’m the ${roleLabel} keeping this village alive — losing me tonight hands the game to the Wolves!`,
+      vi: `Bình tĩnh đã! Tôi là ${roleLabel} đang âm thầm giữ mạng cho làng — mất tôi hôm nay bầy Sói sẽ làm loạn mất!`,
+      en: `Hold on! I’m the ${roleLabel} keeping this village alive — losing me today hands the game to the Wolves!`,
     });
   } else {
     // One pool for wolves and villagers alike: role-specific wording would give the role away.
@@ -2148,8 +2139,8 @@ export function answerBeginnerQuestion(folded: string, lang: Language): string[]
   if (/(toi nen lam gi|minh nen lam gi|lam gi bay gio|phai lam gi|what should i do|what do i do)/.test(folded)) {
     return [
       tr(lang, {
-        vi: 'Mẹo cho người mới: hãy nói lý do khi nghi ai, để ý ai đổi phiếu phút chót, và đừng im lặng quá lâu. Xem mẹo riêng cho vai của bạn trong thẻ vai hoặc Bách khoa vai trò.',
-        en: 'Newbie tip: give a reason when you suspect someone, watch last-second vote swaps, and don’t stay silent too long. Your role card and the Role Encyclopedia have role-specific tips.',
+        vi: 'Mẹo cho người mới: hãy nói lý do khi nghi ai, để ý ai đổi phiếu phút chót, và đừng im lặng quá lâu. Xem mẹo riêng cho vai của bạn trong thẻ vai hoặc Cẩm nang vai.',
+        en: 'Newbie tip: give a reason when you suspect someone, watch last-second vote swaps, and don’t stay silent too long. Your role card and the Role guide have role-specific tips.',
       }),
     ];
   }
@@ -2330,7 +2321,7 @@ export function generateHumanChatResponses(
     delayMs: number,
     extra?: { claimedRole?: RoleId; targetId?: string; checkResult?: 'wolf' | 'good'; statedSuspectId?: string }
   ) => {
-    const text = claimUniqueRoundLine(brain, round, candidates, lang, rng);
+    const text = claimUniqueRoundLine(brain, round, candidates, rng);
     used.add(bot.id);
     brain.spokenCounts[bot.id] = (brain.spokenCounts[bot.id] ?? 0) + 1;
     recordPublicChatMessage(brain, {
@@ -2822,8 +2813,8 @@ export function generateHumanChatResponses(
           tr(lang, {
             vi:
               round <= 1
-                ? 'Vòng 1 ít dữ kiện thì bỏ phiếu trắng (Skip) cũng an toàn, nhưng ai nghi ai cứ nói trước để mai còn đối chiếu.'
-                : 'Nếu cứ skip mãi là mất nhịp vào tay Sói đấy! Ít nhất hôm nay nên kiểm tra 1 ghế đáng nghi.',
+                ? 'Vòng 1 ít dữ kiện thì bỏ phiếu trắng cũng an toàn, nhưng ai nghi ai cứ nói trước để mai còn đối chiếu.'
+                : 'Nếu cứ bỏ trắng mãi là mất nhịp vào tay Sói đấy! Ít nhất hôm nay nên kiểm tra 1 ghế đáng nghi.',
             en:
               round <= 1
                 ? 'Skipping Day 1 is fair with thin clues, as long as everyone leaves a read for tomorrow.'

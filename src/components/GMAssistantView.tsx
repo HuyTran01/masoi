@@ -34,6 +34,7 @@ import { PRESSED, PrimaryCta, Qr, READ_TEXT, Screen, UndoButton, roleName, calle
 import confetti from 'canvas-confetti';
 import { drawVillageNames, rollVillageName } from '../game/villageNames';
 import { GM_GAME_KEY, loadStoredGMGame, type GMStoredGame, type GMUndoSnapshot } from '../utils/gmTable';
+import { serverText } from '../utils/serverText';
 
 const FeedbackSheet = lazyPanel(() => import('./FeedbackSheet').then((m) => m.FeedbackSheet));
 
@@ -432,7 +433,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             setRoomId(fresh);
             onRoomCodeChange?.(fresh);
           } else {
-            setSyncError(data?.code === 'GAME_CLOSED' && lang !== 'vi' ? 'The game is closed for now.' : data?.error || (lang === 'vi' ? 'Không đồng bộ được phòng.' : 'Room sync failed.'));
+            setSyncError(data?.error ? serverText(data.error, lang) : lang === 'vi' ? 'Không đồng bộ được phòng.' : 'Room sync failed.');
           }
         }
         if (data?.ok && typeof data.hostSecret === 'string' && data.hostSecret) {
@@ -710,8 +711,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         .join(', ')}${missingSeats.length > 3 ? '...' : ''}`;
       setSetupWarning(
         lang === 'vi'
-          ? `Còn ${missingSeats.length} người chơi chưa có vai trò (${sampleNames}). Hãy chờ họ tự nhập bài trên máy hoặc Quản Trò chọn hộ trước khi bắt đầu Đêm 1!`
-          : `${missingSeats.length} player(s) still have no role (${sampleNames}). Wait for them to self-pick on their phone or assign roles before starting Night 1!`
+          ? `Còn ${missingSeats.length} người chơi chưa có vai trò (${sampleNames}). Hãy chọn vai cho họ hoặc chia lại trước khi bắt đầu Đêm 1!`
+          : `${missingSeats.length} player(s) still have no role (${sampleNames}). Assign roles or reshuffle before starting Night 1!`
       );
       return;
     }
@@ -803,7 +804,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   // BUG-12: Canonical wake order: #5 Nhân Bản → #10 Cupid → #15 Bảo Vệ → #18 Thợ Săn → #20 Ma Sói & Sói Con → #30 Phù Thủy → #40 Tiên Tri
   const nightSteps = [
     hasDoppel &&
-      call('doppelganger', ['Nhân Bản thức dậy, chọn một người làm hình mẫu.', 'Doppelganger, wake up and pick a role model.'], ['', '']),
+      call('doppelganger', ['Nhân Bản thức dậy, chọn một người làm hình mẫu.', 'Doppelgänger, wake up and pick a role model.'], ['', '']),
     hasCupid &&
       call('cupid', ['Cupid thức dậy, chọn hai người làm tình nhân.', 'Cupid, wake up and link two Lovers.'], ['Vỗ vai hai người được chọn.', 'Touch the two on the shoulder.']),
     has('bodyguard') &&

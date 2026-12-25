@@ -92,7 +92,7 @@ export const LINES: Record<string, Array<[string, string]>> = {
   OAN_VOTES: [
     ['Ngày {d}, {c} lá phiếu treo nhầm {n}.', 'Day {d}: {c} votes hanged {n} by mistake.'],
     ['{n} không phải Sói, vậy mà ngày {d} lãnh {c} phiếu.', '{n} was no wolf, yet collected {c} votes on day {d}.'],
-    ['{c} người chỉ tay, ngày {d} {n} lên giàn oan.', '{c} fingers pointed, and on day {d} an innocent {n} hanged.'],
+    ['{c} phiếu dồn vào, ngày {d} {n} lên giàn oan.', '{c} votes came down, and on day {d} an innocent {n} hanged.'],
   ],
   TRAT: [
     ['{t} {d}, {n} ra tay, {o} lãnh đủ. Nhầm nhà rồi!', '{t} {d}: {n} struck and {o} took it. Wrong house!'],
@@ -272,10 +272,12 @@ function pick(chapters: StoryChapter[], players: StoryPlayer[], dealt: RoleId[],
   };
   const death = deathOf(chapters, seat);
   const wolfSide = side(me.roleId) === 'werewolf';
+  // A word about living through a night is not for somebody that same night killed.
+  const lived = (c: StoryChapter, who: number) => !c.ev.some((e) => kills(e) && 'to' in e && e.to === who);
   let f: GiftFact | null;
 
   if (winner === 'tanner' && (f = first((e, c) => (e.t === 'lynch' && e.to === seat && c.roles[seat] === 'tanner' ? {} : null)))) return { key: 'TOAI', fact: f };
-  if ((f = first((e) => (e.t === 'bite' && e.out === 'turn' && e.to === seat ? {} : null)))) return { key: 'HOA', fact: f };
+  if ((f = first((e, c) => (e.t === 'bite' && e.out === 'turn' && e.to === seat && lived(c, seat) ? {} : null)))) return { key: 'HOA', fact: f };
   if (death?.e.t === 'grief') return { key: 'TINH_YEU', fact: { ...at(death.c), other: death.e.with, how: 'GRIEF' } };
   if (winner === 'lovers' && me.isAlive) {
     const pair = first((e) => (e.t === 'cupid' && (e.a === seat || e.b === seat) ? { other: e.a === seat ? e.b : e.a } : null));
@@ -287,8 +289,8 @@ function pick(chapters: StoryChapter[], players: StoryPlayer[], dealt: RoleId[],
   if ((f = first((e, c) => (e.t === 'poison' && e.by === seat && isBiting(c.roles[e.to]) ? { other: e.to } : null)))) return { key: 'DOC', fact: f };
   if ((f = first((e, c) => (e.t === 'shot' && e.by === seat && isBiting(c.roles[e.to]) ? { other: e.to } : null)))) return { key: 'TRUNG', fact: f };
   if ((f = first((e, c) => ((e.t === 'shot' || e.t === 'poison') && e.by === seat && side(c.roles[e.to]) === 'villager' ? { other: e.to } : null)))) return { key: 'TRAT', fact: f };
-  if ((f = first((e) => (e.t === 'bite' && e.out === 'heal' && e.by === seat ? { other: e.to, how: e.to === seat ? 'SELF' : undefined } : null)))) return { key: 'CUU', fact: f };
-  if ((f = first((e) => (e.t === 'bite' && e.out === 'guard' && e.by === seat ? { other: e.to, how: e.to === seat ? 'SELF' : undefined } : null)))) return { key: 'KHIEN', fact: f };
+  if ((f = first((e, c) => (e.t === 'bite' && e.out === 'heal' && e.by === seat && lived(c, e.to) ? { other: e.to, how: e.to === seat ? 'SELF' : undefined } : null)))) return { key: 'CUU', fact: f };
+  if ((f = first((e, c) => (e.t === 'bite' && e.out === 'guard' && e.by === seat && lived(c, e.to) ? { other: e.to, how: e.to === seat ? 'SELF' : undefined } : null)))) return { key: 'KHIEN', fact: f };
   if (winner === 'werewolves' && me.isAlive && isBiting(me.roleId)) return { key: 'LUON', fact: {} };
   if (winner === 'werewolves' && me.roleId === 'traitor') return { key: 'PHAN', fact: {} };
   if (death && death.c.k === 'night' && death.c.r === 1) return { key: 'KHO', fact: at(death.c) };
@@ -303,9 +305,9 @@ function pick(chapters: StoryChapter[], players: StoryPlayer[], dealt: RoleId[],
   // One lucky slip is not an eye.
   if (hits[seat] >= 2 && hits[seat] === Math.max(...hits)) return { key: 'TINH', fact: { count: hits[seat], how: 'VOTES' } };
 
-  if ((f = first((e) => (e.t === 'bite' && e.out === 'elder' && e.to === seat ? {} : null)))) return { key: 'LI', fact: f };
-  if ((f = first((e) => (e.t === 'bite' && (e.out === 'guard' || e.out === 'heal') && e.to === seat ? { how: e.out === 'guard' ? 'GUARD' : 'HEAL' } : null)))) return { key: 'PHUC', fact: f };
-  if (death && wolfSide) return { key: 'LO', fact: at(death.c) };
+  if ((f = first((e, c) => (e.t === 'bite' && e.out === 'elder' && e.to === seat && lived(c, seat) ? {} : null)))) return { key: 'LI', fact: f };
+  if ((f = first((e, c) => (e.t === 'bite' && (e.out === 'guard' || e.out === 'heal') && e.to === seat && lived(c, seat) ? { how: e.out === 'guard' ? 'GUARD' : 'HEAL' } : null)))) return { key: 'PHUC', fact: f };
+  if (death && wolfSide && !(me.roleId === 'traitor' && death.c.k === 'night')) return { key: 'LO', fact: at(death.c) };
   if (me.roleId === 'tanner' && !first((e) => (e.t === 'lynch' && e.to === seat ? {} : null))) return { key: 'HUT', fact: {} };
   f = first((e) => {
     if (e.t !== 'cupid' || e.by !== seat || e.a === e.b) return null;
@@ -314,7 +316,7 @@ function pick(chapters: StoryChapter[], players: StoryPlayer[], dealt: RoleId[],
   if (f) return { key: 'DUYEN', fact: f };
   if (winner === 'draw') return { key: 'HUE', fact: players.some((p) => p.isAlive) ? { how: quiet(chapters) ? 'QUIET' : 'ALIVE' } : {} };
   if (me.isAlive && side(dealt[seat]) === 'villager' && !wolfSide) return { key: 'THO', fact: {} };
-  if (death && !wolfSide) return { key: 'NHO', fact: at(death.c) };
+  if (death) return { key: 'NHO', fact: at(death.c) };
   return { key: 'VUI', fact: {} };
 }
 

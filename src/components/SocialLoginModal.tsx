@@ -12,6 +12,7 @@ import { loadAgrouAvatarConfig } from '../game/agrouMechanics';
 import { passwordChange, UNAUTHORIZED_EVENT } from '../utils/account';
 import { forgetGuestIdentity, markGuestsClaimed, rememberedGuestId } from '../utils/guestIdentity';
 import { rollVillageName } from '../game/villageNames';
+import { accountError } from '../utils/serverText';
 import { RollNameButton } from './RollNameButton';
 
 interface GoogleIdApi {
@@ -127,7 +128,7 @@ const ACCOUNT_I18N: Record<
     tabLogin: 'Đăng nhập',
     tabRegister: 'Đăng ký',
     tabProfile: 'Hồ sơ',
-    usernameLabel: 'Tên tài khoản',
+    usernameLabel: 'Tên đăng nhập',
     usernamePlaceholder: 'Tên đăng nhập (3–32 ký tự)',
     passwordLabel: 'Mật khẩu',
     passwordPlaceholder: 'Mật khẩu (từ 6 ký tự)',
@@ -143,7 +144,7 @@ const ACCOUNT_I18N: Record<
     signOutBtn: 'Đăng Xuất',
     signOutEverywhere: 'Đăng xuất mọi thiết bị',
     submittingText: 'Đang xác thực...',
-    errInvalidUsername: 'Tên tài khoản phải từ 3–32 ký tự (chữ cái, số, _, ., - hoặc @).',
+    errInvalidUsername: 'Tên đăng nhập phải từ 3–32 ký tự (chữ cái, số, _, ., - hoặc @).',
     errInvalidPassword: 'Mật khẩu phải có tối thiểu 6 ký tự.',
     errPasswordMismatch: 'Mật khẩu xác nhận không khớp.',
     errInvalidDisplayName: 'Tên hiển thị phải từ 2–40 ký tự.',
@@ -273,20 +274,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [isSubmitting, onClose]);
 
-  /** The server writes its errors in Vietnamese; English has its own words for the ones a player must understand. */
-  const serverError = (data: { code?: string; error?: string; retryAfterSec?: number; otherDevice?: boolean } | null, fallback: string) => {
-    if (lang === 'vi') return data?.error || fallback;
-    if (data?.code === 'TOO_MANY_ATTEMPTS') {
-      const other = data.otherDevice ? ', or use a device that has signed in before' : '';
-      return `Too many wrong tries. Try again in ${Math.ceil((data.retryAfterSec ?? 60) / 60)} min${other}.`;
-    }
-    if (data?.code === 'WEAK_PASSWORD') return 'That password is too easy to guess or contains your username. Choose another.';
-    if (data?.code === 'INVALID_CREDENTIALS') return 'Wrong username or password.';
-    if (data?.code === 'ACCOUNT_LOCKED') return 'This account is locked.';
-    if (data?.code === 'GAME_CLOSED') return 'The game is closed for now. Playing against bots still works.';
-    if (data?.code === 'TOO_MANY_ACCOUNTS') return 'Too many new accounts from this network today. You can still play as a guest.';
-    return fallback;
-  };
+  const serverError = (data: Parameters<typeof accountError>[1], fallback: string) => accountError(lang, data, fallback);
 
   const handleLoginSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -322,7 +310,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
         return;
       }
       if (!res.ok || !data?.ok || !data?.token) {
-        setValidationError(serverError(data, st.errInvalidPassword));
+        setValidationError(serverError(data, st.errNetwork));
         setIsSubmitting(false);
         return;
       }
@@ -526,7 +514,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
       });
       const data = await res.json();
       if (!res.ok || !data?.ok || !data?.token) {
-        setValidationError(serverError(data, st.errInvalidUsername));
+        setValidationError(serverError(data, st.errNetwork));
         setIsSubmitting(false);
         return;
       }
@@ -594,7 +582,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
         });
         const data = await res.json();
         if (!res.ok || !data?.ok) {
-          setValidationError((lang === 'vi' && data?.error) || st.errSessionExpired);
+          setValidationError(serverError(data, res.status === 401 ? st.errSessionExpired : st.errNetwork));
           setIsSubmitting(false);
           return;
         }
