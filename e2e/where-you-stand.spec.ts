@@ -71,6 +71,8 @@ async function hostRoom(page: Page) {
   await page.getByTestId('title-play-online-btn').click();
   const code = await roomCode(page);
   await expect.poll(() => server.roomManager.getRoom(code)?.participants.length).toBe(1);
+  // The page has heard it too (the invite row and the bot buttons need the room itself).
+  await expect(page.getByTestId('lobby-seat-filled-1').first()).toBeVisible();
   return code;
 }
 
@@ -134,6 +136,25 @@ test('a reload long ago does not turn a mistyped code into "could not rejoin"', 
   await page.waitForTimeout(1000);
   await expect(page.getByTestId('lobby-join-code-input')).toBeVisible();
   await expect(page.getByTestId('room-status-notice')).toHaveCount(0);
+});
+
+test('a seat another tab took is not reported when this tab goes on to play the machine', async ({ browser }) => {
+  // Two contexts, one account: a page behind another in one context stops drawing and cannot be pressed.
+  const account = await register('Hai Tab', 'haitab');
+  const one = await open(browser, account);
+  const code = await hostRoom(one);
+  await one.keyboard.press('Escape');
+  const two = await open(browser, account);
+  await two.getByTestId('title-play-online-btn').click();
+  await expect(two.getByTestId('lobby-room-code').first()).toBeVisible();
+  await two.getByTestId('lobby-leave-room-btn').first().click();
+  await two.getByTestId('lobby-join-code-input').fill(code);
+  await two.getByTestId('lobby-join-submit-btn').click();
+  await expect(one.getByTestId('room-superseded-notice')).toBeVisible();
+  await one.getByTestId('title-quick-play-ai-btn').click();
+  await expect(one.getByTestId('role-card')).toBeVisible();
+  await expect(one.getByTestId('room-superseded-notice')).toHaveCount(0);
+  await expect.poll(() => server.roomManager.getRoom(code)?.participants.length).toBe(1);
 });
 
 test('a phone that slept through the lobby grace on the result screen is sent home with the reason', async ({ browser }) => {

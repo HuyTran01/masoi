@@ -2363,8 +2363,14 @@ export default function App() {
   /** Playing anything else gives the waiting-room chair back first, or its host could deal us into a match. */
   const giveUpLobbySeat = () => {
     if (!lobbyRoomCode) return;
-    realtimeClient.leaveRoom(lobbyRoomCode, currentUser.id);
-    setRoomStatusNotice({ tone: 'host', text: MENU_TEXT[lang].leftRoom(lobbyRoomCode) });
+    // Taken over by another tab: the chair is that tab's now, so nothing is left to give back or to report.
+    if (roomSuperseded) {
+      setRoomSuperseded(false);
+      realtimeClient.forgetSeat();
+    } else {
+      realtimeClient.leaveRoom(lobbyRoomCode, currentUser.id);
+      setRoomStatusNotice({ tone: 'host', text: MENU_TEXT[lang].leftRoom(lobbyRoomCode) });
+    }
     setLobbyRoomCode(null);
     setRestoreRoomCode(null);
     setLobbyResetKey((k) => k + 1);
