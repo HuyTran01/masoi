@@ -859,12 +859,20 @@ test('the notebook says what the Seer learned about a villager: not a wolf, and 
   await expect(print(page)).toBeVisible();
   const match = (await page.evaluate(() => JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!))) as { players: { id: string; name: string; roleId: string }[] };
   const target = match.players.find((p) => p.id.startsWith('bot_') && !['werewolf', 'wolf_pup'].includes(p.roleId))!;
+  // I had guessed this one was a wolf
+  await page.evaluate((id) => {
+    const match = JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!);
+    match.notebook.playerNotes[id] = { guessedRole: 'werewolf', trust: 'unknown', memo: '' };
+    sessionStorage.setItem('werewolf_active_match_v1', JSON.stringify(match));
+  }, target.id);
+  await resume(page);
   await page.getByTestId(`dock-player-${target.id}`).click();
   await page.getByTestId('role-console-seer-confirm-btn').click();
   const notes = () =>
     page.evaluate(() => JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!).notebook as { timeline: { text: string }[]; playerNotes?: unknown });
   await expect.poll(async () => (await notes()).timeline.map((e) => e.text)).toContain(`🔮 ${target.name} không phải Sói`);
   expect(JSON.stringify(await notes())).not.toContain('"guessedRole":"villager"');
+  expect(JSON.stringify(await notes())).not.toContain('"guessedRole":"werewolf"');
 });
 
 for (const key of ['Escape', 'c']) {

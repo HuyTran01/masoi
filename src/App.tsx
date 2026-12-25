@@ -3491,7 +3491,7 @@ export default function App() {
           const withEntry = updateNotebookPlayerEntry(prevNb, inspected.id, {
             trust: isWolf ? 'wolf_lock' : 'trusted',
             // "not a wolf" is all a look says: no role is guessed for them
-            ...(isWolf && { guessedRole: 'werewolf' as const }),
+            guessedRole: isWolf ? 'werewolf' : 'unknown',
           });
           return appendNotebookTimelineEvent(withEntry, {
             round: look.round,
@@ -5865,7 +5865,7 @@ export default function App() {
     setNotebook((prevNb) => {
       const withEntry = updateNotebookPlayerEntry(prevNb, targetId, {
         trust: isWolf ? 'wolf_lock' : 'trusted',
-        ...(isWolf && { guessedRole: 'werewolf' as const }),
+        guessedRole: isWolf ? 'werewolf' : 'unknown',
       });
       return appendNotebookTimelineEvent(withEntry, {
         round,
