@@ -3763,6 +3763,23 @@ export default function App() {
     setIsNotebookOpen(false);
   }, [shellState]);
 
+  // The table stopped waiting for this player: the first touch or key says they are back.
+  useEffect(() => {
+    if (!onlineMatchView?.idle) return;
+    let sent = 0;
+    const back = () => {
+      if (Date.now() - sent < 1000) return;
+      sent = Date.now();
+      realtimeClient.sendHere(activeOnlineRoomCodeRef.current || roomId);
+    };
+    window.addEventListener('pointerdown', back, true);
+    window.addEventListener('keydown', back, true);
+    return () => {
+      window.removeEventListener('pointerdown', back, true);
+      window.removeEventListener('keydown', back, true);
+    };
+  }, [onlineMatchView?.idle, roomId]);
+
   // Back from a background tab after the dawn's reading time: the same as arriving late (see applyOnlineMatchView).
   useEffect(() => {
     const onBack = () => {

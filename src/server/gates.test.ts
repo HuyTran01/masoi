@@ -149,6 +149,7 @@ test('talk gate: the discussion clock starts only when it opens; an early vote-r
 test('talk gate: after the hush the counts show, never the seats; with nobody to wait for it still lasts the hush', () => {
   const { mgr, m, view, press, until } = table();
   const at = until('talk');
+  delete m().idle; // running the clocks out marked everybody away
   const living = m().players.filter((p) => !p.isBot && p.isAlive).map((p) => p.id);
   press(living[0], at + 1000);
   mgr.tickRoom('GATE', at + GATE_HUSH_MS);
@@ -257,4 +258,150 @@ test('talk gate on the wire: a villager gets the same frames whether the Wolves 
     [1000, { kind: 'talk', mine: true }], // the answer to the villager's own press
   ]);
   assert.equal(people.at(-1)!.at, GATE_HUSH_MS, 'the gate opens when the hush ends, not before');
+});
+
+/** `c` lets the start gate run out; everybody else presses. Leaves night 1 running. */
+function idleAtStart(roles: Partial<Record<string, RoleId>> = {}) {
+  const t = table(roles);
+  t.press('a', T0 + 1000);
+  t.press('b', T0 + 1000);
+  t.mgr.tickRoom('GATE', T0 + 30_000);
+  assert.deepEqual(t.m().idle, { c: true });
+  return t;
+}
+
+test('away: only a connected living player who let the gate run out is marked, and only they are told', () => {
+  const { mgr, m, view, press } = table();
+  press('a', T0 + 1000);
+  mgr.leaveRoom('GATE', 'b', { isDisconnect: true, now: T0 + 2000 });
+  mgr.tickRoom('GATE', T0 + 30_000);
+  assert.deepEqual(m().idle, { c: true }, 'the dropped one stays under the drop rules');
+  assert.equal(view('c', T0 + 30_000).idle, true);
+  assert.equal('idle' in view('a', T0 + 30_000), false);
+  assert.equal(idleAtStart({ c: 'werewolf', a: 'villager' }).m().idle?.c, true, 'whatever the role');
+});
+
+test('away: the talk and night gates open without them, after the same hush', () => {
+  const { mgr, m, press, until, view } = idleAtStart();
+  const at = until('talk');
+  press('a', at + 100);
+  press('b', at + 200);
+  assert.equal(m().gate?.kind, 'talk', 'the hush holds');
+  assert.equal(view('a', at + 200).gate?.total, undefined);
+  assert.equal(mgr.getNextTickAt(at + 200), at + GATE_HUSH_MS);
+  mgr.tickRoom('GATE', at + GATE_HUSH_MS);
+  assert.equal(m().gate, null);
+
+  const dusk = until('night');
+  assert.deepEqual(view('a', dusk).gate?.waitingIds?.sort(), ['a', 'b'].filter((id) => m().players.find((p) => p.id === id)!.isAlive));
+  press('a', dusk + 100);
+  press('b', dusk + 200);
+  assert.equal(m().gate, null);
+});
+
+test('away: the vote is asked for and closed without them, their ballot blank', () => {
+  const { mgr, m, press, until, view } = idleAtStart();
+  const at = until('talk');
+  press('a', at + GATE_HUSH_MS);
+  press('b', at + GATE_HUSH_MS);
+  const day = at + GATE_HUSH_MS + 100;
+  assert.equal(view('a', day).dayReadyRequiredCount, 2);
+  assert.ok(mgr.submitDayReady('GATE', 'a', true, day).ok);
+  assert.ok(mgr.submitDayReady('GATE', 'b', true, day).ok);
+  assert.equal(m().phase, 'day_voting');
+  assert.ok(mgr.castVote('GATE', 'a', 'b', day + 100).ok);
+  assert.ok(mgr.castVote('GATE', 'b', 'a', day + 100).ok);
+  const ends = m().phaseEndsAt;
+  for (let t = day + 1000; t < ends && m().phase === 'day_voting' && !m().gate; t += 1000) mgr.tickRoom('GATE', t);
+  assert.ok(m().phaseEndsAt < ends || m().gate || m().phase !== 'day_voting', 'closed early');
+  assert.deepEqual(m().publicLog!.rounds.at(-1)!.votes.filter((v) => v.voterId === 'c' && v.targetId !== CAMPFIRE_ABSTAIN_ID), [], 'blank, or nothing');
+});
+
+const touches: Array<[string, (t: ReturnType<typeof table>, at: number) => void]> = [
+  ['the here message', (t) => assert.equal(t.mgr.markHere('GATE', 'c'), true)],
+  // refused at night like any living player's line: it still says they are there
+  ['a chat line', (t, at) => void t.mgr.postChat('GATE', { id: 'm1', senderId: 'c', senderName: 'C', text: 'đây', timestamp: at })],
+  ['an emote', (t, at) => void t.mgr.recordEmote('GATE', { id: 'e1', playerId: 'c', emote: 'wave', timestamp: at })],
+  ['a thrown prop', (t, at) => void t.mgr.recordProp('GATE', { id: 'p1', fromPlayerId: 'c', toPlayerId: 'a', propId: 'tomato', timestamp: at } as never)],
+  ['a gate press', (t, at) => void t.press('c', at)],
+  ['a night action', (t, at) => void t.mgr.submitNightAction('GATE', 'c', { actionType: 'confirm_done' }, at)],
+  ['a ready for the vote', (t, at) => void t.mgr.submitDayReady('GATE', 'c', true, at)],
+  ['a ballot', (t, at) => void t.mgr.castVote('GATE', 'c', 'a', at)],
+];
+for (const [name, touch] of touches) {
+  test(`away: ${name} brings them back`, () => {
+    const t = idleAtStart();
+    touch(t, T0 + 31_000);
+    assert.equal(t.m().idle?.c, undefined);
+  });
+}
+
+test('away: back while a gate is open, it waits for them again', () => {
+  const { mgr, m, press, until } = idleAtStart();
+  const at = until('talk');
+  press('a', at + 100);
+  assert.equal(mgr.markHere('GATE', 'c'), true);
+  press('b', at + 200);
+  mgr.tickRoom('GATE', at + GATE_HUSH_MS);
+  assert.equal(m().gate?.kind, 'talk');
+});
+
+test('away: back while an all-human vote is on its short close, the full vote is theirs again', () => {
+  const mgr = new RealtimeRoomManager();
+  for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) mgr.createOrJoinRoom('ALL', { id, name: id, avatar: '🙂', elo: 1500 }, { villageSize: 6, net: `10.1.0.${id.charCodeAt(0)}` });
+  assert.ok(mgr.startMatch('ALL', 'a', { now: T0 }).ok);
+  const m = mgr.getMatchState('ALL')!;
+  Object.assign(m, { gate: null, phase: 'day_voting', idle: { f: true }, phaseEndsAt: T0 + 60_000, dayVotingBaseEndsAt: T0 + 60_000 });
+  for (const id of ['a', 'b', 'c', 'd', 'e']) assert.ok(mgr.castVote('ALL', id, id === 'a' ? 'b' : 'a', T0 + 1000).ok);
+  assert.equal(mgr.getMatchState('ALL')!.phaseEndsAt, T0 + 2500);
+  mgr.markHere('ALL', 'f');
+  assert.equal(mgr.getMatchState('ALL')!.phaseEndsAt, T0 + 60_000);
+});
+
+test('away: a table of nothing but away seats still takes its full time', () => {
+  const { mgr, m } = table();
+  mgr.tickRoom('GATE', T0 + 30_000);
+  assert.deepEqual(m().idle, { a: true, b: true, c: true });
+  let opened = 0;
+  for (let i = 0; i < 60 && m().phase !== 'game_over' && opened < 3; i++) {
+    const g = m().gate;
+    const at = m().phaseEndsAt;
+    mgr.tickRoom('GATE', at - 1);
+    assert.equal(m().gate?.kind, g?.kind, 'nothing opens early');
+    assert.ok(mgr.getNextTickAt(at - 1)! >= at - 1);
+    mgr.tickRoom('GATE', at);
+    if (g && !m().gate) opened++;
+  }
+  assert.ok(opened);
+});
+
+test('away: the night is as long as ever', () => {
+  const full = table({ c: 'seer' });
+  for (const id of ['a', 'b', 'c']) full.press(id, T0 + 30_000);
+  const gone = idleAtStart({ c: 'seer' });
+  assert.equal(gone.m().phaseEndsAt - gone.m().phaseStartedAt, full.m().phaseEndsAt - full.m().phaseStartedAt);
+  assert.deepEqual(gone.view('a', T0 + 30_000).dayReadyRequiredCount, full.view('a', T0 + 30_000).dayReadyRequiredCount, 'and counts the same');
+});
+
+test('away: a room that slept and was loaded again still remembers', () => {
+  const t = idleAtStart();
+  const woke = new RealtimeRoomManager();
+  woke.importSnapshot(JSON.parse(JSON.stringify(t.mgr.exportAllSnapshots()))[0]);
+  assert.deepEqual(woke.getMatchState('GATE')!.idle, { c: true });
+});
+
+test('away: a villager cannot tell whether the seat nobody waits for is a wolf', () => {
+  const seen = (roles: Partial<Record<string, RoleId>>) => {
+    const t = idleAtStart(roles);
+    const night = t.view('b', T0 + 30_000);
+    const at = t.until('talk');
+    t.press('a', at + 100);
+    const talk = t.view('b', at + 100);
+    t.mgr.tickRoom('GATE', at + GATE_HUSH_MS);
+    const counts = t.view('b', at + GATE_HUSH_MS);
+    return JSON.stringify([night, talk, counts], (k, v) => (['matchId', 'id', 'serverNow'].includes(k) && typeof v === 'string' && /^(match|gm_|sys|bot_day)/.test(v) ? '' : v))
+      .replace(/(match|gm_dawn|gm_dusk|bot_lobby)_[\w-]+/g, '$1');
+  };
+  // the same deck, one wolf, dealt to the away seat or to another one
+  assert.equal(seen({ c: 'werewolf', a: 'villager' }), seen({ c: 'villager', a: 'werewolf' }));
 });

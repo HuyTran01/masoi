@@ -2451,6 +2451,10 @@ export function createApiRouter(options: ApiRouterOptions) {
           const ready = body.ready !== false;
           const res = mgr.submitDayReady(code, userId, ready, now);
           if (!res.ok) return jsonResponse(res, 400);
+        } else if (action === 'here') {
+          mgr.markHere(code, userId);
+          const match = mgr.getMatchState(code);
+          hushedGatePress = (match?.phase === 'night' && !match.gate) || match?.gate?.hushUntil !== undefined;
         } else if (action === 'gate_ready') {
           const res = mgr.submitGateReady(code, userId, String(body.gate || ''), Number(body.round), now);
           if (!res.ok) return jsonResponse(res, 400);

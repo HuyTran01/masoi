@@ -2989,6 +2989,18 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             return;
           }
 
+          if (type === 'room:here') {
+            const code = normalizeRoomCode(String(msg.code || ''));
+            const meta = requireBoundSocket(ws, code);
+            if (!meta || !roomManager.markHere(code, meta.userId!)) return;
+            const match = roomManager.getMatchState(code);
+            // At night or inside a hush only the sender hears back: a frame to everybody would be a signal.
+            if ((match?.phase === 'night' && !match.gate) || match?.gate?.hushUntil !== undefined) sendJson(ws, { type: 'room:match_state', code, view: roomManager.getMatchViewForUser(code, meta.userId!, Date.now()), serverNow: Date.now() });
+            else broadcastMatchStateOnly(code);
+            scheduleSnapshotSave();
+            return;
+          }
+
           if (type === 'room:gate_ready') {
             const code = normalizeRoomCode(String(msg.code || ''));
             const meta = requireBoundSocket(ws, code);
