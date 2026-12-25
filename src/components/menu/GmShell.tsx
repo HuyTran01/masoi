@@ -101,7 +101,7 @@ export function GmShell({
         value={lang}
         onChange={(e) => handleChangeLanguage(e.target.value as Language)}
         aria-label={lang === 'vi' ? 'Ngôn ngữ' : 'Language'}
-        className="min-h-11 bg-surface-2 border-2 border-edge text-sm font-bold rounded-cut px-2 text-fg cursor-pointer"
+        className="min-h-11 bg-surface-2 border-2 border-edge text-base font-bold rounded-cut px-2 text-fg cursor-pointer"
       >
         <option value="vi">VI</option>
         <option value="en">EN</option>

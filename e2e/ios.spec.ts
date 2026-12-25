@@ -44,6 +44,45 @@ test('with all cookies blocked (every storage access throws) signing up does not
   await page.context().close();
 });
 
+test('nothing that is typed into makes the page zoom, and Send keeps the keyboard up', async ({ browser }) => {
+  const { page } = await open(browser);
+  // The waiting room has its chat only after a match, while somebody is still on the result screen: say there is one.
+  await page.routeWebSocket(/\/ws/, (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((raw) => {
+      const data = JSON.parse(String(raw));
+      if (data.room?.participants) data.room.reviewing = ['usr_still_reading'];
+      ws.send(JSON.stringify(data));
+    });
+  });
+  await page.reload();
+  await page.getByTestId('title-play-online-btn').tap();
+  await expect(page.getByTestId('lobby-seat-filled-1').first()).toBeVisible();
+  await page.getByTestId('lobby-chat-btn').tap();
+  const field = page.getByTestId('lobby-chat-input');
+  await field.tap();
+  expect.soft(await smallFields(page), 'waiting room').toEqual([]);
+  await field.fill('chào làng');
+  await page.getByTestId('lobby-chat-send-btn').tap();
+  await expect(field).toHaveValue('');
+  await expect.soft(field, 'a button that takes the focus closes the phone keyboard').toBeFocused();
+  await page.context().close();
+});
+
+test('nothing at the moderator table makes the page zoom either', async ({ browser }) => {
+  const { page } = await open(browser);
+  await page.getByTestId('title-play-gm-btn').tap();
+  await page.getByTestId('lobby-open-gm-panel-btn').tap();
+  await expect(page.getByTestId('gm-host-room-code')).toBeVisible();
+  expect.soft(await smallFields(page), 'moderator table').toEqual([]);
+  await page.getByTestId('gm-menu-btn').tap();
+  await page.getByTestId('gm-mode-physical-cards-btn').tap();
+  if (!(await page.getByTestId('gm-seat-card-1').isVisible())) await page.getByTestId('gm-player-list-toggle').tap();
+  await expect(page.getByTestId('gm-seat-card-1')).toBeVisible();
+  expect.soft(await smallFields(page), 'moderator seats').toEqual([]);
+  await page.context().close();
+});
+
 test('the 3D village comes back after Safari takes the graphics context a second time', async ({ browser }) => {
   const { page } = await open(browser);
   await page.getByTestId('title-quick-play-ai-btn').tap();

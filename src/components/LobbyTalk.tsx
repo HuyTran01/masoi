@@ -52,7 +52,7 @@ export function LobbyTalk({ lang, messages, meId, micOn, onToggleMic, onSend }: 
           data-testid="lobby-chat-sheet"
           footer={
             <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); send(); }}>
-              <input value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={400} aria-label={m.chat} data-testid="lobby-chat-input" className="min-h-11 min-w-0 flex-1 rounded-cut border-2 border-edge bg-bg px-3 text-body" />
+              <input value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={400} aria-label={m.chat} data-testid="lobby-chat-input" className="min-h-11 min-w-0 flex-1 rounded-cut border-2 border-edge bg-bg px-3 text-base" />
               <IconButton label={m.send} data-testid="lobby-chat-send-btn" onClick={send}>
                 <Send className="w-5 h-5" strokeWidth={2.5} aria-hidden />
               </IconButton>
