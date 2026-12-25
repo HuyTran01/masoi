@@ -23,11 +23,11 @@ test('an English player reads why a room refused them, in English', () => {
 });
 
 test('every rule still matches a line the server really writes', () => {
-  const files = ['realtimeRooms', 'realtimeCore', 'apiRouter', 'loginLimits', 'gameClosed'].map((f) => `src/server/${f}.ts`);
+  const files = ['realtimeRooms', 'realtimeCore', 'apiRouter', 'loginLimits', 'gameClosed', 'gmRooms', 'onlineMatchEngine'].map((f) => `src/server/${f}.ts`);
   const lines = [...files, 'worker/index.ts'].flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/(['`])((?:(?!\1)[^\\\n])*)\1/g)].map((m) => m[2]));
   for (const [rule, en] of SERVER_TEXT_RULES) {
     assert.ok(lines.some((l) => rule.test(l)), `no server line for ${rule}`);
-    assert.doesNotMatch(en, VIETNAMESE);
+    assert.doesNotMatch(en.replace(/Doppelgänger/g, ''), VIETNAMESE);
   }
 });
 
@@ -64,6 +64,31 @@ test('the account forms tell an English player the real reason', () => {
 test('the server’s lines name no technology and do not speak of the player as somebody else', () => {
   const core = readFileSync('src/server/realtimeCore.ts', 'utf8') + readFileSync('src/server/apiRouter.ts', 'utf8');
   assert.doesNotMatch(core, /Internal message error|tải lại trang \(F5\)|Người chơi này đang hoạt động/);
-  assert.equal(serverText('Bạn đang ở phòng này trên máy hoặc tab khác.', 'en'), 'You are in this room in another tab or device.');
+  assert.equal(serverText('Bạn đang ở phòng này trên máy hoặc tab khác.', 'en'), 'You are in this room in another tab or on another device.');
   assert.equal(serverText('Máy chủ gặp lỗi, thử lại nhé.', 'en'), 'The server hit an error. Try again.');
+});
+
+test('every refusal the server writes reaches an English player as its own English line', () => {
+  // Everything Vietnamese in the files that answer a player, less what is not a refusal (names, room chat, bios).
+  const NOT_A_REFUSAL = /^\s*\{ name:|displayName:|bio:|senderName:|text: `|includes\('Chỉ Quản Trò'\)|'đã rời phòng'|'Chủ phòng'|'Người chơi'/;
+  // Plumbing no player can act on: the general line is right for these.
+  const PLUMBING = /SFU|Payload|JSON|Endpoint|SDP/;
+  const files = ['realtimeRooms', 'realtimeCore', 'apiRouter', 'loginLimits', 'gameClosed', 'gmRooms', 'onlineMatchEngine'].map((f) => `src/server/${f}.ts`);
+  const bad: string[] = [];
+  let seen = 0;
+  for (const file of [...files, 'worker/index.ts']) {
+    for (const line of readFileSync(file, 'utf8').split('\n')) {
+      if (/^\s*(\/\/|\*|\/\*)/.test(line) || NOT_A_REFUSAL.test(line)) continue;
+      // The match engine is full of story text: only its refusals count.
+      if (file.includes('onlineMatchEngine') && !/\berror:/.test(line)) continue;
+      for (const m of line.replace(/\s\/\/ .*$/, '').matchAll(/(['`])((?:(?!\1)[^\\])*)\1/g)) {
+        if (!VIETNAMESE.test(m[2])) continue;
+        seen += 1;
+        const en = serverText(m[2], 'en');
+        if (VIETNAMESE.test(en.replace(/\$\{[^}]*\}|Doppelgänger/g, '')) || (en.startsWith('That did not work') && !PLUMBING.test(m[2]))) bad.push(`${file}: ${m[2]} => ${en}`);
+      }
+    }
+  }
+  assert.ok(seen > 200, `only ${seen} lines read`);
+  assert.deepEqual(bad, []);
 });
