@@ -7974,6 +7974,7 @@ export default function App() {
         lang={lang}
         initialMode={lobbyModalState.mode}
         initialJoinCode={lobbyJoinCode}
+        openRequest={lobbyModalState}
         onlineFriends={(friendsOverview?.friends ?? []).filter((f) => f.status !== 'offline')}
         renderQuickFriend={renderQuickFriend}
         onLeaveRoom={dropRoomNews}

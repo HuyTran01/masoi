@@ -1,0 +1,101 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { createRealtimeAppServer } from '../src/server/realtimeServer.ts';
+
+// Where the player is x what happens to them. The spec runs its own server for a short lobby grace.
+
+const PORT = Number(process.env.E2E_PORT || 3000) + 58;
+let server: Awaited<ReturnType<typeof createRealtimeAppServer>>;
+
+test.beforeAll(async () => {
+  process.env.npm_lifecycle_event = 'dev'; // serve the source, never a leftover dist/
+  process.env.PORT = String(PORT); // Vite's socket port follows it
+  const data = mkdtempSync(join(tmpdir(), 'masoi-e2e-'));
+  server = await createRealtimeAppServer({
+    port: PORT, host: '127.0.0.1', attachVite: true, quiet: true, disableRateLimits: true, tickIntervalMs: 200,
+    participantDisconnectGraceMs: 4000,
+    accountsDbPath: join(data, 'accounts.json'), snapshotPath: join(data, 'rooms.json'),
+  });
+});
+test.afterAll(async () => server.close());
+// A page left open keeps drawing its 3D table and starves every later test in the same run.
+test.afterEach(async ({ browser }) => { await Promise.all(browser.contexts().map((c) => c.close())); });
+
+type Account = { token: string; account: { id: string; username: string; displayName: string } };
+
+async function open(browser: Browser, account?: Account) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL: server.baseUrl });
+  await ctx.addInitScript({ path: 'e2e/quiet-audio.js' });
+  await ctx.addInitScript((a) => {
+    localStorage.setItem('werewolf_graphics_quality', 'low');
+    localStorage.setItem('werewolf_3d_tour_done', '1');
+    // Cuts this page off the game server only (Vite's own socket stays, or it would reload the page).
+    const Real = window.WebSocket;
+    const links: WebSocket[] = [];
+    Object.assign(window, { __cut: () => { (window as any).__dead = true; links.forEach((w) => w.close()); } });
+    window.WebSocket = class extends Real {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        const game = /\/ws(\?|$)/.test(String(url));
+        super(game && (window as any).__dead ? 'ws://127.0.0.1:1/' : url, protocols);
+        if (game) links.push(this);
+      }
+    };
+    if (!a || sessionStorage.getItem('seeded')) return;
+    sessionStorage.setItem('seeded', '1');
+    localStorage.setItem('werewolf_auth_token', a.token);
+    localStorage.setItem('werewolf_user', JSON.stringify({ id: a.account.id, name: a.account.displayName, avatar: '🐺', provider: 'email', handle: a.account.username, region: 'VN', elo: 1620, matchesPlayed: 0, wins: 0 }));
+  }, account ?? null);
+  const page = await ctx.newPage();
+  await page.goto('/');
+  return page;
+}
+
+const post = async (url: string, body: unknown, token?: string) =>
+  (await fetch(server.baseUrl + url, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) })).json();
+
+const register = (name: string, n: string): Promise<Account> => post('/api/accounts/register', { username: n + Date.now() % 1e8, password: 'Matkhau!2026x', displayName: name });
+
+async function friendPair(browser: Browser) {
+  const make = register;
+  const [a, b] = [await make('Chu Phong', 'chu'), await make('Ban Khach', 'khach')];
+  const ask = await post('/api/social/friends/request', { sender: { userId: a.account.id }, targetUserId: b.account.id }, a.token);
+  await post('/api/social/friends/respond', { userId: b.account.id, requestId: ask.request.id, decision: 'accept' }, b.token);
+  return { host: await open(browser, a), guest: await open(browser, b) };
+}
+
+const roomCode = async (page: Page) => (await page.getByTestId('lobby-room-code').first().innerText()).trim();
+
+async function hostRoom(page: Page) {
+  await page.getByTestId('title-play-online-btn').click();
+  const code = await roomCode(page);
+  await expect.poll(() => server.roomManager.getRoom(code)?.participants.length).toBe(1);
+  return code;
+}
+
+async function joinByCode(page: Page, code: string) {
+  await page.getByTestId('title-play-online-btn').click();
+  await expect(page.getByTestId('lobby-room-code').first()).toBeVisible();
+  await page.getByTestId('lobby-leave-room-btn').first().click();
+  await page.getByTestId('lobby-join-code-input').fill(code);
+  await page.getByTestId('lobby-join-submit-btn').click();
+  await expect.poll(() => server.roomManager.getRoom(code)?.participants.length).toBe(2);
+}
+
+const invite = (host: Page) => host.getByRole('button', { name: /Ban Khach/ }).first().click();
+
+test('an invite to the room just left seats the guest again', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { host, guest } = await friendPair(browser);
+  const code = await hostRoom(host);
+  await invite(host);
+  await guest.getByTestId('accept-room-invite-btn').click();
+  await guest.getByTestId('lobby-leave-room-btn').first().click();
+  await expect.poll(() => server.roomManager.getRoom(code)?.participants.length).toBe(1);
+
+  await host.waitForTimeout(31_000); // the host's "invited" mark lasts 30 s
+  await invite(host);
+  await guest.getByTestId('accept-room-invite-btn').click();
+  await expect.poll(() => server.roomManager.getRoom(code)?.participants.length).toBe(2);
+});
