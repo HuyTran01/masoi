@@ -1935,7 +1935,9 @@ class WerewolfRealtimeClient {
         this.roomWs.send(JSON.stringify(payload));
         if (PHASE_CLICKS.has(type) && seen) {
           // A quiet night gives a dead socket away only after many seconds: ask for an answer to this click now.
-          this.unprovenClicks = [...this.unprovenClicks.filter((c) => c.payload.type !== type), { code: targetCode, phase: phaseOf(seen.view), payload }];
+          // one per kind of press: a witch's heal and her poison are two, a changed mind replaces the first
+          const kind = (p: Record<string, unknown>) => `${p.type}:${(p.action as { actionType?: string } | undefined)?.actionType ?? ''}`;
+          this.unprovenClicks = [...this.unprovenClicks.filter((c) => kind(c.payload) !== kind(payload)), { code: targetCode, phase: phaseOf(seen.view), payload }];
           if (!this.roomPingedAt || this.roomLastInboundAt >= this.roomPingedAt) this.roomPingedAt = Date.now();
           this.roomWs.send(JSON.stringify({ type: 'ping' }));
         }
