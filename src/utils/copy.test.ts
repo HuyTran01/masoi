@@ -89,3 +89,7 @@ test('screen readers hear the language on screen', () => {
 test('the host is Chủ phòng everywhere, not Chủ Phòng', () => {
   assert.deepEqual(gone([['src/App.tsx', /Chủ Phòng mới/], ['src/components/RoomLobbyModal.tsx', /Chủ Phòng/], ['src/server/realtimeRooms.ts', /Chủ Phòng mới/]]), []);
 });
+
+test('the Moderator opens a table, not a board', () => {
+  assert.equal(UI_TEXT.vi.lbCompanionStep1('GM-1'), '1. Quản Trò mở bàn GM-1 để gọi đêm.');
+});

@@ -255,7 +255,7 @@ export const UI_TEXT: Record<Language, UITranslationSchema> = {
     lbNoPhysicalDeckDesc: 'App tự chia vai riêng từng người.',
     lbHavePhysicalDeck: 'Có bộ bài thật',
     lbHavePhysicalDeckDesc: 'Người chơi hoặc Quản trò tự nhập bài.',
-    lbCompanionStep1: (c) => `1. Quản Trò mở bảng ${c} để gọi đêm.`,
+    lbCompanionStep1: (c) => `1. Quản Trò mở bàn ${c} để gọi đêm.`,
     lbCompanionStep2: (c) => `2. Người chơi nhập mã ${c} để xem vai của mình.`,
     lbOpenOnlineRooms: 'Phòng Online đang mở trên máy chủ:',
     lbRefresh: 'Làm mới',
