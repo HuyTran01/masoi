@@ -196,7 +196,7 @@ import { UI_TEXT } from './utils/i18n';
 import { MENU_TEXT } from './utils/i18nMenu';
 import { sound } from './utils/sound';
 import { addMatchHistory } from './utils/storage';
-import { appliedResultKey, countOnlineResult, saveOutfitToAccount, syncOutfit, UNAUTHORIZED_EVENT, passwordChange } from './utils/account';
+import { appliedResultKey, countOnlineResult, tokenUserId, saveOutfitToAccount, syncOutfit, UNAUTHORIZED_EVENT, passwordChange } from './utils/account';
 import { ACTIVE_ONLINE_ROOM_KEY, CLAIMED_KEY, dropClaimedTabGuest, keepsGuestCookie, newGuestId, rememberGuestName } from './utils/guestIdentity';
 import { pausableTimeout } from './utils/pausableTimeout';
 import confetti from 'canvas-confetti';
@@ -2308,7 +2308,9 @@ export default function App() {
   const signInMovedRef = useRef(false);
   const followSignInRef = useRef(() => {});
   followSignInRef.current = () => {
-    if (!signInMovedRef.current || shellState !== 'title' || lobbyRoomCode || activeOnlineRoomCodeRef.current || bootRoomRef.current) return;
+    // A lobby that is opening (back from a result, or by a code) holds a seat before it can say which.
+    const atTable = lobbyRoomCode || (lobbyModalState.isOpen && lobbyModalState.mode === 'online') || activeOnlineRoomCodeRef.current || (authToken && bootRoomRef.current);
+    if (!signInMovedRef.current || shellState !== 'title' || atTable) return;
     signInMovedRef.current = false;
     let stored: string | null;
     try {
@@ -2317,10 +2319,19 @@ export default function App() {
       return; // storage blocked: nothing is shared
     }
     if (stored === authToken) return;
+    // Signed out, or somebody else: a guest first, so nothing asks about the old id with the new token (that 401
+    // would end the new sign-in in every tab).
+    if (!stored || tokenUserId(stored) !== currentUser.id) {
+      carryOnAsGuest();
+      setShowProfileModal(false); // its form still holds the old name and face
+    }
     setAuthToken(stored);
-    if (!stored) carryOnAsGuest();
+    if (stored) return;
+    // Not a plain sign-out over there: this tab says why, like the one that was told.
+    const cutBy = localStorage.getItem(SESSION_CUT_KEY);
+    if (cutBy) showSessionNotice(cutBy.startsWith('!') ? 'closed' : cutBy.startsWith('#') ? 'locked' : 'changed');
   };
-  useEffect(() => followSignInRef.current(), [shellState, lobbyRoomCode]);
+  useEffect(() => followSignInRef.current(), [shellState, lobbyRoomCode, lobbyModalState.isOpen]);
 
   /**
    * The sign-in is over: say so, and carry on as this tab's guest, from zero. `code` is why, from `/api/accounts/me`:
@@ -2336,7 +2347,6 @@ export default function App() {
         setAuthToken(stored); // renewed or signed in again in another tab: carry on with that one
         return;
       }
-      localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
       // Kept until signed in or dismissed: a reload must not turn the owner into a guest without a word.
       if (cut(code)) {
         // Several hints may arrive: a later one, with the room already dropped, must not erase it.
@@ -2345,6 +2355,8 @@ export default function App() {
         const line = [owner, room || (owner === id ? had : '')].filter(Boolean).join(' ');
         localStorage.setItem(SESSION_CUT_KEY, (CUT_MARK[code!] ?? '') + line);
       }
+      // After the reason: another tab reads it the moment the token goes.
+      localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
     } catch {
       return;
     }

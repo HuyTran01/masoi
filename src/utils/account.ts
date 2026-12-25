@@ -61,6 +61,15 @@ export function countOnlineResult<T extends { elo: number; matchesPlayed?: numbe
   };
 }
 
+/** Whose sign-in a token is. Read only to compare: the server is who verifies it. */
+export function tokenUserId(token: string): string {
+  try {
+    return String(JSON.parse(atob(token.split('.')[0].replace(/-/g, '+').replace(/_/g, '/'))).userId ?? '');
+  } catch {
+    return '';
+  }
+}
+
 /**
  * "This result is counted on this device". The end time is in the key: room codes come round again, and each room
  * counts its matches from 1.

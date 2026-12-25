@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mergeHistory, sideResult } from './matchHistory.ts';
 import { buildOnlineMatchRecords } from '../server/onlineMatchEngine.ts';
 import { buildMatchHistoryEntry } from '../server/socialStore.ts';
-import { appliedResultKey, countOnlineResult, syncOutfit } from './account.ts';
+import { appliedResultKey, countOnlineResult, syncOutfit, tokenUserId } from './account.ts';
+import { signSessionToken } from '../server/auth.ts';
 import { DEFAULT_AGROU_AVATAR } from '../game/agrouMechanics.ts';
 import type { GameHistoryRecord } from '../types/game.ts';
 import type { MatchHistoryRecord } from '../server/socialStore.ts';
@@ -68,4 +69,10 @@ test('a later room that draws the same code is not mistaken for a result already
   const first = appliedResultKey('ONL-1234', 1, 1_000, 'acc_a');
   assert.notEqual(appliedResultKey('ONL-1234', 1, 9_000, 'acc_a'), first);
   assert.equal(appliedResultKey('ONL-1234', 1, 1_000, 'acc_a'), first); // the reload of that same result
+});
+
+test('a token says whose it is, so a tab can tell a renewed sign-in from somebody else\'s', () => {
+  const token = signSessionToken({ userId: 'acc_abc', username: 'abc' }, 's'.repeat(32));
+  assert.equal(tokenUserId(token), 'acc_abc');
+  assert.equal(tokenUserId('junk'), '');
 });

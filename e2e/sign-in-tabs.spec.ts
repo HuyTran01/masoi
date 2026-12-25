@@ -63,3 +63,35 @@ test('signing out in one tab signs the other one out too, and it does not come b
     await context.close();
   }
 });
+
+test('signed out from another device, both tabs of this browser say why', async ({ browser }) => {
+  const { context, a, b } = await browserWithTwoTabs(browser);
+  try {
+    await signIn(context, b);
+    await expect(a.getByTestId('title-profile-btn')).toContainText('Hai Tab');
+    const res = await context.request.post('/api/accounts/logout-all', { headers: { authorization: `Bearer ${await token(a)}` } });
+    expect(res.ok()).toBe(true);
+    for (const tab of [a, b]) await expect(tab.getByTestId('room-status-notice')).toContainText('đăng xuất mọi thiết bị');
+  } finally {
+    await context.close();
+  }
+});
+
+test('another account signed in over this one is followed, not signed out', async ({ browser }) => {
+  const { context, a, b } = await browserWithTwoTabs(browser);
+  try {
+    await signIn(context, b);
+    await expect(a.getByTestId('title-profile-btn')).toContainText('Hai Tab');
+    const res = await context.request.post('/api/accounts/register', { data: { username: `two${Date.now().toString(36)}`, password: PASSWORD, displayName: 'Nguoi Khac' } });
+    const next = await res.json();
+    // As a sign-in in tab B writes it: straight over the old token.
+    await b.evaluate((t) => localStorage.setItem('werewolf_auth_token', t), next.token as string);
+    await expect(a.getByTestId('title-profile-btn')).toContainText('Nguoi Khac');
+    await a.getByTestId('title-menu-btn').click();
+    await a.getByTestId('title-friends-btn').click();
+    await expect(a.getByTestId('friends-modal')).toBeVisible();
+    expect(await token(a)).toBe(next.token);
+  } finally {
+    await context.close();
+  }
+});
