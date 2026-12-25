@@ -323,6 +323,25 @@ const MODE_LABEL = { solo: 'Solo', online: 'Online' } as const;
 const formatClock = (t: number, lang: AdminLang) =>
   new Date(t).toLocaleTimeString(lang === 'en' ? 'en-US' : 'vi-VN', { hour12: false });
 
+/** The server writes its errors in Vietnamese; the English panel words them by code (or by the refused field). */
+const ENGLISH_ERRORS: Record<string, string> = {
+  BAD_CREDENTIALS: 'Wrong password.',
+  UNAUTHORIZED: 'Please sign in again.',
+  WEAK_PASSWORD: 'The password needs 10 to 128 characters.',
+  NOT_OWNER: 'That Google account is not the recovery email.',
+  INVALID_NAME: 'That name cannot be used (2 to 40 characters).',
+  INVALID_ID: 'Invalid account id.',
+  NOT_FOUND: 'That account does not exist.',
+  NO_PASSWORD: 'This account signs in with Google.',
+  baseUrl: 'Invalid URL (needs https://… or http://localhost).',
+  model: 'The model name is missing.',
+  provider: 'Invalid provider.',
+  apiKeyRequired: 'Changing the Base URL needs the API key typed again (or clear the saved one).',
+};
+export function adminErrorText(data: { code?: string; field?: string; error?: string }, lang: AdminLang): string | undefined {
+  return (lang === 'en' && data.error && ENGLISH_ERRORS[data.field ?? data.code ?? '']) || data.error;
+}
+
 async function api<T = any>(path: string, token: string | null, method = 'GET', body?: unknown): Promise<{ status: number; data: T }> {
   let res: Response;
   try {
@@ -341,6 +360,7 @@ async function api<T = any>(path: string, token: string | null, method = 'GET', 
   } catch {
     // non-JSON error page
   }
+  if (data?.error) data.error = adminErrorText(data, readInitialAdminLang());
   return { status: res.status, data };
 }
 
@@ -847,12 +867,14 @@ function Panel({
     setBusy('pw');
     const r = await api('/api/admin/password', token, 'POST', { oldPassword: pw.old, newPassword: pw.next });
     setBusy('');
+    if (r.status === 401 && r.data?.code === 'UNAUTHORIZED') return onLogout();
     setTab('ai'); // the result note lives on that tab
     if (r.data?.token) {
       onNewToken(r.data.token);
       setPw({ open: false, old: '', next: '' });
       setNote({ kind: 'ok', text: t.passwordChanged });
-    } else setNote({ kind: 'err', text: r.data?.error || t.errorShort });
+    } else if (r.status === 429) setNote({ kind: 'err', text: t.lockedRetry(Math.ceil((r.data?.retryAfterSec ?? 60) / 60)) });
+    else setNote({ kind: 'err', text: r.data?.error || t.errorShort });
   };
 
   return (

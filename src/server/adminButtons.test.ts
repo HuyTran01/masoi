@@ -194,3 +194,12 @@ test('a limit box left blank keeps its old number, since 0 would lift the limit'
   assert.equal(numberOnBlur('0', 600, 0, 100000), 0); // typed on purpose
   assert.equal(numberOnBlur('99', 6, 1, 15), 15);
 });
+
+test('the English admin panel words a refusal in English, and the Vietnamese one keeps the server\'s', async () => {
+  const { adminErrorText } = await import('../components/AdminPage.tsx');
+  const wrong = { code: 'BAD_CREDENTIALS', error: 'Sai mật khẩu.' };
+  assert.equal(adminErrorText(wrong, 'en'), 'Wrong password.');
+  assert.equal(adminErrorText(wrong, 'vi'), 'Sai mật khẩu.');
+  assert.match(adminErrorText({ code: 'BAD_FIELD', field: 'baseUrl', error: 'URL không hợp lệ' }, 'en')!, /Invalid URL/);
+  assert.equal(adminErrorText({ error: 'connect ECONNREFUSED' }, 'en'), 'connect ECONNREFUSED'); // the provider's own words
+});
