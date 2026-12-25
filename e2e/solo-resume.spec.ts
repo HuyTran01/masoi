@@ -91,8 +91,14 @@ test('reload on the dawn board and during the death film keeps the night resolve
   await expect.poll(async () => (await saved(page))?.phase).toBe('day_discussion');
   const before = await dead(page);
   await resume(page);
+  // the morning was not read yet: its board comes back, and the discussion is behind it
+  await page.getByTestId('gm-announcement-continue-btn').click();
   await expect(page.getByTestId('day-discussion-console')).toBeVisible();
   expect(await dead(page)).toEqual(before);
+  await page.waitForTimeout(500);
+  await resume(page);
+  await expect(page.getByTestId('day-discussion-console')).toBeVisible();
+  await expect(page.getByTestId('gm-announcement-overlay')).toBeHidden();
 });
 
 test('reload during the vote keeps my vote selected', async ({ page }) => {
