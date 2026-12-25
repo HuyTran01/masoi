@@ -2135,20 +2135,17 @@ export default function App() {
     onMicFailed: handleMicFailed,
   });
 
-  // Online speakers come from the voice session: this player's live mic plus peers flagged as speaking.
-  // The server only lists peers of our own channel, so no night or ghost talk leaks through.
+  // Online speakers come from the voice session: this player's live mic plus whoever is heard.
+  // The server only lets us pull channels we may hear, so no night or ghost talk leaks through.
   const onlineSpeakerKey =
     gameMode === 'online' && shellState === 'playing'
       ? [
-          ...onlineVoice.voicePeers
-            .filter((peer) => peer.speaking && peer.userId !== me.id)
-            .map((peer) => players.find((p) => p.id === peer.userId)?.name ?? peer.name),
-          ...onlineVoice.packSpeakers.flatMap((id) => players.find((p) => p.id === id)?.name ?? []),
+          ...onlineVoice.speakers.flatMap((id) => players.find((p) => p.id === id)?.name ?? []),
           ...(isMicOn && voice.audience !== 'locked' && onlineVoice.micLevel > 22 ? [me.name] : []),
         ].join('\n')
       : '';
   useEffect(() => {
-    if (gameMode !== 'online' || shellState !== 'playing') return;
+    if (gameMode !== 'online') return;
     setActiveSpeakers(onlineSpeakerKey ? onlineSpeakerKey.split('\n') : []);
   }, [gameMode, shellState, onlineSpeakerKey]);
 

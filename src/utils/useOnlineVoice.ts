@@ -34,8 +34,8 @@ export interface UseOnlineVoiceParams {
 export interface UseOnlineVoiceResult {
   /** Peers of the channel the mic feeds. */
   voicePeers: VoicePeerInfo[];
-  /** Pack mates heard right now, for their speaking lights (also while their sound is held back). */
-  packSpeakers: string[];
+  /** Everyone heard right now on either link, for their speaking lights (also while their sound is held back). */
+  speakers: string[];
   micLevel: number;
   isMicConnecting: boolean;
   audioBlocked: boolean;
@@ -498,30 +498,38 @@ export function useOnlineVoice({
     [onlineRoomCode]
   );
 
-  // With two links: light the pack mates that are heard, and lower the village under the private channel.
-  const [packSpeakers, setPackSpeakers] = useState<string[]>([]);
+  // Light whoever is heard on either link, and lower the village under the private channel.
+  const [speakers, setSpeakers] = useState<string[]>([]);
   useEffect(() => {
-    if (!onlineRoomCode || !sideChannel) return;
+    if (!onlineRoomCode) return;
     const [privateRef, villageRef] = sideChannel === 'wolf' ? [sideRef, mainRef] : [mainRef, sideRef];
-    let lastHeard = 0;
+    const heardAt = new Map<string, number>(); // user id -> last time heard: a pause between words keeps the light
+    let lastPrivate = 0;
     let busy = false;
     let stopped = false;
     const id = window.setInterval(async () => {
       if (busy) return;
       busy = true;
-      const heard = (await privateRef.current?.heard().catch(() => [])) ?? [];
+      const [own, other] = await Promise.all(
+        [privateRef, villageRef].map(async (ref) => (await ref.current?.heard().catch(() => [])) ?? [])
+      );
       busy = false;
       if (stopped) return;
-      if (sideChannel === 'wolf') setPackSpeakers((prev) => (prev.join() === heard.join() ? prev : heard));
-      if (holdPackRef.current) lastHeard = 0;
-      else if (heard.length) lastHeard = Date.now();
-      villageRef.current?.setDucked(Date.now() - lastHeard < DUCK_HOLD_MS);
+      const now = Date.now();
+      for (const uid of [...own, ...other]) heardAt.set(uid, now);
+      for (const [uid, at] of heardAt) if (now - at >= DUCK_HOLD_MS) heardAt.delete(uid);
+      const lit = [...heardAt.keys()].sort();
+      setSpeakers((prev) => (prev.join() === lit.join() ? prev : lit));
+      if (!sideChannel) return;
+      if (holdPackRef.current) lastPrivate = 0;
+      else if (own.length) lastPrivate = now;
+      villageRef.current?.setDucked(now - lastPrivate < DUCK_HOLD_MS);
     }, HEARD_INTERVAL_MS);
     return () => {
       stopped = true;
       window.clearInterval(id);
       villageRef.current?.setDucked(false);
-      setPackSpeakers([]);
+      setSpeakers([]);
     };
   }, [onlineRoomCode, sideChannel]);
 
@@ -558,7 +566,7 @@ export function useOnlineVoice({
   const onPack = micLink === 'side';
   return {
     voicePeers: onPack ? sideLink.peers : mainLink.peers,
-    packSpeakers,
+    speakers,
     micLevel: onPack ? pack.level : main.level,
     isMicConnecting: onPack ? pack.connecting || (packMic && !packLive) : main.connecting,
     audioBlocked: mainLink.blocked || sideLink.blocked,

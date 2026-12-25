@@ -144,9 +144,11 @@ async function mountVoice(t: TestContext) {
   const { createElement, act } = await import('react');
   const { createRoot } = await import('react-dom/client');
   const root = createRoot({ ...listeners, nodeType: 1, nodeName: 'DIV', tagName: 'DIV', namespaceURI: 'http://www.w3.org/1999/xhtml', ownerDocument: globalThis.document } as unknown as Element);
-  const hook = { connecting: false };
+  const hook = { connecting: false, speakers: [] as string[] };
   const Probe = ({ isMicOn }: { isMicOn: boolean }) => {
-    hook.connecting = useOnlineVoice({ enabled: true, onlineRoomCode: 'RM01', userPlayerId: 'me', channel: 'living', isMicOn }).isMicConnecting;
+    const voice = useOnlineVoice({ enabled: true, onlineRoomCode: 'RM01', userPlayerId: 'me', channel: 'living', isMicOn });
+    hook.connecting = voice.isMicConnecting;
+    hook.speakers = voice.speakers;
     return null;
   };
   const mic = async (isMicOn: boolean) => {
@@ -291,6 +293,26 @@ test('a click on the pack tab silences the village track at once, and the pack n
   await v.mic(false, 'side');
   await v.mic(true); // back to the village, pressed again
   assert.deepEqual(v.log.filter((l) => l.startsWith('living')), ['living set device1:on']);
+  await v.unmount();
+});
+
+test('whoever is heard in the village is lit, with no second link, and stays lit between words', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1_000_000 });
+  let speaking = ['mate'];
+  t.mock.method(SfuVoice.prototype, 'heard', async () => speaking);
+  const v = await mountVoice(t);
+  await v.answer();
+  const { act } = await import('react');
+  const pass = async (ms: number) => {
+    for (let i = 0; i < ms; i += 150) await act(async () => t.mock.timers.tick(150));
+  };
+  await pass(300);
+  assert.deepEqual(v.hook.speakers, ['mate']);
+  speaking = [];
+  await pass(900);
+  assert.deepEqual(v.hook.speakers, ['mate'], 'a pause between words does not put the light out');
+  await pass(600);
+  assert.deepEqual(v.hook.speakers, []);
   await v.unmount();
 });
 

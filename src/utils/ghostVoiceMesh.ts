@@ -6,7 +6,6 @@ export type VoiceChannelKind = 'living' | 'ghost' | 'wolf';
 export interface VoicePeerInfo {
   userId: string;
   name: string;
-  speaking?: boolean;
   hasAudio?: boolean;
   publishId?: string;
 }
