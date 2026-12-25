@@ -83,6 +83,27 @@ test('nothing at the moderator table makes the page zoom either', async ({ brows
   await page.context().close();
 });
 
+test('the notch covers nothing at the moderator table held sideways', async ({ browser, browserName }) => {
+  test.skip(browserName !== 'chromium', 'only Chromium can be given safe-area insets');
+  const { page } = await open(browser);
+  await page.setViewportSize({ width: 844, height: 342 });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: 47, right: 47, bottom: 21 } });
+  await page.reload();
+  await page.getByTestId('title-play-gm-btn').tap();
+  await page.getByTestId('lobby-open-gm-panel-btn').tap();
+  await expect(page.getByTestId('gm-host-room-code')).toBeVisible();
+  const outside = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('[data-testid=gm-host-standalone-shell] :is(button,input,select)')]
+        .map((e) => [e, e.getBoundingClientRect()] as const)
+        .filter(([, r]) => r.width && (r.left < 46 || r.right > innerWidth - 46))
+        .map(([e, r]) => `${e.getAttribute('aria-label') ?? e.textContent?.trim()} ${Math.round(r.left)}..${Math.round(r.right)}`),
+    );
+  await expect.poll(outside).toEqual([]);
+  await page.context().close();
+});
+
 test('the 3D village comes back after Safari takes the graphics context a second time', async ({ browser }) => {
   const { page } = await open(browser);
   await page.getByTestId('title-quick-play-ai-btn').tap();
