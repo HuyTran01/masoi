@@ -207,3 +207,13 @@ test('a reload keeps the role pool the moderator chose, and the covered screen',
   await host.reload();
   await expect(host.getByTestId('gm-cover')).toBeVisible();
 });
+
+test('a small table\'s first night never voices the Witch\'s offer to poison', async ({ page: host }) => {
+  await openPanel(host);
+  await deal(host, ['werewolf', 'witch', 'seer', 'villager', 'villager', 'villager']);
+  await start(host);
+  await callTo(host, /Phù Thủy/);
+  await tap(host, 'gm-play-callout-btn');
+  await expect.poll(() => host.evaluate(() => (window as unknown as { __audio: { speech: { text: string }[] } }).__audio.speech.map((s) => s.text).join('|'))).toContain('Cứu người này không?');
+  expect(await host.evaluate(() => JSON.stringify((window as unknown as { __audio: unknown }).__audio))).not.toMatch(/taste poison|nếm độc|thuốc độc|cauldron/i);
+});
