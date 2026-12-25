@@ -98,3 +98,26 @@ test('signing out everywhere gives the waiting-room chair back', async ({ browse
     await two.context.close();
   }
 });
+
+test('"invited" is about one room: the next room can ask the same friend again', async ({ browser, request }) => {
+  const { b, one, two } = await friends(browser, request);
+  try {
+    const invite = one.page.getByTestId(`friend-row-${b.id}`).getByRole('button', { name: /^(Mời|Đã mời)$/ });
+    for (let room = 0; room < 2; room++) {
+      await one.page.getByTestId('title-play-online-btn').click();
+      await expect(one.page.getByTestId('lobby-leave-room-btn')).toBeVisible();
+      await one.page.keyboard.press('Escape');
+      await openFriends(one.page);
+      await expect(invite).toHaveText('Mời');
+      await invite.click();
+      await expect(invite).toHaveText('Đã mời');
+      await one.page.keyboard.press('Escape');
+      await one.page.getByTestId('title-play-online-btn').click();
+      await one.page.getByTestId('lobby-leave-room-btn').click();
+      await expect(one.page.getByTestId('title-menu-btn')).toBeVisible();
+    }
+  } finally {
+    await one.context.close();
+    await two.context.close();
+  }
+});

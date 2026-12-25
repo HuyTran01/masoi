@@ -2310,7 +2310,7 @@ export default function App() {
   const followSignInRef = useRef(() => {});
   followSignInRef.current = () => {
     // A lobby that is opening (back from a result, or by a code) holds a seat before it can say which.
-    const atTable = lobbyRoomCode || (lobbyModalState.isOpen && lobbyModalState.mode === 'online') || activeOnlineRoomCodeRef.current || (authToken && bootRoomRef.current);
+    const atTable = lobbyRoomCode || (lobbyModalState.isOpen && lobbyModalState.mode === 'online') || activeOnlineRoomCodeRef.current || (authToken && bootRoomRef.current && bootRoomRef.current === readActiveOnlineRoomCode());
     if (!signInMovedRef.current || shellState !== 'title' || atTable) return;
     signInMovedRef.current = false;
     let stored: string | null;

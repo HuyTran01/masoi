@@ -41,6 +41,11 @@ test('a guest tab saving its profile keeps the sign-in made in another tab', asy
     await a.getByTestId('profile-save-btn').click();
     await expect(a.getByTestId('account-auth-modal')).toHaveCount(0);
     expect(await token(a)).toBeTruthy();
+    // Its chair given back, the tab goes with the account.
+    await expect(a.getByTestId('title-profile-btn')).not.toContainText('Hai Tab');
+    await a.getByTestId('title-play-online-btn').click();
+    await a.getByTestId('lobby-leave-room-btn').click();
+    await expect(a.getByTestId('title-profile-btn')).toContainText('Hai Tab');
   } finally {
     await context.close();
   }
