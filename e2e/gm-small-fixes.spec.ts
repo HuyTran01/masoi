@@ -11,6 +11,9 @@ async function openTable(page: Page) {
   await tap(page, 'gm-menu-btn'); // the settings drawer
 }
 
+// A page left open keeps drawing its 3D table and starves every later test in the same run.
+test.afterEach(async ({ browser }) => { await Promise.all(browser.contexts().map((c) => c.close())); });
+
 test('Escape still closes Setup after the + button locks itself at twenty', async ({ page }) => {
   await openTable(page);
   const more = page.getByTestId('gm-custom-count-inc');

@@ -20,6 +20,8 @@ test.beforeAll(async () => {
   });
 });
 test.afterAll(async () => server.close());
+// A page left open keeps drawing its 3D table and starves every later test in the same run.
+test.afterEach(async ({ browser }) => { await Promise.all(browser.contexts().map((c) => c.close())); });
 
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 const DESKTOP = { viewport: { width: 1280, height: 800 } };
