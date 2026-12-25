@@ -98,6 +98,9 @@ test('virtual cards: the tale reaches every machine at the end only, follows an 
   if (!(await host.getByTestId('gm-seat-card-1').isVisible())) await tap(host, 'gm-player-list-toggle');
   for (const [i, role] of ['werewolf', 'werewolf', 'seer', 'bodyguard', 'witch', 'villager', 'villager', 'villager'].entries())
     await host.getByTestId(`gm-seat-card-${i + 1}`).locator('select').selectOption(role);
+  // Nobody typed seats 6 and 7: each has whatever village name it was given.
+  const [six, seven] = await Promise.all([6, 7].map((n) => host.getByTestId(`gm-seat-card-${n}`).locator('input').inputValue()));
+  expect(six && seven && six !== seven).toBeTruthy();
   await host.getByTestId('gm-menu').locator('header button').click();
   await tap(host, 'gm-start-match-btn');
   await tap(host, 'gm-enter-night-btn');
@@ -121,8 +124,8 @@ test('virtual cards: the tale reaches every machine at the end only, follows an 
   expect(told).toMatch(/Làng treo trúng Ma Sói/);
   expect(told).not.toMatch(/phiếu|\?/);
   // The night that was taken back is not told: seat 6 was its victim, seat 7 the real one.
-  expect(told).toContain('Sói vồ Dân Làng Đức Huy');
-  expect(told).not.toContain('Sói vồ Dân Làng Kim Ngân');
+  expect(told).toContain(`Sói vồ Dân Làng ${seven}`);
+  expect(told).not.toContain(`Sói vồ Dân Làng ${six}`);
   for (const p of phones) expect(await readScroll(p.page)).toBe(told);
   // The wire check above can only mean something if the story does arrive this way.
   for (const p of phones) expect(p.heard.some((m) => m.includes('"tale"'))).toBe(true);
