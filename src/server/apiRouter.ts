@@ -289,7 +289,7 @@ export function createApiRouter(options: ApiRouterOptions) {
     });
   const holdsGuest = options.holdsGuest ?? ((userId: string, cookie: string | undefined) => holdsGuestKey(store, userId, cookie));
   const usernameTaken = () =>
-    jsonResponse({ ok: false, code: 'USERNAME_TAKEN', error: 'Tên tài khoản này đã tồn tại! Vui lòng chọn tên khác hoặc chuyển sang Đăng Nhập.' }, 409);
+    jsonResponse({ ok: false, code: 'USERNAME_TAKEN', error: 'Tên đăng nhập này đã tồn tại! Vui lòng chọn tên khác hoặc chuyển sang Đăng Nhập.' }, 409);
   const gameClosed = options.isClosed ?? (() => readClosed(store));
   // 423, not 403: the moderator's screen reads 403 as "that code is somebody else's" and draws another.
   const closedResponse = () => jsonResponse({ ok: false, code: GAME_CLOSED, error: GAME_CLOSED_TEXT }, 423);
@@ -1133,7 +1133,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           {
             ok: false,
             code: 'MISSING_CREDENTIALS',
-            error: 'Vui lòng nhập đầy đủ Tên tài khoản và Mật khẩu.',
+            error: 'Vui lòng nhập đầy đủ Tên đăng nhập và Mật khẩu.',
           },
           400
         );

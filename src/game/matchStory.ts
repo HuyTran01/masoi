@@ -405,7 +405,7 @@ const WIN_LINE: Record<string, [string, string]> = {
 const WIN_BANNER: Record<keyof typeof WIN_LINE, [string, string]> = {
   villagers: ['DÂN LÀNG THẮNG', 'THE VILLAGE WINS'],
   werewolves: ['SÓI THẮNG', 'THE WOLVES WIN'],
-  lovers: ['CẶP ĐÔI THẮNG', 'THE LOVERS WIN'],
+  lovers: ['TÌNH NHÂN THẮNG', 'THE LOVERS WIN'],
   tanner: ['CHÁN ĐỜI THẮNG', 'THE TANNER WINS'],
   draw: ['HÒA: KHÔNG CÒN AI', 'A DRAW: NO ONE LEFT'],
   quiet: ['HÒA: BA ĐÊM YÊN ẮNG', 'A DRAW: THREE QUIET NIGHTS'],

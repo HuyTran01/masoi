@@ -183,7 +183,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     },
     instructions: {
       vi: 'Thức dậy cùng đàn sói mỗi đêm. Khi chết, kích hoạt hiệu ứng cuồng nộ cho đàn vào đêm sau.',
-      en: 'Wake with pack. Upon your death, moderator unlocks 2 kills for wolves on the next night.',
+      en: 'Wake with pack. Upon your death, the Game Master unlocks 2 kills for wolves on the next night.',
     },
     guideForNewbie: {
       vi: 'Có thể chủ động tạo kịch bản hy sinh ở giữa ván để đàn sói có đòn kết liễu 2 mạng đêm sau.',
@@ -279,7 +279,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     },
     instructions: {
       vi: 'Khi bị Sói cắn, quản trò gõ vai thông báo bạn đã hóa Sói và thức dậy cùng bầy từ đêm tiếp theo.',
-      en: 'If bitten, moderator secretly informs you of your transformation into a wolf.',
+      en: 'If bitten, the Game Master secretly informs you of your transformation into a wolf.',
     },
     guideForNewbie: {
       vi: 'Hãy linh hoạt thích ứng! Trước khi biến hình hãy tìm cách thắng cùng dân; khi đã thành sói hãy quay sang trợ giúp đàn sói.',
@@ -306,7 +306,7 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
       en: 'Does not wake at night. Discern who your wolf allies are and mislead village lynch votes.',
     },
     guideForNewbie: {
-      vi: 'Sẵn sàng hy sinh chịu chết thay cho bầy Sói nếu điều đó giữ an toàn cho đàn sói.',
+      vi: 'Sẵn sàng chịu chết thay để giữ an toàn cho bầy Sói.',
       en: 'Be willing to take the fall if it protects real wolves and secures majority victory.',
     },
     icon: 'drama',

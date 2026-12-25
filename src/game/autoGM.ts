@@ -336,7 +336,7 @@ export function getHumanRoleWakeGuidance(
       wakesTonight: false,
       headline: tr(lang, {
         vi: `👻 Bạn đã tử trận (${roleName})`,
-        en: `👻 You are a Ghost Soul (${roleName})`,
+        en: `👻 You are a Ghost (${roleName})`,
       }),
       subtext: tr(lang, {
         vi: 'Hồn ma có thể tự do bay lượn quan sát làng nhưng không còn quyền năng ban đêm.',
@@ -1872,7 +1872,7 @@ export function buildDawnGMAnnouncement(params: {
           humanDeathReason,
           tr(lang, {
             vi: '👻 Bạn đã thành Hồn Ma — toàn bộ vai trò trong làng đã được mở khóa để bạn theo dõi (chat & mic phòng chính bị khóa; dùng chat Hồn Ma).',
-            en: '👻 You are now a Ghost — all village roles are unlocked for spectating (main-room chat & mic locked; use the Ghosts chat).',
+            en: '👻 You are now a Ghost — all village roles are unlocked for spectating (main-room chat & mic locked; use the Ghost chat).',
           }),
         ].join('\n')
       : basePrivateNotice;

@@ -59,7 +59,7 @@ export const SERVER_TEXT_RULES: Array<[RegExp, string]> = [
   [/^Sai mã phòng/, 'Wrong room code.'],
   [/^Thiếu (thông tin người chơi|userId|tham số userId|mã người chơi)/, 'Player details are missing. Reload the page.'],
   [/^Mã xác thực người chơi/, 'This device could not be verified. Reload the page.'],
-  [/^Tên tài khoản này đã tồn tại/, 'That username is taken. Choose another or sign in.'],
+  [/^Tên đăng nhập này đã tồn tại/, 'That username is taken. Choose another or sign in.'],
   [/^Tài khoản đang bị khóa/, 'This account is locked.'],
   [/^Cần xác thực tài khoản/, 'Please sign in to do that.'],
   [/^Tài khoản không tồn tại/, 'Account not found.'],

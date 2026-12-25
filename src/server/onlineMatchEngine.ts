@@ -2316,8 +2316,8 @@ function buildPersonalizedAnnouncement(
         privateNotice = [
           cin?.reasonText || null,
           lang === 'vi'
-            ? '👻 Bạn đã thành Hồn Ma — toàn bộ vai trò trong làng đã được mở khóa để bạn theo dõi (Chat chính bị khóa, chỉ nhắn ở Kênh Hồn Ma).'
-            : '👻 You are now a Ghost — all village roles are unlocked for spectating (Main chat locked, use Ghost Chat only).',
+            ? '👻 Bạn đã thành Hồn Ma — toàn bộ vai trò trong làng đã được mở khóa để bạn theo dõi (Chat chính bị khóa, chỉ nhắn ở chat Hồn Ma).'
+            : '👻 You are now a Ghost — all village roles are unlocked for spectating (Main chat locked, use the Ghost chat only).',
         ]
           .filter(Boolean)
           .join('\n');
@@ -2352,7 +2352,7 @@ function buildPersonalizedAnnouncement(
         privateNotice =
           lang === 'vi'
             ? '👻 Bạn đã bị loại tại pháp trường! Từ giờ bạn là Hồn Ma — hãy giữ im lặng ở kênh chung và quan sát cuộc chơi.'
-            : '👻 You were executed at the gallows! You are now a Ghost Soul — stay silent in public chat and spectate the match.';
+            : '👻 You were executed at the gallows! You are now a Ghost — stay silent in public chat and spectate the match.';
       } else if (
         beforeMe?.roleId === 'doppelganger' &&
         viewer.roleId !== 'doppelganger' &&
@@ -2362,7 +2362,7 @@ function buildPersonalizedAnnouncement(
         privateNotice =
           lang === 'vi'
             ? `🪞 Mật báo Quản Trò: Hình mẫu của bạn vừa bị treo cổ — bạn chính thức kế thừa thân phận ${newRoleName}!`
-            : `🪞 Secret GM Tap: Your role model was just executed — you have inherited the ${newRoleName} role!`;
+            : `🪞 Secret GM note: Your role model was just executed — you have inherited the ${newRoleName} role!`;
       }
     }
     return {

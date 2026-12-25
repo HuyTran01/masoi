@@ -3171,8 +3171,8 @@ export default function App() {
     if (!toPack) {
       setEventBanner(
         lang === 'vi'
-          ? '📒 Đã gửi tóm tắt Sổ Tay Suy Luận vào chat làng!'
-          : '📒 Shared your Deduction Notebook summary to village chat!'
+          ? '📒 Đã gửi tóm tắt Nhật ký vào chat làng!'
+          : '📒 Shared your Log summary to village chat!'
       );
     }
     setIsNotebookOpen(false);
@@ -3918,7 +3918,7 @@ export default function App() {
           extraNotices.push(
             tr(curLang, {
               vi: `💘 Mật báo Quản Trò: Bạn đã ghép đôi ${p1.name} (#${idx1 + 1}) và ${p2.name} (#${idx2 + 1}) thành Tình Nhân sinh tử!`,
-              en: `💘 Secret GM Tap: You linked ${p1.name} (#${idx1 + 1}) and ${p2.name} (#${idx2 + 1}) as star-crossed Lovers!`,
+              en: `💘 Secret GM note: You linked ${p1.name} (#${idx1 + 1}) and ${p2.name} (#${idx2 + 1}) as star-crossed Lovers!`,
             })
           );
         }
@@ -3933,7 +3933,7 @@ export default function App() {
           extraNotices.push(
             tr(curLang, {
               vi: `💘 Mật báo Quản Trò: Đêm qua mũi tên Cupid đã ghép đôi bạn với ${partner.name} (#${partnerIdx + 1}). Hai bạn cùng sống, cùng chết!`,
-              en: `💘 Secret GM Tap: Cupid bound you as Lovers with ${partner.name} (#${partnerIdx + 1}). You live and die together!`,
+              en: `💘 Secret GM note: Cupid bound you as Lovers with ${partner.name} (#${partnerIdx + 1}). You live and die together!`,
             })
           );
         }

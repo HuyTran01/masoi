@@ -116,7 +116,7 @@ export function GmDay(props: GmDayProps) {
           <>
             {undo}
             <IconButton
-              label={vi ? 'Chi tiết riêng cho Quản trò' : 'Moderator-only details'}
+              label={vi ? 'Chi tiết riêng cho Quản trò' : 'Game Master-only details'}
               data-testid="gm-toggle-secret-log-btn"
               aria-expanded={showSecret}
               onClick={() => setShowSecret((v) => !v)}
