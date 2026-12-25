@@ -29,8 +29,8 @@ test('the dusk headline is a sentence, with one vote in the singular', () => {
 
 test('the wolves’ win line counts one as one and keeps “vs” out of Vietnamese', () => {
   const players = seats(['werewolf', 'villager']);
-  assert.match(checkWinCondition(players, undefined, { lang: 'en' }).reason, /\(1 wolf, 1 villager\)/);
-  assert.match(checkWinCondition(players, undefined, { lang: 'vi' }).reason, /\(1 Sói, 1 Dân\)/);
+  assert.match(checkWinCondition(players, undefined, { lang: 'en' }).reason, /\(1 wolf, 1 other\)/);
+  assert.match(checkWinCondition(players, undefined, { lang: 'vi' }).reason, /\(1 Sói, 1 người khác\)/);
 });
 
 test('the Elder and the Doppelgänger cards say what the game does', () => {
