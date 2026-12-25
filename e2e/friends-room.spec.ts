@@ -114,6 +114,7 @@ test('"invited" is about one room: the next room can ask the same friend again',
       await one.page.keyboard.press('Escape');
       await one.page.getByTestId('title-play-online-btn').click();
       await one.page.getByTestId('lobby-leave-room-btn').click();
+      await one.page.keyboard.press('Escape'); // leaving shows the join form; close it
       await expect(one.page.getByTestId('title-menu-btn')).toBeVisible();
     }
   } finally {

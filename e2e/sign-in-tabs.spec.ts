@@ -45,6 +45,7 @@ test('a guest tab saving its profile keeps the sign-in made in another tab', asy
     await expect(a.getByTestId('title-profile-btn')).not.toContainText('Hai Tab');
     await a.getByTestId('title-play-online-btn').click();
     await a.getByTestId('lobby-leave-room-btn').click();
+    await a.keyboard.press('Escape'); // leaving shows the join form; close it
     await expect(a.getByTestId('title-profile-btn')).toContainText('Hai Tab');
   } finally {
     await context.close();
