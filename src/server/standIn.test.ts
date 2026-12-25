@@ -450,7 +450,8 @@ test('dead while away: their own board is still there after the day has moved on
   until(() => m().phase === 'day_voting' && !m().gate);
   const t = m().phaseStartedAt + 100;
   drop('p2', t);
-  for (const id of ['p1', 'p3', 'p4']) assert.ok(mgr.castVote('OUT', id, 'p2', t + 1).ok);
+  // every other seat, the bots' too: left to their dice the three people were sometimes outvoted or tied
+  for (const x of m().players) if (x.id !== 'p2') assert.ok(mgr.castVote('OUT', x.id, 'p2', t + 1).ok, x.id);
   until(() => m().phase === 'day_voting' && m().round === 2 && !m().gate);
   rejoin('p2', m().phaseStartedAt);
   const news = (id: string) => mgr.getMatchViewForUser('OUT', id, m().phaseStartedAt)!.myDeathNews;
