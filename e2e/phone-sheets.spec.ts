@@ -85,8 +85,7 @@ test('Solo day on phones: the chat spares the clock, the lookup sheet and the em
   await page.setViewportSize({ width: 360, height: 740 });
   const mayor = await page.evaluate(() => {
     const match = JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!);
-    const far = match.players[Math.floor(match.players.length / 2)]; // straight across the fire
-    far.isAlive = true;
+    const far = [match.players[4], match.players[3]].find((p) => p.isAlive);
     sessionStorage.setItem('werewolf_active_match_v1', JSON.stringify({ ...match, mayorId: far.id }));
     return far.name as string;
   });
