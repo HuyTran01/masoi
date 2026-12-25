@@ -848,11 +848,11 @@ export class GMRoomManager {
           avatar: faceOf(incoming.avatar || prev?.avatar || SEAT_AVATARS[idx % SEAT_AVATARS.length]),
           roleId: safeRoleId,
           roleSource,
-          isAlive: isReset ? true : incoming.isAlive !== undefined ? Boolean(incoming.isAlive) : prev?.isAlive ?? true,
+          isAlive: backToSetup ? true : incoming.isAlive !== undefined ? Boolean(incoming.isAlive) : prev?.isAlive ?? true,
           claimedByUserId: incoming.releaseClaim ? null : preservedClaim,
           elderLives:
             safeRoleId === 'elder'
-              ? isReset
+              ? backToSetup
                 ? 2
                 : typeof incoming.elderLives === 'number'
                 ? incoming.elderLives

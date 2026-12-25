@@ -824,4 +824,9 @@ test('a "new match" that arrives together with the started match starts it for t
   assert.equal(view.roleDeck?.includes('witch'), true, 'the new deck, not the last one');
   assert.equal(view.roleDeck?.includes('seer'), false);
   assert.notEqual(out.ok && out.room.matchId, first);
+
+  // It can also arrive after somebody of the new match has died: they stay dead on their phone.
+  const late = mgr.syncFromHost('GM-7201', 'host', { status: 'in_match', phase: 'day', resetMatch: true, seats: seats('witch', false) });
+  assert.ok(late.ok);
+  assert.equal(mgr.getPlayerView('GM-7201', 'phone')!.mySeat?.isAlive, false);
 });
