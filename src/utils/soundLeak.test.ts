@@ -199,3 +199,24 @@ test('a prop thrown while the film plays sounds there like on every other screen
   assert.deepEqual(heard, []);
   props.dispose();
 });
+
+test('an old throw, or one first drawn at night, makes no sound', (t) => {
+  const heard: string[] = [];
+  t.mock.method(sound, 'playThrowWhoosh', () => void heard.push('whoosh'));
+  const seats = [0, 2].map((x) => ({ rightArm: new THREE.Object3D(), currentPos: new THREE.Vector3(x, 0, 0) }));
+  const props = createThrownProps(new THREE.Scene(), new THREE.PerspectiveCamera(), seats as any, { current: new Set<string>() });
+  const frame = (id: string, phase: string, age: number) =>
+    props.update({
+      st: { phase, verdictIds: null, thrownProps: [{ id, fromId: 'a', toId: 'b', propType: 'tomato', timestamp: Date.now() - age }] },
+      activeDeathCinematic: null,
+      activePlayers: [{ id: 'a' }, { id: 'b' }],
+      simDt: 0,
+      elapsedTotal: 1,
+    } as any);
+  frame('fresh', 'day_discussion', 0);
+  assert.equal(heard.length, 1);
+  frame('held by a hidden page', 'day_discussion', 30_000);
+  frame('drawn at night', 'night', 0);
+  assert.equal(heard.length, 1);
+  props.dispose();
+});
