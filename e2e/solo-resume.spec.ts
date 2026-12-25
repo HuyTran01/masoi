@@ -54,6 +54,20 @@ async function clickThrough(page: Page, done: () => Promise<boolean>) {
 
 async function toVote(page: Page) {
   await clickThrough(page, () => seen(page, 'day-discussion-console'));
+  // The Hunter or the witch can take me on night 1, and the dead have no vote: write the saved match with me alive.
+  if (!(await saved(page))!.players.find((p) => !p.id.startsWith('bot_'))!.isAlive) {
+    await page.addInitScript(() => {
+      if (!sessionStorage.getItem('e2e_revive')) return;
+      sessionStorage.removeItem('e2e_revive');
+      const key = 'werewolf_active_match_v1';
+      const s = JSON.parse(sessionStorage.getItem(key)!);
+      s.players.find((p: { id: string }) => !p.id.startsWith('bot_')).isAlive = true;
+      sessionStorage.setItem(key, JSON.stringify(s));
+    });
+    await page.evaluate(() => sessionStorage.setItem('e2e_revive', '1'));
+    await resume(page);
+    await clickThrough(page, () => seen(page, 'day-discussion-console'));
+  }
   await page.getByTestId('day-console-go-vote-btn').click();
   await expect(page.getByTestId('active-day-voting-console')).toBeVisible();
 }
@@ -99,6 +113,7 @@ test('reload on the dawn board and during the death film keeps the night resolve
   expect(news).toBeDefined();
   await page.waitForTimeout(500); // the board's Back entry settles: a reload during it is aborted
   await resume(page);
+  if (await seen(page, 'night-death-continue-btn')) await page.getByTestId('night-death-continue-btn').click(); // the night took me
   await page.getByTestId('gm-announcement-continue-btn').click();
   await expect(page.getByTestId('day-discussion-console')).toBeVisible();
   expect(await dead(page)).toEqual(before);
@@ -323,7 +338,7 @@ test('a player who never opens the Game Master screens does not download them', 
 /** Vote, continue and confirm until the poster that leads to the result is up. */
 async function toFinalBoard(page: Page) {
   const over = async () =>
-    (await seen(page, 'gm-announcement-continue-btn')) && ((await page.getByTestId('gm-announcement-continue-btn').textContent())?.includes('Xem kết quả') ?? false);
+    !(await seen(page, 'night-death-continue-btn')) && (await seen(page, 'gm-announcement-continue-btn')) && ((await page.getByTestId('gm-announcement-continue-btn').textContent())?.includes('Xem kết quả') ?? false);
   await expect
     .poll(async () => {
       for (const id of [...CLICK_THROUGH, 'gm-announcement-continue-btn', 'day-console-go-vote-btn', 'voting-console-confirm-btn']) {

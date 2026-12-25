@@ -197,7 +197,7 @@ import { UI_TEXT } from './utils/i18n';
 import { MENU_TEXT } from './utils/i18nMenu';
 import { sound } from './utils/sound';
 import { addMatchHistory } from './utils/storage';
-import { appliedResultKey, countOnlineResult, holdTabToken, tokenUserId, saveOutfitToAccount, syncOutfit, UNAUTHORIZED_EVENT, passwordChange } from './utils/account';
+import { appliedResultKey, isResultApplied, countOnlineResult, holdTabToken, tokenUserId, saveOutfitToAccount, syncOutfit, UNAUTHORIZED_EVENT, passwordChange } from './utils/account';
 import { ACTIVE_ONLINE_ROOM_KEY, CLAIMED_KEY, dropClaimedTabGuest, keepsGuestCookie, newGuestId, rememberGuestName } from './utils/guestIdentity';
 import { pausableTimeout } from './utils/pausableTimeout';
 import confetti from 'canvas-confetti';
@@ -3663,8 +3663,7 @@ export default function App() {
       // A match that ended at dawn/dusk keeps its final film + announcement; the result screen waits for them.
       let gameOverAlreadyShown = false;
       try {
-        gameOverAlreadyShown =
-          localStorage.getItem(appliedKeyOf(view)) === '1';
+        gameOverAlreadyShown = isResultApplied((k) => localStorage.getItem(k), activeOnlineRoomCodeRef.current || roomId, view.matchId, view.gameResult?.endedAt, currentUserRef.current.id);
       } catch {
         // ignore
       }
@@ -3762,7 +3761,7 @@ export default function App() {
         const appliedKey = appliedKeyOf(view);
         let alreadyApplied = false;
         try {
-          alreadyApplied = localStorage.getItem(appliedKey) === '1';
+          alreadyApplied = isResultApplied((k) => localStorage.getItem(k), activeOnlineRoomCodeRef.current || roomId, view.matchId, view.gameResult?.endedAt, currentUserRef.current.id);
           localStorage.setItem(appliedKey, '1');
         } catch {
           // ignore
