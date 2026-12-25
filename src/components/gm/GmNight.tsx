@@ -189,7 +189,7 @@ export function GmNight({ lang, steps, index, onStep, players, actions, setActio
                   : healed
                     ? `${vi ? 'Đã chọn cứu' : 'Heal chosen'}: ${calledName(lang, players, healed.id)}.`
                     : dying.length
-                      ? vi ? 'Chỉ tay vào người bị cắn, chạm họ để cứu.' : 'Point at the victim; tap them to heal.'
+                      ? vi ? 'Chỉ tay vào người bị cắn, chạm họ để cứu.' : `Point at ${dying.length > 1 ? 'a' : 'the'} victim; tap them to heal.`
                       : vi ? 'Không ai cần cứu.' : 'Nobody to heal.',
                 poisonUsed
                   ? vi ? 'Hết bình độc.' : 'No poison left.'
