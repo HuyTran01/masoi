@@ -203,3 +203,13 @@ test('the English admin panel words a refusal in English, and the Vietnamese one
   assert.match(adminErrorText({ code: 'BAD_FIELD', field: 'baseUrl', error: 'URL không hợp lệ' }, 'en')!, /Invalid URL/);
   assert.equal(adminErrorText({ error: 'connect ECONNREFUSED' }, 'en'), 'connect ECONNREFUSED'); // the provider's own words
 });
+
+test('English sign-in and sign-up refusals say what is actually wrong', async () => {
+  const { authErrorText } = await import('../components/SocialLoginModal.tsx');
+  const fallback = 'Username must be 3–32 characters';
+  for (const [code, words] of [['USERNAME_TAKEN', /taken/], ['INVALID_DISPLAY_NAME', /display name/], ['CODE_EXPIRED', /expired/], ['RATE_LIMITED', /Wait/]] as const) {
+    assert.match(authErrorText({ code, error: 'tiếng Việt' }, 'en', fallback), words, code);
+  }
+  assert.equal(authErrorText({ code: 'USERNAME_TAKEN', error: 'Tên đã có' }, 'vi', fallback), 'Tên đã có');
+  assert.equal(authErrorText({ code: 'INVALID_USERNAME' }, 'en', fallback), fallback);
+});

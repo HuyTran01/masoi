@@ -196,6 +196,34 @@ const ACCOUNT_I18N: Record<
   },
 };
 
+/** The server writes its errors in Vietnamese; English has its own words for the ones a player must understand. */
+export function authErrorText(
+  data: { code?: string; error?: string; retryAfterSec?: number; otherDevice?: boolean } | null,
+  lang: Language,
+  fallback: string
+): string {
+  if (lang === 'vi') return data?.error || fallback;
+  if (data?.code === 'TOO_MANY_ATTEMPTS') {
+    const other = data.otherDevice ? ', or use a device that has signed in before' : '';
+    return `Too many wrong tries. Try again in ${Math.ceil((data.retryAfterSec ?? 60) / 60)} min${other}.`;
+  }
+  return ENGLISH_AUTH_ERRORS[data?.code ?? ''] ?? fallback;
+}
+
+const ENGLISH_AUTH_ERRORS: Record<string, string> = {
+  WEAK_PASSWORD: 'That password is too easy to guess or contains your username. Choose another.',
+  INVALID_CREDENTIALS: 'Wrong username or password.',
+  ACCOUNT_LOCKED: 'This account is locked.',
+  GAME_CLOSED: 'The game is closed for now. Playing against bots still works.',
+  TOO_MANY_ACCOUNTS: 'Too many new accounts from this network today. You can still play as a guest.',
+  USERNAME_TAKEN: 'That username is taken. Choose another, or sign in.',
+  INVALID_DISPLAY_NAME: 'The display name needs 2–40 characters and cannot pose as the Game Master or the system.',
+  CODE_EXPIRED: 'That one-time code has expired. Ask the game’s owner for a new one.',
+  RATE_LIMITED: 'Too many requests. Wait a minute and try again.',
+  QUOTA_EXCEEDED: 'The server has reached today’s limit. Please try again tomorrow.',
+  BUSY: 'The server is busy. Try again in a few minutes.',
+};
+
 export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
   currentUser,
   authToken = null,
@@ -273,20 +301,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [isSubmitting, onClose]);
 
-  /** The server writes its errors in Vietnamese; English has its own words for the ones a player must understand. */
-  const serverError = (data: { code?: string; error?: string; retryAfterSec?: number; otherDevice?: boolean } | null, fallback: string) => {
-    if (lang === 'vi') return data?.error || fallback;
-    if (data?.code === 'TOO_MANY_ATTEMPTS') {
-      const other = data.otherDevice ? ', or use a device that has signed in before' : '';
-      return `Too many wrong tries. Try again in ${Math.ceil((data.retryAfterSec ?? 60) / 60)} min${other}.`;
-    }
-    if (data?.code === 'WEAK_PASSWORD') return 'That password is too easy to guess or contains your username. Choose another.';
-    if (data?.code === 'INVALID_CREDENTIALS') return 'Wrong username or password.';
-    if (data?.code === 'ACCOUNT_LOCKED') return 'This account is locked.';
-    if (data?.code === 'GAME_CLOSED') return 'The game is closed for now. Playing against bots still works.';
-    if (data?.code === 'TOO_MANY_ACCOUNTS') return 'Too many new accounts from this network today. You can still play as a guest.';
-    return fallback;
-  };
+  const serverError = (data: Parameters<typeof authErrorText>[0], fallback: string) => authErrorText(data, lang, fallback);
 
   const handleLoginSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -594,7 +609,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
         });
         const data = await res.json();
         if (!res.ok || !data?.ok) {
-          setValidationError((lang === 'vi' && data?.error) || st.errSessionExpired);
+          setValidationError(serverError(data, res.status === 401 ? st.errSessionExpired : st.errNetwork));
           setIsSubmitting(false);
           return;
         }
