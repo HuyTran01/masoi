@@ -565,6 +565,11 @@ test('A room server that never answers leaves one thing on screen: the error and
     await expect(lobby.getByTestId('lobby-room-code')).toHaveCount(0);
     await expect(lobby.locator('[data-testid^="lobby-seat-"]')).toHaveCount(0);
     await expect(lobby.getByText(/Đang đồng bộ|Đang kết nối|Đang nối/)).toHaveCount(0);
+    // still dead after a retry: the error and its retry come back ten seconds later
+    await lobby.getByRole('button', { name: 'Thử lại' }).click();
+    await expect(lobby.getByTestId('lobby-connect-timeout-banner')).toHaveCount(0);
+    await expect(lobby.getByTestId('lobby-connect-timeout-banner')).toBeVisible({ timeout: 20_000 });
+    await expect(lobby.getByTestId('lobby-room-code')).toHaveCount(0);
     answering = true;
     await lobby.getByRole('button', { name: 'Thử lại' }).click();
     await expect(lobby.getByTestId('lobby-room-code')).toBeVisible({ timeout: 20_000 });

@@ -928,6 +928,9 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   const handleRetryOnlineConnect = () => {
     sound.playCardFlip();
     setConnectTimedOut(false);
+    // each try has its own ten seconds, or a second failure shows a room that is not there
+    if (connectTimeoutRef.current !== null) window.clearTimeout(connectTimeoutRef.current);
+    connectTimeoutRef.current = window.setTimeout(() => !liveRoomRef.current && setConnectTimedOut(true), 10000);
     setLobbyNotice('');
     setJoinError('');
     realtimeClient.forceReconnect();
