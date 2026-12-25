@@ -234,3 +234,19 @@ test('a moderator can clear a card a phone picked by mistake', async ({ page: ho
   await expect(phone.getByTestId('gm-self-role-input-panel')).toBeVisible();
   await expect(select).toHaveValue('');
 });
+
+test('a ninth phone on another network asks the moderator instead of stopping dead', async ({ page: host, browser }) => {
+  await openPanel(host);
+  const code = await codeOf(host);
+  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  await page.addInitScript(quiet);
+  // The network cap needs a second network, which a local run has not: answer the join as the server does.
+  await page.route('**/api/gm-rooms/*/join', async (route) => {
+    const { rooms } = await (await page.request.get('/api/gm-rooms')).json();
+    await route.fulfill({ status: 400, json: { ok: false, code: 'NETWORK_SEATS', error: 'Mạng này đã giữ 8 ghế trong phòng.', ask: rooms[0] } });
+  });
+  await page.goto(`/?gm=${code}`);
+  await page.getByTestId('gm-player-name-input').fill('Chín');
+  await page.getByTestId('gm-player-join-btn').click();
+  await expect(page.getByTestId('gm-ask-waiting')).toBeVisible();
+});

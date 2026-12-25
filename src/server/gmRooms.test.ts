@@ -745,6 +745,7 @@ test('by code, a network other than the host\'s holds 8 seats at most; the host\
   for (let i = 1; i < 8; i++) assert.ok(join(`s${i}`, 'stranger').ok);
   const ninth = join('s8', 'stranger');
   assert.ok(!ninth.ok && ninth.code === 'NETWORK_SEATS');
+  assert.ok(!ninth.ok && ninth.ask, 'and may ask the moderator instead');
   assert.equal(mgr.getHostState(code)!.seats.length, 8, 'the table grew to 8 and stopped');
   assert.ok(first.ok && join('s0', 'stranger', first.playerToken).ok, 'coming back to a held seat is not a new one');
   for (let i = 0; i < 10; i++) assert.ok(join(`h${i}`, 'home').ok);

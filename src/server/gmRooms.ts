@@ -1037,7 +1037,8 @@ export class GMRoomManager {
     if (net && net !== this.nets.get(code)) {
       const taken = room.seats.filter((s) => s.claimedByUserId && this.claimNets.get(code)?.get(s.claimedByUserId) === net).length;
       if (taken >= MAX_SEATS_PER_GUEST_NETWORK) {
-        return { ok: false, code: 'NETWORK_SEATS', error: `Mạng này đã giữ ${taken} ghế trong phòng.` };
+        // Not a dead end: a whole table on one Wi-Fi the moderator is not on is let in by the moderator, one by one.
+        return { ok: false, code: 'NETWORK_SEATS', error: `Mạng này đã giữ ${taken} ghế trong phòng.`, ask: this.summaryOf(room, this.refs.get(code)!) };
       }
     }
     const tookSeat = () => {

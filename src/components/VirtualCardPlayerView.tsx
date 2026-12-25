@@ -349,8 +349,8 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
           }),
         });
         const data = await res.json();
-        // Taken off earlier: the code no longer seats this phone, the Game Master decides.
-        if (data?.code === 'NEEDS_HOST' && data.ask) {
+        // Taken off earlier, or too many seats on this network: the code no longer seats this phone, the Game Master decides.
+        if ((data?.code === 'NEEDS_HOST' || data?.code === 'NETWORK_SEATS') && data.ask) {
           setRoomIdInput('');
           replaceUrl('?gm=ASK'); // a reload keeps waiting instead of joining again
           askRoom(data.ask);
