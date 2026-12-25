@@ -866,6 +866,9 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       : actionTab === 'create' && !isJoinedGuestRoomRef.current && !pendingJoinCodeRef.current;
   const isHostSyncing = modeTab === 'online' && isHost && !liveRoom;
 
+  // Gave up waiting for the server: the error and its retry stand alone, with no code, seats or spinner beside them.
+  const stuck = connectTimedOut && isHostSyncing && actionTab !== 'join' && !(gameClosed || quotaNote);
+
   const activeRoomCode = modeTab === 'online' ? liveRoom?.code || createdRoomId : createdRoomId;
   const participants: LobbyParticipant[] = liveRoom
     ? liveRoom.participants.map((p) => ({
@@ -1476,7 +1479,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     ) : null;
 
   // A player of a running match who reopened the browser still needs the code tab's button: the server knows the seat.
-  const footer = shutNote && !liveRoom && !(isJoinTab && gameClosed) ? (
+  const footer = stuck ? null : shutNote && !liveRoom && !(isJoinTab && gameClosed) ? (
     // No room is coming: a spinner or a join button would promise one.
     <Button variant="primary" data-cta data-testid="lobby-quota-back-btn" onClick={onClose} className="w-full [@media(max-height:500px)]:!min-h-[48px]">
       {t.lbPlayBotsInstead}
@@ -1567,7 +1570,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
           <header className="shrink-0 flex items-center gap-1 px-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] pb-1 pl-[max(0.375rem,env(safe-area-inset-left))]">
             {backBtn}
             <h3 className="sr-only">{title}</h3>
-            {shutNote ? (
+            {shutNote || stuck ? (
               <span className="flex-1" />
             ) : (
             <>
@@ -1620,7 +1623,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         )}
 
         <ScrollCue className={`overscroll-contain ${compact ? `px-2 py-1 space-y-1 ${stretchSeats ? 'flex flex-col' : ''}` : 'px-4 py-3 max-sm:portrait:py-2 space-y-3 max-sm:portrait:space-y-2 [@media(max-height:500px)]:py-2'}`}>
-          {isOnline && wsStatus !== 'connected' && (
+          {isOnline && wsStatus !== 'connected' && !stuck && (
             <p data-testid="ws-connection-badge" className="flex items-center gap-1.5 text-caption text-fg-muted">
               <WifiOff className="w-4 h-4" aria-hidden />
               {t.lbConnecting}
@@ -1636,7 +1639,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
               {shutNote}
             </p>
           )}
-          {connectTimedOut && !shutNote && isHostSyncing && !isJoinTab && (
+          {stuck && (
             <div role="alert" data-testid="lobby-connect-timeout-banner" className="flex flex-wrap items-center justify-between gap-2 border-2 border-danger rounded-cut p-2 text-body">
               <span className="text-danger">{t.lbConnectTimeout}</span>
               <Button onClick={handleRetryOnlineConnect}>
@@ -1651,7 +1654,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
             </p>
           )}
 
-          {isJoinTab ? (
+          {stuck ? null : isJoinTab ? (
             <>
               <div>
                 <label htmlFor="lobby-join-code-input" className={`${LABEL} [@media(max-height:300px)]:sr-only`}>
@@ -1784,7 +1787,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
             <div className="flex-1 min-w-0">{footerRow}</div>
           </footer>
         ) : (
-          <footer className="shrink-0 border-t-2 border-edge px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">{footerRow}</footer>
+          footerRow && <footer className="shrink-0 border-t-2 border-edge px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">{footerRow}</footer>
         )}
       </div>
 

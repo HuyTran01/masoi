@@ -550,3 +550,26 @@ test('Expired sign-in: signing in by another button clears the line, and a 401 h
     await page.context().close();
   }
 });
+
+test('A room server that never answers leaves one thing on screen: the error and its retry', async ({ browser }) => {
+  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  try {
+    await page.addInitScript({ path: 'e2e/quiet-audio.js' });
+    let answering = false;
+    await page.routeWebSocket(/\/ws(\?|$)/, (ws) => { if (answering) ws.connectToServer(); });
+    await page.route('**/api/rooms**', (route) => (answering ? route.continue() : route.abort()));
+    await page.goto('/');
+    await page.getByTestId('title-play-online-btn').click();
+    const lobby = page.getByTestId('room-lobby-modal');
+    await expect(lobby.getByTestId('lobby-connect-timeout-banner')).toBeVisible({ timeout: 20_000 });
+    await expect(lobby.getByTestId('lobby-room-code')).toHaveCount(0);
+    await expect(lobby.locator('[data-testid^="lobby-seat-"]')).toHaveCount(0);
+    await expect(lobby.getByText(/Đang đồng bộ|Đang kết nối|Đang nối/)).toHaveCount(0);
+    answering = true;
+    await lobby.getByRole('button', { name: 'Thử lại' }).click();
+    await expect(lobby.getByTestId('lobby-room-code')).toBeVisible({ timeout: 20_000 });
+    await expect(lobby.getByTestId('lobby-seat-filled-1').first()).toBeVisible();
+  } finally {
+    await page.context().close();
+  }
+});
