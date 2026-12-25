@@ -52,6 +52,33 @@ test('two new guests meet in a room under two village names; an old numbered gue
   for (const p of [a, b, c]) await p.context().close();
 });
 
+test('a name drawn while waiting reaches every machine, and a reload keeps it', async ({ browser }) => {
+  const host = await open(browser, '/', {}, { width: 1280, height: 800 });
+  await host.getByTestId('title-play-online-btn').click();
+  await expect(host.getByTestId('lobby-seat-filled-1').first()).toBeVisible();
+  const code = (await host.getByTestId('lobby-room-code').innerText()).trim();
+  const guest = await open(browser, `/?join=${code}`);
+  await expect(guest.getByTestId('lobby-leave-room-btn')).toBeVisible();
+  const seen = host.getByTestId('lobby-seat-filled-2').first();
+  await expect(seen).toBeVisible();
+
+  // Fold the waiting room (the chair is kept), draw another name from Home.
+  await guest.keyboard.press('Escape');
+  await expect(guest.getByTestId('room-lobby-modal')).toBeHidden();
+  const before = await shownName(guest);
+  await expect(seen).toContainText(before);
+  await guest.getByTestId('title-profile-btn').click();
+  await guest.getByTestId('roll-name-btn').click();
+  const drawn = await guest.getByTestId('profile-name-input').inputValue();
+  await guest.getByTestId('profile-save-btn').click();
+  await expect(seen).toContainText(drawn);
+  await settled(guest);
+  await guest.reload();
+  await expect.poll(() => shownName(guest)).toBe(drawn);
+  await expect(seen).toContainText(drawn);
+  for (const p of [host, guest]) await p.context().close();
+});
+
 for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
   test(`the die in the name box draws another name that stays after a reload (${size.width})`, async ({ browser }) => {
     const page = await open(browser, '/', {}, size);
