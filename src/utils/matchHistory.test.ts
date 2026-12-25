@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mergeHistory, sideResult } from './matchHistory.ts';
 import { buildOnlineMatchRecords } from '../server/onlineMatchEngine.ts';
 import { buildMatchHistoryEntry } from '../server/socialStore.ts';
-import { appliedResultKey, countOnlineResult, syncOutfit, tokenUserId } from './account.ts';
+import { appliedResultKey, changedFields, countOnlineResult, syncOutfit, tokenUserId } from './account.ts';
 import { signSessionToken } from '../server/auth.ts';
 import { DEFAULT_AGROU_AVATAR } from '../game/agrouMechanics.ts';
 import type { GameHistoryRecord } from '../types/game.ts';
@@ -75,4 +75,10 @@ test('a token says whose it is, so a tab can tell a renewed sign-in from somebod
   const token = signSessionToken({ userId: 'acc_abc', username: 'abc' }, 's'.repeat(32));
   assert.equal(tokenUserId(token), 'acc_abc');
   assert.equal(tokenUserId('junk'), '');
+});
+
+test('saving a profile sends only what was changed, so an old name is not written back', () => {
+  const opened = { displayName: 'Ten Cu', avatar: '🐺', region: 'VN' };
+  assert.deepEqual(changedFields(opened, { ...opened, avatar: '🦊' }), { avatar: '🦊' });
+  assert.deepEqual(changedFields(opened, { ...opened }), {});
 });

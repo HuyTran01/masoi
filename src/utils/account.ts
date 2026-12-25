@@ -61,6 +61,10 @@ export function countOnlineResult<T extends { elo: number; matchesPlayed?: numbe
   };
 }
 
+/** The fields the player changed. A device that slept holds old values and must not write them back. */
+export const changedFields = <T extends object>(opened: T, now: T): Partial<T> =>
+  Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== opened[k as keyof T])) as Partial<T>;
+
 /** Whose sign-in a token is. Read only to compare: the server is who verifies it. */
 export function tokenUserId(token: string): string {
   try {

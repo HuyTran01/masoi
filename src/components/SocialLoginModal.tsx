@@ -9,7 +9,7 @@ import { Sheet } from './ui/Sheet';
 
 import { GOOGLE_CLIENT_ID } from '../config/google';
 import { loadAgrouAvatarConfig } from '../game/agrouMechanics';
-import { passwordChange, UNAUTHORIZED_EVENT } from '../utils/account';
+import { changedFields, passwordChange, UNAUTHORIZED_EVENT } from '../utils/account';
 import { forgetGuestIdentity, markGuestsClaimed, rememberedGuestId } from '../utils/guestIdentity';
 import { rollVillageName } from '../game/villageNames';
 import { RollNameButton } from './RollNameButton';
@@ -256,6 +256,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
   const [region, setRegion] = useState<'VN' | 'SEA' | 'GLOBAL'>(
     (currentUser.region as 'VN' | 'SEA' | 'GLOBAL') || 'VN'
   );
+  const [opened] = useState(() => ({ displayName, avatar: selectedAvatar, region }));
   const [validationError, setValidationError] = useState<string>('');
   // Signing in with the owner's one-time code asks for a new password first.
   const [mustChange, setMustChange] = useState(false);
@@ -587,6 +588,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
     setValidationError('');
 
     let savedAccountId = currentUser.id;
+    let saved = { name: cleanName, avatar: selectedAvatar, region };
     if (currentUser.provider && currentUser.provider !== 'guest' && currentUser.handle) {
       if (!authToken) {
         setValidationError(st.errSessionExpired);
@@ -602,9 +604,7 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
           },
           body: JSON.stringify({
             username: currentUser.handle,
-            displayName: cleanName,
-            avatar: selectedAvatar,
-            region,
+            ...changedFields(opened, { displayName: cleanName, avatar: selectedAvatar, region }),
           }),
         });
         const data = await res.json();
@@ -615,6 +615,8 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
         }
         if (data.account?.id) {
           savedAccountId = String(data.account.id);
+          // What the account holds now, which another device may have set.
+          saved = { name: data.account.displayName, avatar: data.account.avatar, region: data.account.region || region };
         }
       } catch {
         setValidationError(st.errNetwork);
@@ -628,11 +630,9 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
     onSaveProfile(
       {
         id: savedAccountId,
-        name: cleanName,
-        avatar: selectedAvatar,
+        ...saved,
         provider: currentUser.provider || 'guest',
         handle: currentUser.handle || 'guest',
-        region,
         elo: currentUser.elo,
         matchesPlayed: currentUser.matchesPlayed,
         wins: currentUser.wins,
