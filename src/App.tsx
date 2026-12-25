@@ -3698,8 +3698,9 @@ export default function App() {
       // A page that has just loaded into the night saw this verdict before the reload: no poster, falling puppet or
       // sound over its turn, only the notebook line. By day and at the end the poster still opens.
       const oldVerdict = prevPhase === null && view.phase === 'night' && view.announcement?.kind === 'dusk';
-      // Back in a later step of the night: the table heard the dusk long ago. The poster still opens, without its voice.
-      const toldBefore = view.phase === 'night' && view.nightStepIndex > 0;
+      // The table heard the dusk at the night gate, before step 0: whoever first meets it in the night was away, and only
+      // gets the poster. A ghost at step 0 still hears it: with nobody alive to wait for, news and night come together.
+      const toldBefore = view.phase === 'night' && (view.nightStepIndex > 0 || Boolean(viewer?.isAlive));
       // Reloaded behind a gate after pressing on: the news was read, only the waiting button comes back.
       const readAlready = prevPhase === null && view.gate?.mine === true;
 

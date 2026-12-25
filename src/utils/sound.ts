@@ -419,13 +419,16 @@ class SoundEngine {
           // ignore
         }
       };
-      const wake = (e: Event) => e.isTrusted && this.wakeCtx();
+      // Never at night: the music would come back on this device alone, and whoever opens a phone then usually has a
+      // part to play. The next sound of the table wakes it (initCtx).
+      const wake = () => !this.nightQuiet && this.wakeCtx();
+      const onTap = (e: Event) => e.isTrusted && wake();
       window.addEventListener?.('click', openVoice, true);
-      window.addEventListener?.('touchend', wake, true);
-      window.addEventListener?.('click', wake, true);
+      window.addEventListener?.('touchend', onTap, true);
+      window.addEventListener?.('click', onTap, true);
       if (typeof document !== 'undefined') {
         document.addEventListener?.('visibilitychange', () => {
-          if (!document.hidden) this.wakeCtx();
+          if (!document.hidden) wake();
         });
       }
     }
