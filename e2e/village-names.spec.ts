@@ -74,7 +74,8 @@ test('a name drawn while waiting reaches every machine, and a reload keeps it', 
   await expect(seen).toContainText(drawn);
   await settled(guest);
   await guest.reload();
-  await expect.poll(() => shownName(guest)).toBe(drawn);
+  // The reload walks back into the waiting room, which hides Home's name on a phone: read it anyway.
+  await expect(guest.getByTestId('title-profile-btn')).toContainText(drawn);
   await expect(seen).toContainText(drawn);
   for (const p of [host, guest]) await p.context().close();
 });
