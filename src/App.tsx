@@ -260,6 +260,8 @@ interface SavedAIMatchSnapshot {
   witchSaveUsedTonight?: boolean;
   witchPoisonTargetId: string | null;
   hasInspectedTonight?: boolean;
+  /** My turn tonight is confirmed (its film may still be playing): a resume moves on, it does not ask again. */
+  nightConfirmed?: boolean;
   seerInspectResult?: string | null;
   knownWolfIds?: string[];
   villageSize: number;
@@ -888,6 +890,7 @@ export default function App() {
     initialBootState.prepared.completedBotRoleIds.includes('witch')
   );
   const resumingNightRef = useRef<boolean>(false);
+  const [nightConfirmedRound, setNightConfirmedRound] = useState(0); // Solo: the round whose turn I confirmed
   const lastNightStepRunRef = useRef<string>('');
   const [witchPoisonTargetId, setWitchPoisonTargetId] = useState<string | null>(
     () => initialBootState.prepared.preSimulatedActions.witchPoisonTargetId || null
@@ -1787,6 +1790,7 @@ export default function App() {
       setSeerInspectResult(null);
       setIsUserRoaming(false);
       setAimedOwnSeat(false);
+      setNightConfirmedRound(0);
 
       setDoppelgangerTargetId(prepared.preSimulatedActions.doppelgangerTargetId || null);
       if (targetRound === 1) {
@@ -4941,6 +4945,7 @@ export default function App() {
 
     if (pendingNightAdvanceRef.current !== null) return;
     sound.playSealStamp();
+    setNightConfirmedRound(round);
 
     if (phase === 'night' && me.isAlive && currentNightStep) {
       const cutscenes = buildNightSkillCutsceneForStep({
@@ -6271,6 +6276,7 @@ export default function App() {
         witchHealTargetTonightId,
         witchPoisonTargetId,
         hasInspectedTonight,
+        nightConfirmed: (phase === 'night' && nightConfirmedRound === round) || undefined,
         seerInspectResult,
         knownWolfIds,
         villageSize,
@@ -6294,7 +6300,7 @@ export default function App() {
     }
     };
     // Phase/round/step changes, every ballot and a verdict are saved right away; other state changes are debounced.
-    const nightKey = [tonightWolfVictimId, secondWolfTargetId, guardTargetTonightId, hunterTargetTonightId, witchHealTargetTonightId, witchPoisonTargetId, seerTargetTonightId, hasInspectedTonight, doppelgangerTargetId, cupidLovers].join();
+    const nightKey = [tonightWolfVictimId, secondWolfTargetId, guardTargetTonightId, hunterTargetTonightId, witchHealTargetTonightId, witchPoisonTargetId, seerTargetTonightId, hasInspectedTonight, nightConfirmedRound, doppelgangerTargetId, cupidLovers].join();
     const phaseKey = `${nightKey}|${phase}|${round}|${nightStepIndex}|${pendingNightTransition ? 'verdict' : ''}|${pendingSoloFinish ? 'finished' : ''}|${isRoleCardInitialOpen}|${(gmAnnouncement ?? pendingDawnAfterDeath)?.id}|${votes.map((v) => v.voterId + v.targetId).join()}`;
     if (phaseKey !== lastSnapshotPhaseKeyRef.current) {
       lastSnapshotPhaseKeyRef.current = phaseKey;
@@ -6334,6 +6340,7 @@ export default function App() {
     witchPoisonTargetId,
     hasInspectedTonight,
     seerTargetTonightId,
+    nightConfirmedRound,
     soloRoleDeck,
     seerInspectResult,
     knownWolfIds,
@@ -6433,6 +6440,9 @@ export default function App() {
     setEventBanner(savedMatchSnapshot.eventBanner || '');
     setSavedMatchSnapshot(null);
     resumingNightRef.current = savedMatchSnapshot.phase === 'night';
+    setNightConfirmedRound(savedMatchSnapshot.nightConfirmed ? savedMatchSnapshot.round : 0);
+    // the drain effect below resolves the night once the restored table has rendered
+    if (savedMatchSnapshot.nightConfirmed) pendingNightAdvanceRef.current = 'resolve_night';
     setLastDawnAnnouncement(savedMatchSnapshot.lastDawn ?? null);
     setShellState('playing');
     if (savedMatchSnapshot.roleCardUnread) {
