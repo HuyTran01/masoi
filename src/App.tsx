@@ -8207,7 +8207,6 @@ export default function App() {
           authToken={authToken}
           initialTab={initialAccountTab}
           lang={lang}
-          beforeSignOut={giveUpLobbySeat}
           onClose={() => {
             setShowProfileModal(false);
             setInitialAccountTab(null);

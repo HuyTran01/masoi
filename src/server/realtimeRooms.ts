@@ -769,6 +769,14 @@ export class RealtimeRoomManager {
   }
 
   /** Rooms where this user holds a seat secret. */
+  /** Gives a chair up in a room that has not started. A started match keeps it. */
+  releaseWaitingSeat(rawCode: string, userId: string): boolean {
+    const room = this.rooms.get(normalizeRoomCode(rawCode));
+    if (room?.status !== 'waiting' || !room.participants.some((p) => p.id === userId)) return false;
+    this.leaveRoom(rawCode, userId);
+    return true;
+  }
+
   seatedRooms(userId: string): string[] {
     return [...this.playerSecrets].filter(([, map]) => map.has(userId)).map(([code]) => code);
   }

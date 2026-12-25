@@ -183,7 +183,7 @@ export interface RealtimeCoreOptions {
   extraOpenRoomsProvider?: () => OpenRoomSummary[];
   pinnedRoomCode?: () => string | null;
   /** Sessions were revoked: rooms held elsewhere (per-room DOs) have to hear it too. */
-  onAccountRevoked?: (userId: string, changedAt: number) => void;
+  onAccountRevoked?: (userId: string, changedAt: number, release?: boolean) => void;
   rejectDirectRoomJoin?: boolean;
   /** Bot AI: budget source (defaults to the store; per-room DOs claim from the Hub), Workers AI binding, admin secrets. */
   ai?: { source?: AiBudgetSource; runWorkersAi?: WorkersAiRun; adminEnv?: () => AdminEnv };
@@ -212,7 +212,7 @@ export interface RealtimeCoreHandle {
   broadcastOpenRooms(changedCode?: string): void;
   deliverUserEvent(targetUserId: string, payload: Record<string, unknown>): Promise<void>;
   /** Puts the account's older sessions out of every room this core holds. */
-  revokeAccount(userId: string, changedAt: number): Promise<void>;
+  revokeAccount(userId: string, changedAt: number, release?: boolean): Promise<void>;
   closeAll(): void;
   ready: Promise<void>;
 }
@@ -1514,7 +1514,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
    * Their room secret dies and their sockets close; the seat waits like after a dropped link, so the owner's device,
    * holding a new token, takes it back.
    */
-  async function revokeAccount(userId: string, changedAt: number): Promise<void> {
+  async function revokeAccount(userId: string, changedAt: number, release?: boolean): Promise<void> {
     revokedAt.set(userId, Math.max(changedAt, revokedAt.get(userId) ?? 0));
     const codes = new Set(roomManager.seatedRooms(userId));
     for (const [code, set] of roomSockets) if ([...set].some((s) => socketMeta.get(s)?.userId === userId)) codes.add(code);
@@ -1532,6 +1532,11 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             void detachSocketFromRoom(sock, { isDisconnect: true }); // not awaited: it queues on the lock we hold
             sendJson(sock, { type: 'session:revoked' }); // the screen drops the table it is showing
             sock.close();
+          }
+          if (release && roomManager.releaseWaitingSeat(code, userId)) {
+            changed = true;
+            broadcastRoomState(code, 'room:state');
+            broadcastOpenRooms(code);
           }
         })
       )
@@ -1633,14 +1638,14 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         broadcastGMRoomUpdates(code, onlyRequests);
         if (!onlyRequests) broadcastOpenGMRooms();
       },
-      onSessionsRevoked(userId, changedAt) {
+      onSessionsRevoked(userId, changedAt, release) {
         // The refresh this asks for answers 401 to a device still on an old token, which then signs itself out.
         sendToUser(userId, { type: 'friend:updated', reason: 'session' });
         for (const sock of [...(userSockets.get(userId) ?? [])]) unbindSocketPresence(sock);
         // Rooms afterwards: the answer that carries the new token goes out first, so the device that asked for this
         // comes back to its seat with it.
-        setTimeout(() => void revokeAccount(userId, changedAt).catch((err) => console.error('revoke failed', err)), 0);
-        opts.onAccountRevoked?.(userId, changedAt);
+        setTimeout(() => void revokeAccount(userId, changedAt, release).catch((err) => console.error('revoke failed', err)), 0);
+        opts.onAccountRevoked?.(userId, changedAt, release);
       },
       onSocialEvent(targetUserIds, payload) {
         for (const uid of targetUserIds) {

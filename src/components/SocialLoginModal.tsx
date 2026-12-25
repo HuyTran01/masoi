@@ -76,8 +76,6 @@ interface SocialLoginModalProps {
   ) => void;
   lang: Language;
   onClose: () => void;
-  /** Before every session is ended: whatever this device holds online is given up while it still may. */
-  beforeSignOut?: () => void;
 }
 
 const AVATAR_OPTIONS = ['🐺', '🔮', '🛡️', '🧪', '🎯', '💘', '🎭', '👑', '🔥', '🧑‍🌾', '🗡️', '🌓'];
@@ -231,7 +229,6 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
   authToken = null,
   initialTab = null,
   onSaveProfile,
-  beforeSignOut,
   lang,
   onClose,
 }) => {
@@ -648,8 +645,6 @@ export const SocialLoginModal: React.FC<SocialLoginModalProps> = ({
   /** For a lost or shared device: the server refuses every session of this account, this one included. */
   const handleSignOutEverywhere = async () => {
     setValidationError('');
-    // The chair goes back first: once the server has refused every session, a leave from this device is refused too.
-    beforeSignOut?.();
     // Our own token dies on the way: a request still carrying it must not put up a "session over" notice.
     passwordChange.busy = true;
     try {

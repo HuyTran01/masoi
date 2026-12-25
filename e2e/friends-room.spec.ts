@@ -85,6 +85,11 @@ test('signing out everywhere gives the waiting-room chair back', async ({ browse
     await expect(two.page.getByTestId('lobby-seat-filled-2').first()).toBeVisible();
     await one.page.keyboard.press('Escape'); // folded: the chair is kept
     await one.page.getByTestId('title-profile-btn').click();
+    // A request that never gets through changes nothing: still signed in, still seated.
+    await one.page.route('**/api/accounts/logout-all', (route) => route.abort(), { times: 1 });
+    await one.page.getByTestId('sign-out-everywhere-btn').click();
+    await expect(one.page.getByTestId('account-error-banner')).toBeVisible();
+    await expect(two.page.getByTestId('lobby-seat-filled-2').first()).toBeVisible();
     await one.page.getByTestId('sign-out-everywhere-btn').click();
     await expect(one.page.getByTestId('title-login-account-btn')).toBeVisible();
     await expect(two.page.getByTestId('lobby-seat-filled-2')).toHaveCount(0);

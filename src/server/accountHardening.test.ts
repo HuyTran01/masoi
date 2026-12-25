@@ -631,3 +631,20 @@ test('a device that went silent mid-match does not keep its account "in a match"
   assert.equal(core.presenceTracker.getPresence(id)?.status, 'online');
   core.closeAll();
 });
+
+test('signed out everywhere gives a waiting-room chair up; a password change keeps it for the return', async () => {
+  const { core, api, socket } = await hub();
+  const reg = (await api('/api/accounts/register', { username: 'matmay', password: 'kho-doan-7421', displayName: 'Mat May' })).data;
+  const id = reg.account.id;
+  const phone = socket();
+  await phone.send({ type: 'room:join', code: 'CHAIR', user: { id, name: 'Mat May' }, authToken: reg.token });
+  const changed = await api('/api/accounts/password', { currentPassword: 'kho-doan-7421', newPassword: 'kho-doan-9999' }, { authorization: `Bearer ${reg.token}` });
+  assert.equal(changed.status, 200);
+  await new Promise((r) => setTimeout(r, 50));
+  const seats = () => core.roomManager.seatedRooms(id);
+  assert.deepEqual(seats(), ['CHAIR']);
+  await api('/api/accounts/logout-all', {}, { authorization: `Bearer ${changed.data.token}` });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(seats(), []);
+  core.closeAll();
+});
