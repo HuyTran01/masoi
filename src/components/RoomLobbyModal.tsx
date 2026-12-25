@@ -43,6 +43,7 @@ import { Tabs } from './menu/Tabs';
 import { Sheet } from './ui/Sheet';
 import { FactionSeal } from './art/FactionSeal';
 import { isLinkErrorText, realtimeClient } from '../utils/realtimeClient';
+import { serverText } from '../utils/serverText';
 import type {
   OpenRoomSummary,
   RealtimeChatMessage,
@@ -1048,7 +1049,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         );
         const data = await res.json().catch(() => ({ exists: false }));
         if (!res.ok || !data.exists) {
-          setJoinError(data.error ?? t.lbGMRoomNotFound(clean));
+          setJoinError(data.error ? serverText(data.error, lang) : t.lbGMRoomNotFound(clean));
           setIsJoining(false);
           return;
         }

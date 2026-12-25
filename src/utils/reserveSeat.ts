@@ -1,4 +1,5 @@
 import { realtimeClient } from './realtimeClient';
+import { serverText } from './serverText';
 
 type JoinParams = Parameters<typeof realtimeClient.createOrJoinRoom>[0];
 
@@ -20,7 +21,7 @@ export async function reserveSeat(params: JoinParams, offline: string): Promise<
       signal: AbortSignal.timeout(8000),
     });
     const data = await res.json();
-    if (!data?.ok) return data?.error || offline;
+    if (!data?.ok) return data?.error ? serverText(data.error, params.lang) : offline;
     if (data.playerSecret) realtimeClient.setPlayerSecret(params.code, params.user.id, data.playerSecret);
     return null;
   } catch {

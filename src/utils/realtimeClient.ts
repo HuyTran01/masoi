@@ -8,6 +8,7 @@ import type {
   RealtimeTimerConfig,
 } from '../server/realtimeRooms';
 import { passwordChange } from './account';
+import { serverText } from './serverText';
 import { keepsGuestCookie, tabGuestId } from './guestIdentity';
 import type { GMAskStatus, GMHostRequest, GMRoomHostState, GMRoomPlayerView, GMRoomSummary } from '../server/gmRooms';
 import type {
@@ -190,7 +191,7 @@ function saveCachedPlayerSecret(code: string, userId: string, secret: string): v
 }
 
 class WerewolfRealtimeClient {
-  private msg(k: keyof typeof MSG): string {
+  private lang(): 'vi' | 'en' {
     let lang: string | null | undefined = this.activeRoomJoin?.lang;
     if (!lang) {
       // Kicked/closed/GM messages have no active room: fall back to the saved UI language.
@@ -200,7 +201,11 @@ class WerewolfRealtimeClient {
         // storage blocked: Vietnamese default
       }
     }
-    return MSG[k][lang === 'en' ? 1 : 0];
+    return lang === 'en' ? 'en' : 'vi';
+  }
+
+  private msg(k: keyof typeof MSG): string {
+    return MSG[k][this.lang() === 'en' ? 1 : 0];
   }
 
   private isCurrentRoom(code: string): boolean {
@@ -299,6 +304,8 @@ class WerewolfRealtimeClient {
   }
 
   private emit(event: ServerWsEvent) {
+    if (event.type === 'error') event = { ...event, message: serverText(event.message, this.lang()) };
+    else if (event.type === 'room:kicked' || event.type === 'room:closed') event = { ...event, reason: serverText(event.reason, this.lang()) };
     if (event.type === 'room:match_state') {
       this.lastView = { event, at: Date.now() };
       this.lastVotes = null;
