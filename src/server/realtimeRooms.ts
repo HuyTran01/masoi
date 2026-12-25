@@ -487,7 +487,7 @@ export class RealtimeRoomManager {
       id: `sys_host_${now}_${Math.random().toString(36).slice(2, 6)}`,
       senderId: 'sys',
       senderName: 'Quản Trò',
-      text: `👑 Chủ phòng ${previousHostName} ${reasonText}. ${nextHost.name} vừa trở thành Chủ Phòng mới!`,
+      text: `👑 Chủ phòng ${previousHostName} ${reasonText}. ${nextHost.name} vừa trở thành Chủ phòng mới!`,
       textEn: `👑 Host ${previousHostName} ${reason === 'disconnected' ? 'lost connection' : reason === 'afk' ? 'went AFK' : 'left the room'}. ${nextHost.name} is the new Host!`,
       timestamp: now,
       isSystem: true,

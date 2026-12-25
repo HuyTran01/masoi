@@ -6796,14 +6796,14 @@ export default function App() {
           sound.playCardFlip();
           const msg =
             lang === 'vi'
-              ? `👑 Chủ phòng cũ (${evt.previousHostName}) đã rời đi — Bạn vừa trở thành Chủ Phòng mới!`
+              ? `👑 Chủ phòng cũ (${evt.previousHostName}) đã rời đi — Bạn vừa trở thành Chủ phòng mới!`
               : `👑 Previous host (${evt.previousHostName}) left — You are now the new Room Host!`;
           setRoomStatusNotice({ tone: 'host', text: msg, ofRoom: true });
           setEventBanner(msg);
         } else if (isOnlineSessionActive) {
           const msg =
             lang === 'vi'
-              ? `👑 ${evt.newHostName} vừa trở thành Chủ Phòng mới.`
+              ? `👑 ${evt.newHostName} vừa trở thành Chủ phòng mới.`
               : `👑 ${evt.newHostName} is now the new Room Host.`;
           setRoomStatusNotice({ tone: 'host', text: msg, ofRoom: true });
           setEventBanner(msg);

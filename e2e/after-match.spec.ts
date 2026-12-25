@@ -161,10 +161,10 @@ test('back to the room one by one, a newcomer between two matches, reloads on bo
 
     // The holder leaves, then the heir: the join screen says nothing about the room given up.
     await tap(host, 'lobby-leave-room-btn');
-    await expect(reader.getByText(/Bạn vừa trở thành Chủ Phòng mới/).first()).toBeVisible();
+    await expect(reader.getByText(/Bạn vừa trở thành Chủ phòng mới/).first()).toBeVisible();
     await tap(reader, 'lobby-leave-room-btn');
     await expect(reader.getByTestId('lobby-join-code-input')).toBeVisible();
-    await expect(reader.getByText(/Chủ Phòng mới|chưa tham gia phòng/)).toHaveCount(0, { timeout: 1000 });
+    await expect(reader.getByText(/Chủ phòng mới|chưa tham gia phòng/)).toHaveCount(0, { timeout: 1000 });
     expect([host, reader, leaver, fresh].flatMap((p) => p.errors)).toEqual([]);
   } finally {
     await Promise.all(contexts.map((c) => c.close()));

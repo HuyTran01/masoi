@@ -662,13 +662,13 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
           sound.playPhaseMo();
           setLobbyNotice(
             lang === 'vi'
-              ? `Chủ phòng cũ (${evt.previousHostName}) ${evt.reason === 'afk' ? 'treo máy quá lâu' : 'đã rời đi'} — Bạn vừa trở thành Chủ Phòng mới!`
+              ? `Chủ phòng cũ (${evt.previousHostName}) ${evt.reason === 'afk' ? 'treo máy quá lâu' : 'đã rời đi'} — Bạn vừa trở thành Chủ phòng mới!`
               : `Previous host (${evt.previousHostName}) ${evt.reason === 'afk' ? 'went AFK' : 'left'} — You are now the Room Host!`
           );
         } else {
           setLobbyNotice(
             lang === 'vi'
-              ? `${evt.newHostName} vừa trở thành Chủ Phòng mới.`
+              ? `${evt.newHostName} vừa trở thành Chủ phòng mới.`
               : `${evt.newHostName} is now the new Room Host.`
           );
         }

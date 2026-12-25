@@ -85,3 +85,7 @@ test('screen readers hear the language on screen', () => {
   assert.match(readFileSync('src/components/RoomLobbyModal.tsx', 'utf8'), /aria-label=\{`\$\{cnt\} \$\{t\.lbSeats\}`\}/);
   assert.deepEqual(gone([['src/components/AvatarPreview3D.tsx', /title="Adventurer Preview"/]]), []);
 });
+
+test('the host is Chủ phòng everywhere, not Chủ Phòng', () => {
+  assert.deepEqual(gone([['src/App.tsx', /Chủ Phòng mới/], ['src/components/RoomLobbyModal.tsx', /Chủ Phòng/], ['src/server/realtimeRooms.ts', /Chủ Phòng mới/]]), []);
+});
