@@ -1829,20 +1829,20 @@ export function buildDawnGMAnnouncement(params: {
     if (victims.length === 0) {
       headline = 'It was a peaceful night — Nobody died!';
       gmQuote = `“Dawn has broken! Everyone, open your eyes. Good news for the village: last night was peaceful — nobody died! (${aliveCount}/${totalCount} alive). Let the discussion begin.”`;
-      spokenNarration = `Dawn has broken! Everyone, open your eyes. Good news, last night was peaceful and nobody died. ${aliveCount} villagers remain alive. Let the discussion begin.`;
+      spokenNarration = `Dawn has broken! Everyone, open your eyes. Good news, last night was peaceful and nobody died. ${aliveCount} ${aliveCount === 1 ? 'villager remains' : 'villagers remain'} alive. Let the discussion begin.`;
       chatMessageText = `☀️ [Day ${round} Dawn] Dawn breaks! Last night was peaceful — 0 deaths (${aliveCount}/${totalCount} alive).`;
       dayBarSummary = 'Peaceful night — 0 deaths';
     } else if (victims.length === 1) {
       const v = victims[0];
       headline = `${v.name} (#${v.seatNumber}) perished last night!`;
-      gmQuote = `“Dawn has broken! Everyone, open your eyes. Sadly, ${v.name} (#${v.seatNumber}) did not survive the night! ${aliveCount}/${totalCount} villagers remain alive. Discuss and find the Werewolves!”`;
-      spokenNarration = `Dawn has broken! Everyone, open your eyes. Sadly, ${v.name} did not survive the night. ${aliveCount} villagers remain alive. Begin your discussion.`;
+      gmQuote = `“Dawn has broken! Everyone, open your eyes. Sadly, ${v.name} (#${v.seatNumber}) did not survive the night! ${aliveCount}/${totalCount} still alive. Discuss and find the Werewolves!”`;
+      spokenNarration = `Dawn has broken! Everyone, open your eyes. Sadly, ${v.name} did not survive the night. ${aliveCount} ${aliveCount === 1 ? 'villager remains' : 'villagers remain'} alive. Begin your discussion.`;
       chatMessageText = `☀️ [Day ${round} Dawn] Dawn breaks! ${v.name} (#${v.seatNumber}) perished last night (${aliveCount}/${totalCount} alive).`;
       dayBarSummary = `💀 Last night: #${v.seatNumber} ${v.name} died`;
     } else {
       headline = `A bloody night — ${victims.length} villagers perished!`;
       gmQuote = `“Dawn has broken! Everyone, open your eyes. A grim night has passed — ${victims.length} villagers fell: ${victimLabelList}! Only ${aliveCount}/${totalCount} remain alive.”`;
-      spokenNarration = `Dawn has broken! Everyone, open your eyes. A grim night has passed, and ${victims.length} villagers perished: ${victimNameList}. Only ${aliveCount} villagers remain alive.`;
+      spokenNarration = `Dawn has broken! Everyone, open your eyes. A grim night has passed, and ${victims.length} villagers perished: ${victimNameList}. Only ${aliveCount} ${aliveCount === 1 ? 'villager remains' : 'villagers remain'} alive.`;
       chatMessageText = `☀️ [Day ${round} Dawn] Dawn breaks! ${victims.length} perished last night: ${victimLabelList} (${aliveCount}/${totalCount} alive).`;
       dayBarSummary = `💀 Last night (${victims.length} dead): ${victimLabelList}`;
     }

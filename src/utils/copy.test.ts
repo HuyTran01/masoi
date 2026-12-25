@@ -103,3 +103,10 @@ test('the Moderator table and the match tale say only what can happen', async ()
   const { roleSentence } = await import('./gmRoles');
   assert.match(roleSentence('en', ['werewolf', 'cursed', 'cursed', 'villager']), /2\sCursed(?!s)/);
 });
+
+test('one second and one villager are singular', () => {
+  assert.deepEqual(gone([
+    ['src/components/ui/MoonDial.tsx', /`\$\{s\} seconds left`/],
+    ['src/game/autoGM.ts', /\$\{aliveCount\} villagers remain/],
+  ]), []);
+});
