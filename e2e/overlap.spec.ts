@@ -21,14 +21,14 @@ const click = async (page: Page, id: string) => {
   return true;
 };
 
-async function check(page: Page, state: string) {
+async function check(page: Page, state: string, also: ReadonlyArray<readonly [number, number]> = []) {
   // With OVERLAP_SHOTS, a desktop shot too (the phone rules are only asserted on phones).
   if (SHOTS) {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.waitForTimeout(1600);
     await page.screenshot({ path: `${SHOTS}/${state}-1280x800.png` });
   }
-  for (const [w, h] of SIZES) {
+  for (const [w, h] of [...SIZES, ...also]) {
     await page.setViewportSize({ width: w, height: h });
     await page.waitForTimeout(1600); // the camera reframes around what floats
     let found = await overlaps(page);
@@ -205,9 +205,10 @@ test('ghost by night and by day, 8 seats', async ({ page }) => {
   await click(page, 'role-card');
   await click(page, 'role-card-enter-match-btn');
   await page.waitForTimeout(3000);
-  await check(page, 'ghost-night');
+  // the dead have a button more beside the seats (walk about): one more sideways phone for them
+  await check(page, 'ghost-night', [[740, 360]]);
   await toDay(page, 'ghost', false);
-  await check(page, 'ghost-day');
+  await check(page, 'ghost-day', [[740, 360]]);
 });
 
 test('standing up to walk, 12 seats', async ({ page }) => {

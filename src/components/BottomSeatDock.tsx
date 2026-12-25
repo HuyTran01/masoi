@@ -135,7 +135,9 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   const dockMic = showMic && (activeDrawer !== 'chat' || vh <= 450);
   // A browser that blocks audio until a tap: without this a listener hears nothing and is never told.
   const hearBtn = gameMode === 'online' && onlineVoice.audioBlocked && activeDrawer !== 'chat';
-  const toolCount = 1 + (showEmotes ? 1 : 0) + (dockMic ? 1 : 0) + (hearBtn ? 1 : 0);
+  // every button that stands beside the seats: the cards are sized to what is left
+  const walkBtn = Boolean(onToggleWalk) && !me.isAlive;
+  const toolCount = 1 + (showEmotes ? 1 : 0) + (dockMic ? 1 : 0) + (hearBtn ? 1 : 0) + (walkBtn ? 1 : 0) + (gameMode === 'gm' ? 2 : 0);
   // The bar's real width: on a notched phone held sideways it is narrower than the window.
   const [barW, setBarW] = useState(0);
   useLayoutEffect(() => {
@@ -557,7 +559,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             <Volume2 className="w-6 h-6 text-accent" strokeWidth={2.5} aria-hidden />
           </IconButton>
         )}
-        {onToggleWalk && !me.isAlive && (
+        {walkBtn && (
           <IconButton
             label={lang === 'vi' ? 'Bay quanh' : 'Fly around'}
             data-testid="walk-toggle-btn"

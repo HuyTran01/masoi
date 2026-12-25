@@ -126,7 +126,7 @@ export function SeatTile({
   // ends in an ellipsis (each word is its own box, so the browser measures it). ponytail: 0.66em per letter is a guess.
   const longest = Math.max(1, ...name.split(/\s+/).map((w) => w.length));
   const single = Boolean(nameBand && oneLine);
-  const nameSize = single ? Math.max(10, Math.min(12, (width - 6) / (name.length * 0.6))) : Math.max(10, Math.min(width >= 100 ? 15 : 12, (width - 6) / (longest * 0.66)));
+  const nameSize = single ? Math.max(10, Math.min(12, (width - 6) / (name.length * 0.7))) : Math.max(10, Math.min(width >= 100 ? 15 : 12, (width - 6) / (longest * 0.66)));
   const pill = compact ? 18 : 22;
   // no lift on short phones: the rows are packed and the raised card would cover the name above
   const lift = !selected ? '' : tight ? 'z-[1]' : print ? '' : `${compact ? '-translate-y-1.5' : '-translate-y-2'} [@media(max-height:699px)]:translate-y-0`;
@@ -169,10 +169,12 @@ export function SeatTile({
   // beside the face the name has its own width, and two lines
   // (the corner badge takes a strip of that column)
   const rowSize = Math.max(10, Math.min(12, (width - portrait - (badge ? 30 : 12)) / (longest * 0.6)));
+  // A card squeezed beside the buttons: the name may lie over the frame, so an eight-letter word still reads at 10px.
+  const bleed = !row && width < 52 ? `self-stretch ${selected ? '-mx-1' : '-mx-0.5'}` : 'w-full';
   const nameLine = (named || nameBand) && (
     <span
       data-seat-name
-      className={`block w-full overflow-hidden text-center font-semibold ${single ? 'truncate' : 'line-clamp-2'} ${row && badge ? 'px-2.5' : width >= 80 ? 'px-0.5' : width < 66 ? 'tracking-[-0.07em]' : 'tracking-tight'} ${!player.isAlive ? 'line-through' : ''}`}
+      className={`block ${bleed} overflow-hidden text-center font-semibold ${single ? 'truncate' : 'line-clamp-2'} ${row && badge ? 'px-2.5' : width >= 80 ? 'px-0.5' : width < 66 ? 'tracking-[-0.07em]' : 'tracking-tight'} ${!player.isAlive ? 'line-through' : ''}`}
       // under a phone card the name has a fixed two lines, so marks never move it
       style={row ? { fontSize: rowSize, lineHeight: '14px' } : { fontSize: nameSize, lineHeight: `${single ? 15 : nameBand ? 12 : width >= 100 ? 18 : 14}px`, height: single ? 15 : nameBand ? 24 : undefined, marginTop: single ? -1 : undefined }}
     >
