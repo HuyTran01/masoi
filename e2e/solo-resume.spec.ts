@@ -842,3 +842,16 @@ test('reload before the role card is put away deals it again', async ({ page }) 
   await expect(page.getByTestId('moon-dial')).toBeVisible();
   await expect(page.getByTestId('role-card')).toBeHidden();
 });
+
+test('the notebook says what the Seer learned about a villager: not a wolf, and no role', async ({ page }) => {
+  await startSolo(page, 'seer');
+  await expect(print(page)).toBeVisible();
+  const match = (await page.evaluate(() => JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!))) as { players: { id: string; name: string; roleId: string }[] };
+  const target = match.players.find((p) => p.id.startsWith('bot_') && !['werewolf', 'wolf_pup'].includes(p.roleId))!;
+  await page.getByTestId(`dock-player-${target.id}`).click();
+  await page.getByTestId('role-console-seer-confirm-btn').click();
+  const notes = () =>
+    page.evaluate(() => JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!).notebook as { timeline: { text: string }[]; playerNotes?: unknown });
+  await expect.poll(async () => (await notes()).timeline.map((e) => e.text)).toContain(`🔮 ${target.name} không phải Sói`);
+  expect(JSON.stringify(await notes())).not.toContain('"guessedRole":"villager"');
+});

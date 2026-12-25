@@ -3486,12 +3486,13 @@ export default function App() {
         setNotebook((prevNb) => {
           const withEntry = updateNotebookPlayerEntry(prevNb, inspected.id, {
             trust: isWolf ? 'wolf_lock' : 'trusted',
-            guessedRole: isWolf ? 'werewolf' : 'villager',
+            // "not a wolf" is all a look says: no role is guessed for them
+            ...(isWolf && { guessedRole: 'werewolf' as const }),
           });
           return appendNotebookTimelineEvent(withEntry, {
             round: look.round,
             phaseLabel: curLang === 'vi' ? `Đêm ${look.round}` : `Night ${look.round}`,
-            text: `🔮 ${seerText(inspected.name, isWolf)}`,
+            text: `🔮 ${isWolf ? seerText(inspected.name, true) : HUD[curLang].notWolf(inspected.name)}`,
             tone: 'clue',
           });
         });
@@ -5860,12 +5861,12 @@ export default function App() {
     setNotebook((prevNb) => {
       const withEntry = updateNotebookPlayerEntry(prevNb, targetId, {
         trust: isWolf ? 'wolf_lock' : 'trusted',
-        guessedRole: isWolf ? 'werewolf' : 'villager',
+        ...(isWolf && { guessedRole: 'werewolf' as const }),
       });
       return appendNotebookTimelineEvent(withEntry, {
         round,
         phaseLabel: lang === 'vi' ? `Đêm ${round}` : `Night ${round}`,
-        text: `🔮 ${resText}`,
+        text: `🔮 ${isWolf ? resText : HUD[lang].notWolf(target.name)}`,
         tone: 'clue',
       });
     });
