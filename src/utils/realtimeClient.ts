@@ -1616,10 +1616,10 @@ class WerewolfRealtimeClient {
       if (res.status === 403) {
         this.setHttpRoomDown(false);
         // An account's secret is replaced when its password changes: ask for the seat once more, with the token.
-        if (userId.startsWith('acc_') && this.rejoinedFor !== secret) {
+        // The join's own answer says why (a chair swept while we slept), which this poll's 403 does not.
+        if (this.rejoinedFor !== secret) {
           this.rejoinedFor = secret;
-          this.httpRejoinDue = true;
-          return;
+          return void this.joinRoomHttp({ ...this.activeRoomJoin!, isReconnect: true }, true);
         }
         this.stopRoomHttpPolling();
         // In a waiting room this means the chair is gone (the grace ran out while we were away).
