@@ -2547,6 +2547,11 @@ export default function App() {
     refreshFriendsOverview,
   ]);
 
+  // Already in the room it asks to: the invite has been answered, however the player got there.
+  useEffect(() => {
+    if (lobbyRoomCode && incomingRoomInvite?.roomCode === lobbyRoomCode) setIncomingRoomInvite(null);
+  }, [lobbyRoomCode, incomingRoomInvite]);
+
   // Global subscription for live friend presence updates, friend requests & room invitations
   useEffect(() => {
     let refreshDebounce: number | null = null;
