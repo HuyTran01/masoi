@@ -175,6 +175,10 @@ test('pause stops the bots voting, resume lets them finish, leaving drops the ma
   await page.getByTestId('pause-leave-btn').click();
   // leaving a Solo match throws it away: the question says so
   await expect(page.getByRole('alert')).toContainText('sẽ bị bỏ');
+  // the question has the whole width, its buttons go under it
+  const ask = (await page.getByRole('alert').locator('span').first().boundingBox())!;
+  const stay = (await page.getByRole('alert').getByRole('button').first().boundingBox())!;
+  expect(ask.y + ask.height).toBeLessThanOrEqual(stay.y + 1);
   await page.getByRole('alert').getByRole('button').first().click();
   await expect(page.getByTestId('title-quick-play-ai-btn')).toBeVisible();
   // The Back guard entry is dropped with a history.back(): a reload in those few ms would be aborted by it.

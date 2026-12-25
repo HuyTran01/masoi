@@ -146,8 +146,8 @@ export function PauseModal({
       footer={
         confirm ? (
           <div className="flex flex-wrap items-center justify-end gap-2" role="alert">
-            {/* the Online consequence needs the whole width; its buttons go under it */}
-            <span className={`text-body font-bold ${confirm === 'leave' && gameMode === 'online' ? 'basis-full' : 'flex-1'}`}>
+            {/* what leaving costs needs the whole width; its buttons go under it */}
+            <span className={`text-body font-bold ${confirm === 'leave' ? 'basis-full' : 'flex-1'}`}>
               {confirm === 'restart' ? m.restartAsk : gameMode === 'online' ? m.leaveAskOnline : m.leaveAsk}
             </span>
             <Button
