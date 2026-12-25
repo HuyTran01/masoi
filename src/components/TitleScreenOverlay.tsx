@@ -342,13 +342,13 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
               data-testid="title-profile-btn"
               aria-label={`${t.changeProfile} ${currentUser.name}`}
               onClick={() => openAccount('profile')}
-              className="pointer-events-auto !justify-start !px-2 !py-0 ui-plaque-slim min-w-0 max-w-[260px]"
+              className="pointer-events-auto !justify-start !px-2 !py-0 min-w-0 max-w-[260px]"
             >
               <PlayerPortrait seat={0} avatar={avatarConfig} size={36} className="shrink-0" />
-              {/* Stacked marks (Ễ, Ẵ) stand well above the line: the name sits low and pads its own clip box. */}
-              <span className="relative top-[4px] min-w-0 text-left leading-tight">
-                <span className="block truncate text-body -mt-[6px] pt-[6px]">{currentUser.name}</span>
-                <span className="block truncate text-[11px] leading-[14px] font-normal -mt-[5px] pt-[3px]">
+              <span className="min-w-0 text-left leading-tight">
+                {/* Lowered to keep stacked marks off the gold line; the padding keeps their tips inside the clip box. */}
+                <span className="-mt-[6px] block translate-y-[1.5px] truncate pt-[6px] text-body will-change-transform">{currentUser.name}</span>
+                <span className="block translate-y-[0.75px] truncate text-[11px] font-normal will-change-transform">
                   ELO {currentUser.elo}
                   {isLoggedIn && equippedTitle && <span data-testid="title-player-title"> · {equippedTitle}</span>}
                 </span>
