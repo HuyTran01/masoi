@@ -19,6 +19,7 @@ const saved = (page: Page) =>
     players: { id: string; isAlive: boolean }[];
     pendingNight?: unknown;
     dawnKilledNames?: string[];
+    roleCardUnread?: boolean;
     finished?: unknown;
   } | null);
 const dead = async (page: Page) => (await saved(page))!.players.filter((p) => !p.isAlive).map((p) => p.id).sort();
@@ -96,6 +97,7 @@ test('reload on the dawn board and during the death film keeps the night resolve
   await expect(page.getByTestId('gm-announcement-continue-btn')).toBeVisible();
   const news = (await saved(page))!.dawnKilledNames;
   expect(news).toBeDefined();
+  await page.waitForTimeout(500); // the board's Back entry settles: a reload during it is aborted
   await resume(page);
   await page.getByTestId('gm-announcement-continue-btn').click();
   await expect(page.getByTestId('day-discussion-console')).toBeVisible();
@@ -890,6 +892,8 @@ for (const key of ['Escape', 'c']) {
     await expect(page.getByTestId('role-card')).toBeVisible();
     await page.keyboard.press(key);
     await expect(page.getByTestId('role-card')).toBeHidden();
+    // a key lowers the flag one render after the card goes: reload once that is on disk
+    await expect.poll(async () => (await saved(page))?.roleCardUnread ?? false).toBe(false);
     await resume(page);
     await expect(page.getByTestId('moon-dial')).toBeVisible();
     await expect(page.getByTestId('role-card')).toBeHidden();
