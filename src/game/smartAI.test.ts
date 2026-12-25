@@ -216,6 +216,9 @@ test('[SmartAI #3] Bot Seer tracks BOTH wolf and good checks and NEVER re-inspec
       `Bot Seer re-inspected already-checked player ${act.seerTargetId}!`
     );
     inspectedIds.add(act.seerTargetId);
+    // the pick alone teaches nothing (the LLM may look elsewhere); the game records the look that happened
+    assert.equal(act.seerTargetId in brain.seerChecksByBot.se, false, 'a scripted pick was taken as a look');
+    recordBotSeerInspection(brain, 'se', act.seerTargetId, players.find((p) => p.id === act.seerTargetId)!.roleId === 'werewolf');
   }
 
   assert.equal(brain.seerChecksByBot.se.v1, 'good');

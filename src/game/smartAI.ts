@@ -919,8 +919,6 @@ export function computeSmartBotNightAction(
 
       const pick = pickWeightedTop(scored, rng, 12);
       if (pick) {
-        // Record Seer's OWN role-legal check result immediately (both 'wolf' and 'good')
-        recordBotSeerInspection(brain, botSeer.id, pick.id, isBitingWolf(pick.roleId));
         return { seerTargetId: pick.id };
       }
     }
