@@ -41,7 +41,7 @@ interface RoleRevealRosterProps {
   renderAction?: (playerId: string) => React.ReactNode;
 }
 
-export const VICTORY_CONFETTI = { particleCount: 100, spread: 75, zIndex: 40, colors: ['#b3261a', '#e9ae2b', '#34498a', '#e0759a'] };
+export const VICTORY_CONFETTI = { disableForReducedMotion: true, particleCount: 100, spread: 75, zIndex: 40, colors: ['#b3261a', '#e9ae2b', '#34498a', '#e0759a'] };
 
 export const longestWord = (name: string) => Math.max(1, ...name.split(/\s+/).map((w) => w.length));
 /** Font size that lets `letters` of a bold name fit the card (or seat) it is in, its `@container`. */
