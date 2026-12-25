@@ -3645,25 +3645,6 @@ export default function App() {
         appendAnnouncementToNotebook(ann);
       }
 
-      // Dead, and the board that said how never reached this player (away, reload): put it up, once.
-      // ponytail: once per device; another phone or cleared storage shows it again.
-      const news = view.myDeathNews;
-      if (news && !document.hidden) {
-        const seenKey = `werewolf_death_news_${view.matchId}_${myId}`;
-        const onScreen = view.announcement?.kind === news.kind && view.announcement.round === news.round && !lateDawn && !oldVerdict;
-        let seen = false;
-        try {
-          seen = localStorage.getItem(seenKey) === '1';
-          localStorage.setItem(seenKey, '1');
-        } catch {
-          // ignore
-        }
-        if (!seen && !onScreen) {
-          deathNewsIdRef.current = news.id;
-          setGmAnnouncement(news);
-        }
-      }
-
       if (
         view.phase === 'game_over' &&
         view.gameResult &&
@@ -3780,6 +3761,33 @@ export default function App() {
       window.removeEventListener('keydown', back, true);
     };
   }, [awayHeard, roomId]);
+
+  // Dead, and the board that said how never reached this player (away, reload, hidden page): put it up, once, as
+  // soon as they look and nothing else is up. `looking` is state so this runs after the dawn's late check below.
+  // ponytail: once per device; another phone or cleared storage shows it again.
+  const [looking, setLooking] = useState(() => !document.hidden);
+  useEffect(() => {
+    const on = () => setLooking(!document.hidden);
+    document.addEventListener('visibilitychange', on);
+    return () => document.removeEventListener('visibilitychange', on);
+  }, []);
+  const deathNews = gameMode === 'online' && shellState !== 'title' ? onlineMatchView?.myDeathNews : undefined;
+  useEffect(() => {
+    if (!deathNews || !looking || nightDeathCinematic || pendingDawnAfterDeath) return;
+    // Another board is up: it waits its turn. This very one, from the normal flow, counts as told.
+    const sameBoard = gmAnnouncement?.kind === deathNews.kind && gmAnnouncement.round === deathNews.round;
+    if (gmAnnouncement && !sameBoard) return;
+    const seenKey = `werewolf_death_news_${onlineMatchView!.matchId}_${currentUser.id}`;
+    try {
+      if (localStorage.getItem(seenKey) === '1') return;
+      localStorage.setItem(seenKey, '1');
+    } catch {
+      // ignore
+    }
+    if (sameBoard) return;
+    deathNewsIdRef.current = deathNews.id;
+    setGmAnnouncement(deathNews);
+  }, [deathNews?.id, looking, gmAnnouncement, nightDeathCinematic, pendingDawnAfterDeath]);
 
   // Back from a background tab after the dawn's reading time: the same as arriving late (see applyOnlineMatchView).
   useEffect(() => {
