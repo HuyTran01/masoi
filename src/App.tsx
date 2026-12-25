@@ -209,6 +209,8 @@ const RESERVE_NETLIFY_BADGE =
 
 const ACTIVE_MATCH_SNAPSHOT_KEY = 'werewolf_active_match_v1';
 const AUTH_TOKEN_STORAGE_KEY = 'werewolf_auth_token';
+// An Online change older than this when it reaches the screen makes no sound.
+const LATE_SOUND_MS = 4000;
 // The password changed under this device and it has not signed in since: "<account id> <room it was put out of>".
 const SESSION_CUT_KEY = 'werewolf_session_cut';
 /** The server ended the session: the password changed, or (`!` in the stored line) too many wrong ones. */
@@ -3245,6 +3247,9 @@ export default function App() {
       onlineClockOffsetRef.current = onlineClockOffsetRef.current
         ? Math.max(onlineClockOffsetRef.current, offsetSample)
         : offsetSample;
+      // A device that comes back late (locked screen, dropped link, reload) says nothing: alone in the room, its voice
+      // would tell whose turn it was. Judged by the server's clock, the same for every role.
+      const late = Date.now() + onlineClockOffsetRef.current - view.phaseStartedAt > LATE_SOUND_MS;
       onlinePhaseEndsAtRef.current = view.phaseEndsAt;
       onlineStepCapSecRef.current =
         view.phase === 'night' && typeof view.currentNightStep?.humanDurationSec === 'number'
@@ -3294,7 +3299,7 @@ export default function App() {
         setCupidLovers(null);
         setDoppelgangerTargetId(null);
         setShellState('playing');
-        sound.playNightBell();
+        if (!late) sound.playNightBell();
       }
       lastOnlineMatchIdRef.current = view.matchId;
 
@@ -3310,7 +3315,7 @@ export default function App() {
 
       // Public sounds play a fixed beat after the server's send time, so a slower delivery does not shift them.
       const beatMs = Math.min(450, Math.max(0, effectiveServerNow + 450 - (Date.now() + onlineClockOffsetRef.current)));
-      const onBeat = (play: () => void) => void window.setTimeout(play, beatMs);
+      const onBeat = (play: () => void) => void (late || window.setTimeout(play, beatMs));
 
       const myId = currentUserRef.current.id;
       const myCosmetics = avatarConfigRef.current;
@@ -3644,7 +3649,7 @@ export default function App() {
             onBeat(() =>
               sound.playGMAnnouncement(ann.kind, ann.victims.length > 0, ann.spokenNarration, curLang)
             );
-            if (view.deathCinematic.mode === 'victim_death') sound.playGhostWail(7.6);
+            if (view.deathCinematic.mode === 'victim_death' && !late) sound.playGhostWail(7.6);
           }
           appendAnnouncementToNotebook(ann);
         }

@@ -104,6 +104,85 @@ test('the notch covers nothing at the moderator table held sideways', async ({ b
   await page.context().close();
 });
 
+/** A narrator that only writes down its lines: headless browsers may have no voice of the game's languages. */
+const RECORDING_NARRATOR = `
+  window.__said = [];
+  window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+  Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: {
+    getVoices: () => [{ lang: 'vi-VN', name: 'Linh' }], cancel() {}, speak: (u) => u.text && window.__said.push(u.text) } });
+  localStorage.setItem('werewolf_bgm_muted', 'true'); // only effects are left to hear
+  localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 60, botStepSec: 20, dayDiscussSec: 90, dayVoteSec: 60 }));
+`;
+
+/** Loudest thing heard from now on; the effects bus idles at 0.0001. */
+const listen = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as { __loud: number; __said: string[]; __audio: { peak(): number }; __ear?: number };
+    w.__loud = 0;
+    w.__said.length = 0;
+    w.__ear ??= window.setInterval(() => (w.__loud = Math.max(w.__loud, w.__audio.peak())), 30);
+  });
+const heard = (page: Page) => page.evaluate(() => ({ said: (window as unknown as { __said: string[] }).__said, loud: (window as unknown as { __loud: number }).__loud > 0.01 }));
+
+test('a device back in the middle of the night says nothing, whatever its role', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const players: { page: Page; link: { cut: boolean; frames: number; sockets: { close(): Promise<void> }[] } }[] = [];
+  for (let i = 0; i < 4; i++) {
+    const { page } = await open(browser, RECORDING_NARRATOR);
+    const link: (typeof players)[number]['link'] = { cut: false, frames: 0, sockets: [] };
+    await page.routeWebSocket(/\/ws/, (ws) => {
+      if (link.cut) return void ws.close();
+      const server = ws.connectToServer();
+      link.sockets.push(ws);
+      server.onMessage((m) => {
+        if (link.cut) return;
+        if (String(m).includes('currentNightStep')) link.frames++;
+        ws.send(m);
+      });
+    });
+    await page.route('**/api/rooms/**', (r) => (link.cut ? r.abort() : r.continue()));
+    await page.reload();
+    players.push({ page, link });
+  }
+  const [host, ...guests] = players;
+  await host.page.getByTestId('title-play-online-btn').tap();
+  await expect(host.page.getByTestId('lobby-seat-filled-1').first()).toBeVisible();
+  const code = (await host.page.getByTestId('lobby-room-code').innerText()).trim();
+  for (const g of guests) {
+    await g.page.getByTestId('title-play-online-btn').tap();
+    await g.page.getByTestId('lobby-subtab-join').tap();
+    await g.page.getByTestId('lobby-join-code-input').fill(code);
+    await g.page.getByTestId('lobby-join-submit-btn').tap();
+    await expect(g.page.getByTestId('lobby-guest-readonly-badge')).toBeAttached();
+  }
+  await host.page.getByTestId('lobby-start-online-btn').tap();
+  const enter = async ({ page }: (typeof players)[number]) => {
+    await page.getByTestId('role-card').tap();
+    await page.getByTestId('role-card-enter-match-btn').tap();
+  };
+  // Three read their card and lock their phones; the night falls when the fourth has read hers.
+  const [stays, ...away] = players;
+  for (const p of away) await enter(p);
+  for (const p of away) {
+    p.link.cut = true;
+    for (const s of p.link.sockets) await s.close().catch(() => {});
+  }
+  await listen(stays.page);
+  await enter(stays);
+  await expect.poll(async () => (await heard(stays.page)).said.length, { message: 'on time, the role is called' }).toBeGreaterThan(0);
+  expect((await heard(stays.page)).loud).toBe(true);
+  await stays.page.waitForTimeout(6000);
+  for (const p of away) {
+    await listen(p.page);
+    p.link.frames = 0;
+    p.link.cut = false;
+  }
+  for (const p of away) await expect.poll(() => p.link.frames, { message: 'back in the night', timeout: 40_000 }).toBeGreaterThan(0);
+  await stays.page.waitForTimeout(3000);
+  for (const [i, p] of away.entries()) expect.soft(await heard(p.page), `player ${i + 2}`).toEqual({ said: [], loud: false });
+  for (const p of players) await p.page.context().close();
+});
+
 test('the 3D village comes back after Safari takes the graphics context a second time', async ({ browser }) => {
   const { page } = await open(browser);
   await page.getByTestId('title-quick-play-ai-btn').tap();
