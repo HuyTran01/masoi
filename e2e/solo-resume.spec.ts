@@ -18,6 +18,8 @@ const saved = (page: Page) =>
     votes: { voterId: string; targetId: string }[];
     players: { id: string; isAlive: boolean }[];
     pendingNight?: unknown;
+    dawnKilledNames?: string[];
+    roleCardUnread?: boolean;
     finished?: unknown;
   } | null);
 const dead = async (page: Page) => (await saved(page))!.players.filter((p) => !p.isAlive).map((p) => p.id).sort();
@@ -91,8 +93,21 @@ test('reload on the dawn board and during the death film keeps the night resolve
   await expect.poll(async () => (await saved(page))?.phase).toBe('day_discussion');
   const before = await dead(page);
   await resume(page);
+  // the morning was not read yet: its board comes back, and the discussion is behind it
+  await expect(page.getByTestId('gm-announcement-continue-btn')).toBeVisible();
+  const news = (await saved(page))!.dawnKilledNames;
+  expect(news).toBeDefined();
+  await page.waitForTimeout(500); // the board's Back entry settles: a reload during it is aborted
+  await resume(page);
+  await page.getByTestId('gm-announcement-continue-btn').click();
   await expect(page.getByTestId('day-discussion-console')).toBeVisible();
   expect(await dead(page)).toEqual(before);
+  await page.waitForTimeout(500);
+  // what the bots are told about last night survives the second reload too
+  expect((await saved(page))!.dawnKilledNames).toEqual(news);
+  await resume(page);
+  await expect(page.getByTestId('day-discussion-console')).toBeVisible();
+  await expect(page.getByTestId('gm-announcement-overlay')).toBeHidden();
 });
 
 test('reload during the vote keeps my vote selected', async ({ page }) => {
@@ -147,11 +162,23 @@ test('pause stops the bots voting, resume lets them finish, leaving drops the ma
   await page.waitForTimeout(12_000);
   expect(await tally()).toBe(atPause);
 
+  // the sheet covers the clock: it says what is left, and +15s shows there
+  const left = () => page.getByTestId('pause-seconds-left').textContent().then((t) => Number(t?.replace('s', '')));
+  const before = await left();
+  await page.getByTestId('hud-timer-plus-15').click();
+  expect(await left()).toBe(before + 15);
+
   await page.getByTestId('pause-resume-btn').click();
   await expect.poll(tally, { timeout: 30_000 }).toBeGreaterThan(atPause);
 
   await page.getByTestId('hud-pause-btn').click();
   await page.getByTestId('pause-leave-btn').click();
+  // leaving a Solo match throws it away: the question says so
+  await expect(page.getByRole('alert')).toContainText('sẽ bị bỏ');
+  // the question has the whole width, its buttons go under it
+  const ask = (await page.getByRole('alert').locator('span').first().boundingBox())!;
+  const stay = (await page.getByRole('alert').getByRole('button').first().boundingBox())!;
+  expect(ask.y + ask.height).toBeLessThanOrEqual(stay.y + 1);
   await page.getByRole('alert').getByRole('button').first().click();
   await expect(page.getByTestId('title-quick-play-ai-btn')).toBeVisible();
   // The Back guard entry is dropped with a history.back(): a reload in those few ms would be aborted by it.
@@ -822,3 +849,57 @@ test('the flat board on a narrow phone: ten-letter names read whole and no seat 
     await page.setViewportSize({ width: 360, height: 740 });
   }
 });
+
+test('reload before the role card is put away deals it again', async ({ page }) => {
+  await page.addInitScript({ path: 'e2e/quiet-audio.js' });
+  await page.goto('/');
+  await page.getByTestId('title-quick-play-ai-btn').click();
+  await expect(page.getByTestId('role-card')).toBeVisible();
+  const roles = async () => (await page.evaluate(() => JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!).players.map((p: { roleId: string }) => p.roleId))) as string[];
+  const dealt = await roles();
+  await resume(page);
+  await expect(page.getByTestId('role-card')).toBeVisible();
+  expect(await roles()).toEqual(dealt);
+  await page.getByTestId('role-card').click();
+  await page.getByTestId('role-card-enter-match-btn').click();
+  await resume(page);
+  await expect(page.getByTestId('moon-dial')).toBeVisible();
+  await expect(page.getByTestId('role-card')).toBeHidden();
+});
+
+test('the notebook says what the Seer learned about a villager: not a wolf, and no role', async ({ page }) => {
+  await startSolo(page, 'seer');
+  await expect(print(page)).toBeVisible();
+  const match = (await page.evaluate(() => JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!))) as { players: { id: string; name: string; roleId: string }[] };
+  const target = match.players.find((p) => p.id.startsWith('bot_') && !['werewolf', 'wolf_pup'].includes(p.roleId))!;
+  // I had guessed this one was a wolf
+  await page.evaluate((id) => {
+    const match = JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!);
+    match.notebook.playerNotes[id] = { guessedRole: 'werewolf', trust: 'unknown', memo: '' };
+    sessionStorage.setItem('werewolf_active_match_v1', JSON.stringify(match));
+  }, target.id);
+  await resume(page);
+  await page.getByTestId(`dock-player-${target.id}`).click();
+  await page.getByTestId('role-console-seer-confirm-btn').click();
+  const notes = () =>
+    page.evaluate(() => JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!).notebook as { timeline: { text: string }[]; playerNotes?: unknown });
+  await expect.poll(async () => (await notes()).timeline.map((e) => e.text)).toContain(`🔮 ${target.name} không phải Sói`);
+  expect(JSON.stringify(await notes())).not.toContain('"guessedRole":"villager"');
+  expect(JSON.stringify(await notes())).not.toContain('"guessedRole":"werewolf"');
+});
+
+for (const key of ['Escape', 'c']) {
+  test(`a role card put away with ${key} stays away after a reload`, async ({ page }) => {
+    await page.addInitScript({ path: 'e2e/quiet-audio.js' });
+    await page.goto('/');
+    await page.getByTestId('title-quick-play-ai-btn').click();
+    await expect(page.getByTestId('role-card')).toBeVisible();
+    await page.keyboard.press(key);
+    await expect(page.getByTestId('role-card')).toBeHidden();
+    // a key lowers the flag one render after the card goes: reload once that is on disk
+    await expect.poll(async () => (await saved(page))?.roleCardUnread ?? false).toBe(false);
+    await resume(page);
+    await expect(page.getByTestId('moon-dial')).toBeVisible();
+    await expect(page.getByTestId('role-card')).toBeHidden();
+  });
+}

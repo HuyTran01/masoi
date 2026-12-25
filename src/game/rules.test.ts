@@ -1966,3 +1966,26 @@ test('[Solo pack] the enraged pack still goes for a bot who claimed Seer 75% of 
   // 75% aimed at the claimer, plus the claimer's share of the other 25% (1 in 6)
   assert.ok(Math.abs(hits / 4000 - (0.75 + 0.25 / 6)) < 0.025, `claimer bitten ${hits}/4000`);
 });
+
+test('the board that ends a match sends nobody on to talk or to sleep (vi + en)', () => {
+  const p = (id: string, roleId: Player['roleId']): Player => ({ id, name: id.toUpperCase(), avatar: '', roleId, isAlive: true });
+  const invites = /bắt đầu thảo luận|đi ngủ|discussion|close your eyes|Night 2/i;
+  const open = [p('a', 'villager'), p('b', 'villager'), p('c', 'villager'), p('w', 'werewolf')];
+  const fall = (players: Player[], id: string) => players.map((x) => (x.id === id ? { ...x, isAlive: false } : x));
+  for (const lang of ['vi', 'en'] as const) {
+    for (const over of [false, true]) {
+      // over: one villager fewer, so tonight's or today's death leaves the wolf level with the village
+      const before = over ? open.slice(1) : open;
+      const boards = [
+        buildDawnGMAnnouncement({ round: 2, beforePlayers: before, afterPlayers: fall(before, 'b'), nightKilledIds: ['b'], humanPlayerId: 'c', lang }),
+        // A night that only turned the Cursed Wolf: nobody died and the match is still decided.
+        buildDawnGMAnnouncement({ round: 2, beforePlayers: before, afterPlayers: over ? [p('b', 'werewolf'), p('c', 'villager'), p('w', 'werewolf')] : before, nightKilledIds: [], humanPlayerId: 'c', lang }),
+        buildDuskGMAnnouncement({ round: 1, beforePlayers: before, afterPlayers: fall(before, 'b'), lynchedVictim: before.find((x) => x.id === 'b')!, voteCounts: { b: 2 }, isTie: false, humanPlayerId: 'c', lang }),
+      ];
+      for (const board of boards) {
+        if (over) assert.doesNotMatch(board.spokenNarration, invites);
+        else assert.match(board.spokenNarration, invites);
+      }
+    }
+  }
+});

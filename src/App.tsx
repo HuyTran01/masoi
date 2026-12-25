@@ -256,6 +256,12 @@ interface SavedAIMatchSnapshot {
   botWitchActed?: boolean;
   dawnKilledNames?: string[];
   dawnKilledIds?: string[];
+  /** Last morning's board: the voting button re-reads it, and the next save keeps the names above. */
+  lastDawn?: GMAnnouncementData;
+  /** The card dealt at the start was never put away: a reload deals it face down again. */
+  roleCardUnread?: boolean;
+  /** The morning board (or the one behind the death film) not yet read: a reload puts it up again. */
+  dawnBoard?: GMAnnouncementData;
   eventBanner: string;
   /** A guided match: its tips come back after a reload. */
   tutorial?: boolean;
@@ -882,6 +888,10 @@ export default function App() {
   useEffect(() => {
     if (phase === 'game_over') setShowMyRoleModal(false);
   }, [phase]);
+  // However the card was put away (button, Back, Esc, C), it has been read: one place, not one line per key.
+  useEffect(() => {
+    if (!showMyRoleModal) setIsRoleCardInitialOpen(false);
+  }, [showMyRoleModal]);
 
   // Automated Game Master ("Quản Trò Máy") Sequential Night & Rule State
   const [nightStepIndex, setNightStepIndex] = useState<number>(
@@ -3487,12 +3497,13 @@ export default function App() {
         setNotebook((prevNb) => {
           const withEntry = updateNotebookPlayerEntry(prevNb, inspected.id, {
             trust: isWolf ? 'wolf_lock' : 'trusted',
-            guessedRole: isWolf ? 'werewolf' : 'villager',
+            // "not a wolf" is all a look says: no role is guessed for them
+            guessedRole: isWolf ? 'werewolf' : 'unknown',
           });
           return appendNotebookTimelineEvent(withEntry, {
             round: look.round,
             phaseLabel: curLang === 'vi' ? `Đêm ${look.round}` : `Night ${look.round}`,
-            text: `🔮 ${seerText(inspected.name, isWolf)}`,
+            text: `🔮 ${isWolf ? seerText(inspected.name, true) : HUD[curLang].notWolf(inspected.name)}`,
             tone: 'clue',
           });
         });
@@ -5881,12 +5892,12 @@ export default function App() {
     setNotebook((prevNb) => {
       const withEntry = updateNotebookPlayerEntry(prevNb, targetId, {
         trust: isWolf ? 'wolf_lock' : 'trusted',
-        guessedRole: isWolf ? 'werewolf' : 'villager',
+        guessedRole: isWolf ? 'werewolf' : 'unknown',
       });
       return appendNotebookTimelineEvent(withEntry, {
         round,
         phaseLabel: lang === 'vi' ? `Đêm ${round}` : `Night ${round}`,
-        text: `🔮 ${resText}`,
+        text: `🔮 ${isWolf ? resText : HUD[lang].notWolf(target.name)}`,
         tone: 'clue',
       });
     });
@@ -6146,6 +6157,7 @@ export default function App() {
         savedAt: Date.now(),
         dawnKilledNames: lastDawnAnnouncement?.victims.map((v) => v.name),
         dawnKilledIds: lastDawnAnnouncement?.victims.map((v) => v.id),
+        lastDawn: lastDawnAnnouncement ?? undefined,
         players,
         phase,
         round,
@@ -6179,6 +6191,8 @@ export default function App() {
         aiBrain: aiBrainRef.current,
         cursedWolfSince: serializeCursedWolfSince(),
         eventBanner,
+        roleCardUnread: isRoleCardInitialOpen || undefined,
+        dawnBoard: (!pendingNightTransition && (gmAnnouncement ?? pendingDawnAfterDeath)) || undefined,
         tutorial: tutorialTipsOn(),
         pendingNight: pendingNightTransition ?? undefined,
         verdict: (pendingNightTransition && gmAnnouncement) || undefined,
@@ -6193,7 +6207,7 @@ export default function App() {
     };
     // Phase/round/step changes, every ballot and a verdict are saved right away; other state changes are debounced.
     const nightKey = [tonightWolfVictimId, secondWolfTargetId, guardTargetTonightId, hunterTargetTonightId, witchHealTargetTonightId, witchPoisonTargetId, seerTargetTonightId, hasInspectedTonight, doppelgangerTargetId, cupidLovers].join();
-    const phaseKey = `${nightKey}|${phase}|${round}|${nightStepIndex}|${pendingNightTransition ? 'verdict' : ''}|${pendingSoloFinish ? 'finished' : ''}|${votes.map((v) => v.voterId + v.targetId).join()}`;
+    const phaseKey = `${nightKey}|${phase}|${round}|${nightStepIndex}|${pendingNightTransition ? 'verdict' : ''}|${pendingSoloFinish ? 'finished' : ''}|${isRoleCardInitialOpen}|${(gmAnnouncement ?? pendingDawnAfterDeath)?.id}|${votes.map((v) => v.voterId + v.targetId).join()}`;
     if (phaseKey !== lastSnapshotPhaseKeyRef.current) {
       lastSnapshotPhaseKeyRef.current = phaseKey;
       save();
@@ -6205,8 +6219,10 @@ export default function App() {
     shellState,
     gameMode,
     showOnboardingTour,
+    isRoleCardInitialOpen,
     pendingNightTransition,
     gmAnnouncement,
+    pendingDawnAfterDeath,
     pendingSoloFinish,
     players,
     phase,
@@ -6329,7 +6345,13 @@ export default function App() {
     setEventBanner(savedMatchSnapshot.eventBanner || '');
     setSavedMatchSnapshot(null);
     resumingNightRef.current = savedMatchSnapshot.phase === 'night';
+    setLastDawnAnnouncement(savedMatchSnapshot.lastDawn ?? null);
     setShellState('playing');
+    if (savedMatchSnapshot.roleCardUnread) {
+      setIsRoleCardInitialOpen(true);
+      setShowMyRoleModal(true);
+    }
+    if (!savedMatchSnapshot.finished && savedMatchSnapshot.dawnBoard) setGmAnnouncement(savedMatchSnapshot.dawnBoard);
     if (savedMatchSnapshot.finished) {
       // Straight to the result: finishGame records it once and drops the snapshot.
       if (savedMatchSnapshot.roomId) setRoomId(savedMatchSnapshot.roomId);
@@ -7965,7 +7987,7 @@ export default function App() {
 
       {/* 5. PAUSE & SETTINGS MODAL (Includes Language, Sound & Camera Controls for Mobile & Desktop) */}
       {shellState === 'paused' && activeDrawer === 'none' && !showOnboardingTour && (
-        <PauseModal roomCode={gameMode === 'online' ? roomId : null} leaveMatch={leaveMatch} clearSavedMatch={clearSavedAIMatchSnapshot} cameraPreset={cameraPreset} chooseCamera={chooseCamera} commitPauseTimerField={commitPauseTimerField} flatVillage={flatVillage} gameMode={gameMode} handleChangeLanguage={handleChangeLanguage} handleStartMatch={handleStartMatch} lockMouseLook={lockMouseLook} isBgmMuted={isBgmMuted} isSfxMuted={isSfxMuted} lang={lang} pauseTimerDraft={pauseTimerDraft} setActiveDrawer={setActiveDrawer} setIsBgmMuted={setIsBgmMuted} setIsSfxMuted={setIsSfxMuted} setPauseTimerDraft={setPauseTimerDraft} setShellState={setShellState} setShowOnboardingTour={setShowOnboardingTour} setTimerSeconds={setTimerSeconds} t={t} onSwitchNightRole={gameMode === 'ai_practice' && preferredRole === 'random' && !myWakeGuidance.wakesTonight ? handleSwitchToActiveNightRole : undefined} />
+        <PauseModal roomCode={gameMode === 'online' ? roomId : null} leaveMatch={leaveMatch} clearSavedMatch={clearSavedAIMatchSnapshot} cameraPreset={cameraPreset} chooseCamera={chooseCamera} commitPauseTimerField={commitPauseTimerField} flatVillage={flatVillage} gameMode={gameMode} handleChangeLanguage={handleChangeLanguage} handleStartMatch={handleStartMatch} lockMouseLook={lockMouseLook} isBgmMuted={isBgmMuted} isSfxMuted={isSfxMuted} lang={lang} pauseTimerDraft={pauseTimerDraft} setActiveDrawer={setActiveDrawer} setIsBgmMuted={setIsBgmMuted} setIsSfxMuted={setIsSfxMuted} setPauseTimerDraft={setPauseTimerDraft} setShellState={setShellState} setShowOnboardingTour={setShowOnboardingTour} setTimerSeconds={setTimerSeconds} countdown={countdown} t={t} onSwitchNightRole={gameMode === 'ai_practice' && preferredRole === 'random' && !myWakeGuidance.wakesTonight ? handleSwitchToActiveNightRole : undefined} />
       )}
 
       {/* 6. OUTCOME-MATCHED VICTORY / GAME OVER MODAL */}
