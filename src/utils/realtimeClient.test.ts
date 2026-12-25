@@ -181,6 +181,45 @@ test('a chat line typed into a link that has gone dead is sent again once we are
   realtimeClient.leaveRoom('CHAT', 'u1');
 });
 
+test('a click swallowed by a dead socket is found out within seconds and sent again in the same phase', () => {
+  const realNow = Date.now;
+  let skew = 0;
+  Date.now = () => realNow() + skew;
+  const last = (ms: number) => timers.filter((t) => !t.cleared && t.ms === ms).at(-1)!;
+  const state = (phase: string) => ({ data: JSON.stringify({ type: 'room:match_state', code: 'LOST', serverNow: 1, view: { matchId: 1, round: 1, phase, nightStepIndex: 0, votes: [] } }) });
+  const votes = (s: FakeSocket) => s.sent.filter((m) => m.type === 'room:vote').length;
+  try {
+    realtimeClient.createOrJoinRoom({ code: 'LOST', user });
+    const first = roomSockets('LOST')[0];
+    first.open();
+    first.onmessage!(state('day_voting'));
+    skew += 1;
+    realtimeClient.sendVote('LOST', 'u1', 'u2');
+    assert.equal(first.sent.at(-1)!.type, 'ping', 'nothing asks the server to answer');
+    skew += 2000;
+    last(5000).fn();
+    assert.equal(roomSockets('LOST').length, 1, 'a slow link is not a dead one');
+    skew += 3000;
+    last(5000).fn();
+    const next = roomSockets('LOST')[1];
+    next.open();
+    next.onmessage!(state('day_voting'));
+    assert.equal(votes(next), 1);
+    // answered: the click arrived, a later drop must not send it again
+    next.onmessage!({ data: '{"type":"pong"}' });
+    next.drop();
+    last(5000)?.fn();
+    timers.filter((t) => !t.cleared && t.ms < 8000).at(-1)!.fn();
+    const third = roomSockets('LOST')[2];
+    third.open();
+    third.onmessage!(state('day_voting'));
+    assert.equal(votes(third), 0);
+  } finally {
+    Date.now = realNow;
+    realtimeClient.leaveRoom('LOST', 'u1');
+  }
+});
+
 test('a room socket that goes silent without closing is replaced, and a hung reconnect is retried', () => {
   const realNow = Date.now;
   let skew = 0;

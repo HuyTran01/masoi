@@ -230,6 +230,9 @@ class WerewolfRealtimeClient {
   private rejoinedFor = '';
   /** Clicks of one game phase made while the socket was down; sent only if the server is still in that phase. */
   private heldClicks: Array<{ code: string; phase: string; payload: Record<string, unknown> }> = [];
+  /** Game clicks written to the room socket with no pong since: it may be dead without a word. */
+  private unprovenClicks: Array<{ code: string; phase: string; payload: Record<string, unknown> }> = [];
+  private roomPingedAt = 0;
   /** Chat written to a room socket and not heard back: a socket that had gone dead swallows it without a word. */
   private unheardChat = new Map<string, { code: string; message: RealtimeChatMessage; at: number }>();
   /** Those of them that did not go out again with the queue; the next room:state shows which still have to. */
@@ -531,6 +534,7 @@ class WerewolfRealtimeClient {
     if (resetState) {
       this.roomWsCode = null;
       this.roomPendingQueue = [];
+      this.unprovenClicks = [];
       this.roomHasConnectedOnce = false;
       this.roomReconnectAttempt = 0;
       this.roomReconnectFailures = 0;
@@ -546,20 +550,22 @@ class WerewolfRealtimeClient {
     }
     // Wi-Fi without internet closes nothing: ping a quiet room, and replace the socket if no answer comes.
     // A busy match sends enough on its own, so this adds no traffic there.
-    let pingedAt = 0;
+    this.roomPingedAt = 0;
     this.roomPingTimer = window.setInterval(() => {
       if (this.roomWs === socket && socket.readyState === WebSocket.OPEN) {
-        if (pingedAt && this.roomLastInboundAt < pingedAt) {
+        if (this.roomPingedAt && this.roomLastInboundAt < this.roomPingedAt) {
+          if (Date.now() - this.roomPingedAt < ROOM_CHECK_MS) return; // a click's ping, not answered yet
           // not socket.close(): on a dead link its close event can take minutes
           const code = this.roomWsCode!;
           this.closeRoomSocket(false);
+          this.holdUnprovenClicks();
           this.ensureRoomSocket(code, true);
           this.revertToServerState(code); // what was clicked into the dead link is not on the server
           return;
         }
-        pingedAt = 0;
+        this.roomPingedAt = 0;
         if (Date.now() - this.roomLastInboundAt > ROOM_QUIET_MS) {
-          pingedAt = Date.now();
+          this.roomPingedAt = Date.now();
           socket.send(JSON.stringify({ type: 'ping' }));
         }
       } else if (this.roomPingTimer !== null) {
@@ -567,6 +573,12 @@ class WerewolfRealtimeClient {
         this.roomPingTimer = null;
       }
     }, ROOM_CHECK_MS);
+  }
+
+  /** The socket they were written to is gone: they go out again if the phase has not moved (see heldClicks). */
+  private holdUnprovenClicks() {
+    this.heldClicks.push(...this.unprovenClicks);
+    this.unprovenClicks = [];
   }
 
   private ensureRoomSocket(rawCode: string, replayIfReconnect = false) {
@@ -670,6 +682,7 @@ class WerewolfRealtimeClient {
       socket.onmessage = (evt) => {
         if (this.roomWs !== socket) return;
         this.roomLastInboundAt = Date.now();
+        if (String(evt.data).startsWith('{"type":"pong"')) this.unprovenClicks = []; // sent after them, so they arrived
         this.handleInboundWsRaw(String(evt.data), flags);
       };
 
@@ -680,6 +693,7 @@ class WerewolfRealtimeClient {
           this.roomOpenTimer = null;
         }
         this.roomWs = null;
+        this.holdUnprovenClicks();
         this.notifyRoomDown();
         if (this.roomPingTimer !== null) {
           window.clearInterval(this.roomPingTimer);
@@ -1919,6 +1933,12 @@ class WerewolfRealtimeClient {
       const seen = this.lastView?.event;
       if (this.roomWs && this.roomWsCode === targetCode && this.roomWs.readyState === WebSocket.OPEN) {
         this.roomWs.send(JSON.stringify(payload));
+        if (PHASE_CLICKS.has(type) && seen) {
+          // A quiet night gives a dead socket away only after many seconds: ask for an answer to this click now.
+          this.unprovenClicks = [...this.unprovenClicks.filter((c) => c.payload.type !== type), { code: targetCode, phase: phaseOf(seen.view), payload }];
+          if (!this.roomPingedAt || this.roomLastInboundAt >= this.roomPingedAt) this.roomPingedAt = Date.now();
+          this.roomWs.send(JSON.stringify({ type: 'ping' }));
+        }
       } else if (PHASE_CLICKS.has(type) && seen && normalizeClientCode(seen.code) === targetCode) {
         if (this.heldClicks.length > 30) this.heldClicks.shift();
         this.heldClicks.push({ code: targetCode, phase: phaseOf(seen.view), payload });
