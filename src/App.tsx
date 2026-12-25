@@ -251,6 +251,8 @@ interface SavedAIMatchSnapshot {
   cursedWolfSince?: Record<string, number>;
   dawnKilledNames?: string[];
   dawnKilledIds?: string[];
+  /** Last morning's board: the voting button re-reads it, and the next save keeps the names above. */
+  lastDawn?: GMAnnouncementData;
   /** The card dealt at the start was never put away: a reload deals it face down again. */
   roleCardUnread?: boolean;
   /** The morning board (or the one behind the death film) not yet read: a reload puts it up again. */
@@ -6130,6 +6132,7 @@ export default function App() {
         savedAt: Date.now(),
         dawnKilledNames: lastDawnAnnouncement?.victims.map((v) => v.name),
         dawnKilledIds: lastDawnAnnouncement?.victims.map((v) => v.id),
+        lastDawn: lastDawnAnnouncement ?? undefined,
         players,
         phase,
         round,
@@ -6310,6 +6313,7 @@ export default function App() {
     setEventBanner(savedMatchSnapshot.eventBanner || '');
     setSavedMatchSnapshot(null);
     resumingNightRef.current = savedMatchSnapshot.phase === 'night';
+    setLastDawnAnnouncement(savedMatchSnapshot.lastDawn ?? null);
     setShellState('playing');
     if (savedMatchSnapshot.roleCardUnread) {
       setIsRoleCardInitialOpen(true);

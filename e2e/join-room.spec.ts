@@ -135,7 +135,8 @@ test('Invite in mid-match: joining leaves the match cleanly, a room that refuses
     await guest.getByTestId('pause-leave-btn').click();
     await guest.getByRole('alert').getByRole('button').first().click();
     await guest.getByTestId('resume-match-btn').click();
-    await expect(inMatch).toBeVisible();
+    // set aside at a morning board, the match comes back with it up, over the clock
+    await expect(inMatch.or(guest.getByTestId('gm-announcement-continue-btn'))).toBeVisible();
   } finally {
     await host.context().close();
     await guest.context().close();

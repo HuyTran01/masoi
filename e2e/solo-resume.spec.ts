@@ -18,6 +18,7 @@ const saved = (page: Page) =>
     votes: { voterId: string; targetId: string }[];
     players: { id: string; isAlive: boolean }[];
     pendingNight?: unknown;
+    dawnKilledNames?: string[];
     finished?: unknown;
   } | null);
 const dead = async (page: Page) => (await saved(page))!.players.filter((p) => !p.isAlive).map((p) => p.id).sort();
@@ -92,10 +93,16 @@ test('reload on the dawn board and during the death film keeps the night resolve
   const before = await dead(page);
   await resume(page);
   // the morning was not read yet: its board comes back, and the discussion is behind it
+  await expect(page.getByTestId('gm-announcement-continue-btn')).toBeVisible();
+  const news = (await saved(page))!.dawnKilledNames;
+  expect(news).toBeDefined();
+  await resume(page);
   await page.getByTestId('gm-announcement-continue-btn').click();
   await expect(page.getByTestId('day-discussion-console')).toBeVisible();
   expect(await dead(page)).toEqual(before);
   await page.waitForTimeout(500);
+  // what the bots are told about last night survives the second reload too
+  expect((await saved(page))!.dawnKilledNames).toEqual(news);
   await resume(page);
   await expect(page.getByTestId('day-discussion-console')).toBeVisible();
   await expect(page.getByTestId('gm-announcement-overlay')).toBeHidden();
