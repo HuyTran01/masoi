@@ -1179,6 +1179,16 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     return meta;
   }
 
+  /**
+   * For what a page sends on its own: a voice link still saying goodbye (or setting up) after its seat left, was
+   * kicked or the room closed, and the "I am here" hint. Nobody did anything, so nobody is told off: the sessions
+   * went with the seat.
+   */
+  function boundSocket(ws: CoreSocket, code: string): SocketMeta | null {
+    const meta = socketMeta.get(ws);
+    return meta?.userId && meta.roomCode === code ? meta : null;
+  }
+
   function broadcastToAll(payload: Record<string, unknown>) {
     const serialized = JSON.stringify(payload);
     for (const [sock, m] of socketMeta) {
@@ -2026,7 +2036,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
 
       if (type === 'room:sfu' || type === 'room:sfu_side') {
         const code = normalizeRoomCode(String(msg.code || ''));
-        const meta = requireBoundSocket(ws, code);
+        const meta = boundSocket(ws, code);
         if (!meta) return;
         const userId = meta.userId!;
         const link: VoiceLink = type === 'room:sfu_side' ? 'side' : 'main';
@@ -3004,7 +3014,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
 
           if (type === 'room:here') {
             const code = normalizeRoomCode(String(msg.code || ''));
-            const meta = requireBoundSocket(ws, code);
+            const meta = boundSocket(ws, code);
             if (!meta || !roomManager.markHere(code, meta.userId!)) return;
             const match = roomManager.getMatchState(code);
             // Inside a hush only the sender hears back: a frame to everybody would be a signal. (At night nothing changes.)

@@ -78,6 +78,8 @@ interface RoomLobbyModalProps {
   /** Reports the joined Online lobby code (null when none) so App can advertise it in presence. */
   /** The waiting room we hold a seat in (also while the modal is folded), with its "2/8". */
   onLiveRoomCodeChange?: (code: string | null, seats?: string) => void;
+  /** The player gave their seat up from here. */
+  onLeaveRoom?: () => void;
   /** Room to take the seat back in after a page reload (equals initialJoinCode then). */
   restoreRoomCode?: string | null;
   /** A seat we held is gone: a reload restore refused, or kicked / closed while the modal was folded. */
@@ -249,6 +251,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   renderQuickFriend,
   onInviteFriend,
   onLiveRoomCodeChange,
+  onLeaveRoom,
   restoreRoomCode,
   onRestoreFailed,
   mapBiome,
@@ -902,6 +905,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     const activeCode = liveRoomRef.current?.code || autoCreatedCodeRef.current;
     if (activeCode && !launchedRef.current) {
       realtimeClient.leaveRoom(activeCode, currentUser.id);
+      onLeaveRoom?.();
     }
     autoCreatedCodeRef.current = null;
     isJoinedGuestRoomRef.current = false;

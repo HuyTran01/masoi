@@ -457,3 +457,29 @@ test('a hushed dawn: the village voice list says nothing about who reached it la
   assert.deepEqual(last.heard, first.heard, 'whatever order the phones arrived in');
   assert.equal(last.heard[0].length, last.living.length);
 });
+
+test('a voice link that says goodbye after its seat has gone is heard without a word, its sessions closed at the leave', async () => {
+  for (const how of ['room:leave', 'room:kick'] as const) {
+    const t = await table();
+    const { v1, w1 } = t.c;
+    await t.at('day_discussion');
+    assert.ok((await v1.talk(false)).ok);
+    const room = () => t.core.roomManager.getRoom('LINK')!;
+    if (how === 'room:leave') await v1.send({ type: 'room:leave' });
+    else {
+      // only a waiting room kicks
+      t.match().phase = 'game_over';
+      (t.core.roomManager as unknown as { rooms: Map<string, { status: string }> }).rooms.get('LINK')!.status = 'waiting';
+      await w1.send({ type: 'room:kick', targetId: 'v1' });
+      assert.equal(room().participants.some((p) => p.id === 'v1'), false);
+    }
+    assert.ok(t.closed.some((c) => c.sessionId === 's1'), `${how}: the session went with the seat`);
+    const before = v1.got.length;
+    // what a client's voice link and page may still send
+    for (const type of ['room:sfu', 'room:sfu_side']) await v1.send({ type, op: 'close', reqId: 'late' });
+    for (const type of ['room:voice_leave', 'room:voice_side_leave', 'room:voice_join', 'room:voice_side_join', 'room:here', 'room:pose']) await v1.send({ type });
+    await v1.send({ type: 'room:sfu', op: 'session', reqId: 'late2' });
+    assert.deepEqual(v1.got.slice(before).filter((m) => m.type === 'error'), [], how);
+    t.done();
+  }
+});

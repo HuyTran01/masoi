@@ -972,6 +972,8 @@ export default function App() {
     expired?: boolean;
     /** A server limit: the Online lobby says it in its own panel, so it does not float over that. */
     limit?: boolean;
+    /** News of the room the player sits in (who hosts it now): it leaves with them. */
+    ofRoom?: boolean;
     /** An invite link met a held seat: the wording for a room that is only waiting. */
     ask?: SeatedAsk;
   };
@@ -3837,6 +3839,8 @@ export default function App() {
     setGhostVerticalRate(0);
   }, [clearScheduledBotChats, clearSkillCutscenes]);
 
+  const dropRoomNews = () => setRoomStatusNotice((n) => (n?.ofRoom ? null : n));
+
   /** Everything "Leave match" does. A Solo match keeps its snapshot, so Home still offers to resume it. */
   const leaveMatch = () => {
     if (gameMode === 'online' && roomId) {
@@ -3844,6 +3848,7 @@ export default function App() {
       realtimeClient.leaveRoom(roomId, currentUser.id);
       setActiveOnlineRoomCode(null);
       setOnlineMatchView(null);
+      dropRoomNews();
     }
     resetMatchUiState();
     setLobbyResetKey((k) => k + 1);
@@ -6785,14 +6790,14 @@ export default function App() {
             lang === 'vi'
               ? `👑 Chủ phòng cũ (${evt.previousHostName}) đã rời đi — Bạn vừa trở thành Chủ Phòng mới!`
               : `👑 Previous host (${evt.previousHostName}) left — You are now the new Room Host!`;
-          setRoomStatusNotice({ tone: 'host', text: msg });
+          setRoomStatusNotice({ tone: 'host', text: msg, ofRoom: true });
           setEventBanner(msg);
         } else if (isOnlineSessionActive) {
           const msg =
             lang === 'vi'
               ? `👑 ${evt.newHostName} vừa trở thành Chủ Phòng mới.`
               : `👑 ${evt.newHostName} is now the new Room Host.`;
-          setRoomStatusNotice({ tone: 'host', text: msg });
+          setRoomStatusNotice({ tone: 'host', text: msg, ofRoom: true });
           setEventBanner(msg);
         }
       } else if (evt.type === 'room:closed' && (!targetCode || evt.code === targetCode)) {
@@ -7963,6 +7968,7 @@ export default function App() {
         initialJoinCode={lobbyJoinCode}
         onlineFriends={(friendsOverview?.friends ?? []).filter((f) => f.status !== 'offline')}
         renderQuickFriend={renderQuickFriend}
+        onLeaveRoom={dropRoomNews}
         onLiveRoomCodeChange={(code, seats) => {
           setLobbyRoomCode(code);
           setLobbySeats(seats);
