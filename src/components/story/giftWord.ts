@@ -318,9 +318,6 @@ function pick(chapters: StoryChapter[], players: StoryPlayer[], dealt: RoleId[],
   return { key: 'VUI', fact: {} };
 }
 
-/** A seat a bot held to the end wins nothing (the result screen says so): its paper may not praise a win. */
-export const giftWinner = (winner: string, covered: boolean) => (covered && winner !== 'draw' ? '' : winner);
-
 export function giftFor(story: MatchStory, players: StoryPlayer[], winner: string, seat: number, lang: Language): Gift | null {
   const me = players[seat];
   // This runs while the result screen is drawn: a record that does not say everyone's role gives no paper, never a crash.

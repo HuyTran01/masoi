@@ -3669,7 +3669,7 @@ export default function App() {
         const { winner, myWon } = view.gameResult;
         // a reloaded result screen neither replays the farewell nor the fanfare's wait
         startResult(!alreadyApplied && syncedPlayers.some((p) => !p.isAlive), () => {
-          if (winner === 'draw') sound.playGavel();
+          if (winner === 'draw' || view.gameResult!.myCovered) sound.playGavel(); // nobody's win or loss
           else if (myWon) sound.playVictory();
           else sound.playDefeat();
           if (myWon) confetti(VICTORY_CONFETTI);
