@@ -123,7 +123,8 @@ test('the pair I was shown stays at dawn when the bot Cupid\'s AI answer names a
     return r.fulfill({ json: { ok: true, decision: { kind: 'night', step: 'cupid', lovers: pair } } });
   });
   // night 1, after Cupid's call: the scripted pick (me and the third bot) is already on the table
-  await table(page, ['villager', 'cupid', 'werewolf', ...villagers(5)], { phase: 'night', round: 1, nightStepIndex: 0, lovesBot: 2 });
+  await table(page, ['villager', 'cupid', 'werewolf', ...villagers(5)], { phase: 'night', round: 1, nightStepIndex: 0, lovesBot: 2, timerSeconds: 5 });
+  pair = []; // the first match may have had a bot Cupid: only an answer for this table counts
   const players = (await saved(page))!.players;
   const me = players.find((p) => !p.id.startsWith('bot_'))!;
   expect(me.loverId).toBeUndefined(); // the forge sets the pick, not the seats
