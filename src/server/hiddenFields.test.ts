@@ -43,6 +43,10 @@ const VIEW = {
   gate: false,
   // Only the seat that looked gets the key (see standIn.test).
   mySeerLog: false,
+  // Only a viewer the table stopped waiting for, their own mark: see gates.test.ts.
+  idle: false,
+  // Only a dead viewer, their own board: see gates.test.ts.
+  myDeathNews: false,
   // Only once somebody is out, as told by day: see standIn.test.ts.
   outs: false,
 } satisfies Record<keyof OnlinePlayerMatchView, boolean>;

@@ -2454,6 +2454,9 @@ export function createApiRouter(options: ApiRouterOptions) {
           const ready = body.ready !== false;
           const res = mgr.submitDayReady(code, userId, ready, now);
           if (!res.ok) return jsonResponse(res, 400);
+        } else if (action === 'here') {
+          // Nothing changed (the night), or a hush: nobody else is told.
+          hushedGatePress = !mgr.markHere(code, userId) || mgr.getMatchState(code)?.gate?.hushUntil !== undefined;
         } else if (action === 'gate_ready') {
           const res = mgr.submitGateReady(code, userId, String(body.gate || ''), Number(body.round), now);
           if (!res.ok) return jsonResponse(res, 400);

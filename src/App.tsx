@@ -730,6 +730,8 @@ export default function App() {
   const onlineGateRef = useRef<{ kind: 'start' | 'night' | 'talk'; mine: boolean | null; round: number } | null>(null);
   const lastOnlineStepKeyRef = useRef<string>('');
   const lastSeenAnnouncementKeyRef = useRef<string>('');
+  /** The death board brought back for a player who was away: the phase moving on does not fold it. */
+  const deathNewsIdRef = useRef('');
   const lastSeenCinematicKeyRef = useRef<string>('');
   /** Online: server time by which the dawn's film and poster should be over (0: no dawn on screen). */
   const dawnReadUntilRef = useRef(0);
@@ -3307,12 +3309,12 @@ export default function App() {
       if (prevGate && !view.gate) {
         if (prevGate.kind !== 'talk') {
           // The night began.
-          setGmAnnouncement((a) => (a?.kind === 'dusk' ? null : a));
+          setGmAnnouncement((a) => (a?.kind === 'dusk' && a.id !== deathNewsIdRef.current ? null : a));
           setShowMyRoleModal(false);
           setIsRoleCardInitialOpen(false);
         } else if (prevGate.mine !== null) {
           // The talk began: the morning news too, also one still waiting behind a death film.
-          setGmAnnouncement((a) => (a?.kind === 'dawn' ? null : a));
+          setGmAnnouncement((a) => (a?.kind === 'dawn' && a.id !== deathNewsIdRef.current ? null : a));
           setPendingDawnAfterDeath(null);
         }
       }
@@ -3578,7 +3580,7 @@ export default function App() {
       }
       setGmAnnouncement((prev) => {
         if (!prev) return null;
-        if (keepEndFilm) return prev;
+        if (keepEndFilm || prev.id === deathNewsIdRef.current) return prev;
         if (prev.kind === 'dawn' && view.phase !== 'day_discussion') return null;
         if (prev.kind === 'dusk' && view.gate?.kind !== 'night' && (view.phase === 'day_discussion' || view.phase === 'day_voting')) {
           return null;
@@ -3641,6 +3643,25 @@ export default function App() {
         appendAnnouncementToNotebook(ann);
       }
 
+      // Dead, and the board that said how never reached this player (away, reload): put it up, once.
+      // ponytail: once per device; another phone or cleared storage shows it again.
+      const news = view.myDeathNews;
+      if (news && !document.hidden) {
+        const seenKey = `werewolf_death_news_${view.matchId}_${myId}`;
+        const onScreen = view.announcement?.kind === news.kind && view.announcement.round === news.round && !lateDawn && !oldVerdict;
+        let seen = false;
+        try {
+          seen = localStorage.getItem(seenKey) === '1';
+          localStorage.setItem(seenKey, '1');
+        } catch {
+          // ignore
+        }
+        if (!seen && !onScreen) {
+          deathNewsIdRef.current = news.id;
+          setGmAnnouncement(news);
+        }
+      }
+
       if (
         view.phase === 'game_over' &&
         view.gameResult &&
@@ -3666,7 +3687,7 @@ export default function App() {
         const { winner, myWon } = view.gameResult;
         // a reloaded result screen neither replays the farewell nor the fanfare's wait
         startResult(!alreadyApplied && syncedPlayers.some((p) => !p.isAlive), () => {
-          if (winner === 'draw') sound.playGavel();
+          if (winner === 'draw' || view.gameResult!.myCovered) sound.playGavel(); // nobody's win or loss
           else if (myWon) sound.playVictory();
           else sound.playDefeat();
           if (myWon) confetti(VICTORY_CONFETTI);
@@ -3739,13 +3760,32 @@ export default function App() {
     setIsNotebookOpen(false);
   }, [shellState]);
 
+  // The table stopped waiting for this player: the first touch or key says they are back.
+  // Not in the night itself: the server ignores it there.
+  const awayHeard = Boolean(onlineMatchView?.idle && (onlineMatchView.phase !== 'night' || onlineMatchView.gate));
+  useEffect(() => {
+    if (!awayHeard) return;
+    let sent = 0;
+    const back = () => {
+      if (Date.now() - sent < 1000) return;
+      sent = Date.now();
+      realtimeClient.sendHere(activeOnlineRoomCodeRef.current || roomId);
+    };
+    window.addEventListener('pointerdown', back, true);
+    window.addEventListener('keydown', back, true);
+    return () => {
+      window.removeEventListener('pointerdown', back, true);
+      window.removeEventListener('keydown', back, true);
+    };
+  }, [awayHeard, roomId]);
+
   // Back from a background tab after the dawn's reading time: the same as arriving late (see applyOnlineMatchView).
   useEffect(() => {
     const onBack = () => {
       if (document.hidden || !dawnReadUntilRef.current || Date.now() + onlineClockOffsetRef.current <= dawnReadUntilRef.current) return;
       setNightDeathCinematic(null);
       setPendingDawnAfterDeath(null);
-      setGmAnnouncement((a) => (a?.kind === 'dawn' ? null : a));
+      setGmAnnouncement((a) => (a?.kind === 'dawn' && a.id !== deathNewsIdRef.current ? null : a));
     };
     document.addEventListener('visibilitychange', onBack);
     return () => document.removeEventListener('visibilitychange', onBack);
@@ -5370,7 +5410,7 @@ export default function App() {
 
   // A verdict no gate holds (the match ended on it) still folds by itself, whatever is going on: narration, a resting
   // pointer, a private note (kept in the notebook). The result waits for it.
-  const verdictUngated = gameMode === 'online' && gmAnnouncement?.kind === 'dusk' && !onlineMatchView?.gate;
+  const verdictUngated = gameMode === 'online' && gmAnnouncement?.kind === 'dusk' && !onlineMatchView?.gate && gmAnnouncement.id !== deathNewsIdRef.current;
   useEffect(() => {
     if (!verdictUngated) return;
     const id = window.setTimeout(() => setGmAnnouncement(null), ANNOUNCEMENT_GRACE_MS);
@@ -7825,12 +7865,6 @@ export default function App() {
                 onlineMatchView?.dayReadyRequiredCount ??
                 players.filter((p) => p.isAlive && !p.isBot).length;
               const isMyDayReady = dayReadyIds.includes(me.id);
-              const dayVotedHumanCount =
-                onlineMatchView?.dayVotedHumanCount ??
-                votes.filter((v) => {
-                  const voter = players.find((p) => p.id === v.voterId);
-                  return Boolean(voter && voter.isAlive && !voter.isBot);
-                }).length;
 
               return (
                 <DayActionBar
@@ -7857,7 +7891,6 @@ export default function App() {
                       ? () => realtimeClient.sendDayReady(roomId, !isMyDayReady)
                       : undefined
                   }
-                  dayVotedHumanCount={dayVotedHumanCount}
                   onStartDayVoting={handleStartDayVoting}
                   offline={netDown}
                   voteLocked={voteLockKey === `${matchInstanceId}:${round}`}

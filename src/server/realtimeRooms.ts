@@ -29,7 +29,8 @@ import {
   type OnlinePlayerMatchView,
   tickOnlineMatchIfDue,
   nextVotingEventAt,
-  getConnectedLivingHumans,
+  noteHere,
+  talkIsDone,
   isInPack,
   noteVotingTalk,
 } from './onlineMatchEngine.ts';
@@ -351,6 +352,14 @@ export class RealtimeRoomManager {
   markActive(rawCode: string, userId: string, now = Date.now()): void {
     const room = this.rooms.get(normalizeRoomCode(rawCode));
     if (room && room.hostId === userId) room.hostLastActiveAt = now;
+  }
+
+  /** Something `userId` did reached us. True when the table had stopped waiting for them. */
+  markHere(rawCode: string, userId: string): boolean {
+    const code = normalizeRoomCode(rawCode);
+    const room = this.rooms.get(code);
+    const match = this.matchStates.get(code);
+    return Boolean(room && match && noteHere(match, this.createBridge(room), userId));
   }
 
   /** `joined` starts tracking an HTTP-only player; otherwise only refreshes one. True when something worth saving changed. */
@@ -1012,16 +1021,9 @@ export class RealtimeRoomManager {
 
       const match = this.matchStates.get(code);
       if (match && match.phase !== 'game_over' && match.phase !== 'lobby') {
-        // Asked the way the tick asks: a seat left or covered by a bot is nobody to wait for.
-        const livingConnected = getConnectedLivingHumans(match, this.createBridge(room));
         if (match.gate) {
           consider(gateOpenAt(match, this.createBridge(room)));
-        } else if (
-          match.phase === 'day_discussion' &&
-          Object.keys(match.dayReadyByPlayer || {}).length > 0 &&
-          livingConnected.length > 0 &&
-          livingConnected.every((h) => Boolean(match.dayReadyByPlayer?.[h.id]))
-        ) {
+        } else if (match.phase === 'day_discussion' && talkIsDone(match, this.createBridge(room))) {
           consider(now);
         } else if (match.phase === 'day_voting') {
           consider(
@@ -1644,6 +1646,7 @@ export class RealtimeRoomManager {
     const match = this.matchStates.get(code);
     if (!room || !match) return { ok: false, error: 'Phòng chưa vào ván đấu.' };
 
+    this.markHere(code, userId);
     const res = applyOnlineDayReady(match, this.createBridge(room), userId, ready, now);
     if (!res.ok) return res;
 
@@ -1663,6 +1666,7 @@ export class RealtimeRoomManager {
     const match = this.matchStates.get(code);
     if (!room || !match) return { ok: false, error: 'Phòng chưa vào ván đấu.' };
 
+    this.markHere(code, userId);
     const res = applyOnlineGateReady(match, this.createBridge(room), userId, gate, round, now);
     // A press during the hush moves nothing anybody else can see, not even the room version.
     if (res.changed && !res.hushed) this.touchRoom(room, now);
@@ -1680,6 +1684,7 @@ export class RealtimeRoomManager {
     const match = this.matchStates.get(code);
     if (!room || !match) return { ok: false, error: 'Phòng chưa vào ván đấu.' };
 
+    this.markHere(code, requesterId);
     const res = applyHostAdvancePhase(
       match,
       this.createBridge(room),
@@ -1906,6 +1911,7 @@ export class RealtimeRoomManager {
 
     const existing = room.chatMessages.find((m) => m.id === msg.id);
     const match = this.matchStates.get(code);
+    this.markHere(code, msg.senderId);
     // A dead wolf knows every role: its pack-tagged line is re-routed to the Ghost channel, never into the pack channel.
     const deadWolfSender =
       Boolean(msg.isWolf) && !msg.isSystem && match && match.phase !== 'game_over' && match.players.some((p) => p.id === msg.senderId && !p.isAlive);
@@ -1982,6 +1988,7 @@ export class RealtimeRoomManager {
     if (!room) return { ok: false, error: 'Phòng không tồn tại.' };
 
     const match = this.matchStates.get(code);
+    this.markHere(code, event.fromPlayerId);
     if (room.status === 'in_match' && match && match.phase !== 'game_over') {
       if (match.phase !== 'day_discussion' && match.phase !== 'day_voting') {
         return {
@@ -2040,6 +2047,7 @@ export class RealtimeRoomManager {
       return { ok: false, error: 'Người chơi không có trong phòng.' };
     }
     const match = this.matchStates.get(code);
+    this.markHere(code, event.playerId);
     if (room.status === 'in_match' && match && match.phase !== 'game_over') {
       // Anti-leak: living players sleep at night (an emote would reveal who is awake); ghosts never interact with the living.
       if (match.phase === 'night') return { ok: false, error: 'Ban đêm không thể dùng biểu cảm 3D.' };
@@ -2228,6 +2236,7 @@ export class RealtimeRoomManager {
 
     const match = this.matchStates.get(code);
     if (room.status === 'in_match' && match) {
+      this.markHere(code, voterId);
       const res = applyOnlineDayVote(match, this.createBridge(room), voterId, targetId, now);
       if (!res.ok) return res;
       this.touchRoom(room, now);

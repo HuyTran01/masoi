@@ -18,12 +18,11 @@ import { Button } from './ui/Button';
 import { Seal } from './ui/Seal';
 import { ScrollCue } from './ui/ScrollCue';
 import { GiftButton, StoryButton } from './story/StoryButton';
-import { giftWinner } from './story/giftWord';
 
 const TEXT = {
   vi: {
     title: { werewolves: 'Phe Sói thắng: Sói đã chiếm nửa làng', villagers: 'Phe Dân thắng: hết Sói', lovers: 'Cặp đôi thắng: chỉ còn hai người', tanner: 'Kẻ Chán Đời thắng: đã bị cả làng treo cổ', draw: 'Hòa: không còn ai sống', quiet: 'Hòa: ba ngày đêm liền không ai chết' },
-    you: { won: 'Bạn thắng', lost: 'Bạn thua', draw: 'Hòa' },
+    you: { won: 'Bạn thắng', lost: 'Bạn thua', draw: 'Hòa', none: 'Không tính thắng' },
     nights: (n: number) => `${n} đêm`,
     moments: 'Khoảnh khắc chính',
     chat: 'Chat',
@@ -32,7 +31,7 @@ const TEXT = {
   },
   en: {
     title: { werewolves: 'The wolves win: they are half the village', villagers: 'The village wins: no wolves left', lovers: 'The lovers win: only the two remain', tanner: 'The Tanner wins: hanged by the village', draw: 'Draw: nobody survived', quiet: 'Draw: three days and nights in a row without a death' },
-    you: { won: 'You won', lost: 'You lost', draw: 'Draw' },
+    you: { won: 'You won', lost: 'You lost', draw: 'Draw', none: 'Not your win' },
     nights: (n: number) => `${n} ${n === 1 ? 'night' : 'nights'}`,
     moments: 'Key moments',
     chat: 'Chat',
@@ -106,6 +105,9 @@ export function GameOverModal({
   const art = WINNER_ART[winner];
   const eloNote = gameResult.covered ? tx.covered : gameResult.eloNote === 'solo' ? t.eloNotCountedSolo : t.eloNotCounted;
   const coveredId = gameResult.covered ? me.id : undefined;
+  // A bot held the seat to the end and its side won: neither a win nor a loss. The side is the headline.
+  const verdict = gameResult.covered ? 'none' : personalResult.isDraw ? 'draw' : personalResult.won ? 'won' : 'lost';
+  const [side, how = ''] = tx.title[winner].split(': ');
   const waitingHost = gameMode === 'online' && !me.isHost && !onBackToRoom;
 
   return (
@@ -129,15 +131,15 @@ export function GameOverModal({
                 {art ? <RoleArt role={art} className="block w-full aspect-[300/380]" /> : <CardBack className="block w-full aspect-[3/5]" />}
               </div>
               <div data-testid="gameover-personal-result" className="absolute -left-2 -bottom-2 origin-bottom-left [@media(max-height:500px)]:scale-[.44]">
-                <Seal size={64} stamp className="[animation-delay:.3s]" label={personalResult.label.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '')}>
-                  {personalResult.isDraw ? <Minus className="w-8 h-8" strokeWidth={3.5} aria-hidden /> : personalResult.won ? <Check className="w-8 h-8" strokeWidth={3.5} aria-hidden /> : <X className="w-8 h-8" strokeWidth={3.5} aria-hidden />}
+                <Seal size={64} stamp className="[animation-delay:.3s]" label={verdict === 'none' ? tx.you.none : personalResult.label.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '')}>
+                  {verdict === 'draw' || verdict === 'none' ? <Minus className="w-8 h-8" strokeWidth={3.5} aria-hidden /> : verdict === 'won' ? <Check className="w-8 h-8" strokeWidth={3.5} aria-hidden /> : <X className="w-8 h-8" strokeWidth={3.5} aria-hidden />}
                 </Seal>
               </div>
             </div>
             <div className="min-w-0 flex-1 space-y-0.5 [@media(max-height:500px)]:space-y-0">
               {/* The player's own verdict is the headline: "the wolves win" over a loss read like a win. */}
-              <h3 className={`flex flex-wrap items-baseline gap-x-2 font-title text-title [@media(max-height:400px)]:!text-name leading-[1.1] [@media(max-height:500px)]:!text-name ${personalResult.isDraw ? 'text-fg' : personalResult.won ? 'text-calm' : 'text-danger'}`}>
-                <span className="whitespace-nowrap">{tx.you[personalResult.isDraw ? 'draw' : personalResult.won ? 'won' : 'lost']}</span>
+              <h3 className={`flex flex-wrap items-baseline gap-x-2 font-title text-title [@media(max-height:400px)]:!text-name leading-[1.1] [@media(max-height:500px)]:!text-name ${verdict === 'won' ? 'text-calm' : verdict === 'lost' ? 'text-danger' : 'text-fg'}`}>
+                <span className={verdict === 'none' ? '' : 'whitespace-nowrap'}>{verdict === 'none' ? side : tx.you[verdict]}</span>
                 <span data-testid="gameover-nights" className="whitespace-nowrap font-sans text-caption text-fg-muted">{tx.nights(gameResult.rounds)}</span>
                 {gameResult.eloDelta === null && <span className="hidden [@media(max-height:500px)]:inline font-sans font-normal text-[12px] text-fg-muted">{eloNote}</span>}
                 {gameResult.eloDelta !== null && (
@@ -146,7 +148,7 @@ export function GameOverModal({
                   </span>
                 )}
               </h3>
-              <p data-testid="gameover-reason" className={`text-body [@media(max-height:400px)]:!text-caption font-bold leading-snug text-balance ${TITLE_TONE[winner] ?? 'text-fg'}`}>{tx.title[winner]}</p>
+              <p data-testid="gameover-reason" className={`text-body [@media(max-height:400px)]:!text-caption font-bold leading-snug text-balance ${TITLE_TONE[winner] ?? 'text-fg'}`}>{verdict === 'none' ? how.replace(/^./, (c) => c.toUpperCase()) : tx.title[winner]}</p>
               {gameResult.eloDelta === null && <p data-testid="gameover-elo-info" className="text-[12px] text-fg-muted [@media(max-height:500px)]:hidden">{eloNote}</p>}
             </div>
           </div>
@@ -156,7 +158,7 @@ export function GameOverModal({
               headerAction={
                 <span className="flex items-center gap-1">
                   <StoryButton story={story} players={players} winner={gameResult.winner} lang={lang} coveredId={coveredId} />
-                  <GiftButton story={story} players={players} winner={giftWinner(gameResult.winner, Boolean(coveredId))} seat={players.findIndex((p) => p.id === me.id)} lang={lang} />
+                  {!coveredId && <GiftButton story={story} players={players} winner={gameResult.winner} seat={players.findIndex((p) => p.id === me.id)} lang={lang} />}
                 </span>
               }
               renderAction={gameMode === 'online' && renderQuickFriend ? (id) => renderQuickFriend(id, true) : undefined} />

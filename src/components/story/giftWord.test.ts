@@ -2,8 +2,8 @@
 // and no sentence speaks of anything that did not happen to that player.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { giftFor, giftWinner, LINES, WORDS, type GiftKey } from './giftWord.ts';
-import { buildScroll, emptyStory, recordDay, recordNight, type MatchStory, type StoryChapter, type StoryEvent } from '../../game/matchStory.ts';
+import { giftFor, LINES, WORDS, type GiftKey } from './giftWord.ts';
+import { emptyStory, recordDay, recordNight, type MatchStory, type StoryChapter, type StoryEvent } from '../../game/matchStory.ts';
 import { applyDayLynch, checkWinCondition, resolveNightActions, tallyVotes } from '../../game/rules.ts';
 import { ROLES } from '../../game/roles.ts';
 import type { NightActions, Player, RoleId } from '../../types/game.ts';
@@ -234,23 +234,4 @@ test('thousands of played matches: everyone gets a word and no sentence says wha
   assert.deepEqual(lies.slice(0, 8), [], `${lies.length} false sentences`);
   // The random table reaches nearly every word; the rest have their own case above.
   assert.ok(seen.size >= Object.keys(WORDS).length - 2, `reached ${[...seen.keys()].join(' ')}`);
-});
-
-test('a seat a bot held to the end: the paper praises no win, like the result screen and the scroll', () => {
-  const PRAISE = ['TOAI', 'LUON', 'PHAN'];
-  for (const key of PRAISE) {
-    const c = CASES.find((x) => x.key === key)!;
-    const { story, players } = build(c);
-    assert.equal(giftFor(story, players, c.winner, c.seat, 'vi')!.key, key);
-    for (const lang of ['vi', 'en'] as const) {
-      const gift = giftFor(story, players, giftWinner(c.winner, true), c.seat, lang)!;
-      assert.ok(!PRAISE.includes(gift.key), `${key} still reads ${gift.key}`);
-      assert.doesNotMatch(gift.line, /thắng|\bwon\b|\bwins?\b/i, `${key}: ${gift.line}`);
-      const scroll = buildScroll(story, players, c.winner, lang, c.seat);
-      const ending = scroll.pages.at(-1)!.lines.join(" ");
-      assert.match(ending, lang === "vi" ? /không tính thắng/ : /no win for them/, `${key}: ${ending}`);
-    }
-  }
-  assert.equal(giftWinner('draw', true), 'draw');
-  assert.equal(giftWinner('werewolves', false), 'werewolves');
 });

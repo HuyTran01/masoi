@@ -193,6 +193,8 @@ export interface OnlineMatchState {
   dawnAnnouncementByLang?: Partial<Record<Language, GMAnnouncementData>>;
   duskAnnouncement: GMAnnouncementData | null;
   duskAnnouncementByLang?: Partial<Record<Language, GMAnnouncementData>>;
+  /** Per dead person, the board that told of their death as they would have read it. */
+  deathNews?: Record<string, Record<'vi' | 'en', GMAnnouncementData>>;
   announcementDismissedAt?: number;
   deathCinematicByPlayer: Record<string, NightDeathCinematicState | null>;
   deathCinematicByPlayerByLang?: Partial<Record<Language, Record<string, NightDeathCinematicState | null>>>;
@@ -207,6 +209,8 @@ export interface OnlineMatchState {
   humanStepKey?: string | null;
   /** Open gate, if any; its deadline is phaseEndsAt (so alarms and restart clock shifts cover it). */
   gate?: { kind: GateKind; ready: Record<string, boolean>; hushUntil?: number } | null;
+  /** Let a gate run out while connected: nobody waits for them until something of theirs reaches the server. */
+  idle?: Record<string, boolean>;
   dayVotingBaseEndsAt?: number;
   dayVotes: VoteRecord[];
   dayBotVotesComputed?: boolean;
@@ -310,6 +314,8 @@ export interface OnlinePlayerMatchView {
   outs?: Record<string, OutKind>;
   dayVotedHumanCount: number;
   announcement: GMAnnouncementData | null;
+  /** Dead viewers only, while the match runs: for the page that was away when it was posted. */
+  myDeathNews?: GMAnnouncementData;
   deathCinematic: NightDeathCinematicState | null;
   ghostNightState: GhostNightSpectatorView | null;
   gameResult: {
@@ -327,6 +333,8 @@ export interface OnlinePlayerMatchView {
     /** Server time the match ended. */
     endedAt: number;
   } | null;
+  /** Only to its owner, while the table is not waiting for them: their next touch sends `room:here`. */
+  idle?: true;
   /** The key exists only while a gate is waiting. */
   gate?: OnlineGateView;
   /** The key exists only at game_over, and only on rooms that recorded a story. */
@@ -1112,6 +1120,7 @@ function finalizeDawn(
   ctx.clearLivingPoses?.();
   syncVotesMap(match, ctx);
   enterGate(match, ctx, 'talk', now);
+  keepDeathNews(match, beforePlayers);
   return undefined;
 }
 
@@ -1275,7 +1284,18 @@ function finalizeDusk(
   match.botVotePlan = [];
   match.botDayLines = undefined;
   enterGate(match, ctx, 'night', now);
+  keepDeathNews(match, beforePlayers);
   return undefined;
+}
+
+/** Called once the board is up: whoever it has just declared dead keeps their copy after the day moves on. */
+function keepDeathNews(match: OnlineMatchState, beforePlayers: Player[]): void {
+  for (const p of match.players) {
+    if (p.isBot || p.isAlive || !beforePlayers.find((b) => b.id === p.id)?.isAlive) continue;
+    const vi = buildPersonalizedAnnouncement(match, p.id, p, 'vi');
+    const en = buildPersonalizedAnnouncement(match, p.id, p, 'en');
+    if (vi && en) (match.deathNews ??= {})[p.id] = { vi, en };
+  }
 }
 
 /** Real people a gate waits for: every one of them at the deal, the living ones later. */
@@ -1287,13 +1307,36 @@ function gateWaiters(match: OnlineMatchState): Player[] {
 export function gateOpenAt(match: OnlineMatchState, ctx: Pick<MatchRoomBridge, 'isPlayerConnected' | 'disconnectedAt'>): number {
   if (match.gate?.hushUntil !== undefined) return match.gate.hushUntil; // nothing happens before this
   let hold = 0; // someone who just dropped is still waited for a little
+  let onlyAbsent = false; // a connected seat nobody waits for
   for (const p of gateWaiters(match)) {
     if (match.gate?.ready[p.id]) continue;
-    if (ctx.isPlayerConnected ? ctx.isPlayerConnected(p.id) : true) return match.phaseEndsAt;
+    const here = ctx.isPlayerConnected ? ctx.isPlayerConnected(p.id) : true;
+    if (match.idle?.[p.id]) {
+      onlyAbsent ||= here;
+      continue;
+    }
+    if (here) return match.phaseEndsAt;
     const since = ctx.disconnectedAt?.(p.id);
     if (since !== undefined) hold = Math.max(hold, since + VOTE_DROP_GRACE_MS);
   }
+  // Nobody pressed and the rest are away: the gate runs its full time, or an empty table would race through the match.
+  if (onlyAbsent && !Object.keys(match.gate?.ready ?? {}).length) return match.phaseEndsAt;
   return Math.min(hold, match.phaseEndsAt);
+}
+
+/**
+ * Anything a person does by day or at a gate says they are back; the gate or vote that is open waits for them again.
+ * Never in the night itself: only a night role has anything to do there, so a count that changed by morning would
+ * name one.
+ */
+export function noteHere(match: OnlineMatchState, ctx: MatchRoomBridge, userId: string): boolean {
+  if (!match.idle?.[userId] || (match.phase === 'night' && !match.gate)) return false;
+  delete match.idle[userId];
+  // An all-human vote may already be on its short close.
+  if (match.phase === 'day_voting' && !match.gate && match.dayVotingBaseEndsAt && earlyVoteCloseAt(match, ctx) === null) {
+    match.phaseEndsAt = Math.max(match.phaseEndsAt, match.dayVotingBaseEndsAt);
+  }
+  return true;
 }
 
 function enterGate(match: OnlineMatchState, ctx: MatchRoomBridge, kind: GateKind, now: number): void {
@@ -1315,6 +1358,12 @@ function endGateHush(match: OnlineMatchState, now: number): boolean {
 export function openGate(match: OnlineMatchState, ctx: MatchRoomBridge, now: number): void {
   const kind = match.gate?.kind;
   if (!kind) return;
+  // Run out, not pressed through: whoever is on the line and said nothing is not waited for again. Same for every role.
+  if (now >= match.phaseEndsAt) {
+    for (const p of gateWaiters(match)) {
+      if (!match.gate!.ready[p.id] && (ctx.isPlayerConnected ? ctx.isPlayerConnected(p.id) : true)) (match.idle ??= {})[p.id] = true;
+    }
+  }
   match.gate = null;
   if (kind === 'start') {
     match.phaseStartedAt = now;
@@ -1442,6 +1491,13 @@ export function getConnectedLivingHumans(match: OnlineMatchState, ctx: MatchRoom
       !isAuto(match, p) &&
       (ctx.isPlayerConnected ? ctx.isPlayerConnected(p.id) : true)
   );
+}
+
+/** Everyone still waited for has asked for the vote, and somebody has. */
+export function talkIsDone(match: OnlineMatchState, ctx: MatchRoomBridge): boolean {
+  const here = getConnectedLivingHumans(match, ctx);
+  const ready = match.dayReadyByPlayer ?? {};
+  return here.some((h) => ready[h.id]) && here.every((h) => ready[h.id] || match.idle?.[h.id]);
 }
 
 function transitionToDayVoting(
@@ -1781,6 +1837,8 @@ export function earlyVoteCloseAt(match: OnlineMatchState, ctx: VoteCtx): number 
   let holdUntil = 0; // a voter who just dropped still counts until the grace runs out
   for (const h of humans) {
     const here = ctx.isPlayerConnected ? ctx.isPlayerConnected(h.id) : true;
+    // Not waited for: their ballot is the blank one of a clock that ran out.
+    if (match.idle?.[h.id] && !voted.has(h.id)) continue;
     if (here) connected++;
     if (voted.has(h.id)) continue;
     if (here) return null;
@@ -1882,16 +1940,9 @@ function tickPhase(
   }
 
   if (match.phase === 'day_discussion') {
-    const readyMap = match.dayReadyByPlayer || {};
-    if (Object.keys(readyMap).length > 0) {
-      const connectedLivingHumans = getConnectedLivingHumans(match, ctx);
-      if (
-        connectedLivingHumans.length > 0 &&
-        connectedLivingHumans.every((h) => Boolean(readyMap[h.id]))
-      ) {
-        transitionToDayVoting(match, ctx, now);
-        return { changed: true };
-      }
+    if (talkIsDone(match, ctx)) {
+      transitionToDayVoting(match, ctx, now);
+      return { changed: true };
     }
   }
 
@@ -2177,11 +2228,7 @@ export function applyOnlineDayReady(
   } else {
     delete match.dayReadyByPlayer[userId];
   }
-  const connectedLivingHumans = getConnectedLivingHumans(match, ctx);
-  if (
-    connectedLivingHumans.length > 0 &&
-    connectedLivingHumans.every((h) => Boolean(match.dayReadyByPlayer[h.id]))
-  ) {
+  if (talkIsDone(match, ctx)) {
     transitionToDayVoting(match, ctx, now);
     return { ok: true, transitioned: true };
   }
@@ -2585,7 +2632,9 @@ export function buildPlayerMatchView(
   const dayReadyUserIds = match.players
     .filter((p) => p.isAlive && !p.isBot && Boolean(readyMap[p.id]))
     .map((p) => p.id);
-  const dayReadyRequiredCount = connectedLivingHumans.length;
+  // Away seats are not asked for by day. By night the mark is ignored: a night actor coming back must move nothing.
+  const asked = match.phase === 'night' ? connectedLivingHumans : connectedLivingHumans.filter((p) => !match.idle?.[p.id] || readyMap[p.id]);
+  const dayReadyRequiredCount = (asked.length ? asked : connectedLivingHumans).length;
   const votedSet = new Set(
     match.dayVotes.filter((v) => Boolean(v.targetId)).map((v) => v.voterId)
   );
@@ -2594,7 +2643,9 @@ export function buildPlayerMatchView(
   let gate: OnlineGateView | undefined;
   if (match.gate) {
     const { kind, ready } = match.gate;
-    const waiters = gateWaiters(match).filter((p) => ready[p.id] || (connectedUserIds ? connectedUserIds.has(p.id) : true));
+    const online = gateWaiters(match).filter((p) => ready[p.id] || (connectedUserIds ? connectedUserIds.has(p.id) : true));
+    const asked = online.filter((p) => ready[p.id] || !match.idle?.[p.id]);
+    const waiters = asked.length ? asked : online;
     gate = {
       kind,
       mine: gateWaiters(match).some((p) => p.id === viewerId) ? Boolean(ready[viewerId]) : null,
@@ -2606,6 +2657,7 @@ export function buildPlayerMatchView(
 
   return {
     ...(gate ? { gate } : {}),
+    ...(match.idle?.[viewerId] && viewer?.isAlive ? { idle: true as const } : {}),
     ...(match.shownOut && Object.keys(match.shownOut).length ? { outs: { ...match.shownOut } } : {}),
     matchId: match.matchId,
     phase: match.phase,
@@ -2632,6 +2684,9 @@ export function buildPlayerMatchView(
     dayReadyRequiredCount,
     dayVotedHumanCount,
     announcement,
+    ...(viewer && !viewer.isAlive && match.phase !== 'game_over' && match.deathNews?.[viewerId]
+      ? { myDeathNews: match.deathNews[viewerId][lang === 'en' ? 'en' : 'vi'] }
+      : {}),
     deathCinematic: deathCinematic ? { ...deathCinematic } : null,
     ghostNightState,
     roleDeck: [...(match.roleDeck ?? [])],

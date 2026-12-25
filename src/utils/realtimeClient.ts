@@ -1839,6 +1839,9 @@ class WerewolfRealtimeClient {
       case 'room:day_ready':
         void this.sendRoomActionHttp(code, 'day_ready', { ready: Boolean(payload.ready) });
         break;
+      case 'room:here':
+        void this.sendRoomActionHttp(code, 'here', {});
+        break;
       case 'room:gate_ready':
         void this.sendRoomActionHttp(code, 'gate_ready', { gate: payload.gate, round: payload.round });
         break;
@@ -2130,6 +2133,11 @@ class WerewolfRealtimeClient {
   /** "Done reading" for the gate on screen; the server ignores one that is stale. */
   sendGateReady(code: string, gate: string, round: number) {
     this.send({ type: 'room:gate_ready', code: normalizeClientCode(code), gate, round });
+  }
+
+  /** "I am at my phone", for a player the table stopped waiting for. */
+  sendHere(code: string) {
+    this.send({ type: 'room:here', code: normalizeClientCode(code) });
   }
 
   sendDayReady(code: string, ready: boolean) {
