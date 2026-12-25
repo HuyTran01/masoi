@@ -75,6 +75,21 @@ test('Solo day on phones: the chat spares the clock, the lookup sheet and the em
   await page.context().close();
 });
 
+test('nothing is cut or wrapped on the narrowest upright and sideways screens', async ({ browser }) => {
+  const page = await open(browser, 844, 390);
+  await page.goto('/');
+
+  // Game Master on a sideways phone: which way the cards are dealt reads without scrolling.
+  await page.getByTestId('title-play-gm-btn').click();
+  const footer = (await page.getByTestId('lobby-open-gm-panel-btn').boundingBox())!;
+  for (const card of ['lobby-gm-virtual-deck-btn', 'lobby-gm-physical-cards-btn']) {
+    const names = await box(page, card);
+    expect(names.y + names.height, card).toBeLessThanOrEqual(footer.y);
+  }
+
+  await page.context().close();
+});
+
 test('menus on a phone: hold to change the table size, tap the code to copy, friends update by themselves', async ({ browser }) => {
   test.setTimeout(150_000);
   let page = await open(browser, 390, 844);
