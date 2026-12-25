@@ -260,19 +260,35 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     });
   }, []);
 
-  const applyIncomingHostSeats = React.useCallback((incomingSeats: GMPlayerSeat[]) => {
-    if (!isGameStartedRef.current) {
-      skipNextSyncRef.current = true;
-      setSeats(incomingSeats);
-    } else {
-      skipNextSyncRef.current = true;
-      setSeats((prev) =>
-        prev.map((s) => {
-          const incoming = incomingSeats.find((inc) => inc.id === s.id);
-          return incoming ? { ...s, claimedByUserId: incoming.claimedByUserId } : s;
-        })
-      );
-    }
+  /** The last sync failed: the server's table is older than this one. */
+  const unsentRef = React.useRef<boolean>(false);
+
+  const applyIncomingHostSeats = React.useCallback((incomingSeats: GMPlayerSeat[], status: 'setup' | 'in_match') => {
+    const started = isGameStartedRef.current;
+    // A server still playing the match this table dropped holds last match's roles, which the whole village has seen.
+    const oldMatch = pendingResetMatchRef.current && status === 'in_match';
+    const behind = oldMatch || unsentRef.current;
+    // Behind: no skip, so the render below sends ours again.
+    skipNextSyncRef.current = !behind;
+    if (!started && !behind) return setSeats(incomingSeats);
+    // Otherwise only what phones did is news.
+    setSeats((prev) => {
+      const next = prev.map((s) => {
+        const inc = incomingSeats.find((x) => x.id === s.id);
+        if (!inc || releaseSeatIdsRef.current.has(s.id)) return s;
+        const joined = !started && inc.claimedByUserId && inc.claimedByUserId !== s.claimedByUserId;
+        const own = !started && !oldMatch && inc.roleSource === 'self_input' && !s.roleId;
+        return {
+          ...s,
+          claimedByUserId: inc.claimedByUserId,
+          ...(joined ? { name: inc.name } : {}),
+          ...(own ? { roleId: inc.roleId, roleSource: inc.roleSource, elderLives: inc.elderLives } : {}),
+        };
+      });
+      // A phone that found the table full added a seat of its own.
+      const added = started ? [] : incomingSeats.filter((x) => x.claimedByUserId && !prev.some((s) => s.id === x.id));
+      return [...next, ...added];
+    });
   }, []);
 
   // People asking to be let in. `until`: a request lapses here by itself, no message needed.
@@ -303,7 +319,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         const data = await res.json();
         if (!data?.ok) throw new Error(data?.error);
         takeRequests(data.requests);
-        if (accept && data.room?.seats) applyIncomingHostSeats(data.room.seats);
+        if (accept && data.room?.seats) applyIncomingHostSeats(data.room.seats, data.room.status);
       } catch {
         setSyncError(lang === 'vi' ? 'Chưa gửi được câu trả lời.' : 'Your answer did not get through.');
       } finally {
@@ -324,7 +340,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       if (evt.type === 'gm:host_requests' && evt.code === cleanCode) takeRequests(evt.requests);
       if (evt.type === 'gm:host_state' && evt.room.code === cleanCode) {
         if (syncInFlightCountRef.current > 0) return;
-        applyIncomingHostSeats(evt.room.seats);
+        applyIncomingHostSeats(evt.room.seats, evt.room.status);
       }
     });
 
@@ -344,7 +360,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         const data = await res.json();
         if (syncInFlightCountRef.current === 0 && data?.ok && data.room?.seats) {
           takeRequests(data.requests);
-          applyIncomingHostSeats(data.room.seats);
+          applyIncomingHostSeats(data.room.seats, data.room.status);
         }
       } catch {
         // ignore transient network errors
@@ -426,6 +442,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           }),
         });
         const data = await res.json().catch(() => null);
+        unsentRef.current = !data?.ok;
         if (data?.ok) {
           if (shouldResetMatch) {
             pendingResetMatchRef.current = false;
@@ -456,6 +473,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           }
         }
       } catch {
+        unsentRef.current = true;
         if (!cancelled) setSyncError(lang === 'vi' ? 'Mất kết nối máy chủ phòng.' : 'Lost connection to the room server.');
       } finally {
         syncInFlightCountRef.current = Math.max(0, syncInFlightCountRef.current - 1);
