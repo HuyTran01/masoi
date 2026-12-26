@@ -66,8 +66,8 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
   return (
     <div data-testid="role-reveal-roster" className="text-left space-y-3.5">
       <div className="flex items-center justify-between gap-1 text-caption font-bold text-fg-muted">
-        {/* A narrow phone has no room for the title beside two buttons: the cards say it themselves. */}
-        <span className={headerAction ? 'whitespace-nowrap max-[430px]:sr-only' : ''}>{UI_TEXT[lang].roleRevealRosterTitle}</span>
+        {/* A narrow or short sideways phone has no room for the title beside two buttons: the cards say it themselves. */}
+        <span className={headerAction ? 'whitespace-nowrap max-[430px]:sr-only [@media(max-height:360px)_and_(max-width:699px)]:sr-only' : ''}>{UI_TEXT[lang].roleRevealRosterTitle}</span>
         {headerAction}
         {/* On the narrowest upright phone beside two buttons the count takes two lines rather than lose letters. Only
             there: a sideways phone has no height to spare for a second line. */}
