@@ -863,3 +863,52 @@ test('over HTTP, a chat line refused by a busy server is marked unsent the first
   assert.equal(new Set(said.map((e) => e.message)).size, 1, 'two different sentences for one refusal');
   realtimeClient.leaveRoom('LINE', 'u1');
 });
+
+test('friend invite over HTTP answers whether it really left; background actions stay quiet on failure', async () => {
+  const client = realtimeClient as any;
+  timers.forEach((t) => (t.cleared = true));
+  const reply = (body: unknown) => ({ status: 200, json: async () => body });
+  const asked: Array<{ url: string; body: any }> = [];
+  let mode: 'ok' | 'no' | 'throw' = 'ok';
+  fetchImpl = async (url, init?: { body?: string }) => {
+    asked.push({ url, body: init?.body ? JSON.parse(init.body) : null });
+    if (!url.includes('/action')) return reply({ ok: true, playerSecret: 's', rooms: [] });
+    if (mode === 'throw') throw new Error('offline');
+    return mode === 'ok' ? reply({ ok: true }) : { status: 400, json: async () => ({ ok: false, error: 'Chưa gửi được lời mời.' }) };
+  };
+  client.setPlayerSecret('INVT', 'u1', 's');
+  realtimeClient.createOrJoinRoom({ code: 'INVT', user });
+  client.switchToHttpTransport();
+  await tick();
+
+  asked.length = 0;
+  assert.equal(await realtimeClient.sendFriendInvite('usr_f1', 'INVT', { name: 'A', avatar: 'x' }), true);
+  assert.deepEqual(asked.map((a) => [a.url, a.body.action, a.body.targetUserId]), [['/api/rooms/INVT/action', 'invite', 'usr_f1']]);
+  mode = 'no';
+  assert.equal(await realtimeClient.sendFriendInvite('usr_f1', 'INVT', { name: 'A', avatar: 'x' }), false);
+  mode = 'throw';
+  assert.equal(await realtimeClient.sendFriendInvite('usr_f1', 'INVT', { name: 'A', avatar: 'x' }), false);
+
+  events.length = 0;
+  realtimeClient.sendHere('INVT');
+  realtimeClient.setLanguage('INVT', 'en');
+  await tick();
+  const errs = events.filter((e) => e.type === 'error') as Array<{ note?: string }>;
+  assert.ok(errs.length >= 2);
+  assert.ok(errs.every((e) => e.note === 'quiet'));
+  realtimeClient.leaveRoom('INVT', 'u1');
+});
+
+test('over HTTP, a busy server met by a poll is not news mid-match; one met by a press is', async () => {
+  const client = realtimeClient as any;
+  const busy = () => ({ status: 429, json: async () => ({ ok: false, code: 'RATE_LIMITED', error: 'slow down' }) });
+  events.length = 0;
+  client.backoffNotice = null;
+  await client.handleHttpQuotaResponse(busy(), true);
+  client.backoffNotice = null;
+  await client.handleHttpQuotaResponse(busy());
+  assert.deepEqual(events.filter((e) => e.type === 'error').map((e) => (e as { note?: string }).note), ['quiet', undefined]);
+  client.backoffNotice = null;
+  client.quotaBackoffUntil = 0;
+  client.httpBackoffActive = false;
+});

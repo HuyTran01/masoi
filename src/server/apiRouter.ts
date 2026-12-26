@@ -111,6 +111,8 @@ export interface ApiRouterHooks {
     }
   ) => void;
   onRoomPose?: (code: string, pose: RealtimePlayerPose) => void;
+  /** A room invite sent over HTTP, already checked. Absent where nothing can carry it to the friend (Netlify). */
+  onInvite?: (code: string, fromUserId: string, targetUserId: string) => void;
   /** `onlyRequests`: the request list moved, the table did not. */
   onGMRoomMutated?: (code: string, onlyRequests?: boolean) => void;
   /** The moderator's presence moved. `back`: the table is on the list again. */
@@ -2299,6 +2301,29 @@ export function createApiRouter(options: ApiRouterOptions) {
             hooks?.onRoomMutated?.(code, mgr.isHushed(code) ? 'quiet' : 'state');
           }
           return jsonResponse({ ok: true, proven });
+        }
+
+        // `friend:invite` for a page whose socket is blocked, with the socket's own checks. Who is a friend is decided
+        // where it is delivered.
+        if (action === 'invite') {
+          const targetUserId = String(body.targetUserId || '').trim().slice(0, 80);
+          const room = mgr.getRoom(code)!;
+          if (!hooks?.onInvite || !isValidSocialUserId(targetUserId) || !room.participants.some((p) => p.id === userId)) {
+            return jsonResponse({ ok: false, error: 'Chưa gửi được lời mời.' }, 400);
+          }
+          if (!userId.startsWith('acc_') && !mgr.isProvenGuest(code, userId) && !(await holdsGuest(userId, readHeader(req, 'cookie')))) {
+            return jsonResponse({ ok: false, error: 'Chưa gửi được lời mời.' }, 403);
+          }
+          // As on the socket: a repeat within 1.5 s, or somebody already at the table, is dropped without a word.
+          const fresh = disableRateLimits || checkRateBucket(socialRateMap, `invite:${code}:${userId}:${targetUserId}`, 1, 1500);
+          if (fresh && !room.participants.some((p) => p.id === targetUserId)) {
+            if (mgr.pardon(code, userId, targetUserId)) {
+              await saveOnlineRoomManager(mgr, code);
+              hooks.onRoomMutated?.(code, 'quiet');
+            }
+            hooks.onInvite(code, userId, targetUserId);
+          }
+          return jsonResponse({ ok: true });
         }
 
         const beforeMatch = mgr.getMatchState(code);
