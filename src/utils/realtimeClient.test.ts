@@ -1012,3 +1012,38 @@ test('a clock that steps back does not stop the beat, and hiding tells the room 
     Date.now = realNow;
   }
 });
+
+test('over HTTP, a busy server says so from the second refusal for every press, background ones excepted', async () => {
+  const reply = { status: 200, json: async () => ({ ok: true, playerSecret: 's', rooms: [] }) };
+  const busy = { status: 429, json: async () => ({ ok: false, code: 'RATE_LIMITED', error: 'slow down' }) };
+  fetchImpl = async (url) => (url.includes('/action') ? busy : reply);
+  const client = realtimeClient as any;
+  timers.forEach((t) => (t.cleared = true));
+  client.backoffNotice = null;
+  client.quotaBackoffUntil = 0;
+  client.setPlayerSecret('GATE', 'u1', 's');
+  realtimeClient.createOrJoinRoom({ code: 'GATE', user });
+  client.switchToHttpTransport();
+  await tick();
+  realtimeClient.sendGateReady('GATE', 'talk', 1); // raises the busy notice
+  await tick();
+  const presses: Array<[string, () => void]> = [
+    ['gate_ready', () => realtimeClient.sendGateReady('GATE', 'talk', 1)],
+    ['start', () => realtimeClient.startMatch('GATE', 'u1')],
+  ];
+  for (const [name, press] of presses) {
+    events.length = 0;
+    press();
+    await tick();
+    assert.equal(events.filter((e) => e.type === 'error').length, 1, `${name} vanished without a word`);
+  }
+  events.length = 0;
+  realtimeClient.sendHere('GATE');
+  realtimeClient.setLanguage('GATE', 'en');
+  await tick();
+  assert.deepEqual(events.filter((e) => e.type === 'error'), []);
+  realtimeClient.leaveRoom('GATE', 'u1');
+  events.length = 0;
+  await tick();
+  assert.deepEqual(events.filter((e) => e.type === 'error'), [], 'leaving is not news');
+});

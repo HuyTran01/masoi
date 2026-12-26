@@ -163,6 +163,8 @@ function steadyInterval(ms: number, fn: () => void): () => void {
 }
 const ROOM_REOPEN_TIMEOUT_MS = 10_000;
 const REVERTIBLE_ACTIONS = new Set(['vote', 'night_action', 'day_ready']);
+/** Sent by the page itself, not by a press: a failure of one of these is not news. */
+const BACKGROUND_ACTIONS = new Set(['here', 'set_lang', 'pose']);
 
 /** Ensures reconnect/poll delays stay at least the remaining 429/503 quota backoff window. */
 export function computeQuotaBackoffDelayMs(
@@ -1765,7 +1767,7 @@ class WerewolfRealtimeClient {
     const lost = (message: string) => {
       if (chatId) this.unheardChat.delete(chatId); // shown as unsent: the retry button is now the only way out
       // `here`, `set_lang` and `pose` go by themselves: nobody is waiting to hear about them.
-      this.emit({ type: 'error', message, ...(chatId ? { chatId } : {}), ...(action === 'here' || action === 'set_lang' || action === 'pose' ? { note: 'quiet' as const } : {}) });
+      this.emit({ type: 'error', message, ...(chatId ? { chatId } : {}), ...(BACKGROUND_ACTIONS.has(action) ? { note: 'quiet' as const } : {}) });
     };
     try {
       const res = await fetch(`/api/rooms/${encodeURIComponent(code)}/action`, {
@@ -1783,7 +1785,7 @@ class WerewolfRealtimeClient {
         // to be marked unsent, so it says the same thing again. Later refusals are reported every time.
         const raised = this.backoffNotice !== beforeNotice ? this.backoffNotice : null;
         if (chatId) lost(raised ? this.backoffSaid : this.msg('send'));
-        else if (!raised && REVERTIBLE_ACTIONS.has(action)) lost(this.msg('send'));
+        else if (!raised && !BACKGROUND_ACTIONS.has(action) && this.isCurrentRoom(code)) lost(this.msg('send'));
         return failed();
       }
       const data = await res.json();
