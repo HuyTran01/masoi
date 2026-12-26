@@ -305,10 +305,12 @@ function addPublicClaim(brain: AIMatchBrain, claim: PublicRoleClaim): void {
   }
 }
 
-function getLivingSeerClaimers(brain: AIMatchBrain, players: Player[]): string[] {
+const heardClaims = (brain: AIMatchBrain) => brain.publicClaims.filter((c) => !c.unheard);
+
+function getLivingSeerClaimers(brain: AIMatchBrain, players: Player[], claims = heardClaims(brain)): string[] {
   const aliveIds = new Set(players.filter((p) => p.isAlive).map((p) => p.id));
   const ids = new Set<string>();
-  for (const c of brain.publicClaims) {
+  for (const c of claims) {
     if (c.claimedRole === 'seer' && aliveIds.has(c.speakerId)) {
       ids.add(c.speakerId);
     }
@@ -610,7 +612,7 @@ export function suggestWolfPackTargets(
   rng: () => number = Math.random
 ): { primaryTargetId: string | null; secondaryTargetId: string | null } {
   // Only what was really said: a line still waiting to be shown, or dropped, tells the pack nothing.
-  const claimers = getLivingSeerClaimers({ ...brain, publicClaims: brain.publicClaims.filter((c) => !c.unheard) }, players);
+  const claimers = getLivingSeerClaimers(brain, players);
   const primaryTargetId = pickPackPrey(players, claimers, null, rng);
   const secondaryTargetId = wolfPupFrenzy && primaryTargetId ? pickPackPrey(players, claimers, primaryTargetId, rng) : null;
   return { primaryTargetId, secondaryTargetId };
@@ -838,7 +840,7 @@ export function computeSmartBotNightAction(
         const uncontestedSeerId = seerClaimers.length === 1 ? seerClaimers[0] : null;
         const seerAccusedWolves = new Set<string>();
         if (uncontestedSeerId) {
-          for (const c of brain.publicClaims) {
+          for (const c of heardClaims(brain)) {
             if (
               c.speakerId === uncontestedSeerId &&
               c.claimedRole === 'seer' &&
@@ -898,7 +900,7 @@ export function computeSmartBotNightAction(
       if (pool.length === 0) return {};
 
       const seerClaimers = new Set(getLivingSeerClaimers(brain, players));
-      const anyClaimers = new Set(brain.publicClaims.map((c) => c.speakerId));
+      const anyClaimers = new Set(heardClaims(brain).map((c) => c.speakerId));
 
       const scored = pool.map((p) => {
         let score = 10;
@@ -970,7 +972,7 @@ export function computeSmartBotVotes(
   const seerAccusedWolves = new Set<string>();
   const accusedByAnySeer = new Set<string>();
 
-  for (const c of brain.publicClaims) {
+  for (const c of heardClaims(brain)) {
     if (c.claimedRole !== 'seer' || !c.targetId || !aliveIds.has(c.targetId)) continue;
     if (c.checkResult === 'wolf') {
       accusedByAnySeer.add(c.targetId);
@@ -988,7 +990,7 @@ export function computeSmartBotVotes(
       accusersOf[tid].add(voterId);
     }
   }
-  for (const c of brain.publicClaims) {
+  for (const c of heardClaims(brain)) {
     if (c.claimedRole === 'seer' && c.checkResult === 'wolf' && c.targetId) {
       if (!accusersOf[c.targetId]) accusersOf[c.targetId] = new Set();
       accusersOf[c.targetId].add(c.speakerId);
@@ -1032,7 +1034,7 @@ export function computeSmartBotVotes(
     const days = Math.max(0, ...Object.values(together));
     knot[p.id] = Math.min(KNOT_CAP, KNOT_STEP * Math.max(0, days - 1));
   }
-  const said = brain.publicClaims.flatMap((c) =>
+  const said = heardClaims(brain).flatMap((c) =>
     c.claimedRole === 'seer' && seerClaimers.includes(c.speakerId) ? [{ by: c.speakerId, wolves: c.checkResult === 'wolf' && c.targetId ? [c.targetId] : [] }] : []
   );
 
@@ -1160,7 +1162,7 @@ export function computeSmartBotVotes(
         // Counter-vote claimed Seer, power roles, Mayor, and vocal accusers of inferred wolves
         if (seerClaimers.includes(p.id)) score += 95;
         if (
-          brain.publicClaims.some(
+          heardClaims(brain).some(
             (c) =>
               c.speakerId === p.id &&
               (c.claimedRole === 'witch' || c.claimedRole === 'bodyguard')
@@ -1211,7 +1213,7 @@ export function computeSmartBotVotes(
     // Which Seer claim this bot sides with today, and whether it goes along with it or argues.
     const side = believedClaim(said, rng);
     const convinced = !side || side.contested || rng() < FOLLOW_CLAIM;
-    const cleared = new Set(brain.publicClaims.flatMap((c) => (c.speakerId === side?.by && c.checkResult === 'good' && c.targetId ? [c.targetId] : [])));
+    const cleared = new Set(heardClaims(brain).flatMap((c) => (c.speakerId === side?.by && c.checkResult === 'good' && c.targetId ? [c.targetId] : [])));
 
     const scored = pool.map((p) => {
       let score = (brain.publicSuspicion[p.id] ?? 0) * 1.0;
@@ -1301,7 +1303,7 @@ export function pickSmartBotHunterTargetWithBrain(
   const seerClaimers = getLivingSeerClaimers(brain, players);
   const uncontestedSeerId = seerClaimers.length === 1 ? seerClaimers[0] : null;
   const seerWolfTargets = new Set(
-    brain.publicClaims
+    heardClaims(brain)
       .filter(
         (c) =>
           c.claimedRole === 'seer' &&
@@ -1312,7 +1314,7 @@ export function pickSmartBotHunterTargetWithBrain(
       .map((c) => c.targetId!)
   );
   const seerGoodTargets = new Set(
-    brain.publicClaims
+    heardClaims(brain)
       .filter(
         (c) =>
           c.claimedRole === 'seer' &&
@@ -1866,7 +1868,8 @@ export function generateScheduledDiscussionBeats(
   }
 
   // --- Ensure at least 4 paced beats whenever >= 4 living bots exist (plus optional 5th/6th Twin-Seers reaction!) ---
-  const seerClaimersNow = getLivingSeerClaimers(brain, players);
+  // Unheard ones too: this reaction is queued behind the claim lines it answers, and is dropped with them.
+  const seerClaimersNow = getLivingSeerClaimers(brain, players, brain.publicClaims);
   if (seerClaimersNow.length >= 2 && beats.length < 6) {
     const reactor = pickUnusedBot((b) => !seerClaimersNow.includes(b.id));
     if (reactor) {
@@ -2220,7 +2223,7 @@ function buildPublicEvidenceReason(
     }
   }
   // 2. Check rival/contested public claims
-  const subjectClaim = brain.publicClaims.find((c) => c.speakerId === subject.id);
+  const subjectClaim = heardClaims(brain).find((c) => c.speakerId === subject.id);
   if (subjectClaim) {
     const roleLabel = ROLES[subjectClaim.claimedRole].name[lang] || ROLES[subjectClaim.claimedRole].name.en;
     return lang === 'vi'
@@ -2683,7 +2686,7 @@ export function generateHumanChatResponses(
         ];
       } else if (
         isBitingWolf(primaryMentioned.roleId) &&
-        brain.publicClaims.some((c) => c.speakerId === primaryMentioned.id && c.claimedRole === 'seer')
+        heardClaims(brain).some((c) => c.speakerId === primaryMentioned.id && c.claimedRole === 'seer')
       ) {
         candidates = [
               tr(lang, {
