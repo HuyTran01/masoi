@@ -160,7 +160,21 @@ abstract class RealtimeDurableObject extends DurableObject<Env> {
     });
     const initialSnapshot = await this.snapshotStore.loadInitialSnapshot();
     this.stuckWakes = (await this.ctx.storage.get<number>('alarm_stuck')) ?? 0;
-    const liveSockets = this.useHibernation ? this.ctx.getWebSockets() : [];
+    // A socket the server dropped can linger as CLOSING for as long as the dead phone never answers: skip those. Not
+    // every CLOSING socket, though: one the client closed is still owed its webSocketClose.
+    const readAttachment = (ws: WebSocket): PersistedSocketAttachment | null => {
+      try {
+        return ws.deserializeAttachment() as PersistedSocketAttachment | null;
+      } catch {
+        return null;
+      }
+    };
+    const liveSockets = this.useHibernation
+      ? this.ctx.getWebSockets().flatMap((ws) => {
+          const att = readAttachment(ws);
+          return att?.dropped ? [] : [{ ws, att }];
+        })
+      : [];
     const customOpts = await buildOptions(liveSockets.length);
 
     this.core = createRealtimeCore({
@@ -192,8 +206,8 @@ abstract class RealtimeDurableObject extends DurableObject<Env> {
     await this.core.ready;
 
     if (this.useHibernation) {
-      for (const ws of liveSockets) {
-        const att = (ws.deserializeAttachment() as PersistedSocketAttachment | null) ?? {
+      for (const { ws, att: saved } of liveSockets) {
+        const att = saved ?? {
           clientIp: 'unknown',
         };
         const coreSocket = this.makeHibernatedCoreSocket(ws);

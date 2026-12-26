@@ -151,6 +151,8 @@ export interface OwedRating {
 
 export interface OnlineMatchState {
   matchId: number;
+  /** When the cards were dealt (absent in a match saved by an earlier server). */
+  startedAt?: number;
   phase: Phase;
   round: number;
   phaseStartedAt: number;
@@ -823,6 +825,7 @@ export function createOnlineMatchState(
 
   const matchState: OnlineMatchState = {
     matchId: options?.matchId ?? 1,
+    startedAt: now,
     phase: 'night',
     round: 1,
     phaseStartedAt: now,
@@ -1080,13 +1083,15 @@ function finalizeDawn(
   }
 
   // Generate AI Bot discussion lines once on server
+  // A covered seat talks only once the village has been told (speaksFor): a line in the name of somebody who just
+  // dropped in the night would name them before publishOuts may.
   const botSeerAlive = match.players.some(
     (p) =>
-      isAuto(match, p) && p.isAlive && p.roleId === 'seer' && !p.hasUsedPower &&
+      speaksFor(match, p) && p.isAlive && p.roleId === 'seer' && !p.hasUsedPower &&
       match.pendingDawnBeforePlayers?.find((b) => b.id === p.id)?.roleId === 'seer'
   );
   const botArgs = [
-    asPlayed(match),
+    match.players.map((p) => (!p.isBot && speaksFor(match, p) ? { ...p, isBot: true } : p)),
     dawnAnn.victims.map((v) => v.name),
   ] as const;
   const botSeerClue = botSeerAlive ? nightResult.seerInspection ?? null : null;
@@ -1686,6 +1691,10 @@ export function syncStandIns(match: OnlineMatchState, ctx: MatchRoomBridge, now:
   return changed;
 }
 
+/** When a dropped player may be shown to the village: OUT_SHOWN_MS past dawn if they dropped at night. */
+export const outShownAt = (match: Pick<OnlineMatchState, 'dayStartedAt'>, disconnectedAt: number): number =>
+  Math.max(disconnectedAt, match.dayStartedAt ?? 0) + OUT_SHOWN_MS;
+
 /** Tell the village, one line each in seat order, who went and who is back. Never at night. */
 export function publishOuts(match: OnlineMatchState, ctx: MatchRoomBridge, now: number): boolean {
   if (match.phase === 'night' || match.phase === 'game_over' || match.phase === 'lobby') return false;
@@ -1705,9 +1714,10 @@ export function publishOuts(match: OnlineMatchState, ctx: MatchRoomBridge, now: 
         }
         continue;
       }
-      // A reload is not worth a line.
+      // A reload is not worth a line. Drops during the night also wait OUT_SHOWN_MS past dawn, so a dark screen at
+      // night does not name who had nothing to press.
       const since = ctx.disconnectedAt?.(p.id);
-      if (since === undefined || now - since < OUT_SHOWN_MS || !(p.isAlive || was)) continue;
+      if (since === undefined || now < outShownAt(match, since) || !(p.isAlive || was)) continue;
       out = match.standIn?.[p.id] ? 'away' : 'offline';
     }
     if (out === was) continue;

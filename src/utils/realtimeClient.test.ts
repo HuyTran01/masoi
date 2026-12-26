@@ -99,7 +99,7 @@ test('a new outfit is sent once while seated, never to make a room and never aft
   ws.sent.length = 0;
   realtimeClient.updateAvatarConfig({ hat: 'pirate', cloakColor: 1 });
   assert.equal(ws.sent.length, 1);
-  assert.deepEqual(ws.sent[0], { type: 'room:join', code: 'HATS', user, avatarConfig: { hat: 'pirate', cloakColor: 1 }, createIfMissing: false, isReconnect: true });
+  assert.deepEqual(ws.sent[0], { type: 'room:join', code: 'HATS', user, avatarConfig: { hat: 'pirate', cloakColor: 1 }, createIfMissing: false, isReconnect: true, beatMs: 8000 });
   // A later reconnect keeps the new outfit.
   ws.drop();
   const next = roomSockets('HATS').at(-1)!;
@@ -656,6 +656,21 @@ test('over HTTP a confirm waits for its pick and is dropped with it, and a line 
   realtimeClient.leaveRoom('TWIN', 'u1');
 });
 
+test('a seated page pings on the beat however busy the room is, and stops when it leaves', () => {
+  realtimeClient.createOrJoinRoom({ code: 'BEAT', user });
+  const ws = roomSockets('BEAT')[0];
+  ws.open();
+  assert.equal((ws.sent[0] as { beatMs?: number }).beatMs, 8000, 'the join makes the promise');
+  const beat = timers.filter((x) => x.ms === 8000 && !x.cleared).at(-1)!;
+  ws.sent.length = 0;
+  ws.onmessage!({ data: '{"type":"pong"}' }); // just heard from the server: the quiet check would send nothing
+  beat.fn();
+  assert.deepEqual(ws.sent, [{ type: 'ping' }]);
+  realtimeClient.leaveRoom('BEAT', 'u1');
+  ws.drop();
+  assert.ok(beat.cleared, 'the timer goes with the socket');
+});
+
 const tick = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
 
 test('presses over HTTP go one at a time, and a confirm on the socket waits for the pick still on the way', async () => {
@@ -758,6 +773,57 @@ test('a press that throws does not stop the ones after it', async () => {
   await tick();
   assert.equal(ran, true);
   assert.equal(client.pressesOut, 0);
+});
+
+test('steadyInterval survives a worker that fails asynchronously, and two sources do not thin or double the beat', async () => {
+  const realWorker = (globalThis as { Worker?: unknown }).Worker;
+  const realBlob = (globalThis as { Blob?: unknown }).Blob;
+  const realURL = globalThis.URL;
+  const made: Array<{ onerror?: () => void; onmessage?: () => void; terminated: boolean }> = [];
+  let now = 100_000;
+  const realNow = Date.now;
+  Date.now = () => now;
+  (globalThis as Record<string, unknown>).Worker = class {
+    onerror?: () => void;
+    onmessage?: () => void;
+    terminated = false;
+    constructor() { made.push(this); }
+    postMessage() {}
+    terminate() { this.terminated = true; }
+  };
+  (globalThis as Record<string, unknown>).URL = { createObjectURL: () => 'blob:test' };
+  try {
+    const start = timers.length;
+    realtimeClient.createOrJoinRoom({ code: 'CSP1', user });
+    const ws = roomSockets('CSP1')[0];
+    ws.open();
+    ws.sent.length = 0;
+    const worker = made.at(-1)!;
+    const timer = timers.slice(start).find((x) => x.ms === 8000 && !x.cleared)!;
+    assert.ok(worker && timer, 'both worker and fallback timer are armed');
+
+    // Worker fires first, then tab timer arrives right behind it: only one ping goes out.
+    worker.onmessage!();
+    now += 100;
+    timer.fn();
+    assert.equal(ws.sent.filter((m) => m.type === 'ping').length, 1);
+
+    // Worker dies asynchronously (CSP): terminated, and the tab timer keeps beating every 8 s.
+    worker.onerror!();
+    assert.equal(worker.terminated, true);
+    now += 8000;
+    timer.fn();
+    assert.equal(ws.sent.filter((m) => m.type === 'ping').length, 2);
+
+    realtimeClient.leaveRoom('CSP1', 'u1');
+    ws.drop();
+    assert.equal(timer.cleared, true);
+  } finally {
+    Date.now = realNow;
+    (globalThis as Record<string, unknown>).Worker = realWorker;
+    (globalThis as Record<string, unknown>).Blob = realBlob;
+    globalThis.URL = realURL;
+  }
 });
 
 test('over HTTP, a press the server is too busy to take says so every time, not only the first', async () => {
@@ -911,4 +977,38 @@ test('over HTTP, a busy server met by a poll is not news mid-match; one met by a
   client.backoffNotice = null;
   client.quotaBackoffUntil = 0;
   client.httpBackoffActive = false;
+});
+
+test('a clock that steps back does not stop the beat, and hiding tells the room at once', async () => {
+  const doc = (globalThis as unknown as { document: { hidden: boolean } }).document;
+  const realNow = Date.now;
+  let now = 200_000;
+  Date.now = () => now;
+  (realtimeClient as unknown as { transportMode: string }).transportMode = 'ws';
+  try {
+    const start = timers.length;
+    realtimeClient.createOrJoinRoom({ code: 'CLK1', user });
+    const ws = roomSockets('CLK1')[0];
+    ws.open();
+    ws.sent.length = 0;
+    const timer = timers.slice(start).find((x) => x.ms === 8000 && !x.cleared)!;
+    timer.fn();
+    assert.equal(ws.sent.length, 1);
+    now -= 60_000; // NTP stepped the clock back a minute
+    timer.fn();
+    assert.equal(ws.sent.length, 2, 'skipped the beat after a backward clock jump');
+
+    ws.sent.length = 0;
+    doc.hidden = true;
+    winListeners.get('visibilitychange')?.({ type: 'visibilitychange' });
+    assert.deepEqual(ws.sent, [{ type: 'ping', beatMs: 0 }]);
+    doc.hidden = false;
+    winListeners.get('visibilitychange')?.({ type: 'visibilitychange' });
+    assert.deepEqual(ws.sent.at(-1), { type: 'ping', beatMs: 8000 });
+    realtimeClient.leaveRoom('CLK1', 'u1');
+    ws.drop();
+  } finally {
+    doc.hidden = false;
+    Date.now = realNow;
+  }
 });

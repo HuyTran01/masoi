@@ -129,6 +129,38 @@ export const HTTP_QUOTA_BACKOFF_MS = 30_000;
 const HTTP_TIMEOUT_MS = 8000;
 const ROOM_CHECK_MS = 5000;
 const ROOM_QUIET_MS = 8000;
+/** A seated page pings its room this often whatever else it hears, or the server takes a silent phone for present. */
+export const ROOM_BEAT_MS = 8000;
+const currentBeatMs = () => (typeof document !== 'undefined' && document.hidden ? 0 : ROOM_BEAT_MS);
+
+let beatScript: string | undefined;
+/** `setInterval` that a hidden tab does not slow to once a minute: the ticks come from a worker. */
+function steadyInterval(ms: number, fn: () => void): () => void {
+  // Two independent sources, the tab's own timer and the worker's: whichever a browser stalls or refuses (a worker
+  // blocked by CSP fails later, with no throw), the other keeps the pace. A tick on the heels of another is skipped.
+  let last = -Infinity;
+  const tick = () => {
+    const now = Date.now();
+    if (now >= last && now - last < ms / 2) return;
+    last = now;
+    fn();
+  };
+  const timer = window.setInterval(tick, ms);
+  let worker: Worker | undefined;
+  try {
+    beatScript ??= URL.createObjectURL(new Blob(['onmessage = (e) => setInterval(() => postMessage(0), e.data)'], { type: 'text/javascript' }));
+    worker = new Worker(beatScript);
+    worker.onerror = () => worker?.terminate();
+    worker.onmessage = tick;
+    worker.postMessage(ms);
+  } catch {
+    // the tab's timer alone
+  }
+  return () => {
+    window.clearInterval(timer);
+    worker?.terminate();
+  };
+}
 const ROOM_REOPEN_TIMEOUT_MS = 10_000;
 const REVERTIBLE_ACTIONS = new Set(['vote', 'night_action', 'day_ready']);
 
@@ -239,6 +271,7 @@ class WerewolfRealtimeClient {
   private unprovenClicks: Array<{ code: string; phase: string; payload: Record<string, unknown> }> = [];
   /** Pings the room socket has not answered: a pong vouches only for what went before its own ping. */
   private roomPingsOut = 0;
+  private stopRoomBeat: (() => void) | null = null;
   /** Votes and night presses over HTTP go one at a time; `lostPresses` tells a waiting confirm its pick never landed. */
   private pressChain: Promise<unknown> = Promise.resolve();
   private pressesOut = 0;
@@ -410,6 +443,15 @@ class WerewolfRealtimeClient {
     if (this.visibilityBound || typeof document === 'undefined') return;
     this.visibilityBound = true;
     const resume = (e?: Event) => {
+      // Tell the room right away whether this tab is watched or hidden: non-exact JSON reaches the server handler.
+      if (e?.type === 'visibilitychange' && this.roomWs && this.roomWs.readyState === WebSocket.OPEN) {
+        try {
+          this.roomWs.send(JSON.stringify({ type: 'ping', beatMs: currentBeatMs() }));
+          this.roomPingsOut += 1; // its pong must not count for a click's ping
+        } catch {
+          // ignore
+        }
+      }
       if (document.hidden) return;
       if (this.transportMode === 'http') {
         this.probeWsSoon();
@@ -528,6 +570,8 @@ class WerewolfRealtimeClient {
       window.clearInterval(this.roomPingTimer);
       this.roomPingTimer = null;
     }
+    this.stopRoomBeat?.();
+    this.stopRoomBeat = null;
     if (this.roomReconnectTimer !== null) {
       window.clearTimeout(this.roomReconnectTimer);
       this.roomReconnectTimer = null;
@@ -570,6 +614,12 @@ class WerewolfRealtimeClient {
       window.clearInterval(this.roomPingTimer);
       this.roomPingTimer = null;
     }
+    this.stopRoomBeat?.();
+    this.stopRoomBeat = steadyInterval(ROOM_BEAT_MS, () => {
+      if (this.roomWs !== socket || socket.readyState !== WebSocket.OPEN) return;
+      socket.send(JSON.stringify({ type: 'ping' }));
+      this.roomPingsOut += 1;
+    });
     // Wi-Fi without internet closes nothing: ping a quiet room, and replace the socket if no answer comes.
     // A busy match sends enough on its own, so this adds no traffic there.
     this.roomPingedAt = 0;
@@ -688,6 +738,7 @@ class WerewolfRealtimeClient {
             JSON.stringify({
               type: 'room:join',
               ...this.activeRoomJoin,
+              beatMs: currentBeatMs(),
               createIfMissing: this.stillCreating(),
               isReconnect: true,
               ...(secret ? { playerSecret: secret } : {}),
@@ -727,6 +778,8 @@ class WerewolfRealtimeClient {
         this.roomWs = null;
         this.holdUnprovenClicks();
         this.notifyRoomDown();
+        this.stopRoomBeat?.();
+        this.stopRoomBeat = null;
         if (this.roomPingTimer !== null) {
           window.clearInterval(this.roomPingTimer);
           this.roomPingTimer = null;
@@ -1975,6 +2028,7 @@ class WerewolfRealtimeClient {
   }
 
   private send(payload: Record<string, unknown>) {
+    if (payload.type === 'room:join') payload = { ...payload, beatMs: currentBeatMs() };
     this.connect();
     // Behind a press still held: sent straight, it would be overruled by the older one when that goes out.
     const behind = normalizeClientCode(String(payload.code || ''));

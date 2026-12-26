@@ -17,6 +17,7 @@ import {
   applyOnlineNightAction,
   buildPlayerMatchView,
   OUT_SHOWN_MS,
+  outShownAt,
   STAND_IN_MS,
   publishOuts,
   standInFor,
@@ -593,7 +594,7 @@ export class RealtimeRoomManager {
    * - Filters out `isGhost: true` chat messages for living players during an active match.
    * - Masks `matchRoles` so living players never receive other players' roles (except wolf packmates).
    */
-  getSanitizedRoomForUser(rawCode: string, viewerId: string | null): RealtimeRoomState | null {
+  getSanitizedRoomForUser(rawCode: string, viewerId: string | null, now = Date.now()): RealtimeRoomState | null {
     const code = normalizeRoomCode(rawCode);
     const room = this.rooms.get(code);
     if (!room) return null;
@@ -604,6 +605,22 @@ export class RealtimeRoomManager {
       const mine = cloned.participants.find((p) => p.id === viewerId);
       cloned.hostId = face.hostId;
       cloned.participants = face.participants.map((p) => (mine && p.id === viewerId ? mine : { ...p }));
+    } else if (match && match.phase !== 'night' && match.phase !== 'game_over' && match.phase !== 'lobby') {
+      // A seat dropped at night stays looking connected until outShownAt (same mark as publishOuts).
+      for (const p of cloned.participants) {
+        if (
+          p.id !== viewerId &&
+          !p.isBot &&
+          p.connected === false &&
+          typeof p.disconnectedAt === 'number' &&
+          p.disconnectedAt < (match.dayStartedAt ?? 0) &&
+          !match.shownOut?.[p.id] &&
+          now < outShownAt(match, p.disconnectedAt)
+        ) {
+          p.connected = true;
+          delete p.disconnectedAt;
+        }
+      }
     }
     // Server bookkeeping: when somebody last acted would show whose turn they used.
     delete cloned.hostLastActiveAt;
@@ -956,6 +973,28 @@ export class RealtimeRoomManager {
     match.face = { hostId: room.hostId, participants: room.participants.map((p) => ({ ...p })) };
   }
 
+  /** When a dropped host's crown may move: never before a night drop may be told (see outShownAt). */
+  private hostTransferAt(
+    room: RealtimeRoomState,
+    pending: { disconnectedHostId: string; transferAt: number }
+  ): number {
+    const match = this.matchStates.get(room.code);
+    const host = room.participants.find((p) => p.id === pending.disconnectedHostId);
+    if (
+      match &&
+      match.phase !== 'night' &&
+      match.phase !== 'game_over' &&
+      match.phase !== 'lobby' &&
+      host &&
+      host.connected === false &&
+      typeof host.disconnectedAt === 'number' &&
+      host.disconnectedAt < (match.dayStartedAt ?? 0)
+    ) {
+      return Math.max(pending.transferAt, outShownAt(match, host.disconnectedAt));
+    }
+    return pending.transferAt;
+  }
+
   /** A hushed change moves no version (HTTP pollers would see it move); the bots still hear of it. */
   private touchUnlessHushed(room: RealtimeRoomState, now: number): void {
     if (this.isHushed(room.code)) this.botAi?.poke(room.code);
@@ -1004,13 +1043,14 @@ export class RealtimeRoomManager {
         }
       }
       const pendingHost = this.pendingHostTransfers.get(code);
-      if (pendingHost && !this.isHushed(code)) consider(pendingHost.transferAt);
-      // A dropped player is named after OUT_SHOWN_MS and covered after STAND_IN_MS.
+      if (pendingHost && !this.isHushed(code)) consider(this.hostTransferAt(room, pendingHost));
+      // A dropped player is named after OUT_SHOWN_MS (measured from dawn if they dropped at night) and covered after STAND_IN_MS.
       const running = this.matchStates.get(code);
       if (room.status === 'in_match' && running && running.phase !== 'game_over') {
         for (const p of room.participants) {
           if (p.isBot || p.disconnectedAt === undefined) continue;
-          for (const t of [p.disconnectedAt + OUT_SHOWN_MS, p.disconnectedAt + STAND_IN_MS]) if (t > now) consider(t);
+          const outAt = outShownAt(running, p.disconnectedAt);
+          for (const t of [outAt, p.disconnectedAt + STAND_IN_MS]) if (t > now) consider(t);
         }
       }
 
@@ -1811,6 +1851,15 @@ export class RealtimeRoomManager {
       }
     }
 
+    // A night drop is shown from outShownAt on (getSanitizedRoomForUser): send the room then, not at the next change.
+    const day = this.matchStates.get(code);
+    if (day && day.phase !== 'night' && day.phase !== 'game_over' && day.phase !== 'lobby' && room.participants.some((p) =>
+      !p.isBot && p.disconnectedAt !== undefined && p.disconnectedAt < (day.dayStartedAt ?? 0) &&
+      now >= outShownAt(day, p.disconnectedAt) && room.updatedAt < outShownAt(day, p.disconnectedAt))) {
+      this.touchRoom(room, now);
+      changed = true;
+    }
+
     // 3. The holder left during a night: the crown moves now that it is day.
     const vacated = this.crownIfVacant(room, now);
     if (vacated) {
@@ -1821,7 +1870,7 @@ export class RealtimeRoomManager {
 
     // Pending host disconnect grace transfer
     const pendingHost = this.pendingHostTransfers.get(code);
-    if (pendingHost && now >= pendingHost.transferAt && !this.isHushed(code)) {
+    if (pendingHost && now >= this.hostTransferAt(room, pendingHost) && !this.isHushed(code)) {
       this.pendingHostTransfers.delete(code);
       const currentHost = room.participants.find((p) => p.id === room.hostId);
       if (

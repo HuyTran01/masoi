@@ -113,6 +113,8 @@ export interface ApiRouterHooks {
   onRoomPose?: (code: string, pose: RealtimePlayerPose) => void;
   /** A room invite sent over HTTP, already checked. Absent where nothing can carry it to the friend (Netlify). */
   onInvite?: (code: string, fromUserId: string, targetUserId: string) => void;
+  /** This seat just came in over HTTP: a socket it left hanging says nothing about it any more. */
+  onRoomJoinedHttp?: (code: string, userId: string) => void;
   /** `onlyRequests`: the request list moved, the table did not. */
   onGMRoomMutated?: (code: string, onlyRequests?: boolean) => void;
   /** The moderator's presence moved. `back`: the table is on the list again. */
@@ -2080,6 +2082,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         mgr.noteSeating(joinRes.room.code, cleanUserId, providedSecret, holdsCookie);
         const playerSecret = mgr.getOrIssuePlayerSecret(joinRes.room.code, cleanUserId);
         mgr.touchHttp(joinRes.room.code, cleanUserId, now, true);
+        hooks?.onRoomJoinedHttp?.(joinRes.room.code, cleanUserId);
         const tickRes = mgr.tickRoom(joinRes.room.code, now);
         await saveOnlineRoomManager(mgr, joinRes.room.code, { eloUpdates: tickRes.eloUpdates });
         if (!joinRes.hushed) hooks?.onRoomMutated?.(joinRes.room.code, 'state');
@@ -2104,7 +2107,7 @@ export function createApiRouter(options: ApiRouterOptions) {
 
         return jsonResponse({
           ok: true,
-          room: mgr.getSanitizedRoomForUser(joinRes.room.code, cleanUserId),
+          room: mgr.getSanitizedRoomForUser(joinRes.room.code, cleanUserId, now),
           matchView: mgr.getMatchViewForUser(joinRes.room.code, cleanUserId, now),
           recentProps: mgr.getRecentProps(joinRes.room.code),
           playerPoses: filteredJoinPoses,
@@ -2195,7 +2198,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           if (shardsMerged || tickRes.changed || !mgr.isHushed(code)) hooks?.onRoomMutated?.(code, 'state', { hostChanged: tickRes.hostChanged });
         }
 
-        const sanitizedRoom = mgr.getSanitizedRoomForUser(code, userId);
+        const sanitizedRoom = mgr.getSanitizedRoomForUser(code, userId, now);
         if (!sanitizedRoom) {
           return jsonResponse(
             {
@@ -2616,7 +2619,7 @@ export function createApiRouter(options: ApiRouterOptions) {
 
         return jsonResponse({
           ok: true,
-          room: mgr.getSanitizedRoomForUser(code, userId),
+          room: mgr.getSanitizedRoomForUser(code, userId, now),
           matchView: mgr.getMatchViewForUser(code, userId, now),
           recentProps: mgr.getRecentProps(code),
           recentEmotes: mgr.getRecentEmotes(code),
