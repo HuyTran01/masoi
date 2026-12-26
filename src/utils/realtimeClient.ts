@@ -390,6 +390,7 @@ class WerewolfRealtimeClient {
   private setTransportMode(next: TransportMode) {
     if (this.transportMode === next) return;
     this.transportMode = next;
+    if (next === 'ws') this.httpRejoinDue = false; // the room socket asks for the seat itself
     this.transportListeners.forEach((fn) => fn(next));
   }
 
@@ -1478,7 +1479,7 @@ class WerewolfRealtimeClient {
   }
 
   private startRoomHttpPolling() {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || this.transportMode !== 'http') return;
     this.stopRoomHttpPolling();
     const intervalMs = this.httpBackoffActive ? HTTP_QUOTA_BACKOFF_MS : ROOM_POLL_MS;
     this.roomPollTimer = window.setInterval(() => {
@@ -1586,6 +1587,8 @@ class WerewolfRealtimeClient {
   }
 
   private async joinRoomHttp(params: RoomJoinParams, resend = false): Promise<void> {
+    // Back on WebSocket the room socket holds the seat: a join now would name that socket as given up.
+    if (this.transportMode !== 'http') return;
     const code = normalizeClientCode(params.code);
     const cachedSecret = this.getPlayerSecret(code, params.user.id);
     const headers: Record<string, string> = { 'content-type': 'application/json' };
@@ -1650,7 +1653,7 @@ class WerewolfRealtimeClient {
 
   /** Only a seat we already hold can be polled (a rejoin); a first join that fails stays a plain error. */
   private retryRoomByPolling(code: string, userId: string) {
-    if (!this.isCurrentRoom(code) || !this.getPlayerSecret(code, userId)) return;
+    if (this.transportMode !== 'http' || !this.isCurrentRoom(code) || !this.getPlayerSecret(code, userId)) return;
     this.setHttpRoomDown(true);
     this.httpRejoinDue = true;
     this.startRoomHttpPolling();
@@ -1678,7 +1681,8 @@ class WerewolfRealtimeClient {
         signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
       });
       if (res.status >= 500 && this.isCurrentRoom(code)) this.setHttpRoomDown(true);
-      if ((await this.handleHttpQuotaResponse(res)) || !this.isCurrentRoom(code)) return;
+      // Answered after the WebSocket came back: nothing here to act on, and the socket says it all again.
+      if ((await this.handleHttpQuotaResponse(res)) || !this.isCurrentRoom(code) || this.transportMode !== 'http') return;
       if (res.status === 403) {
         this.setHttpRoomDown(false);
         // The join's own answer says why (a chair swept while we slept), which this poll's 403 does not.

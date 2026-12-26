@@ -2238,3 +2238,28 @@ test('proving a guest seat in the middle of the night sends the others nothing',
   assert.ok(saves > 0, 'the proof is forgotten when the room sleeps');
   core.closeAll();
 });
+
+test('an HTTP join sent before the seated socket was opened leaves that socket, and the seat on it', async () => {
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+  await core.ready;
+  const user = { id: 'usr_late', name: 'Late' };
+  const phone = makeMockSocket();
+  core.onConnection(phone.sock, '127.0.0.1').onMessage(JSON.stringify({ type: 'room:join', code: 'LATE1', user, villageSize: 6, tab: 'page', sock: 2 }));
+  const secret = (await waitForMessage(phone.sent, (m) => m.type === 'room:joined')).playerSecret as string;
+
+  // The request left while the page's earlier socket was its last; it arrives after socket 2 has sat down.
+  const res = await core.apiRouter.handleRequest(new Request('http://localhost/api/rooms/LATE1/join', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ user, playerSecret: secret, tab: 'page', sock: 1 }),
+  }));
+  assert.equal(res.status, 200);
+
+  const other = makeMockSocket();
+  core.onConnection(other.sock, '127.0.0.2').onMessage(JSON.stringify({ type: 'room:join', code: 'LATE1', user: { id: 'usr_two', name: 'Two' } }));
+  await waitForMessage(phone.sent, (m) => m.type === 'room:state' && JSON.stringify(m).includes('usr_two'));
+  assert.equal(phone.sent.some((m) => m.type === 'room:superseded'), false);
+  // And the seat is the socket's again: nothing waits for polls that will never come.
+  core.roomManager.tickRoom('LATE1', Date.now() + 100_000);
+  assert.equal(core.roomManager.getRoom('LATE1')!.participants.find((p) => p.id === user.id)!.connected, true, 'a seated socket counted out for not polling');
+  core.closeAll();
+});
