@@ -1459,3 +1459,68 @@ test('a press on create or join is answered every time the server is too busy', 
   await client.joinRoomHttp(client.activeRoomJoin);
   assert.equal(said.length, 2);
 });
+
+test('a leave refused as busy is only asked again within ten seconds of the press', async () => {
+  const client = new ((realtimeClient as any).constructor)();
+  let leaves = 0;
+  fetchImpl = async () => (leaves++, { status: 429, json: async () => ({ ok: false, code: 'RATE_LIMITED', error: 'slow down' }) });
+  const realNow = Date.now;
+  let now = 80_000_000;
+  Date.now = () => now;
+  try {
+    client.transportMode = 'http';
+    client.setPlayerSecret('LATE9', 'u1', 's');
+    let seen = timers.length;
+    const fire = async () => {
+      const due = timers.slice(seen).filter((t) => t.ms === 2500);
+      seen = timers.length;
+      for (const t of due) t.fn();
+      await tick();
+    };
+    await client.sendRoomActionHttp('LATE9', 'leave', {}, 'u1');
+    // the server stays busy: the deadline runs from the press, not from each try
+    for (let i = 0; i < 8; i++) (now += 2500), await fire();
+    assert.equal(leaves, 4);
+    // a phone that slept and woke: its chair may have been taken up elsewhere by now
+    await client.sendRoomActionHttp('LATE9', 'leave', {}, 'u1');
+    now += 60_000;
+    await fire();
+    assert.equal(leaves, 5);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test('after a 403, a rejoin that hangs is asked again; one that errs 500 is not asked for ever', async () => {
+  for (const [join, joins] of [['hang', 2], ['500', 1]] as const) {
+    const client = new ((realtimeClient as any).constructor)();
+    let asked = 0;
+    fetchImpl = async (url) => {
+      if (!url.includes('/join')) return { status: 403, json: async () => ({ ok: false }) };
+      asked += 1;
+      if (join === 'hang') throw new Error('timeout');
+      return { status: 500, json: async () => ({ ok: false }) };
+    };
+    client.transportMode = 'http';
+    client.seatedCode = 'HUNG';
+    client.activeRoomJoin = { code: 'HUNG', user };
+    client.setPlayerSecret('HUNG', 'u1', 's');
+    await client.pollOnlineRoomOnce();
+    await client.pollOnlineRoomOnce();
+    assert.equal(asked, joins, join);
+  }
+});
+
+test('each busy refusal of a press is said in its own words', async () => {
+  const client = new ((realtimeClient as any).constructor)();
+  const said: string[] = [];
+  client.listeners.add((e: { type: string; message?: string }) => e.type === 'error' && said.push(e.message!));
+  let error = 'first';
+  fetchImpl = async () => ({ status: 429, json: async () => ({ ok: false, code: 'RATE_LIMITED', error }) });
+  client.transportMode = 'http';
+  client.activeRoomJoin = { code: 'WORDS', user, createIfMissing: true };
+  await client.joinRoomHttp(client.activeRoomJoin);
+  error = 'second';
+  await client.joinRoomHttp(client.activeRoomJoin);
+  assert.deepEqual(said, ['first', 'second']);
+});

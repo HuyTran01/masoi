@@ -107,13 +107,18 @@ test('the pack dot ignores my own line, which a fast clock sorts last', () => {
 });
 
 test('the waiting-room talk follows new lines only for somebody who is at its end', () => {
-  const reading = { open: true, newest: 'a', unsent: 1 };
+  // the talk was 600 tall in a 300 window: at 300 you are at its end, at 0 you are reading up
+  const reading = { open: true, newest: 'a', unsent: 1, height: 600 };
   const now = { open: true, newest: 'b', mine: false, unsent: 1 };
-  assert.equal(followsTalk(now, reading, 400), false, 'pulled away from an old line');
-  assert.equal(followsTalk(now, reading, 30), true);
-  assert.equal(followsTalk({ ...now, mine: true }, reading, 400), true);
-  assert.equal(followsTalk({ ...now, unsent: 2 }, reading, 400), true);
-  assert.equal(followsTalk(now, { ...reading, open: false }, 400), true);
+  const atEnd = { scrollTop: 300, clientHeight: 300 };
+  const up = { scrollTop: 0, clientHeight: 300 };
+  assert.equal(followsTalk(now, reading, up), false, 'pulled away from an old line');
+  // however many lines came in at once: only where the reader was before them counts
+  assert.equal(followsTalk(now, reading, atEnd), true);
+  assert.equal(followsTalk(now, reading, { scrollTop: 230, clientHeight: 300 }), true);
+  assert.equal(followsTalk({ ...now, mine: true }, reading, up), true);
+  assert.equal(followsTalk({ ...now, unsent: 2 }, reading, up), true);
+  assert.equal(followsTalk(now, { ...reading, open: false }, up), true);
   // a line dropped while reading up: my older line being newest is no reason to jump
-  assert.equal(followsTalk({ ...now, newest: 'a', mine: true, unsent: 0 }, reading, 400), false);
+  assert.equal(followsTalk({ ...now, newest: 'a', mine: true, unsent: 0 }, reading, up), false);
 });

@@ -1469,13 +1469,15 @@ class WerewolfRealtimeClient {
       if (!spent) this.busyUntil = Date.now() + HTTP_BUSY_HOLD_MS;
       this.repacePolls();
       const notice = spent ? 'quota' : 'busy';
+      // Kept even when not said again: a later press is answered with the words of its own refusal.
+      this.backoffSaid = spent ? this.msg('quota') : body?.error || this.msg('busy');
       if (this.backoffNotice !== notice) {
         this.backoffNotice = notice;
         this.emit({
           type: 'error',
           code: spent ? 'QUOTA_EXCEEDED' : 'RATE_LIMITED',
           ...(unasked ? { note: 'quiet' as const } : !spent && !body?.error ? { note: 'asis' as const } : {}),
-          message: (this.backoffSaid = spent ? this.msg('quota') : body?.error || this.msg('busy')),
+          message: this.backoffSaid,
         });
       }
       return true;
@@ -1644,7 +1646,8 @@ class WerewolfRealtimeClient {
         const unasked = resend || Boolean(params.isReconnect);
         // A rejoin of ours that was refused is asked again by the poll: nothing else is running yet. Busy is not down.
         if (res.status >= 500 || (res.status === 429 && unasked)) {
-          this.rejoinedFor = ''; // no answer about the chair yet: the next 403 asks again
+          // No answer about the chair yet, so the next 403 asks again. Not after another error, or it would for ever.
+          if (res.status === 429 || res.status === 503) this.rejoinedFor = '';
           this.retryRoomByPolling(code, params.user.id, res.status >= 500);
         }
         const beforeNotice = this.backoffNotice;
@@ -1696,6 +1699,7 @@ class WerewolfRealtimeClient {
         this.startRoomHttpPolling();
       } catch {
         this.emit({ type: 'error', message: this.msg('conn'), note: 'quiet' }); // the link banner says this
+        this.rejoinedFor = ''; // hung or cut: nothing was said about the chair
         this.retryRoomByPolling(code, params.user.id);
       }
     })();
@@ -1808,7 +1812,9 @@ class WerewolfRealtimeClient {
     rawCode: string,
     action: string,
     extra: Record<string, unknown> = {},
-    explicitUserId?: string
+    explicitUserId?: string,
+    /** A refused leave is sent again only until then, counted from the press. */
+    leaveBy = Date.now() + 10_000
   ): Promise<void> {
     if (this.roomJoinPromise) {
       await this.roomJoinPromise;
@@ -1846,10 +1852,11 @@ class WerewolfRealtimeClient {
       });
       const beforeNotice = this.backoffNotice;
       if ((await this.handleHttpQuotaResponse(res, action === 'here' || action === 'set_lang' || late()))) {
-        // Nobody would ask again, and the chair would stay taken until the server sweeps it.
+        // Nobody would ask again, and the chair would stay taken until the server sweeps it. Not for long: a phone
+        // that slept, or a long busy spell, and the player may be back in that chair on another device.
         if (action === 'leave' && !this.httpBackoffActive) {
           window.setTimeout(() => {
-            if (!this.isCurrentRoom(code)) void this.sendRoomActionHttp(code, 'leave', extra, userId);
+            if (!this.isCurrentRoom(code) && Date.now() < leaveBy) void this.sendRoomActionHttp(code, 'leave', extra, userId, leaveBy);
           }, HTTP_BUSY_POLL_MS);
           return;
         }

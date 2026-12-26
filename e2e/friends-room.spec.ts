@@ -181,3 +181,20 @@ test('a friend action that never answers unlocks the list after a while, and say
     await two.context.close();
   }
 });
+
+test('a friend action that went through keeps its line when the list cannot be reloaded', async ({ browser, request }) => {
+  const { b, one, two } = await friends(browser, request);
+  try {
+    await openFriends(one.page);
+    const row = one.page.getByTestId(`friend-row-${b.id}`);
+    await row.getByRole('button', { name: /^Xóa bạn:/ }).click();
+    await one.page.route('**/api/social/overview**', (route) => route.abort());
+    await row.getByRole('button', { name: 'Xóa bạn', exact: true }).click();
+    await one.page.waitForTimeout(1500);
+    await expect(one.page.getByTestId('friends-modal').getByText('Đã xóa khỏi danh sách bạn bè.')).toBeVisible();
+    await expect(one.page.getByRole('alert')).toHaveCount(0);
+  } finally {
+    await one.context.close();
+    await two.context.close();
+  }
+});
