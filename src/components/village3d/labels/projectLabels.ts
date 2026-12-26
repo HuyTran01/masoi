@@ -155,8 +155,13 @@ export function projectLabels(
   for (const { el, item, standing } of drawn) {
     item.w = el.offsetWidth;
     item.h = el.offsetHeight;
-    // the result sheet and the top edge leave the winner's plate little room: it comes down to fit, role and all
-    if (!standing && el.dataset.winner === 'true') item.y = Math.max(item.y, item.h + 8);
+    // The result sheet and the top edge leave the winner's plate little room: it stays above a bottom sheet, and
+    // comes down to fit under the edge, role and all.
+    if (!standing && el.dataset.winner === 'true') {
+      const sheet = document.querySelector?.('[data-testid="game-over-modal"] > .ui-panel')?.getBoundingClientRect();
+      if (sheet && sheet.width >= cW * 0.75) item.y = Math.min(item.y, sheet.top - 2);
+      item.y = Math.max(item.y, item.h + 8);
+    }
   }
 
   // A lantern's name shows for two seconds as it opens: living plates step aside instead of crossing it.
