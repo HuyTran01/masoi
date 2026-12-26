@@ -3628,9 +3628,8 @@ export default function App() {
 
       if (stepChanged) {
         if (view.phase === 'night' && view.currentNightStep) {
-          // The first night has no previous phase to change from.
-          // Back in a later step, this device knocks like every other one.
-          const nightFalls = view.nightStepIndex === 0 && (phaseChanged || prevGate?.kind === 'start' || (prevPhase === null && view.round === 1));
+          // Step 0 opens every night, also for a device that reloaded or was away all day; later steps knock.
+          const nightFalls = view.nightStepIndex === 0;
           const calledRole = view.currentNightStep.roleId;
           onBeat(() => {
             if (nightFalls) sound.playNightBell();
@@ -6905,7 +6904,7 @@ export default function App() {
       } else if (evt.type === 'room:prop' && targetCode && evt.code === targetCode) {
         // One that arrives old (a frozen page, a room read again over HTTP) would sound on this device alone.
         const age = Date.now() + onlineClockOffsetRef.current - evt.event.timestamp;
-        if (isOnlineSessionActive && evt.event.fromPlayerId !== currentUserRef.current.id && age < LATE_SOUND_MS) {
+        if (isOnlineSessionActive && evt.event.fromPlayerId !== currentUserRef.current.id && age < LATE_SOUND_MS && lastOnlinePhaseRef.current !== 'night') {
           handleThrowProp(
             evt.event.fromPlayerId,
             evt.event.targetPlayerId,
@@ -7118,7 +7117,7 @@ export default function App() {
         isGhost: false,
         isWolf: true,
       };
-      setMessages((prev) => [...prev.filter((m) => !(m.unsent && m.text === text)), wolfMsg]);
+      setMessages((prev) => [...prev.filter((m) => m.id !== wolfMsg.id && !(m.unsent && m.text === text)), wolfMsg]);
       if (gameMode === 'online') realtimeClient.sendChat(roomId, wolfMsg);
       else triggerWolfPackReplies(text);
       setChatInput('');
@@ -7149,7 +7148,7 @@ export default function App() {
       isGhost: isGhostMsg,
     };
     // Sending the same words again replaces the refused copy.
-    setMessages((prev) => [...prev.filter((m) => !(m.unsent && m.text === text)), nextMsg]);
+    setMessages((prev) => [...prev.filter((m) => m.id !== msgId && !(m.unsent && m.text === text)), nextMsg]);
     if (gameMode === 'online') {
       realtimeClient.sendChat(roomId, nextMsg);
     } else if (isGhostMsg) {
