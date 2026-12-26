@@ -112,7 +112,7 @@ export interface ApiRouterHooks {
   ) => void;
   onRoomPose?: (code: string, pose: RealtimePlayerPose) => void;
   /** This seat just came in over HTTP: a socket it left hanging says nothing about it any more. */
-  onRoomJoinedHttp?: (code: string, userId: string) => void;
+  onRoomJoinedHttp?: (code: string, userId: string, tab: string, sockSeq: number) => void;
   /** `onlyRequests`: the request list moved, the table did not. */
   onGMRoomMutated?: (code: string, onlyRequests?: boolean) => void;
   /** The moderator's presence moved. `back`: the table is on the list again. */
@@ -2080,7 +2080,7 @@ export function createApiRouter(options: ApiRouterOptions) {
         mgr.noteSeating(joinRes.room.code, cleanUserId, providedSecret, holdsCookie);
         const playerSecret = mgr.getOrIssuePlayerSecret(joinRes.room.code, cleanUserId);
         mgr.touchHttp(joinRes.room.code, cleanUserId, now, true);
-        hooks?.onRoomJoinedHttp?.(joinRes.room.code, cleanUserId);
+        hooks?.onRoomJoinedHttp?.(joinRes.room.code, cleanUserId, typeof body.tab === 'string' ? body.tab.slice(0, 16) : '', Number(body.sock) || 0);
         const tickRes = mgr.tickRoom(joinRes.room.code, now);
         await saveOnlineRoomManager(mgr, joinRes.room.code, { eloUpdates: tickRes.eloUpdates });
         if (!joinRes.hushed) hooks?.onRoomMutated?.(joinRes.room.code, 'state');

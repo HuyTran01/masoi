@@ -362,8 +362,8 @@ async function beatingTable(t: any, beats: Array<number | undefined>, lobby?: (i
     await room.object.webSocketMessage(sockets[i], JSON.stringify({ code: CODE, userId: ids[i], requesterId: ids[i], ...msg }));
     await flush();
   };
-  const join = async (i: number) => {
-    await send(i, { type: 'room:join', user: { id: ids[i], name: ['An', 'Binh', 'Chi', 'Dung'][i] }, villageSize: 4, playerSecret: secrets[i], beatMs: beats[i] });
+  const join = async (i: number, extra: object = {}) => {
+    await send(i, { type: 'room:join', user: { id: ids[i], name: ['An', 'Binh', 'Chi', 'Dung'][i] }, villageSize: 4, playerSecret: secrets[i], beatMs: beats[i], tab: `t${i}`, sock: 1, ...extra });
     secrets[i] = sockets[i].got.find((m) => m.type === 'room:joined')?.playerSecret ?? secrets[i];
   };
   for (let i = 0; i < beats.length; i++) await join(i);
@@ -399,19 +399,24 @@ async function beatingTable(t: any, beats: Array<number | undefined>, lobby?: (i
     await join(i);
   };
   assert.ok(match(), JSON.stringify(sockets[0].got.filter((m) => m.type === 'error')));
-  const http = async (i: number) => {
+  const http = async (i: number, tab = `t${i}`, sock = 1) => {
     const res = await room.object.fetch(new Request(`http://x/api/rooms/${CODE}/join`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ user: { id: ids[i], name: ['An', 'Binh'][i] }, playerSecret: secrets[i] }),
+      body: JSON.stringify({ user: { id: ids[i], name: ['An', 'Binh'][i] }, playerSecret: secrets[i], tab, sock }),
     }));
     assert.equal(res.status, 200, await res.text());
+    await flush();
+  };
+  const poll = async (i: number) => {
+    const res = await room.object.fetch(new Request(`http://x/api/rooms/${CODE}/state?userId=${ids[i]}`, { headers: { 'x-room-player-secret': secrets[i] } }));
+    assert.equal(res.status, 200);
     await flush();
   };
   const until = async (there: () => boolean) => {
     for (let i = 0; i < 300 && !there(); i++) await pass(1000);
     assert.ok(there(), `never got there: ${match().phase}`);
   };
-  return { ids, sockets, pass, until, seat, match, lose, sleep, back, send, http, d, alarms: () => alarms };
+  return { ids, sockets, pass, until, seat, match, lose, sleep, back, join, send, http, poll, d, alarms: () => alarms };
 }
 
 test('a phone that drops off the network without closing is named at 15 s and covered at 60 s', { timeout: 30_000 }, async (t) => {
@@ -526,7 +531,8 @@ test('a phone that moved to HTTP is not marked lost by the socket it left hangin
     await r.pass(1000);
     assert.equal(r.seat(1).connected, true, `${Date.now() - last} ms after its last ping`);
   }
-  await r.sleep(); // the old socket is handed out again
+  await r.sleep(); // the old socket is not the seat's any more: the next poll is what says the page is here
+  await r.poll(1);
   await r.pass(40_000);
   assert.equal(r.seat(1).connected, true);
 });
@@ -682,4 +688,59 @@ test('a dead player dropped in the night is shown as gone at the mark too, with 
   const last = r.sockets[0].got.slice(from).filter((m) => m.type === 'room:state').at(-1)?.room;
   assert.equal(last?.participants.find((p: any) => p.id === r.ids[2]).connected, false, 'still shown as here');
   assert.equal(r.match().shownOut, undefined);
+});
+
+test('the socket a page left for HTTP is taken off the room; another page is told, the same one is not', { timeout: 30_000 }, async (t) => {
+  const r = await beatingTable(t, [BEAT, BEAT]);
+  const superseded = (s: any) => s.got.filter((m: any) => m.type === 'room:superseded').length;
+  const hears = async (s: any, id: string) => {
+    await r.send(0, { type: 'room:chat', message: { id, text: id } });
+    await r.pass(1000);
+    return s.got.some((m: any) => JSON.stringify(m).includes(`"${id}"`));
+  };
+  await r.until(() => r.match().phase === 'day_discussion' && !r.match().gate);
+
+  // The request was sent before the socket now seated was opened: it says nothing about that one.
+  await r.join(1, { sock: 2 });
+  await r.http(1, 't1', 1);
+  assert.equal(await hears(r.sockets[1], 'line-a'), true, 'a late HTTP join took the newer socket off');
+
+  await r.http(1, 't1', 2);
+  assert.equal(superseded(r.sockets[1]), 0, 'the page was told its own room is open elsewhere');
+  await r.sleep();
+  await r.poll(1);
+  assert.equal(await hears(r.sockets[1], 'line-b'), false, 'the hanging socket is still in the room');
+  assert.equal(r.seat(1).connected, true);
+
+  await r.back(1); // the first page again, on a new socket
+  await r.http(1, 'other-page', 0);
+  assert.equal(superseded(r.sockets[1]), 1, 'the other open page was not told');
+  assert.equal(await hears(r.sockets[1], 'line-c'), false);
+});
+
+test('a join still waiting for the room does not undo a later "I am hidden"', { timeout: 30_000 }, async (t) => {
+  const r = await beatingTable(t, [BEAT, BEAT]);
+  await r.pass(40_000);
+  await Promise.all([r.join(1), r.send(1, { type: 'ping', beatMs: 0 })]);
+  r.lose(1);
+  await r.pass(200_000);
+  assert.equal(r.seat(1).connected, true, 'a locked phone was dropped');
+});
+
+test('a page shown again is watched from then, with no other wake needed', { timeout: 30_000 }, async (t) => {
+  const r = await beatingTable(t, [BEAT, BEAT]);
+  await r.send(0, { type: 'ping', beatMs: 0 });
+  await r.send(1, { type: 'ping', beatMs: 0 });
+  await r.until(() => (r.d.alarm ?? Infinity) - Date.now() > 40_000);
+  await r.send(1, { type: 'ping', beatMs: BEAT });
+  assert.ok((r.d.alarm ?? Infinity) <= Date.now() + BEAT + 16_000, `next wake in ${(r.d.alarm! - Date.now()) / 1000} s`);
+});
+
+test('a socket whose attachment cannot be read does not stop the room from waking', { timeout: 30_000 }, async (t) => {
+  const r = await beatingTable(t, [BEAT, BEAT]);
+  r.sockets[1].deserializeAttachment = () => { throw new Error('attachment gone'); };
+  await r.sleep();
+  await r.pass(2000);
+  await r.send(0, { type: 'room:chat', message: { id: 'after', text: 'after' } });
+  assert.ok(r.seat(0).connected);
 });
