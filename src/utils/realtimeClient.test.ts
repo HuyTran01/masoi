@@ -770,8 +770,11 @@ test('over HTTP, a press the server is too busy to take says so every time, not 
   realtimeClient.createOrJoinRoom({ code: 'BUSY', user });
   client.switchToHttpTransport();
   await tick();
+  events.length = 0;
+  client.backoffNotice = null;
   realtimeClient.sendNightAction('BUSY', { actionType: 'wolf_bite', targetId: 'x' });
   await tick();
+  assert.deepEqual(events.filter((e) => e.type === 'error').map((e) => e.code), ['RATE_LIMITED'], 'the general error must not cover the busy notice');
   events.length = 0; // the first refusal has been announced
   realtimeClient.sendNightAction('BUSY', { actionType: 'confirm_done' });
   await tick();
@@ -814,4 +817,49 @@ test('a press waiting its turn keeps its place when the line falls back to HTTP'
   await tick();
   assert.deepEqual(asked, ['a', 'b', 'c'], 'an older ballot lands last');
   realtimeClient.leaveRoom('DOWN', 'u1');
+});
+
+test('codeTaken in joinRoomHttp waits for the retry before returning', async () => {
+  const client = realtimeClient as any;
+  let release!: () => void;
+  let calls = 0;
+  fetchImpl = async () => {
+    calls += 1;
+    if (calls === 1) return { status: 403, json: async () => ({ ok: false, codeTaken: true, error: 'taken' }) };
+    return new Promise((resolve) => (release = () => resolve({ status: 403, json: async () => ({ ok: false, lapsed: true, error: 'gone' }) })));
+  };
+  timers.forEach((t) => (t.cleared = true));
+  client.seatedCode = 'WAIT';
+  client.activeRoomJoin = { code: 'WAIT', user, createIfMissing: true };
+  let done = false;
+  const p = client.joinRoomHttp(client.activeRoomJoin).then(() => void (done = true));
+  await tick();
+  assert.equal(calls, 2);
+  assert.equal(done, false, 'returned before the retry answered');
+  release();
+  await p;
+  assert.equal(done, true);
+  client.activeRoomJoin = null;
+  client.seatedCode = null;
+});
+
+test('over HTTP, a chat line refused by a busy server is marked unsent the first time too', async () => {
+  const reply = { status: 200, json: async () => ({ ok: true, playerSecret: 's', rooms: [] }) };
+  const busy = { status: 429, json: async () => ({ ok: false, code: 'RATE_LIMITED', error: 'slow down' }) };
+  fetchImpl = async (url) => (url.includes('/action') ? busy : reply);
+  const client = realtimeClient as any;
+  timers.forEach((t) => (t.cleared = true));
+  client.backoffNotice = null;
+  client.quotaBackoffUntil = 0;
+  client.setPlayerSecret('LINE', 'u1', 's');
+  realtimeClient.createOrJoinRoom({ code: 'LINE', user });
+  client.switchToHttpTransport();
+  await tick();
+  events.length = 0;
+  realtimeClient.sendChat('LINE', { id: 'first1', senderId: 'u1', senderName: 'x', text: 'hi', timestamp: 1 });
+  await tick();
+  const said = events.filter((e) => e.type === 'error') as Array<{ chatId?: string; message: string }>;
+  assert.ok(said.some((e) => e.chatId === 'first1'), 'the line looks sent');
+  assert.equal(new Set(said.map((e) => e.message)).size, 1, 'two different sentences for one refusal');
+  realtimeClient.leaveRoom('LINE', 'u1');
 });

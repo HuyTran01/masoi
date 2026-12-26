@@ -306,6 +306,8 @@ class WerewolfRealtimeClient {
   private httpBackoffActive = false;
   /** Which back-off the player was last told about, so each is said once. */
   private backoffNotice: 'quota' | 'busy' | null = null;
+  /** The sentence that notice was said with. */
+  private backoffSaid = '';
   private visibilityBound = false;
 
   getStatus() {
@@ -1395,7 +1397,7 @@ class WerewolfRealtimeClient {
         this.emit({
           type: 'error',
           code: spent ? 'QUOTA_EXCEEDED' : 'RATE_LIMITED',
-          message: spent ? this.msg('quota') : body?.error || this.msg('busy'),
+          message: (this.backoffSaid = spent ? this.msg('quota') : body?.error || this.msg('busy')),
         });
       }
       return true;
@@ -1551,7 +1553,7 @@ class WerewolfRealtimeClient {
         }
         if (!this.isCurrentRoom(code)) return;
         // A create resent by the seat's own maker after the chair was swept: the room is theirs to walk back into.
-        if (data?.codeTaken && this.seatedCode === code) return void this.joinRoomHttp({ ...params, createIfMissing: false }, resend);
+        if (data?.codeTaken && this.seatedCode === code) return this.joinRoomHttp({ ...params, createIfMissing: false }, resend);
         if (!data?.ok) {
           if (data?.kicked) {
             this.activeRoomJoin = null;
@@ -1719,9 +1721,13 @@ class WerewolfRealtimeClient {
         body: JSON.stringify({ userId, action, ...extra }),
         signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
       });
+      const beforeNotice = this.backoffNotice;
       if ((await this.handleHttpQuotaResponse(res))) {
-        // The quota notice is said once; a line or a press that did not get in is said every time.
-        if (chatId || REVERTIBLE_ACTIONS.has(action)) lost(this.msg('send'));
+        // The press that raised the busy or quota notice must not cover it with the general sentence; a line still has
+        // to be marked unsent, so it says the same thing again. Later refusals are reported every time.
+        const raised = this.backoffNotice !== beforeNotice ? this.backoffNotice : null;
+        if (chatId) lost(raised ? this.backoffSaid : this.msg('send'));
+        else if (!raised && REVERTIBLE_ACTIONS.has(action)) lost(this.msg('send'));
         return failed();
       }
       const data = await res.json();
