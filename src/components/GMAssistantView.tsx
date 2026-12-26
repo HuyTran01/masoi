@@ -15,7 +15,8 @@ import { TRANSLATIONS, UI_TEXT } from '../utils/i18n';
 import { addMatchHistory, removeMatchHistory } from '../utils/storage';
 import { realtimeClient } from '../utils/realtimeClient';
 import { authHeaders } from '../utils/account';
-import type { GMDeckMode, GMPlayerSeat, GMRoleSource, GMHostRequest } from '../server/gmRooms';
+import type { GMDeckMode, GMPlayerSeat, GMRoleSource, GMHostRequest, GMRoomHostState } from '../server/gmRooms';
+import { discussDefault, readHostRoom } from '../utils/gmSync';
 import { RoleRevealRoster, VICTORY_CONFETTI } from './RoleRevealRoster';
 import { Button, IconButton } from './ui/Button';
 import { Sheet } from './ui/Sheet';
@@ -265,33 +266,33 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
   /** The last sync failed: the server's table is older than this one. */
   const unsentRef = React.useRef<boolean>(false);
+  // Stored, or a reload forgets which seats were removed while the server had not heard of it.
+  const knownSeatsRef = React.useRef<Set<string>>(new Set(stored?.knownSeats));
+  for (const s of seats) knownSeatsRef.current.add(s.id);
+  const seatsRef = React.useRef(seats);
+  seatsRef.current = seats;
+  const resentRef = React.useRef<Map<string, number>>(new Map());
 
-  const applyIncomingHostSeats = React.useCallback((incomingSeats: GMPlayerSeat[], status: 'setup' | 'in_match') => {
-    const started = isGameStartedRef.current;
-    // A server still playing the match this table dropped holds last match's roles, which the whole village has seen.
-    const oldMatch = pendingResetMatchRef.current && status === 'in_match';
-    const behind = oldMatch || unsentRef.current;
+  /** The newest version of the room the server has shown this machine. */
+  const seenRef = React.useRef<number>(0);
+
+  const applyIncomingHostRoom = React.useCallback((room: GMRoomHostState) => {
+    const read = readHostRoom(room, {
+      seen: seenRef.current,
+      started: isGameStartedRef.current,
+      resetOwed: pendingResetMatchRef.current,
+      unsent: unsentRef.current,
+      released: releaseSeatIdsRef.current,
+      known: knownSeatsRef.current,
+      here: seatsRef.current,
+      resent: resentRef.current,
+    });
+    if (!read) return;
+    seenRef.current = room.updatedAt;
+    const { behind, merge } = read;
     // Behind: no skip, so the render below sends ours again.
     skipNextSyncRef.current = !behind;
-    if (!started && !behind) return setSeats(incomingSeats);
-    // Otherwise only what phones did is news.
-    setSeats((prev) => {
-      const next = prev.map((s) => {
-        const inc = incomingSeats.find((x) => x.id === s.id);
-        if (!inc || releaseSeatIdsRef.current.has(s.id)) return s;
-        const joined = !started && inc.claimedByUserId && inc.claimedByUserId !== s.claimedByUserId;
-        const own = !started && !oldMatch && inc.roleSource === 'self_input' && !s.roleId;
-        return {
-          ...s,
-          claimedByUserId: inc.claimedByUserId,
-          ...(joined ? { name: inc.name } : {}),
-          ...(own ? { roleId: inc.roleId, roleSource: inc.roleSource, elderLives: inc.elderLives } : {}),
-        };
-      });
-      // A phone that found the table full added a seat of its own. A dropped match's server has only seats removed here.
-      const added = started || oldMatch ? [] : incomingSeats.filter((x) => x.claimedByUserId && !prev.some((s) => s.id === x.id));
-      return [...next, ...added];
-    });
+    setSeats(merge);
   }, []);
 
   // People asking to be let in. `until`: a request lapses here by itself, no message needed.
@@ -299,7 +300,15 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const takeRequests = React.useCallback((list: GMHostRequest[] | undefined) => {
     setRequests((list ?? []).map((r) => ({ ...r, until: Date.now() + r.ttlMs })));
   }, []);
-  useEffect(() => setRequests([]), [roomId]);
+  const roomOfRef = React.useRef(roomId);
+  useEffect(() => {
+    setRequests([]);
+    if (roomOfRef.current === roomId) return; // a mount keeps what was stored
+    roomOfRef.current = roomId;
+    seenRef.current = 0; // another room counts its own versions
+    knownSeatsRef.current = new Set(seatsRef.current.map((s) => s.id)); // and never saw the seats removed here
+    resentRef.current = new Map();
+  }, [roomId]);
   useEffect(() => {
     if (!requests.length) return;
     const wait = Math.max(0, Math.min(...requests.map((r) => r.until)) - Date.now()) + 50;
@@ -322,7 +331,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         const data = await res.json();
         if (!data?.ok) throw new Error(data?.error);
         takeRequests(data.requests);
-        if (accept && data.room?.seats) applyIncomingHostSeats(data.room.seats, data.room.status);
+        if (accept && data.room?.seats) applyIncomingHostRoom(data.room);
       } catch {
         setSyncError(lang === 'vi' ? 'Chưa gửi được câu trả lời.' : 'Your answer did not get through.');
       } finally {
@@ -343,7 +352,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       if (evt.type === 'gm:host_requests' && evt.code === cleanCode) takeRequests(evt.requests);
       if (evt.type === 'gm:host_state' && evt.room.code === cleanCode) {
         if (syncInFlightCountRef.current > 0) return;
-        applyIncomingHostSeats(evt.room.seats, evt.room.status);
+        applyIncomingHostRoom(evt.room);
       }
     });
 
@@ -363,7 +372,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         const data = await res.json();
         if (syncInFlightCountRef.current === 0 && data?.ok && data.room?.seats) {
           takeRequests(data.requests);
-          applyIncomingHostSeats(data.room.seats, data.room.status);
+          applyIncomingHostRoom(data.room);
         }
       } catch {
         // ignore transient network errors
@@ -375,7 +384,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       unsub();
       realtimeClient.unsubscribeGM();
     };
-  }, [roomId, hostSecret, applyIncomingHostSeats]);
+  }, [roomId, hostSecret, applyIncomingHostRoom]);
 
   // Sync GM room state to server (cross-device live sync + strict per-player privacy + hostSecret auth)
   useEffect(() => {
@@ -447,6 +456,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         const data = await res.json().catch(() => null);
         unsentRef.current = !data?.ok;
         if (data?.ok) {
+          // Anything asked before this answer is now out of date.
+          seenRef.current = Math.max(seenRef.current, data.room?.updatedAt ?? 0);
           if (shouldResetMatch) {
             pendingResetMatchRef.current = false;
             setResetsHeard((n) => n + 1);
@@ -506,6 +517,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
   const [timerSeconds, setTimerSeconds] = useState<number>(stored?.timerSeconds ?? 60);
   const [customDiscussDefaultSec, setCustomDiscussDefaultSec] = useState<number>(stored?.discussSec ?? 90);
+  /** Today's clock has been started: from then on a change of seconds is today's only. */
+  const [clockRan, setClockRan] = useState<boolean>(stored?.clockRan ?? false);
   const [isTimerRunning, setIsTimerRunning] = useState<boolean>(stored?.timerRunning ?? false);
   // One seat id per vote seal the moderator stamped.
   const [votes, setVotes] = useState<string[]>(stored?.votes ?? []);
@@ -517,12 +530,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     try {
       sessionStorage.setItem(
         GM_GAME_KEY(roomId.trim().toUpperCase()),
-        JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, deckMode, nightActions, undoStack, story, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, timerRunning: isTimerRunning, discussSec: customDiscussDefaultSec, votes, rolesView, gameId, deck: cards, deckEdited: cardsEdited, blind, heirTold, rolePool, covered: hideRolesForPrivacy, resetOwed: pendingResetMatchRef.current })
+        JSON.stringify({ players, seats, roundNumber, currentPhase, isGameStarted, deckMode, nightActions, undoStack, story, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, timerRunning: isTimerRunning, discussSec: customDiscussDefaultSec, votes, rolesView, gameId, deck: cards, deckEdited: cardsEdited, blind, heirTold, rolePool, covered: hideRolesForPrivacy, resetOwed: pendingResetMatchRef.current, knownSeats: [...knownSeatsRef.current], clockRan })
       );
     } catch {
       // ignore quota/private mode
     }
-  }, [roomId, deckMode, players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, isTimerRunning, customDiscussDefaultSec, votes, rolesView, gameId, cards, cardsEdited, blind, story, rolePool, hideRolesForPrivacy, resetsHeard, heirTold]);
+  }, [roomId, deckMode, players, seats, roundNumber, currentPhase, isGameStarted, nightActions, undoStack, gameResult, nightStep, wolfPupFrenzy, elderSealActive, lastNightSummary, lastNightResult, dayStage, lynchCascadeBanner, timerSeconds, isTimerRunning, customDiscussDefaultSec, votes, rolesView, gameId, cards, cardsEdited, blind, story, rolePool, hideRolesForPrivacy, resetsHeard, heirTold, clockRan]);
 
   // The moderator sits with the players: taps at night must not be audible.
   useEffect(() => {
@@ -902,6 +915,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     lastNightSummary: [...lastNightSummary],
     lastNightResult,
     timerSeconds,
+    clockRan,
     story,
     heirTold,
   });
@@ -927,6 +941,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     // Lynch and skip are undone from the vote screen, so land there again.
     if (undoSnapshot.currentPhase === 'day') setDayStage('vote');
     setTimerSeconds(undoSnapshot.timerSeconds);
+    setClockRan(undoSnapshot.clockRan ?? false);
     setIsTimerRunning(false);
     if (gameResult?.isOver) removeMatchHistory(gameId); // the ending is taken back
     setGameResult(null);
@@ -996,6 +1011,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     setWolfPupFrenzy(Boolean(result.wolfPupTriggeredNextNight));
     setCurrentPhase('day');
     setTimerSeconds(customDiscussDefaultSec);
+    setClockRan(false);
     setIsTimerRunning(false);
 
     const winCheck = checkWinCondition(updatedPlayers, undefined, { lang });
@@ -1452,10 +1468,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           summary={lastNightSummary}
           seconds={timerSeconds}
           running={isTimerRunning}
-          onRunning={setIsTimerRunning}
+          onRunning={(running) => {
+            if (running) setClockRan(true);
+            setIsTimerRunning(running);
+          }}
           onSeconds={(s) => {
-            // Set before the clock ever ran today, it is the table's discussion length; after that it is today's only.
-            if (!isTimerRunning && timerSeconds === customDiscussDefaultSec) setCustomDiscussDefaultSec(s);
+            setCustomDiscussDefaultSec((usual) => discussDefault(usual, { seconds: timerSeconds, running: isTimerRunning, ran: clockRan }, s));
             setTimerSeconds(s);
           }}
           votes={votes}

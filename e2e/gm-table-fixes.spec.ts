@@ -469,3 +469,37 @@ test('a match the night ends still tells the moderator who to announce', async (
   const name = (await stored(host)).players[2].name;
   await expect(host.getByTestId('gm-victory-modal')).toContainText(`Đêm qua ${name} đã chết`);
 });
+
+test('a seat with a phone removed while offline stays removed, and a phone that joined meanwhile stays in', async ({ page: host, browser }) => {
+  await openPanel(host);
+  const code = await codeOf(host);
+  const gone = await phoneAt(browser, code, 'Huy');
+  await expect(host.locator('[data-seat="1"]')).toContainText('Huy');
+  const goneId: string = (await stored(host)).seats[0].id;
+
+  await host.context().setOffline(true);
+  await openSeats(host);
+  await host.getByTestId('gm-seat-card-1').getByRole('button', { name: /^Xóa/ }).click();
+  await expect(host.getByTestId('gm-seat-card-8')).toHaveCount(0);
+  await expect(host.getByTestId('gm-sync-error')).toBeVisible();
+  const late = await phoneAt(browser, code, 'Lan');
+  await expect(late.getByTestId('gm-waiting-for-deal-card')).toBeVisible();
+  await host.context().setOffline(false);
+
+  await expect(gone.getByText('Quản trò đã gỡ máy này khỏi ghế 1')).toBeVisible();
+  await expect(host.getByTestId('gm-sync-error')).toHaveCount(0);
+  const table = () =>
+    host.evaluate(async (code) => {
+      const res = await fetch(`/api/gm-rooms/${code}/host`, { headers: { 'x-gm-host-secret': sessionStorage.getItem(`gm_host_secret_${code}`)! } });
+      return (await res.json()).room.seats.map((s: { id: string; name: string; roleId: string | null }) => [s.id, s.name, s.roleId]);
+    }, code);
+  const here = async () => (await stored(host)).seats.map((s: { id: string; name: string; roleId: string | null }) => [s.id, s.name, s.roleId]);
+  await host.waitForTimeout(6000); // past a poll: nothing brings the seat back
+  const seats = await here();
+  expect(seats).toHaveLength(7);
+  expect(seats.map((s: string[]) => s[0])).not.toContain(goneId);
+  expect(seats.filter((s: string[]) => s[2])).toHaveLength(7); // as many cards as seats
+  expect(seats.map((s: string[]) => s[1])).toContain('Lan');
+  expect(await table()).toEqual(seats);
+  await expect(late.getByTestId('gm-waiting-for-deal-card')).toBeVisible();
+});

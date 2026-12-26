@@ -843,3 +843,20 @@ test('a "new match" that arrives together with the started match starts it for t
   assert.ok(late.ok);
   assert.equal(mgr.getPlayerView('GM-7201', 'phone')!.mySeat?.isAlive, false);
 });
+
+test('every change to a room numbers it higher, even within one millisecond or after the clock steps back', (t) => {
+  let now = 1_000_000;
+  t.mock.method(Date, 'now', () => now);
+  const mgr = new GMRoomManager();
+  const seen: number[] = [];
+  const note = () => seen.push(mgr.getHostState('GM-7301')!.updatedAt);
+  const sync = () => mgr.syncFromHost('GM-7301', 'host', { deckMode: 'physical_cards', status: 'setup', playerCount: 6 });
+  sync(); note();
+  sync(); note();
+  assert.ok(mgr.joinAsPlayer('GM-7301', { id: 'phone', name: 'A' }).ok); note();
+  now -= 5_000;
+  assert.ok(mgr.submitSelfRole('GM-7301', 'phone', 'seer').ok); note();
+  assert.ok(mgr.leaveAsPlayer('GM-7301', 'phone').ok); note();
+  sync(); note();
+  assert.deepEqual(seen, [...new Set(seen)].sort((a, b) => a - b));
+});
