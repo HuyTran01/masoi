@@ -1100,3 +1100,18 @@ test('a code taken while the page was on HTTP is not asked for again once back o
   client.activeRoomJoin = null;
   client.seatedCode = null;
 });
+
+test('an HTTP join refused after the page is back on WebSocket says nothing to the screen', async () => {
+  const client = realtimeClient as any;
+  let answer!: () => void;
+  fetchImpl = async () => new Promise((resolve) => (answer = () => resolve({ status: 403, json: async () => ({ ok: false, error: 'x' }) })));
+  client.transportMode = 'http';
+  client.activeRoomJoin = { code: 'NOPE', user };
+  events.length = 0;
+  const p = client.joinRoomHttp(client.activeRoomJoin);
+  client.setTransportMode('ws');
+  answer();
+  await p;
+  assert.deepEqual(events.filter((e) => e.type === 'error'), [], 'a refusal of the HTTP join closed the socket now seated');
+  client.activeRoomJoin = null;
+});

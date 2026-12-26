@@ -435,7 +435,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
           </>
         )}
         {!row && count}
-        {spec.named && !voting && !picking && !v.isMe && gameMode === 'online' && onlineVoice.voicePeers.some((v) => v.userId === p.id) && (activeSpeakers.includes(p.name) || onlineVoice.mutedPeerIds[p.id]) && (
+        {spec.named && !voting && !picking && !v.isMe && gameMode === 'online' && (activeSpeakers.includes(p.name) || onlineVoice.mutedPeerIds[p.id]) && (
           <button
             type="button"
             data-testid={`voice-mute-seat-${p.id}`}
