@@ -35,6 +35,8 @@ test('a wardrobe chunk that is gone: only the wardrobe says it did not load', as
 test('the same while offline says the network is gone, not that a new version is out', async ({ page, context }) => {
   await open(page, LOCKER);
   await expect(page.getByTestId('title-menu-btn')).toBeVisible();
+  // The title scene is a chunk too: cut off while it loads, it says it did not load beside the wardrobe.
+  await expect(page.getByTestId('village-3d-canvas')).toBeVisible({ timeout: 30_000 });
   await context.setOffline(true);
   await openLocker(page);
   const panel = page.getByTestId('load-failed');
