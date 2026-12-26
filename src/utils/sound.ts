@@ -419,13 +419,16 @@ class SoundEngine {
           // ignore
         }
       };
-      const wake = (e: Event) => e.isTrusted && this.wakeCtx();
+      // Never at night: the music would come back on this device alone, and whoever opens a phone then usually has a
+      // part to play. The next sound of the table wakes it (initCtx).
+      const wake = () => !this.nightQuiet && this.wakeCtx();
+      const onTap = (e: Event) => e.isTrusted && wake();
       window.addEventListener?.('click', openVoice, true);
-      window.addEventListener?.('touchend', wake, true);
-      window.addEventListener?.('click', wake, true);
+      window.addEventListener?.('touchend', onTap, true);
+      window.addEventListener?.('click', onTap, true);
       if (typeof document !== 'undefined') {
         document.addEventListener?.('visibilitychange', () => {
-          if (!document.hidden) this.wakeCtx();
+          if (!document.hidden) wake();
         });
       }
     }
@@ -502,6 +505,13 @@ class SoundEngine {
       try {
         const ctx = new AudioCtxClass();
         this.ctx = ctx;
+        // What was booked before a lock or a call would ring out on unlocking, on this device alone. The clock stands
+        // still meanwhile, so drop it when the context stops and again when it comes back (the first start is neither).
+        let started = false;
+        ctx.onstatechange = () => {
+          if (started || ctx.state !== 'running') this.dropBookedSfx();
+          started = true;
+        };
 
         const masterGain = ctx.createGain();
         masterGain.gain.setValueAtTime(this.isMuted ? 0.0001 : 1.0, ctx.currentTime);
@@ -752,6 +762,10 @@ class SoundEngine {
   /** A match was left or restarted: silence what it had booked ahead (a death toll, the narrator). Loops live on the BGM bus. */
   public dropMatchSounds(): void {
     this.cancelSpeech();
+    this.dropBookedSfx();
+  }
+
+  private dropBookedSfx(): void {
     if (!this.ctx || !this.sfxBus || !this.masterGain) return;
     this.sfxBus.disconnect();
     this.sfxSend?.disconnect();
@@ -3360,6 +3374,11 @@ class SoundEngine {
    */
   public setNight(isNight: boolean, { solo = false } = {}): void {
     this.nightQuiet = isNight && !solo;
+  }
+
+  /** A night at a table of people: nothing on this machine may sound different for being awake. */
+  public isOnlineNight(): boolean {
+    return this.nightQuiet;
   }
 
   private phaseMo(t: number): void {

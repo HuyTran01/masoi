@@ -202,7 +202,8 @@ test('a phone that slept through the lobby grace on the result screen is sent ho
   }).toBe('game_over');
   // The last night's news first, when there is one.
   await expect(async () => {
-    await guest.getByTestId('gm-announcement-continue-btn').click({ timeout: 500 }).catch(() => {});
+    // The night may have taken the guest: the "you are dead" sheet has its own button.
+    for (const id of ['night-death-continue-btn', 'gm-announcement-continue-btn']) await guest.getByTestId(id).click({ timeout: 500 }).catch(() => {});
     await expect(guest.getByTestId('game-over-modal')).toBeVisible({ timeout: 500 });
   }).toPass({ timeout: 30_000 });
 

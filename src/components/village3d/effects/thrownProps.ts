@@ -318,6 +318,9 @@ export function createThrownProps(
     for (const propEv of st.thrownProps) {
       if (!processedPropsRef.current.has(propEv.id)) {
         processedPropsRef.current.add(propEv.id);
+        // Nobody may throw at night, and a hidden page draws no frames: neither plays late, on this device alone.
+        // (timestamp is when this device got it, so its own clock judges it.)
+        if (stage === 'night' || Date.now() - propEv.timestamp > 4000) continue;
         if (staged) {
           // The bite film covers some screens only: unseen there, but it must sound like every other screen.
           // ponytail: no 3D panning and one flight time for all; good enough under a film.
