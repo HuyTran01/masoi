@@ -5079,7 +5079,7 @@ export default function App() {
         if (botAct.hunterTargetId !== undefined) simHunterTarget = botAct.hunterTargetId;
         if (botAct.witchHealTargetId) simWitchHeal = botAct.witchHealTargetId;
         if (botAct.witchPoisonTargetId) simWitchPoison = botAct.witchPoisonTargetId;
-        if (botAct.cupidLovers) simLovers = botAct.cupidLovers;
+        if (botAct.cupidLovers && !simLovers?.includes(me.id)) simLovers = botAct.cupidLovers;
         if (botAct.doppelgangerTargetId) simDoppel = botAct.doppelgangerTargetId;
       }
 

@@ -37,3 +37,10 @@ test('leaving a match drops the night wait, so a resume in the same tab is not s
   assert.match(from('const resetMatchUiState = useCallback', 1800), /nightAiWaitingRef\.current = false;/);
   assert.match(from('const waitForNightAi = ', 2400), /matchInstanceIdRef\.current !== mid\) return;[^\n]*\n\s*nightAiWaitingRef\.current = false;/, 'a late wait leaves the new match alone');
 });
+
+test('a couple the player is in is never swapped by a later Cupid answer', () => {
+  // the three places a later answer lands: live, at dawn, and when the night is skipped to my turn
+  assert.match(app, /u\.cupidLovers && !\(botUpdates\.cupidLovers \?\? currentActions\.cupidLovers\)\?\.includes\(me\.id\)/);
+  assert.match(app, /!humanIs\('cupid'\) && !resolvedCupidLovers\?\.includes\(me\.id\)/);
+  assert.match(app, /botAct\.cupidLovers && !simLovers\?\.includes\(me\.id\)\) simLovers = botAct\.cupidLovers;/);
+});
