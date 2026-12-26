@@ -37,6 +37,11 @@
 }
 
 @layer base {
+  /* A downward swipe on a phone must not reload the page mid-match. Boxes that scroll still scroll. */
+  html {
+    overscroll-behavior: none;
+  }
+
   body {
     font-family: var(--font-body);
     background-color: var(--color-indigo-950);
