@@ -210,62 +210,73 @@ async function onlineWithBots(browser: Browser, init: string) {
   return { page, link, frame: JSON.parse(link.last) };
 }
 
-test('a throw that arrives old makes no sound, and a phone whose clock is fast still hears a fresh one', async ({ browser }) => {
-  const { page, link, frame } = await onlineWithBots(browser, `${RECORDING_NARRATOR} const now = Date.now; Date.now = () => now() + 60_000;`);
-  const [from, to] = (frame.view.players as { id: string }[]).map((p) => p.id).filter((id) => id.startsWith('bot_'));
-  const toss = (age: number) =>
-    link.send({ type: 'room:prop', code: frame.code, event: { id: `toss_${age}`, propType: 'tomato', fromPlayerId: from, targetPlayerId: to, timestamp: Date.now() - age } });
-  await listen(page);
-  toss(30_000); // a room read again over HTTP, or frames a frozen page gets all at once
-  await page.waitForTimeout(2000);
-  expect((await heard(page)).loud).toBe(false);
-  toss(0);
-  await expect.poll(async () => (await heard(page)).loud).toBe(true);
-  await page.context().close();
-});
-
-// The table heard the dusk at the night gate, before step 0: a device that missed the gate must stay quiet about it.
-for (const [title, nightStepIndex, knock] of [
-  ['back in the first step of a later night, the bell rings and the dusk news is not heard again', 0, 'playNightBell'],
-  ['back in a later step of the night, the dusk news is shown but not heard again', 1, 'playNightStepEnd'],
-] as const) test(title, async ({ browser }) => {
-  const { page, link, frame } = await onlineWithBots(browser, RECORDING_NARRATOR);
-  const send = (view: object) =>
-    link.send({ ...frame, serverNow: Date.now(), view: { ...frame.view, gate: null, phaseStartedAt: Date.now(), phaseEndsAt: Date.now() + 60_000, ...view } });
-  send({ phase: 'day_voting', currentNightStep: null }); // what this device saw before its link dropped
-  await page.waitForTimeout(3000);
-  // Which sounds are asked for, by name: the night step has sounds of its own, so loudness cannot tell them apart.
-  await page.evaluate(async (path) => {
+/** Which sounds are asked for, by name (`__calls`): the night step has sounds of its own, so loudness cannot tell them apart. */
+const recordCalls = (page: Page) =>
+  page.evaluate(async (path) => {
     const { sound } = await import(/* @vite-ignore */ path); // the dev server hands out the app's own instance
-    const w = window as unknown as { __said: string[]; __calls: string[]; __from: number };
+    const w = window as unknown as { __calls: string[] };
+    w.__calls = [];
     const proto = Object.getPrototypeOf(sound);
     for (const name of Object.getOwnPropertyNames(proto)) {
       const real = Object.getOwnPropertyDescriptor(proto, name)!.value;
       if (name === 'constructor' || typeof real !== 'function') continue;
       sound[name] = function (...args: unknown[]) {
-        w.__calls?.push(`${Math.round(performance.now() - w.__from)} ${name}`);
+        w.__calls.push(name);
         return real.apply(this, args);
       };
     }
   }, '/src/utils/sound.ts');
+const calls = (page: Page) => page.evaluate(() => (window as unknown as { __calls: string[] }).__calls.splice(0));
+
+test('a throw that arrives old or at night makes no sound, and a phone whose clock is fast still hears a fresh one', async ({ browser }) => {
+  const { page, link, frame } = await onlineWithBots(browser, `${RECORDING_NARRATOR} const now = Date.now; Date.now = () => now() + 60_000;`);
+  const [from, to] = (frame.view.players as { id: string }[]).map((p) => p.id).filter((id) => id.startsWith('bot_'));
+  const send = (view: object) =>
+    link.send({ ...frame, serverNow: Date.now(), view: { ...frame.view, gate: null, phaseStartedAt: Date.now(), phaseEndsAt: Date.now() + 60_000, ...view } });
+  const toss = (id: string, age: number) =>
+    link.send({ type: 'room:prop', code: frame.code, event: { id, propType: 'tomato', fromPlayerId: from, targetPlayerId: to, timestamp: Date.now() - age } });
+  send({ phase: 'day_discussion', currentNightStep: null });
+  await page.waitForTimeout(1500);
+  await listen(page);
+  toss('old', 30_000); // a room read again over HTTP, or frames a frozen page gets all at once
+  await page.waitForTimeout(2000);
+  expect((await heard(page)).loud).toBe(false);
+  toss('fresh', 0);
+  await expect.poll(async () => (await heard(page)).loud).toBe(true);
+  // Thrown just before nightfall, delivered after it (the night's state comes first in an HTTP answer).
+  send({ round: 2, nightStepIndex: 0 });
+  await page.waitForTimeout(1500);
+  await recordCalls(page);
+  toss('after_dark', 500);
+  await page.waitForTimeout(1000);
+  expect(await calls(page)).not.toContain('playThrowWhoosh');
+  await page.context().close();
+});
+
+// The table heard the dusk at the night gate, before step 0: a device that missed the gate must stay quiet about it.
+for (const [title, nightStepIndex, knock, missedDay] of [
+  ['back in the first step of a later night, the bell rings and the dusk news is not heard again', 0, 'playNightBell', false],
+  ['back in a later step of the night, the dusk news is shown but not heard again', 1, 'playNightStepEnd', false],
+  ['away for a whole day and back as the next night falls, the bell rings here too', 0, 'playNightBell', true],
+] as const) test(title, async ({ browser }) => {
+  const { page, link, frame } = await onlineWithBots(browser, RECORDING_NARRATOR);
+  const send = (view: object) =>
+    link.send({ ...frame, serverNow: Date.now(), view: { ...frame.view, gate: null, phaseStartedAt: Date.now(), phaseEndsAt: Date.now() + 60_000, ...view } });
+  // What this device saw before its link dropped: the vote, or (away all day) still the night before.
+  if (!missedDay) send({ phase: 'day_voting', currentNightStep: null });
+  await page.waitForTimeout(3000);
+  await recordCalls(page);
   const news = {
     id: 'old_dusk', kind: 'dusk', round: 1, badge: 'Tin', headline: 'Tin thử', gmQuote: '', spokenNarration: 'Lời hoàng hôn cũ',
     chatMessageText: '', dayBarSummary: '', victims: [], publicEvents: [], privateNotice: null, aliveCount: 4, totalCount: 4, ctaLabel: 'Tiếp', isHumanDead: false,
   };
-  await page.evaluate(() => {
-    const w = window as unknown as { __said: string[]; __calls: string[]; __from: number };
-    w.__said.length = 0;
-    w.__calls = [];
-    w.__from = performance.now();
-  });
-  send({ nightStepIndex, announcement: news });
+  await page.evaluate(() => void ((window as unknown as { __said: string[] }).__said.length = 0));
+  await calls(page);
+  send({ nightStepIndex, announcement: news, ...(missedDay ? { round: 2 } : {}) });
   await expect(page.getByTestId('gm-announcement-overlay')).toBeVisible();
   await page.waitForTimeout(3500);
-  const { calls, said } = await page.evaluate(() => {
-    const w = window as unknown as { __said: string[]; __calls: string[] };
-    return { calls: w.__calls, said: w.__said };
-  });
-  const asked = calls.map((c) => c.split(' ')[1]);
+  const asked = await calls(page);
+  const said = (await heard(page)).said;
   expect(asked).toContain(knock); // the knock every device gets, and proof the names are heard
   expect(asked.filter((n) => n !== knock && /^play(NightBell|Gavel|GhostWail|GMAnnouncement|Death|DayGong)$/.test(n))).toEqual([]);
   expect(said).not.toContain(news.spokenNarration);
@@ -296,6 +307,36 @@ test('a sound booked before a lock does not ring out on unlocking', async ({ bro
   await audio('resume');
   await page.waitForTimeout(4000);
   expect((await heard(page)).loud).toBe(false);
+  await page.context().close();
+});
+
+test('the echo of what was ringing at a lock does not sound on unlocking', async ({ browser }) => {
+  const { page } = await open(browser, `${RECORDING_NARRATOR} window.AudioContext = class extends AudioContext { constructor() { super(); window.__ctx = this; } };`);
+  await page.getByTestId('title-quick-play-ai-btn').tap();
+  await page.getByTestId('role-card').tap();
+  await page.getByTestId('role-card-enter-match-btn').tap();
+  await page.waitForTimeout(800);
+  await page.getByTestId('hud-pause-btn').tap(); // nothing else is booked from here
+  await page.waitForTimeout(5000); // the opening sounds die out
+  await page.evaluate(async (path) => (await import(/* @vite-ignore */ path)).sound.playNightBell(), '/src/utils/sound.ts');
+  /** Loudest output over the next moment; the echo is far below what `heard` calls loud. */
+  const level = () =>
+    page.evaluate(async () => {
+      let top = 0;
+      for (let i = 0; i < 16; i++) {
+        top = Math.max(top, (window as unknown as { __audio: { peak(): number } }).__audio.peak());
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return top;
+    });
+  const audio = (act: 'suspend' | 'resume') => page.evaluate((a) => (window as unknown as { __ctx: AudioContext }).__ctx[a](), act);
+  await page.waitForTimeout(2800); // the howl runs from 2.1 to 5.1 s
+  expect(await level(), 'locked while the howl rings').toBeGreaterThan(0.01);
+  await audio('suspend');
+  await page.waitForTimeout(2000);
+  await audio('resume');
+  await page.waitForTimeout(150); // the meter still holds the samples from before the lock
+  expect(await level()).toBeLessThan(0.002);
   await page.context().close();
 });
 

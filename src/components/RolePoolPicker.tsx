@@ -28,13 +28,14 @@ export default function RolePoolPicker({ value, onChange, lang, disabled, player
   const FACTION_ORDER: Record<string, number> = { villager: 0, werewolf: 1, neutral: 2 };
   const roles = Object.values(ROLES).sort((a, b) => (FACTION_ORDER[a.faction] ?? 3) - (FACTION_ORDER[b.faction] ?? 3));
   const onRoles = roles.filter((r) => isOn(r.id));
+  const poolKey = value ? [...value].sort().join(',') : 'all';
   // Enabled, but never dealt at this table size.
-  const dealable = value && dealableRoles(playerCount, value);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const dealable = useMemo(() => value && dealableRoles(playerCount, value), [playerCount, poolKey]);
   const skipped = onRoles.filter(
     (r) => !inRandomDeal(playerCount, r.id, solo && !value) || (dealable && !dealable.has(r.id) && !ALWAYS_ON_ROLES.includes(r.id)),
   );
   // The dealer always picks a roster within +-3, so the raw sum of all enabled weights means nothing; ask the dealer instead.
-  const poolKey = value ? [...value].sort().join(',') : 'all';
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const verdict = useMemo(() => poolBalance(playerCount, value), [playerCount, poolKey]);
   const tone = (f: string) =>

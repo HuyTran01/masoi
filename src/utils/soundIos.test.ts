@@ -96,3 +96,17 @@ test('at night neither a tap nor the return wakes it: the music would come back 
   assert.equal(resumed, 2);
   engine.ctx = null;
 });
+
+test('a lock flushes the echo: its buffer is set again, so the tail of the howl does not ring on unlocking', () => {
+  const engine = sound as any;
+  const node = () => ({ gain: { setValueAtTime: () => {} }, connect: () => {}, disconnect: () => {} });
+  const impulse = {};
+  let set = 0;
+  engine.ctx = { currentTime: 0, createGain: node };
+  engine.masterGain = node();
+  engine.sfxBus = node();
+  engine.reverbNode = { get buffer() { return impulse; }, set buffer(b: unknown) { assert.equal(b, impulse); set++; } };
+  sound.dropMatchSounds();
+  assert.equal(set, 1);
+  engine.ctx = engine.masterGain = engine.sfxBus = engine.sfxSend = engine.reverbNode = null;
+});

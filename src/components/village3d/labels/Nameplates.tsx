@@ -161,9 +161,6 @@ export function Nameplates({
               {showRole && (
                 <div className="group-data-[mode=name]:hidden group-data-[mode=pill]:hidden text-[11px] font-mono text-[#fcd34d] font-semibold leading-tight whitespace-nowrap flex items-center gap-1">
                   <span className="truncate">{ROLES[p.roleId].name[lang]}</span>
-                  {isMe && p.roleId === 'elder' && p.isAlive && (
-                    <span className="text-rose-300">❤️ {p.elderLives ?? 2}/2</span>
-                  )}
                 </div>
               )}
             </div>
