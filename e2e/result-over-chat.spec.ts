@@ -133,8 +133,15 @@ test('Solo: the vote is confirmed, the chat opened, and the match ends under it'
     const snap = JSON.parse(sessionStorage.getItem(k)!);
     const me = snap.players.find((p: { isBot?: boolean }) => !p.isBot);
     const wolf = snap.players.find((p: { isBot?: boolean }) => p.isBot);
-    for (const p of snap.players) Object.assign(p, { isAlive: p === me || p === wolf, roleId: p === wolf ? 'werewolf' : 'villager' });
-    Object.assign(snap, { phase: 'day_voting', mayorId: me.id, votes: [] });
+    // The deal is random: what it left behind (Cupid's pair above all) is wiped with the roles. A player paired with
+    // the Wolf dies with it, that news is private, and private news never closes itself.
+    for (const p of snap.players)
+      Object.assign(p, { isAlive: p === me || p === wolf, roleId: p === wolf ? 'werewolf' : 'villager', loverId: undefined, elderLives: undefined });
+    Object.assign(snap, {
+      phase: 'day_voting', mayorId: me.id, votes: [],
+      cupidLovers: null, doppelgangerTargetId: null, aiBrain: null, story: null,
+      roleDeck: snap.players.map((p: { roleId: string }) => p.roleId),
+    });
     // Written again as the page unloads, after the app's own last save.
     addEventListener('pagehide', () => sessionStorage.setItem(k, JSON.stringify(snap)));
     return wolf.id as string;
