@@ -1,6 +1,6 @@
 // Chat and mic in the lobby after a match: people already back and people still on the result screen keep talking.
 import { useState } from 'react';
-import { MessageSquare, Mic, MicOff, Send } from 'lucide-react';
+import { MessageSquare, Mic, MicOff, Send, X } from 'lucide-react';
 import { isTalk } from '../game/chatChannels';
 import { MENU_TEXT } from '../utils/i18nMenu';
 import type { RealtimeChatMessage } from '../server/realtimeRooms';
@@ -8,12 +8,13 @@ import type { Language } from '../types/game';
 import { IconButton } from './ui/Button';
 import { Sheet } from './ui/Sheet';
 
-export function LobbyTalk({ lang, messages, unsent = [], meId, micOn, onToggleMic, onSend, onRetry }: {
+export function LobbyTalk({ lang, messages, unsent = [], meId, micOn, onToggleMic, onSend, onRetry, onDrop }: {
   lang: Language;
   messages: RealtimeChatMessage[];
   /** Own lines the server refused or never got. */
   unsent?: RealtimeChatMessage[];
   onRetry?: (message: RealtimeChatMessage) => void;
+  onDrop?: (message: RealtimeChatMessage) => void;
   meId: string;
   micOn: boolean;
   onToggleMic: () => void;
@@ -68,9 +69,14 @@ export function LobbyTalk({ lang, messages, unsent = [], meId, micOn, onToggleMi
             {[...unsent].reverse().map((x) => (
               <li key={x.id} className="break-words text-body">
                 <b>{m.you}</b> {x.text}
-                <button type="button" data-testid="chat-retry-btn" onClick={() => onRetry?.(x)} className="block min-h-11 text-caption font-bold text-danger underline cursor-pointer">
-                  {lang === 'vi' ? 'Chưa gửi. Bấm để gửi lại' : 'Not sent. Tap to send again'}
-                </button>
+                <span className="flex items-center justify-between gap-2">
+                  <button type="button" data-testid="chat-retry-btn" onClick={() => onRetry?.(x)} className="min-h-11 text-caption font-bold text-danger underline cursor-pointer">
+                    {lang === 'vi' ? 'Chưa gửi. Bấm để gửi lại' : 'Not sent. Tap to send again'}
+                  </button>
+                  <IconButton label={lang === 'vi' ? 'Bỏ tin này' : 'Drop this line'} data-testid="chat-drop-btn" onClick={() => onDrop?.(x)}>
+                    <X className="w-5 h-5" aria-hidden />
+                  </IconButton>
+                </span>
               </li>
             ))}
             {[...lines].reverse().map((x) => (
