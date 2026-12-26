@@ -303,8 +303,9 @@ test('a sound booked before a lock does not ring out on unlocking', async ({ bro
   const audio = (act: 'suspend' | 'resume') => page.evaluate((a) => (window as unknown as { __ctx: AudioContext }).__ctx[a](), act);
   await audio('suspend');
   await page.waitForTimeout(2000);
-  await listen(page);
   await audio('resume');
+  await page.waitForTimeout(150); // the meter still holds the drums from before the lock
+  await listen(page);
   await page.waitForTimeout(4000);
   expect((await heard(page)).loud).toBe(false);
   await page.context().close();
