@@ -122,3 +122,42 @@ test('"invited" is about one room: the next room can ask the same friend again',
     await two.context.close();
   }
 });
+
+test('a double tap on "accept" accepts one request, and the line about it is put away by tapping it', async ({ browser, request }) => {
+  const who = [await register(request, 'bana'), await register(request, 'banb'), await register(request, 'banc')];
+  const [me, ...askers] = who;
+  const auth = (token: string) => ({ authorization: `Bearer ${token}` });
+  for (const x of askers) await request.post('/api/social/friends/request', { headers: auth(x.token), data: { userId: x.id, targetUserId: me.id } });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    await context.addInitScript({ path: 'e2e/quiet-audio.js' });
+    await context.addInitScript(({ token, id, name, avatar, username }) => {
+      localStorage.setItem('werewolf_auth_token', token);
+      localStorage.setItem('werewolf_user', JSON.stringify({ id, name, avatar, elo: 1620, provider: 'account', handle: username }));
+    }, me);
+    const page = await context.newPage();
+    await page.route('**/api/social/friends/respond', async (route) => {
+      await new Promise((r) => setTimeout(r, 100));
+      await route.continue();
+    });
+    await page.goto('/');
+    await expect(page.getByTestId('title-profile-btn')).toContainText(me.name);
+    await openFriends(page);
+    await page.getByTestId('friends-tab-requests').click();
+    const accept = page.getByTestId('friends-modal').getByRole('button', { name: 'Nhận', exact: true });
+    await expect(accept).toHaveCount(2);
+    await page.waitForTimeout(600); // the sheet has finished sliding
+    const box = (await accept.first().boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.click(x, y);
+    await page.waitForTimeout(250);
+    await page.mouse.click(x, y);
+    await page.waitForTimeout(1500);
+    await expect(accept).toHaveCount(1);
+    const line = page.getByRole('status').filter({ hasText: 'Đã chấp nhận kết bạn!' });
+    await line.click({ timeout: 2000 });
+    await expect(line).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
