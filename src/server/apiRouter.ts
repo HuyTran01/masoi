@@ -2105,7 +2105,7 @@ export function createApiRouter(options: ApiRouterOptions) {
 
         return jsonResponse({
           ok: true,
-          room: mgr.getSanitizedRoomForUser(joinRes.room.code, cleanUserId),
+          room: mgr.getSanitizedRoomForUser(joinRes.room.code, cleanUserId, now),
           matchView: mgr.getMatchViewForUser(joinRes.room.code, cleanUserId, now),
           recentProps: mgr.getRecentProps(joinRes.room.code),
           playerPoses: filteredJoinPoses,
@@ -2196,7 +2196,7 @@ export function createApiRouter(options: ApiRouterOptions) {
           if (shardsMerged || tickRes.changed || !mgr.isHushed(code)) hooks?.onRoomMutated?.(code, 'state', { hostChanged: tickRes.hostChanged });
         }
 
-        const sanitizedRoom = mgr.getSanitizedRoomForUser(code, userId);
+        const sanitizedRoom = mgr.getSanitizedRoomForUser(code, userId, now);
         if (!sanitizedRoom) {
           return jsonResponse(
             {
@@ -2594,7 +2594,7 @@ export function createApiRouter(options: ApiRouterOptions) {
 
         return jsonResponse({
           ok: true,
-          room: mgr.getSanitizedRoomForUser(code, userId),
+          room: mgr.getSanitizedRoomForUser(code, userId, now),
           matchView: mgr.getMatchViewForUser(code, userId, now),
           recentProps: mgr.getRecentProps(code),
           recentEmotes: mgr.getRecentEmotes(code),

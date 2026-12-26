@@ -585,3 +585,101 @@ test('two shown phones go silent at night, one with a night role and one without
   assert.equal(noticesFor(watchers[0]).length, 2, JSON.stringify(noticesFor(watchers[0])));
   assert.equal(new Set(noticesFor(watchers[0]).map((n) => n.split(' ')[0])).size, 1, 'not said at the same moment');
 });
+
+for (const [label, dropIdx, returnAt] of [
+  ['host drops at night, returns at dawn+5s', 0, 5000],
+  ['host drops at night, stays away', 0, null],
+  ['guest drops at night, returns at dawn+5s', 1, 5000],
+] as const) {
+  test(`from dawn to dawn+14s: ${label}`, { timeout: 30_000 }, async (t) => {
+    const r = await beatingTable(t, [BEAT, BEAT, BEAT], undefined, 2);
+    await r.until(() => r.match().phase === 'night' && !r.match().gate);
+    await r.pass(BEAT);
+    r.lose(dropIdx);
+    await r.pass(BEAT + 16_000);
+    assert.equal(r.seat(dropIdx).connected, false);
+    await r.until(() => r.match().phase !== 'night');
+    const dawn = r.match().dayStartedAt;
+    const watcher = 2;
+    const startIdx = r.sockets[watcher].got.length;
+    const frames = () => r.sockets[watcher].got.slice(startIdx);
+    const states = () => frames().filter((m) => m.type === 'room:state' && m.room);
+    const hostChanges = () => frames().filter((m) => m.type === 'room:host_changed');
+
+    await r.pass(dawn + 5000 - Date.now());
+    if (returnAt !== null) await r.back(dropIdx);
+    await r.pass(dawn + 14_000 - Date.now());
+
+    // Through dawn+14s, the staying player sees nobody offline, no disconnectedAt, no host transfer, no out notice, no outs mark.
+    const leakedState = states().find((m) =>
+      m.room.hostId !== r.ids[0] ||
+      m.room.participants.some((p: any) => p.connected === false || p.disconnectedAt !== undefined)
+    );
+    assert.equal(leakedState, undefined, `room:state leaked night drop before dawn+15s: ${JSON.stringify(leakedState?.room)}`);
+    assert.equal(hostChanges().length, 0, 'host crown moved before dawn+15s');
+    assert.equal(frames().filter((m) => m.type === 'room:chat' && m.message?.isNotice).length, 0, 'notice sent before dawn+15s');
+    assert.equal(r.match().shownOut, undefined, 'shownOut set before dawn+15s');
+
+    // Past dawn+15s: a returning player triggers nothing; an absent one triggers re-broadcast (and host transfer if host) with no other action.
+    await r.pass(dawn + 16_000 - Date.now());
+    if (returnAt !== null) {
+      assert.equal(hostChanges().length, 0);
+      assert.equal(r.match().shownOut, undefined);
+      return;
+    }
+    const last = states().at(-1)?.room;
+    assert.equal(last?.participants.find((p: any) => p.id === r.ids[dropIdx])?.connected, false, 'room was not re-broadcast at dawn+15s');
+    assert.notEqual(last?.hostId, r.ids[0], 'host crown did not move at dawn+15s');
+    assert.ok(hostChanges().length >= 1, 'missing room:host_changed at dawn+15s');
+    assert.ok(r.match().shownOut?.[r.ids[dropIdx]], 'missing shownOut at dawn+15s');
+  });
+}
+
+test('from dawn to dawn+14s a staying player is sent nothing a quiet night would not send, ready counts apart', { timeout: 30_000 }, async (t) => {
+  /** Everything about a frame but the clock, the version and the ready counts. Bot table talk is chance. */
+  const plain = (frames: any[]) => [...new Set(frames
+    .filter((m) => m.type !== 'presence:update' && !m.message?.senderId?.startsWith('bot_') && m.view?.phase !== 'night')
+    .map((m) => JSON.stringify(m, (key, value) =>
+      ['serverNow', 'version', 'updatedAt', 'dayReadyRequiredCount', 'total', 'ready', 'playerPoses', 'poses'].includes(key) ? undefined
+        : key === 'chatMessages' ? value.filter((c: any) => !c.senderId.startsWith('bot_'))
+          : value)))].sort();
+  const morning = async (st: any, drop: boolean) => {
+    const r = await beatingTable(st, [BEAT, BEAT, BEAT], undefined, 2);
+    await r.until(() => r.match().phase === 'night' && !r.match().gate);
+    const awake = new Set<string>(r.match().nightSchedule.map((s: any) => s.roleId));
+    const gone = [0, 1, 2].find((i) => !awake.has(r.match().players.find((x: any) => x.id === r.ids[i]).roleId))!;
+    assert.notEqual(gone, undefined, 'seed 2 deals a person without a night role');
+    const watcher = [0, 1, 2].find((i) => i !== gone)!;
+    await r.pass(BEAT);
+    if (drop) r.lose(gone);
+    const from = r.sockets[watcher].got.length;
+    await r.until(() => r.match().phase !== 'night');
+    const dawn = r.match().dayStartedAt;
+    if (drop) assert.equal(r.seat(gone).connected, false);
+    await r.pass(dawn + 5000 - Date.now());
+    if (drop) await r.back(gone);
+    await r.pass(dawn + 14_000 - Date.now());
+    const sinceDawn = r.sockets[watcher].got.slice(from).filter((m) => !(m.type === 'room:state' && !m.room?.chatMessages?.some((c: any) => c.id?.startsWith('sys_dawn_'))));
+    return plain(sinceDawn);
+  };
+  let quiet: string[] = [];
+  let dropped: string[] = [];
+  await t.test('quiet', async (st) => void (quiet = await morning(st, false)));
+  await t.test('one drops in the night and is back 5 s after dawn', async (st) => void (dropped = await morning(st, true)));
+  assert.deepEqual(dropped, quiet);
+});
+
+test('a dead player dropped in the night is shown as gone at the mark too, with nothing else happening', { timeout: 30_000 }, async (t) => {
+  const r = await beatingTable(t, [BEAT, BEAT, BEAT], undefined, 2);
+  await r.until(() => r.match().phase === 'night' && !r.match().gate);
+  await r.pass(BEAT);
+  r.lose(2); // seed 2: this seat dies tonight, and no line is ever said of a dead one
+  await r.until(() => r.match().phase !== 'night');
+  assert.equal(r.match().players.find((x: any) => x.id === r.ids[2]).isAlive, false);
+  const dawn = r.match().dayStartedAt;
+  const from = r.sockets[0].got.length;
+  await r.pass(dawn + 16_000 - Date.now());
+  const last = r.sockets[0].got.slice(from).filter((m) => m.type === 'room:state').at(-1)?.room;
+  assert.equal(last?.participants.find((p: any) => p.id === r.ids[2]).connected, false, 'still shown as here');
+  assert.equal(r.match().shownOut, undefined);
+});

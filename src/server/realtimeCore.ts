@@ -1116,7 +1116,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     for (const sock of members) {
       if (sock.readyState !== WS_OPEN) continue;
       const uid = socketMeta.get(sock)?.userId ?? null;
-      const sanitized = roomManager.getSanitizedRoomForUser(code, uid);
+      const sanitized = roomManager.getSanitizedRoomForUser(code, uid, now);
       if (!sanitized) continue;
       sock.send(JSON.stringify({ type, room: sanitized }));
       if (includeMatchView && uid) {
@@ -1750,12 +1750,6 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     return left;
   }
 
-  /**
-   * The seats of running matches whose link can die without a word (a phone in a lift closes nothing), each with the
-   * last moment it could still have been there: the 15 s and 60 s of a lost player count from that, never earlier.
-   * Pings set it (never night presses); no ping on record means nothing is known, and the seat is left alone. So is
-   * a hidden page (see noteBeat): a locked phone stops running long before its owner leaves the table.
-   */
   /** A shown page promises a ping every `beatMs`; a hidden one says 0 and promises nothing, so it is never dropped. */
   function noteBeat(ws: CoreSocket, raw: unknown) {
     const m = socketMeta.get(ws);
@@ -1765,6 +1759,12 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     m.beatAt = Date.now(); // back from hiding: counted from now, not from a ping sent before
   }
 
+  /**
+   * The seats of running matches whose link can die without a word (a phone in a lift closes nothing), each with the
+   * last moment it could still have been there: the 15 s and 60 s of a lost player count from that, never earlier.
+   * Pings set it (never night presses); no ping on record means nothing is known, and the seat is left alone. So is
+   * a hidden page (see noteBeat): a locked phone stops running long before its owner leaves the table.
+   */
   function beatingSeats(): Array<[CoreSocket, number]> {
     const out: Array<[CoreSocket, number]> = [];
     for (const [code, set] of roomSockets) {
