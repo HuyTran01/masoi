@@ -115,3 +115,15 @@ test('one second and one villager are singular', () => {
     ['src/game/autoGM.ts', /\$\{aliveCount\} villagers remain/],
   ]), []);
 });
+
+// Screen wiring with no unit seam: the source is what can be held here, gm-table-fixes.spec.ts plays the first one.
+test('undoing the end of a night does not tell the Doppelganger news again in front of an awake village', () => {
+  const gm = readFileSync('src/components/GMAssistantView.tsx', 'utf8');
+  assert.match(gm, /story,\s*heirTold,\s*\}\);/, 'the undo snapshot keeps what had been told');
+  assert.match(gm, /setHeirTold\(undoSnapshot\.heirTold \?\? ''\)/);
+});
+
+test('the other-tab notice, which shuts the mic, goes once this tab holds no room on the title', () => {
+  const app = readFileSync('src/App.tsx', 'utf8');
+  assert.match(app, /if \(shellState === 'title' && !lobbyRoomCode\) setRoomSuperseded\(false\);\s*\}, \[shellState, lobbyRoomCode\]\);/);
+});

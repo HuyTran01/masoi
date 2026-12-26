@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canWriteTo, NO_DRAFTS, openChannel, readDraft, returnRefused, writeDraft, carryDraft } from './chatChannels.ts';
+import { canWriteTo, NO_DRAFTS, openChannel, readDraft, returnRefused, joinChat, writeDraft, carryDraft } from './chatChannels.ts';
 
 const wolf = { isAlive: true, roleId: 'werewolf' as const };
 const villager = { isAlive: true, roleId: 'villager' as const };
@@ -67,4 +67,14 @@ test('a rematch keeps only the unsent village line', () => {
   assert.equal(readDraft(next, `${M}-2`, 'main'), 'chào làng');
   assert.equal(readDraft(next, `${M}-2`, 'wolf'), '');
   assert.equal(carryDraft(writeDraft(NO_DRAFTS, M, 'wolf', 'x'), `${M}-2`), NO_DRAFTS);
+});
+
+test('a line marked unsent that comes back from the server did arrive: the mark goes, and no second copy', () => {
+  type L = { id: string; text: string; unsent?: boolean };
+  const log: L[] = [{ id: 'a', text: 'hi', unsent: true }, { id: 'b', text: 'yo', unsent: true }];
+  const arrived: string[] = [];
+  const next = joinChat(log, [{ id: 'a', text: 'hi' }, { id: 'c', text: 'new' }] as L[], (m) => arrived.push(m.id));
+  assert.deepEqual(next.map((m) => [m.id, Boolean(m.unsent)]), [['a', false], ['b', true], ['c', false]]);
+  assert.deepEqual(arrived, ['a']);
+  assert.equal(joinChat(next, [{ id: 'c', text: 'new' }]), next, 'nothing new: the same list');
 });

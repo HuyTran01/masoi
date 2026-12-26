@@ -214,6 +214,7 @@ test('ghost by night and by day, 8 seats', async ({ page }) => {
 test('standing up to walk, 12 seats', async ({ page }) => {
   await startSolo(page, 'villager', 12);
   await toDay(page, 'walk', false);
+  await setPlayerAlive(page, true);
   await page.keyboard.down('w');
   await page.waitForTimeout(900);
   await page.keyboard.up('w');
@@ -252,6 +253,7 @@ for (const lang of ['vi', 'en'] as const) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator('[data-testid^="dock-player-"]:not([disabled])').last().click();
     await toDay(page, 'wolf', false);
+    await setPlayerAlive(page, true); // the witch can poison a wolf
 
     for (const [w, h] of [[844, 390], [667, 375], [390, 844], [1280, 800]] as const) {
       const at = `${w}x${h}`;
@@ -288,6 +290,7 @@ test('standing up on a wide low window: no seat card runs under a button beside 
   const page = await context.newPage();
   await startSolo(page, 'villager', 12);
   await toDay(page, 'walk', false);
+  await setPlayerAlive(page, true);
   await page.keyboard.down('w');
   await page.waitForTimeout(900);
   await page.keyboard.up('w');

@@ -94,7 +94,8 @@ test('a living villager sees nothing of the pack talking in private or of a ghos
         const m = JSON.parse(d);
         if (m.type === 'room:sfu_result') results.set(m.reqId, m);
         if (id !== 'v1') return;
-        if (/voice|sfu/.test(m.type)) wire.push(`in ${m.type} ${m.channel ?? ''} ${(m.peers ?? []).map((p: any) => `${p.userId}:${p.hasAudio}`).join(',')}`);
+        // Every frame, not only voice ones: a room:state sent as a Wolf opens the pack mic would tell on it just as well.
+        if (m.type !== 'pong') wire.push(`in ${m.type} ${m.channel ?? ''} ${(m.peers ?? []).map((p: any) => `${p.userId}:${p.hasAudio}`).join(',')}`);
         screen.forEach((fn) => fn(m as ServerWsEvent));
       },
       close() {},
