@@ -978,3 +978,23 @@ test('a village name somebody has is drawn again, not numbered, and stays throug
   assert.equal(names.length, 20);
   assert.ok(names.every((a, i) => names.every((b, j) => i === j || !readsAlike(a, b))), names.join(', '));
 });
+
+test('a whole table offline for two minutes keeps its match and seats; after five it is closed', () => {
+  const mgr = new RealtimeRoomManager();
+  const t0 = 1_700_900_000_000;
+  mgr.createOrJoinRoom('WIFI', { id: 'h1', name: 'One', avatar: 'a', elo: 1500 }, { villageSize: 4 });
+  mgr.createOrJoinRoom('WIFI', { id: 'h2', name: 'Two', avatar: 'a', elo: 1500 });
+  mgr.fillBots('WIFI', 'h1');
+  assert.equal(startPast(mgr, 'WIFI', 'h1', { now: t0 }).ok, true);
+  const roleOf = () => mgr.getMatchState('WIFI')!.players.find((p) => p.id === 'h2')!.roleId;
+  const role = roleOf();
+  for (const id of ['h1', 'h2']) mgr.leaveRoom('WIFI', id, { isDisconnect: true, now: t0 + 1000 });
+  assert.equal(mgr.tickRoom('WIFI', t0 + 121_000).deleted ?? false, false, 'the match is gone after two minutes');
+  assert.equal(mgr.createOrJoinRoom('WIFI', { id: 'h2', name: 'Two', avatar: 'a', elo: 1500 }, { now: t0 + 122_000 }).ok, true);
+  assert.equal(mgr.getRoom('WIFI')!.participants.find((p) => p.id === 'h2')!.connected, true);
+  assert.equal(roleOf(), role, 'not the same seat');
+  mgr.leaveRoom('WIFI', 'h2', { isDisconnect: true, now: t0 + 130_000 });
+  mgr.tickRoom('WIFI', t0 + 130_000 + 299_000);
+  assert.ok(mgr.getRoom('WIFI'), 'closed before five minutes were up');
+  assert.equal(mgr.tickRoom('WIFI', t0 + 130_000 + 301_000).deleted, true);
+});

@@ -145,6 +145,12 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
   const voteInflight = new Map<string, number>();
   const chatInflight = new Set<string>();
 
+  /** With nobody on the line (a whole table waiting out its grace) the bots keep to their scripted play: no calls. */
+  const decide = (code: string, view: BotAiView, matchId: number) =>
+    rooms.getRoom(code)?.participants.some((p) => !p.isBot && p.connected !== false)
+      ? ai.decide(view, 'online', budgetOf(code, matchId))
+      : Promise.resolve(null);
+
   const forget = (code: string, matchId: number) => {
     // Bound memory: keys of finished matches are useless.
     for (const k of started) if (k.startsWith(`${code}:`) && !k.startsWith(`${code}:${matchId}:`)) started.delete(k);
@@ -165,7 +171,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     const actors = stepKey === 'werewolf' ? job.actors.slice(0, 1) : job.actors;
     const wait = (o.nightThinkMs ?? (() => 0))(Math.max(0, match.phaseEndsAt - Date.now()));
     const ask = (view: BotAiView) =>
-      void ai.decide(view, 'online', budgetOf(code, match.matchId)).then((d) => {
+      void decide(code, view, match.matchId).then((d) => {
         if (!d || d.kind !== 'night') return;
         // Silent: a version bump mid-step would tell HTTP pollers exactly when a night bot decided.
         const changed = rooms.withLive(code, (_r, m, bridge) => applyBotAiNightDecision(m, bridge, expect, d), { silent: true });
@@ -242,8 +248,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     });
     if (!view) return;
     voteInflight.set(code, (voteInflight.get(code) ?? 0) + 1);
-    void ai
-      .decide(view, 'online', budgetOf(code, expect.matchId))
+    void decide(code, view, expect.matchId)
       .then((d) => {
         if (!d || d.kind !== 'vote') return;
         // First vote only: if the fallback already voted for this bot, a late answer must not flip it (a re-think does that on purpose).
@@ -470,7 +475,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     if (j.view) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       d = await Promise.race([
-        ai.decide(j.view, 'online', budgetOf(code, j.expect.matchId)).catch(() => null),
+        decide(code, j.view, j.expect.matchId).catch(() => null),
         new Promise<null>((r) => (timer = setTimeout(() => r(null), REPLY_DEADLINE_MS))),
       ]);
       clearTimeout(timer);
@@ -580,8 +585,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       // Each bot "thinks" on its own: the re-think calls start a few seconds apart instead of all at once.
       const gap = (o.paceMs?.() ?? 0) * (i + (i > 0 ? 0.5 : 0));
       voteInflight.set(code, (voteInflight.get(code) ?? 0) + 1);
-      const go = () => void ai
-        .decide(j.view, 'online', budgetOf(code, j.expect.matchId))
+      const go = () => void decide(code, j.view, j.expect.matchId)
         .then((d) => {
           if (!d || d.kind !== 'vote' || d.target === j.current) return;
           let hadVote = true;
@@ -640,8 +644,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     });
     if (!job) return;
     const j = job as { view: BotAiView; speaker: Speaker; expect: { matchId: number; round: number }; voters: string[] };
-    void ai
-      .decide(j.view, 'online', budgetOf(code, j.expect.matchId))
+    void decide(code, j.view, j.expect.matchId)
       .then((d) => {
         // No words from the model (failed, or dropped): the defence is still made, the same way for any bot.
         const own = d?.kind === 'chat' && d.vi ? d : null;
@@ -718,8 +721,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     const { view, asker, target, n, targetSpeaks } = job as Job;
     const done = () => grillBusy.delete(code);
     const mk = (tag: string, bot: Player) => ({ id: `bot_${tag}_${expect.matchId}_${expect.round}_${n}_${bot.id}`, senderId: bot.id, senderName: bot.name });
-    void ai
-      .decide(view, 'online', budgetOf(code, expect.matchId))
+    void decide(code, view, expect.matchId)
       .then((q) => {
         if (!q || q.kind !== 'chat' || !q.vi) return done();
         postLine(code, expect, mk('q', asker), q.vi, q.en, false);
@@ -742,8 +744,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
             return false;
           });
           if (!ansView) return done();
-          void ai
-            .decide(ansView, 'online', budgetOf(code, expect.matchId))
+          void decide(code, ansView, expect.matchId)
             .then((a) => {
               if (!a || a.kind !== 'chat' || !a.vi) return;
               postLine(code, expect, mk('a', target), a.vi, a.en, false);
@@ -761,7 +762,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
                   return false;
                 });
                 if (!reactView) return;
-                void ai.decide(reactView, 'online', budgetOf(code, expect.matchId)).then((r) => {
+                void decide(code, reactView, expect.matchId).then((r) => {
                   if (r && r.kind === 'chat' && r.vi) {
                     postLine(code, expect, mk('r', asker), r.vi, r.en, false);
                     doAct(code, expect, asker.id, r.act, r.vi);
@@ -804,8 +805,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       return;
     }
     chatInflight.add(code);
-    void ai
-      .decide(view, 'online', budgetOf(code, expect.matchId))
+    void decide(code, view, expect.matchId)
       .then((d) => {
         if (d && d.kind === 'chat' && d.vi) {
           post(d.vi, d.en);
@@ -915,8 +915,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       });
       if (!job) return;
       const j = job as { view: BotAiView; speaker: Speaker; expect: { matchId: number; round: number } };
-      void ai
-        .decide(j.view, 'online', budgetOf(code, j.expect.matchId))
+      void decide(code, j.view, j.expect.matchId)
         .then((d) => {
           if (d && d.kind === 'chat' && d.vi) {
             postLine(code, j.expect, j.speaker, d.vi, d.en, false);

@@ -65,7 +65,7 @@ function setup(mode: Mode, roles: Partial<Record<'v', 'werewolf' | 'villager'>> 
     await flush();
   };
   const kill = (...ids: string[]) => ids.forEach((id) => (m().players.find((p) => p.id === id)!.isAlive = false));
-  return { mgr, m, say, chat, answers, run, kill, views, slow, bw, bs, bv, bv2 };
+  return { mgr, m, say, chat, answers, run, kill, views, slow, ai, bw, bs, bv, bv2 };
 }
 
 const withClock = (name: string, fn: () => Promise<void>) =>
@@ -256,4 +256,30 @@ withClock('a throw does not forget which line was answered: a restarted bot driv
   t.mgr.botAi.poke('ANSWER');
   await t.run();
   assert.deepEqual(t.chat().slice(before).filter((c) => c.text === 'lại nữa'), []);
+});
+
+withClock('with nobody on the line the bots play on from their script: the model is not asked', async () => {
+  const t = setup('ok');
+  let calls = 0;
+  const decide = t.ai.decide.bind(t.ai);
+  t.ai.decide = (view) => (calls++, decide(view));
+  let now = Date.now();
+  const play = async (ticks: number) => {
+    for (let i = 0; i < ticks; i++) {
+      t.mgr.tickRoom('ANSWER', (now += 10_000));
+      await t.run(1000);
+    }
+  };
+  Object.assign(t.m(), { phase: 'day_discussion', gate: undefined, phaseEndsAt: now + 600_000 });
+  t.say('u_v', 'mọi người nghĩ sao');
+  await t.run();
+  assert.ok(calls > 0, 'the table never asked anything: this proves nothing');
+  for (const id of ['u_w', 'u_v']) t.mgr.leaveRoom('ANSWER', id, { isDisconnect: true, now });
+  await t.run(20_000);
+  const before = calls;
+  Object.assign(t.m(), { phase: 'day_discussion', phaseEndsAt: now + 600_000 });
+  t.say('u_v', 'còn ai không'); // a line that would be answered, were anyone there to read it
+  await t.run();
+  await play(25);
+  assert.equal(calls, before, `${calls - before} calls for an empty table`);
 });
