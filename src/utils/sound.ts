@@ -770,6 +770,8 @@ class SoundEngine {
     this.sfxBus.disconnect();
     this.sfxSend?.disconnect();
     this.buildSfxBus(this.ctx, this.masterGain);
+    // Setting the convolver's buffer again drops any tail still ringing inside it (e.g. a howl cut off by a lock).
+    if (this.reverbNode) this.reverbNode.buffer = this.reverbNode.buffer;
   }
 
   private connectToSfx(
