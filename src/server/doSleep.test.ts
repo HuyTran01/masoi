@@ -410,7 +410,9 @@ async function beatingTable(t: any, beats: Array<number | undefined>, lobby?: (i
   const poll = async (i: number) => {
     const res = await room.object.fetch(new Request(`http://x/api/rooms/${CODE}/state?userId=${ids[i]}`, { headers: { 'x-room-player-secret': secrets[i] } }));
     assert.equal(res.status, 200);
+    const body = await res.json();
     await flush();
+    return body;
   };
   const until = async (there: () => boolean) => {
     for (let i = 0; i < 300 && !there(); i++) await pass(1000);
@@ -641,39 +643,104 @@ for (const [label, dropIdx, returnAt] of [
   });
 }
 
-test('from dawn to dawn+14s a staying player is sent nothing a quiet night would not send, ready counts apart', { timeout: 30_000 }, async (t) => {
-  /** Everything about a frame but the clock, the version and the ready counts. Bot table talk is chance. */
-  const plain = (frames: any[]) => [...new Set(frames
-    .filter((m) => m.type !== 'presence:update' && !m.message?.senderId?.startsWith('bot_') && m.view?.phase !== 'night')
-    .map((m) => JSON.stringify(m, (key, value) =>
-      ['serverNow', 'version', 'updatedAt', 'dayReadyRequiredCount', 'total', 'ready', 'playerPoses', 'poses'].includes(key) ? undefined
-        : key === 'chatMessages' ? value.filter((c: any) => !c.senderId.startsWith('bot_'))
-          : value)))].sort();
-  const morning = async (st: any, drop: boolean) => {
-    const r = await beatingTable(st, [BEAT, BEAT, BEAT], undefined, 2);
-    await r.until(() => r.match().phase === 'night' && !r.match().gate);
-    const awake = new Set<string>(r.match().nightSchedule.map((s: any) => s.roleId));
-    const gone = [0, 1, 2].find((i) => !awake.has(r.match().players.find((x: any) => x.id === r.ids[i]).roleId))!;
-    assert.notEqual(gone, undefined, 'seed 2 deals a person without a night role');
-    const watcher = [0, 1, 2].find((i) => i !== gone)!;
-    await r.pass(BEAT);
-    if (drop) r.lose(gone);
-    const from = r.sockets[watcher].got.length;
-    await r.until(() => r.match().phase !== 'night');
-    const dawn = r.match().dayStartedAt;
-    if (drop) assert.equal(r.seat(gone).connected, false);
-    await r.pass(dawn + 5000 - Date.now());
-    if (drop) await r.back(gone);
-    await r.pass(dawn + 14_000 - Date.now());
-    const sinceDawn = r.sockets[watcher].got.slice(from).filter((m) => !(m.type === 'room:state' && !m.room?.chatMessages?.some((c: any) => c.id?.startsWith('sys_dawn_'))));
-    return plain(sinceDawn);
-  };
-  let quiet: string[] = [];
-  let dropped: string[] = [];
-  await t.test('quiet', async (st) => void (quiet = await morning(st, false)));
-  await t.test('one drops in the night and is back 5 s after dawn', async (st) => void (dropped = await morning(st, true)));
-  assert.deepEqual(dropped, quiet);
-});
+/** A night in which one person without a night role drops (or not), up to the first frame of the morning. */
+async function nightDrop(st: any, humans: number, drop: boolean, covered = false) {
+  const r = await beatingTable(st, Array(humans).fill(BEAT), undefined, 2);
+  await r.until(() => r.match().phase === 'night' && !r.match().gate);
+  delete r.match().idle; // nobody here presses the start gate by hand, and real players do
+  const awake = new Set<string>(r.match().nightSchedule.map((s: any) => s.roleId));
+  const roles = r.ids.map((id) => r.match().players.find((x: any) => x.id === id).roleId);
+  const gone = roles.findIndex((role) => !awake.has(role));
+  assert.ok(gone >= 0, `the seed deals nobody without a night role: ${roles}`);
+  const watcher = gone === 0 ? 1 : 0;
+  await r.pass(BEAT);
+  if (drop) r.lose(gone);
+  const from = r.sockets[watcher].got.length;
+  if (drop && covered) {
+    await r.pass(BEAT + 17_000);
+    r.seat(gone).disconnectedAt -= 60_000; // as after a long night: a bot holds the seat before morning
+  }
+  await r.until(() => r.match().phase !== 'night');
+  const dawn = r.match().dayStartedAt;
+  assert.ok(r.match().players.find((x: any) => x.id === r.ids[gone]).isAlive, 'the one who drops lives: else nothing counts them');
+  if (drop) assert.equal(r.seat(gone).connected, false);
+  if (covered) assert.equal(r.match().standIn?.[r.ids[gone]], drop ? 'away' : undefined);
+  const at = (ms: number) => r.pass(dawn + ms - Date.now());
+  const ready = (i: number) => r.send(i, { type: 'room:gate_ready', gate: 'talk', round: r.match().round });
+  return { r, gone, watcher, from, dawn, at, ready };
+}
+
+/** Every frame but the clock and the version. Bot table talk is chance. */
+const plainFrames = (frames: any[]) => [...new Set(frames
+  .filter((m) => m.type !== 'presence:update' && !m.message?.senderId?.startsWith('bot_') && m.view?.phase !== 'night')
+  // room snapshots from before the dawn lines are the night's
+  .filter((m) => !(m.type === 'room:state' && !m.room?.chatMessages?.some((c: any) => c.id?.startsWith('sys_dawn_'))))
+  .map((m) => JSON.stringify(m, (key, value) =>
+    ['serverNow', 'version', 'updatedAt', 'playerPoses', 'poses'].includes(key) ? undefined
+      : key === 'chatMessages' ? value.filter((c: any) => !c.senderId.startsWith('bot_'))
+        : value)))].sort();
+
+for (const [humans, returnAt, covered] of [[4, 5000, false], [4, 13_000, false], [4, null, false], [4, 13_000, true], [2, 5000, false], [2, 13_000, false], [2, null, true]] as const) {
+  const name = `${humans} people, ${covered ? 'a bot already on the seat, ' : ''}${returnAt ? `back at dawn+${returnAt / 1000} s` : 'still away'}`;
+  test(`from dawn to dawn+14s a staying player is sent what a quiet night sends, ready counts too: ${name}`, { timeout: 30_000 }, async (t) => {
+    const morning = async (st: any, drop: boolean) => {
+      const x = await nightDrop(st, humans, drop, covered);
+      // The watcher presses once the hush is over, so the count has something to show.
+      await x.at(13_500);
+      if (drop && returnAt) await x.r.back(x.gone);
+      await x.ready(x.watcher);
+      assert.equal(x.r.match().gate.ready[x.r.ids[x.watcher]], true, 'the press did not register');
+      await x.at(14_000);
+      return plainFrames(x.r.sockets[x.watcher].got.slice(x.from));
+    };
+    const early = async (st: any, drop: boolean) => {
+      const x = await nightDrop(st, humans, drop, covered);
+      await x.at(returnAt ?? 5000);
+      if (drop && returnAt) await x.r.back(x.gone);
+      await x.at(14_000);
+      return plainFrames(x.r.sockets[x.watcher].got.slice(x.from));
+    };
+    for (const [label, run] of [['a press at 13.5 s', morning], ['no press', early]] as const) {
+      let quiet: string[] = [];
+      let dropped: string[] = [];
+      await t.test(`quiet, ${label}`, async (st) => void (quiet = await run(st, false)));
+      await t.test(`one drops, ${label}`, async (st) => void (dropped = await run(st, true)));
+      assert.ok(quiet.some((f) => f.includes('"total":')), 'no gate count was ever sent: this proves nothing');
+      assert.deepEqual(dropped, quiet);
+    }
+  });
+}
+
+for (const [humans, covered] of [[4, false], [2, false], [4, true]] as const) {
+  test(`everyone pressed early: the gate opens at dawn+15 s, not 12, and counts change with the name (${humans} people${covered ? ', bot on the seat' : ''})`, { timeout: 30_000 }, async (t) => {
+    const x = await nightDrop(t, humans, true, covered);
+    const others = x.r.ids.map((_, i) => i).filter((i) => i !== x.gone && x.r.match().players.find((p: any) => p.id === x.r.ids[i]).isAlive);
+    await x.at(5000);
+    for (const i of others) await x.ready(i);
+    assert.equal(Object.keys(x.r.match().gate.ready).length, others.length, 'the presses did not register');
+    await x.at(14_000);
+    assert.equal(x.r.match().gate?.kind, 'talk', 'the gate opened while the drop was still untold');
+    await x.at(16_000);
+    assert.equal(x.r.match().gate, null, 'the gate waits past the mark');
+  });
+
+  test(`at the mark the count and the name change together, over WebSocket and HTTP (${humans} people${covered ? ', bot on the seat' : ''})`, { timeout: 30_000 }, async (t) => {
+    const x = await nightDrop(t, humans, true, covered);
+    const id = x.r.ids[x.gone];
+    const living = x.r.match().players.filter((p: any) => p.isAlive && !p.isBot).length;
+    const ws = () => x.r.sockets[x.watcher].got.filter((m: any) => m.type === 'room:match_state').at(-1).view;
+    const http = async () => (await x.r.poll(x.watcher)).matchView;
+    await x.at(14_000);
+    for (const view of [ws(), await http()]) {
+      assert.deepEqual([view.gate.total, view.dayReadyRequiredCount, view.outs?.[id]], [living, living, undefined]);
+    }
+    await x.at(16_000);
+    for (const view of [ws(), await http()]) {
+      assert.deepEqual([view.gate.total, view.dayReadyRequiredCount], [living - 1, living - 1]);
+      assert.ok(view.outs?.[id], 'the count moved without a name');
+    }
+  });
+}
 
 test('a dead player dropped in the night is shown as gone at the mark too, with nothing else happening', { timeout: 30_000 }, async (t) => {
   const r = await beatingTable(t, [BEAT, BEAT, BEAT], undefined, 2);
