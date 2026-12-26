@@ -2263,3 +2263,50 @@ test('an HTTP join sent before the seated socket was opened leaves that socket, 
   assert.equal(core.roomManager.getRoom('LATE1')!.participants.find((p) => p.id === user.id)!.connected, true, 'a seated socket counted out for not polling');
   core.closeAll();
 });
+
+test('a chat line from a socket with no seat is refused by name, so the page can mark it unsent', async () => {
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+  await core.ready;
+  const s = makeMockSocket();
+  await core.onConnection(s.sock, '127.0.0.1').onMessage(JSON.stringify({ type: 'room:chat', code: 'NOSEAT', message: { id: 'line7', text: 'hi' } }));
+  const err = (s.sent as any[]).find((m) => m.type === 'error');
+  assert.equal(err?.chatId, 'line7');
+  core.closeAll();
+});
+
+test('a tap the server refuses after "Done" gets that socket, and only it, the state the server holds', async () => {
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+  await core.ready;
+  const clients = ['w1', 'w2', 'v1', 'v2', 'v3', 'v4'].map((id) => {
+    const m = makeMockSocket();
+    return { id, ...m, h: core.onConnection(m.sock, '127.0.0.1') };
+  });
+  for (const c of clients) {
+    c.h.onMessage(JSON.stringify({ type: 'room:join', code: 'HDONE', user: { id: c.id, name: c.id }, villageSize: 6 }));
+    await waitForMessage(c.sent, (m) => m.type === 'room:joined');
+  }
+  const customRoles = Object.fromEntries(clients.map((c) => [c.id, c.id.startsWith('w') ? 'werewolf' as const : 'villager' as const]));
+  assert.equal(startPast(core.roomManager, 'HDONE', 'w1', { customRoles }).ok, true);
+  const wolf = clients[0];
+  const send = async (payload: object) => {
+    await wolf.h.onMessage(JSON.stringify({ code: 'HDONE', ...payload }));
+  };
+  await send({ type: 'room:night_action', action: { actionType: 'wolf_bite', targetId: 'v1' } });
+  await send({ type: 'room:night_action', action: { actionType: 'confirm_done' } });
+  for (const c of clients) c.sent.length = 0;
+
+  await send({ type: 'room:night_action', action: { actionType: 'wolf_bite', targetId: 'v2' } });
+  const got = wolf.sent as any[];
+  assert.deepEqual(got.map((m) => m.type), ['error', 'room:match_state'], 'the screen keeps the person the server refused');
+  assert.equal(got[1].view.wolfPackPicks?.w1?.primary, 'v1');
+  for (const c of clients.slice(1)) assert.deepEqual(c.sent, [], `${c.id} must hear nothing`);
+
+  // the other refused presses answer the same way
+  for (const press of [{ type: 'room:vote', targetId: 'v1' }, { type: 'room:day_ready', ready: true }]) {
+    wolf.sent.length = 0;
+    await send(press);
+    assert.deepEqual((wolf.sent as any[]).map((m) => m.type), ['error', 'room:match_state'], press.type);
+    for (const c of clients.slice(1)) assert.deepEqual(c.sent, [], `${c.id} must hear nothing of ${press.type}`);
+  }
+  core.closeAll();
+});

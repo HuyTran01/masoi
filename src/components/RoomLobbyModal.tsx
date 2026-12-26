@@ -303,6 +303,14 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [invitedFriendIds, setInvitedFriendIds] = useState<Record<string, boolean>>({});
   const [inviteFailed, setInviteFailed] = useState(false);
+  // Lines the server never took stay in the after-match talk, marked, until sent again.
+  const talkSentRef = useRef(new Map<string, RealtimeChatMessage>());
+  const [talkUnsent, setTalkUnsent] = useState<RealtimeChatMessage[]>([]);
+  const sendTalk = (code: string, message: RealtimeChatMessage) => {
+    talkSentRef.current.set(message.id, message);
+    setTalkUnsent((prev) => prev.filter((x) => x.id !== message.id));
+    realtimeClient.sendChat(code, message);
+  };
   // "Invited" lasts 30s, or until that friend has been in the room and left.
   const inviteTimersRef = useRef(new Map<string, number>());
   const forgetInvite = useCallback((id: string) => {
@@ -719,6 +727,10 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         liveRoomRef.current.code === evt.code
       ) {
         launchRoomMatch(liveRoomRef.current, evt.view, evt.serverNow);
+      } else if (evt.type === 'error' && evt.chatId) {
+        // A refused line, not a lobby failure: nothing being joined or started is affected.
+        const line = talkSentRef.current.get(evt.chatId);
+        if (line) setTalkUnsent((prev) => [...prev.filter((x) => x.id !== line.id), line]);
       } else if (evt.type === 'error' && evt.codeTaken && !pendingJoinCodeRef.current && actionTabRef.current === 'create') {
         // The code drawn for a new room is somebody's private room: draw another.
         clearJoinTimeout();
@@ -1254,10 +1266,13 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                   key={fr.userId}
                   disabled={invited}
                   onClick={async () => {
+                    const code = liveRoom.code;
                     sound.playCardFlip();
                     setInviteFailed(false);
-                    if ((await onInviteFriend(fr.userId, liveRoom.code)) === false) setInviteFailed(true);
-                    else markInvited(fr.userId);
+                    markInvited(fr.userId); // locked while the answer is on its way
+                    if ((await onInviteFriend(fr.userId, code)) !== false || liveRoomRef.current?.code !== code) return;
+                    forgetInvite(fr.userId);
+                    setInviteFailed(true);
                   }}
                   className="!px-3 !text-caption"
                 >
@@ -1532,11 +1547,13 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       <LobbyTalk
         lang={lang}
         messages={liveRoom.chatMessages}
+        unsent={talkUnsent.filter((x) => !liveRoom.chatMessages.some((y) => y.id === x.id))}
+        onRetry={(message) => sendTalk(liveRoom.code, message)}
         meId={currentUser.id}
         micOn={talk.micOn}
         onToggleMic={talk.onToggleMic}
         onSend={(text) =>
-          realtimeClient.sendChat(liveRoom.code, {
+          sendTalk(liveRoom.code, {
             id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
             senderId: currentUser.id,
             senderName: liveRoom.participants.find((p) => p.id === currentUser.id)?.name ?? currentUser.name,

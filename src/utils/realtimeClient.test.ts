@@ -1184,3 +1184,68 @@ test('a code taken while the page was on HTTP is not asked for again once back o
   client.activeRoomJoin = null;
   client.seatedCode = null;
 });
+
+test('a night press answered after daybreak says nothing: the line would sit on the only phone that had night work', async () => {
+  const client = realtimeClient as any;
+  const reply = (body: unknown) => ({ status: 200, json: async () => body });
+  let fail!: () => void;
+  let phase = 'night';
+  fetchImpl = async (url) => {
+    if (!url.includes('/action')) return reply({ ok: true, playerSecret: 's', rooms: [] });
+    return new Promise((resolve, reject) => (fail = () => reject(new Error('offline'))));
+  };
+  const view = () => client.emit({ type: 'room:match_state', code: 'LATE2', serverNow: 1, view: { matchId: 1, round: 1, phase, nightStepIndex: 0, votes: [] } });
+  timers.forEach((t) => (t.cleared = true));
+  client.setPlayerSecret('LATE2', 'u1', 's');
+  realtimeClient.createOrJoinRoom({ code: 'LATE2', user });
+  client.switchToHttpTransport();
+  await tick();
+  const errors = () => events.filter((e) => e.type === 'error') as Array<{ note?: string; chatId?: string }>;
+
+  for (const press of [
+    () => realtimeClient.sendNightAction('LATE2', { actionType: 'wolf_bite', targetId: 'x' }),
+    () => realtimeClient.sendChat('LATE2', { id: 'wolfline', senderId: 'u1', senderName: 'x', text: 'x', timestamp: 1, isWolf: true }),
+  ]) {
+    phase = 'night';
+    view();
+    press();
+    await tick();
+    phase = 'day_discussion';
+    view();
+    events.length = 0;
+    fail();
+    await tick();
+    assert.ok(errors().length >= 1);
+    assert.ok(errors().every((e) => e.note === 'quiet'), 'said out loud after daybreak');
+  }
+  assert.equal(errors()[0].chatId, 'wolfline', 'the line is still marked unsent');
+
+  // still the same night: said (App words it namelessly)
+  phase = 'night';
+  view();
+  realtimeClient.sendNightAction('LATE2', { actionType: 'wolf_bite', targetId: 'x' });
+  await tick();
+  events.length = 0;
+  fail();
+  await tick();
+  assert.deepEqual(errors().map((e) => e.note), [undefined]);
+  realtimeClient.leaveRoom('LATE2', 'u1');
+});
+
+test('an invite while the room socket is not open goes over HTTP and answers truthfully', async () => {
+  const client = realtimeClient as any;
+  winListeners.get('online')!();
+  timers.filter((t) => !t.cleared && t.ms <= 500).at(-1)?.fn();
+  sockets.at(-1)!.open();
+  const posted: string[] = [];
+  fetchImpl = async (url, init?: { body?: string }) => {
+    if (url.includes('/action')) posted.push((JSON.parse(init!.body!) as { action: string }).action);
+    return { status: 200, json: async () => ({ ok: !url.includes('/action'), playerSecret: 's', rooms: [] }) };
+  };
+  client.setPlayerSecret('SHUT', 'u1', 's');
+  realtimeClient.createOrJoinRoom({ code: 'SHUT', user }); // its socket is still connecting
+  const sent = await realtimeClient.sendFriendInvite('usr_f1', 'SHUT', { name: 'A', avatar: 'x' });
+  assert.equal(sent, false, 'queued, yet the button would say Invited');
+  assert.deepEqual(posted, ['invite']);
+  realtimeClient.leaveRoom('SHUT', 'u1');
+});

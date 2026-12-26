@@ -1767,6 +1767,12 @@ class WerewolfRealtimeClient {
     if (!code || !userId || !secret) return;
 
     const chatId = action === 'chat' ? (extra.message as { id?: string } | undefined)?.id : undefined;
+    // Night work answered after daybreak: a line now would sit on the only phone that had any.
+    const nightWork = action === 'night_action' || (action === 'chat' && Boolean((extra.message as { isWolf?: boolean } | undefined)?.isWolf));
+    const late = () => {
+      const view = this.lastView?.event.view;
+      return nightWork && Boolean(view) && view!.phase !== 'night';
+    };
     const failed = () => {
       if (action === 'night_action') this.lostPresses += 1;
       if (REVERTIBLE_ACTIONS.has(action) && this.isCurrentRoom(code)) this.revertToServerState(code);
@@ -1774,7 +1780,7 @@ class WerewolfRealtimeClient {
     const lost = (message: string) => {
       if (chatId) this.unheardChat.delete(chatId); // shown as unsent: the retry button is now the only way out
       // `here`, `set_lang` and `pose` go by themselves: nobody is waiting to hear about them.
-      this.emit({ type: 'error', message, ...(chatId ? { chatId } : {}), ...(BACKGROUND_ACTIONS.has(action) ? { note: 'quiet' as const } : {}) });
+      this.emit({ type: 'error', message, ...(chatId ? { chatId } : {}), ...(BACKGROUND_ACTIONS.has(action) || late() ? { note: 'quiet' as const } : {}) });
     };
     try {
       const res = await fetch(`/api/rooms/${encodeURIComponent(code)}/action`, {
@@ -1787,7 +1793,7 @@ class WerewolfRealtimeClient {
         signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
       });
       const beforeNotice = this.backoffNotice;
-      if ((await this.handleHttpQuotaResponse(res, action === 'here' || action === 'set_lang'))) {
+      if ((await this.handleHttpQuotaResponse(res, action === 'here' || action === 'set_lang' || late()))) {
         // The press that raised the busy or quota notice must not cover it with the general sentence; a line still has
         // to be marked unsent, so it says the same thing again. Later refusals are reported every time.
         const raised = this.backoffNotice !== beforeNotice ? this.backoffNotice : null;
@@ -2446,7 +2452,8 @@ class WerewolfRealtimeClient {
   ): Promise<boolean> {
     const cleanCode = normalizeClientCode(roomCode);
     if (!targetUserId || !cleanCode) return Promise.resolve(false);
-    if (this.transportMode === 'http') return this.inviteHttp(cleanCode, targetUserId);
+    // Queued for a socket that is not open, the button would say "Invited" about a line still in the page.
+    if (this.transportMode === 'http' || this.roomWs?.readyState !== 1 || this.roomWsCode !== cleanCode) return this.inviteHttp(cleanCode, targetUserId);
     this.send({
       type: 'friend:invite',
       targetUserId,
