@@ -151,6 +151,8 @@ export interface OwedRating {
 
 export interface OnlineMatchState {
   matchId: number;
+  /** When the cards were dealt (absent in a match saved by an earlier server). */
+  startedAt?: number;
   phase: Phase;
   round: number;
   phaseStartedAt: number;
@@ -823,6 +825,7 @@ export function createOnlineMatchState(
 
   const matchState: OnlineMatchState = {
     matchId: options?.matchId ?? 1,
+    startedAt: now,
     phase: 'night',
     round: 1,
     phaseStartedAt: now,

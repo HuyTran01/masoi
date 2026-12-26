@@ -745,3 +745,54 @@ test('a press that throws does not stop the ones after it', async () => {
   assert.equal(ran, true);
   assert.equal(client.pressesOut, 0);
 });
+
+test('steadyInterval survives a worker that fails asynchronously, and two sources do not thin or double the beat', async () => {
+  const realWorker = (globalThis as { Worker?: unknown }).Worker;
+  const realBlob = (globalThis as { Blob?: unknown }).Blob;
+  const realURL = globalThis.URL;
+  const made: Array<{ onerror?: () => void; onmessage?: () => void; terminated: boolean }> = [];
+  let now = 100_000;
+  const realNow = Date.now;
+  Date.now = () => now;
+  (globalThis as Record<string, unknown>).Worker = class {
+    onerror?: () => void;
+    onmessage?: () => void;
+    terminated = false;
+    constructor() { made.push(this); }
+    postMessage() {}
+    terminate() { this.terminated = true; }
+  };
+  (globalThis as Record<string, unknown>).URL = { createObjectURL: () => 'blob:test' };
+  try {
+    const start = timers.length;
+    realtimeClient.createOrJoinRoom({ code: 'CSP1', user });
+    const ws = roomSockets('CSP1')[0];
+    ws.open();
+    ws.sent.length = 0;
+    const worker = made.at(-1)!;
+    const timer = timers.slice(start).find((x) => x.ms === 8000 && !x.cleared)!;
+    assert.ok(worker && timer, 'both worker and fallback timer are armed');
+
+    // Worker fires first, then tab timer arrives right behind it: only one ping goes out.
+    worker.onmessage!();
+    now += 100;
+    timer.fn();
+    assert.equal(ws.sent.filter((m) => m.type === 'ping').length, 1);
+
+    // Worker dies asynchronously (CSP): terminated, and the tab timer keeps beating every 8 s.
+    worker.onerror!();
+    assert.equal(worker.terminated, true);
+    now += 8000;
+    timer.fn();
+    assert.equal(ws.sent.filter((m) => m.type === 'ping').length, 2);
+
+    realtimeClient.leaveRoom('CSP1', 'u1');
+    ws.drop();
+    assert.equal(timer.cleared, true);
+  } finally {
+    Date.now = realNow;
+    (globalThis as Record<string, unknown>).Worker = realWorker;
+    (globalThis as Record<string, unknown>).Blob = realBlob;
+    globalThis.URL = realURL;
+  }
+});

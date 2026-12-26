@@ -75,6 +75,8 @@ export interface PersistedSocketAttachment {
   gmPlayer?: { code: string; userId: string; playerToken: string; ref?: string } | null;
   /** The page pings the room at least this often, hidden tab included (from `room:join`). */
   beatMs?: number;
+  /** The server gave this socket up; it must not be woken back into anything. */
+  dropped?: boolean;
 }
 
 export interface CoreSocket {
@@ -117,6 +119,8 @@ interface SocketMeta {
   seenAt?: number;
   /** Set only by pages that keep the promise: an older one is silent in a busy room and is never dropped for it. */
   beatMs?: number;
+  /** Last ping that reached the server's own handler. */
+  pingAt?: number;
   cookie?: string;
   /** Claims a guest id whose cookie it does not hold: it gets no room invites. */
   /** Re-binding this id skips the check: the upgrade cookie may predate the one the id was claimed with. */
@@ -1687,6 +1691,15 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         broadcastRoomState(code, 'room:state');
         broadcastOpenRooms(code);
       },
+      onRoomJoinedHttp(code, userId) {
+        // Nothing is taken from those sockets; they are only no longer watched for silence.
+        for (const sock of roomSockets.get(code) ?? []) {
+          const m = socketMeta.get(sock);
+          if (m?.userId !== userId || !m.beatMs) continue;
+          m.beatMs = undefined;
+          syncSocketAttachment(sock);
+        }
+      },
       onRoomPose(code, pose) {
         broadcastPoseToRoom(code, pose);
       },
@@ -1720,7 +1733,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   const hasJoined = (m: SocketMeta) => Boolean(m.roomCode || m.gmHost || m.gmPlayer);
 
   function dropSocket(ws: CoreSocket, code: number, reason: string, since?: number): Promise<void> {
+    const clientIp = socketMeta.get(ws)?.clientIp ?? 'unknown';
     const left = cleanupClosedSocket(ws, { isDisconnect: true, now: since });
+    ws.onAttachmentChange?.({ clientIp, dropped: true });
     try {
       ws.close(code, reason);
     } catch {
@@ -1731,16 +1746,21 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
 
   /**
    * The seats of running matches whose link can die without a word (a phone in a lift closes nothing), each with the
-   * last moment it could still have pinged: the 15 s and 60 s of a lost player count from there, never from earlier.
+   * last moment it could still have been there: the 15 s and 60 s of a lost player count from that, never earlier.
+   * Pings set it, so a night press moves nothing; a message newer than the last promised ping is believed all the same.
+   * No ping on record means nothing is known, and the seat is left alone.
    */
   function beatingSeats(): Array<[CoreSocket, number]> {
     const out: Array<[CoreSocket, number]> = [];
     for (const [code, set] of roomSockets) {
       const match = roomManager.getMatchState(code);
       if (!match || match.phase === 'game_over' || roomManager.getRoom(code)?.status !== 'in_match') continue;
+      const started = match.startedAt ?? match.phaseStartedAt;
       for (const sock of set) {
         const m = socketMeta.get(sock);
-        if (m?.beatMs && m.userId) out.push([sock, (lastSeen(sock) || m.connectedAt) + m.beatMs]);
+        if (!m?.beatMs || !m.userId) continue;
+        const ping = Math.max(m.pingAt ?? 0, sock.lastPingAt?.() ?? 0);
+        if (ping) out.push([sock, Math.max(ping + m.beatMs, m.seenAt ?? 0, started)]);
       }
     }
     return out;
@@ -1964,6 +1984,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         currentMeta.actTokens -= 1;
       }
       if (type === 'ping') {
+        // Where the runtime does not answer pings itself (and time them: `lastPingAt`).
+        const pinging = socketMeta.get(ws);
+        if (pinging) pinging.pingAt = Date.now();
         sendJson(ws, { type: 'pong' });
         return;
       }
