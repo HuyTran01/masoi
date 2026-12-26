@@ -69,8 +69,9 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
         {/* A narrow phone has no room for the title beside two buttons: the cards say it themselves. */}
         <span className={headerAction ? 'whitespace-nowrap max-[430px]:sr-only' : ''}>{UI_TEXT[lang].roleRevealRosterTitle}</span>
         {headerAction}
-        <span className="tabular-nums whitespace-nowrap">
-          {entries.filter((p) => p.isAlive).length}/{entries.length} {UI_TEXT[lang].aliveSuffix}
+        {/* On the narrowest phone beside two buttons the count takes two lines rather than lose letters. */}
+        <span className="tabular-nums text-right leading-tight">
+          {entries.filter((p) => p.isAlive).length}/{entries.length} <span className="whitespace-nowrap">{UI_TEXT[lang].aliveSuffix}</span>
         </span>
       </div>
       {/* Outer cards sit on the edges, in line with the header above. */}
@@ -87,6 +88,7 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
           const won = hasWinner && didPlayerWin(player, winner) && !(noWinId && player.id === noWinId);
           const isMe = meId ? player.id === meId : Boolean(player.isHuman);
           const roleName = role.name[lang] || role.name.vi;
+          const roleLine = shortRoleName(roleName).replace('Doppelgänger', 'Doppel\u00adgänger');
           const isWolfSide = role.faction === 'werewolf';
           const addable = Boolean(renderAction && player.id && !isMe && !player.isBot);
           // what this card was before the role it shows
@@ -138,7 +140,8 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
                 <span data-card-name className={`block [font-size:var(--word)] leading-tight font-bold break-words line-clamp-2 [@media(max-height:500px)]:![font-size:var(--fit)] [@media(max-height:500px)]:tracking-[-0.04em] [@media(max-height:500px)]:!leading-4 ${compact ? '' : '[@media(max-height:500px)]:truncate'} ${isMe ? 'text-accent' : ''}`} style={{ '--fit': fitName(player.name.length, 13, 0.7), '--word': fitName(longestWord(player.name)) } as React.CSSProperties} title={player.name}>{player.name}</span>
                 {/* My card is framed; the word stays for screen readers only. */}
                 {isMe && <span className="sr-only">{vi ? '(bạn)' : '(you)'}</span>}
-                <span className={`block text-[13px] leading-tight font-semibold tracking-tight ${FACTION_TONE[role.faction]}`}>{shortRoleName(roleName)}</span>
+                {/* A long role word shrinks to the card; "Doppelgänger" would get too small, so it breaks at its syllable. */}
+                <span data-card-role style={{ fontSize: fitName(longestWord(roleLine.replace('\u00ad', ' ')), 13, 0.6) }} className={`block leading-tight font-semibold tracking-tight ${FACTION_TONE[role.faction]}`}>{roleLine}</span>
                 {was && (
                   /* a third line would push the second row off a sideways phone: one small line over the picture's foot, under the seat number */
                   <span style={{ fontSize: fitName(longestWord(was), 13, 0.56) }} className="pointer-events-none block leading-tight tracking-tight text-fg-muted text-balance [@media(max-height:500px)]:absolute [@media(max-height:500px)]:inset-x-0 [@media(max-height:500px)]:bottom-full [@media(max-height:500px)]:bg-surface/90 [@media(max-height:500px)]:text-fg [@media(max-height:500px)]:!text-[length:min(10px,11.5cqw)] [@media(max-height:500px)]:!leading-[10px]">{was}</span>
