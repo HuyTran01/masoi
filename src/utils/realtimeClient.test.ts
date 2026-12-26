@@ -1368,3 +1368,13 @@ test('a busy answer is followed by a slower pace that holds, and only a spent da
     Date.now = realNow;
   }
 });
+
+test("the moderator's table asks by its seat count too, and then the screen's own fallback stays quiet", () => {
+  const client = new ((realtimeClient as any).constructor)();
+  client.gmPollTimer = 1;
+  client.emit({ type: 'gm:host_state', room: { seats: Array.from({ length: 7 }, () => ({})) } });
+  assert.deepEqual([client.pollMs(1500, client.gmHeads), client.pacesGm()], [1500, false]);
+  client.emit({ type: 'gm:player_state', view: { totalPlayers: 16 } });
+  // 16 phones and the moderator at this pace: 425 of the address's 600 a minute
+  assert.deepEqual([client.pollMs(1500, client.gmHeads), client.pacesGm()], [2400, true]);
+});
