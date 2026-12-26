@@ -1501,9 +1501,10 @@ class WerewolfRealtimeClient {
     if (this.gmPollTimer !== null && this.pollMs(GM_POLL_MS, this.gmHeads) !== this.gmPollEvery) this.startGmHttpPolling(false);
   }
 
-  /** The client is asking for the moderator's table at a slowed pace: a screen's own fallback must not ask on top. */
+  /** The shared loop is asking for the moderator's table: a screen's own fallback must not ask on top. It has nothing
+   * to ask while a phone waits to be let in. */
   pacesGm(): boolean {
-    return this.gmPollTimer !== null && this.pollMs(GM_POLL_MS, this.gmHeads) > GM_POLL_MS;
+    return this.gmPollTimer !== null && this.activeGmSub?.kind !== 'request';
   }
 
   private stopRoomHttpPolling() {
@@ -1640,8 +1641,20 @@ class WerewolfRealtimeClient {
           body: JSON.stringify({ ...params, tab: this.tab, sock: this.roomSockSeq }),
           signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
         });
-        if (res.status >= 500) this.retryRoomByPolling(code, params.user.id);
-        if ((await this.handleHttpQuotaResponse(res, resend || Boolean(params.isReconnect)))) return;
+        const unasked = resend || Boolean(params.isReconnect);
+        // A rejoin of ours that was refused is asked again by the poll: nothing else is running yet. Busy is not down.
+        if (res.status >= 500 || (res.status === 429 && unasked)) {
+          this.rejoinedFor = ''; // no answer about the chair yet: the next 403 asks again
+          this.retryRoomByPolling(code, params.user.id, res.status >= 500);
+        }
+        const beforeNotice = this.backoffNotice;
+        if ((await this.handleHttpQuotaResponse(res, unasked))) {
+          // A press on create or join is answered every time, also while the busy notice has already been said.
+          if (!unasked && this.backoffNotice === beforeNotice && this.isCurrentRoom(code)) {
+            this.emit({ type: 'error', code: this.httpBackoffActive ? 'QUOTA_EXCEEDED' : 'RATE_LIMITED', message: this.backoffSaid });
+          }
+          return;
+        }
         const data = await res.json();
         // Saved even if the user already left: the queued leave needs it.
         if (data?.ok && typeof data.playerSecret === 'string' && data.playerSecret) {
@@ -1696,9 +1709,9 @@ class WerewolfRealtimeClient {
   }
 
   /** Only a seat we already hold can be polled (a rejoin); a first join that fails stays a plain error. */
-  private retryRoomByPolling(code: string, userId: string) {
+  private retryRoomByPolling(code: string, userId: string, down = true) {
     if (this.transportMode !== 'http' || !this.isCurrentRoom(code) || !this.getPlayerSecret(code, userId)) return;
-    this.setHttpRoomDown(true);
+    if (down) this.setHttpRoomDown(true);
     this.httpRejoinDue = true;
     this.startRoomHttpPolling();
   }
@@ -1775,7 +1788,6 @@ class WerewolfRealtimeClient {
       if (this.httpRejoinDue) {
         this.httpRejoinDue = false;
         void this.joinRoomHttp(this.reconnectJoin(this.activeRoomJoin), true);
-        return;
       }
       if (data.unchanged) {
         if (data.playerPoses && typeof data.playerPoses === 'object') {
@@ -1834,6 +1846,13 @@ class WerewolfRealtimeClient {
       });
       const beforeNotice = this.backoffNotice;
       if ((await this.handleHttpQuotaResponse(res, action === 'here' || action === 'set_lang' || late()))) {
+        // Nobody would ask again, and the chair would stay taken until the server sweeps it.
+        if (action === 'leave' && !this.httpBackoffActive) {
+          window.setTimeout(() => {
+            if (!this.isCurrentRoom(code)) void this.sendRoomActionHttp(code, 'leave', extra, userId);
+          }, HTTP_BUSY_POLL_MS);
+          return;
+        }
         // The press that raised the busy or quota notice must not cover it with the general sentence; a line still has
         // to be marked unsent, so it says the same thing again. Later refusals are reported every time.
         const raised = this.backoffNotice !== beforeNotice ? this.backoffNotice : null;
@@ -1876,11 +1895,22 @@ class WerewolfRealtimeClient {
     }
   }
 
+  private listRetry: number | null = null;
+
+  /** A list asked for while the server is busy is asked again; a spent day is left alone. */
+  private retryRoomListSoon() {
+    if (this.httpBackoffActive || this.listRetry !== null) return;
+    this.listRetry = window.setTimeout(() => {
+      this.listRetry = null;
+      if (this.transportMode === 'http') void this.requestRoomListHttp();
+    }, HTTP_BUSY_POLL_MS);
+  }
+
   private async requestRoomListHttp(): Promise<void> {
-    if (Date.now() < this.quotaBackoffUntil) return;
+    if (Date.now() < this.quotaBackoffUntil) return this.retryRoomListSoon();
     try {
       const res = await fetch('/api/rooms');
-      if ((await this.handleHttpQuotaResponse(res))) return;
+      if ((await this.handleHttpQuotaResponse(res))) return this.retryRoomListSoon();
       const data = await res.json();
       if (data?.ok && Array.isArray(data.rooms)) {
         this.emit({ type: 'room:list', rooms: data.rooms });
@@ -1917,7 +1947,7 @@ class WerewolfRealtimeClient {
       if (sub.kind === 'host') {
         const headers: Record<string, string> = {};
         if (sub.hostSecret) headers['x-gm-host-secret'] = sub.hostSecret;
-        const res = await fetch(`/api/gm-rooms/${encodeURIComponent(sub.code)}/host`, { headers });
+        const res = await fetch(`/api/gm-rooms/${encodeURIComponent(sub.code)}/host`, { headers, signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) });
         if ((await this.handleHttpQuotaResponse(res))) return;
         const data = await res.json();
         if (data?.ok && data.room) {
@@ -1929,7 +1959,7 @@ class WerewolfRealtimeClient {
         if (sub.playerToken) headers['x-gm-player-token'] = sub.playerToken;
         const res = await fetch(
           `/api/gm-rooms/${encodeURIComponent(sub.code)}/player/${encodeURIComponent(sub.userId)}`,
-          { headers }
+          { headers, signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) }
         );
         if ((await this.handleHttpQuotaResponse(res))) return;
         const data = await res.json();
