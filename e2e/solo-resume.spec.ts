@@ -927,3 +927,33 @@ for (const key of ['Escape', 'c']) {
     await expect(page.getByTestId('role-card')).toBeHidden();
   });
 }
+
+test('a turn confirmed while the bots are still deciding survives leaving and coming back', async ({ page }) => {
+  await page.route('**/api/ai/status', (r) => r.fulfill({ json: { solo: true } }));
+  await page.route('**/api/ai/solo', () => {}); // the model never answers: the confirm has to wait for it
+  await page.addInitScript(() => {
+    localStorage.setItem('werewolf_pref_role', 'werewolf');
+    localStorage.setItem('werewolf_pref_village_size', '8');
+    localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 60, botStepSec: 3, dayDiscussSec: 90, dayVoteSec: 30 }));
+  });
+  await page.addInitScript({ path: 'e2e/quiet-audio.js' });
+  await page.goto('/');
+  await page.getByTestId('title-quick-play-ai-btn').click();
+  await page.getByTestId('role-card').click();
+  await page.getByTestId('role-card-enter-match-btn').click();
+  await page.locator('[data-testid^="dock-player-bot_"]:not([disabled])').last().click();
+  await page.getByTestId('role-console-confirm-btn').first().click();
+  const skip = page.getByTestId('skip-skill-cutscene-btn');
+  const waiting = page.getByText('Các bot đang cân nhắc');
+  await expect
+    .poll(async () => {
+      if (await skip.first().isVisible()) await skip.first().click().catch(() => {});
+      return waiting.first().isVisible();
+    })
+    .toBe(true);
+  await page.getByTestId('hud-pause-btn').click();
+  await page.getByTestId('pause-leave-btn').click();
+  await page.getByRole('alert').getByRole('button').first().click();
+  await page.getByTestId('resume-match-btn').click(); // same tab, no reload
+  await expect.poll(async () => (await saved(page))?.phase, { timeout: 25_000 }).not.toBe('night');
+});

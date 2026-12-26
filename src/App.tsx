@@ -1910,9 +1910,10 @@ export default function App() {
     setEventBanner(lang === 'vi' ? '🤔 Các bot đang cân nhắc hành động đêm…' : '🤔 The bots are still deciding their night moves…');
     void Promise.race([Promise.allSettled(pending), new Promise((r) => window.setTimeout(r, NIGHT_AI_SKIP_WAIT_MS))]).then(async () => {
       if (isPaused()) await whenResumed();
+      if (matchInstanceIdRef.current !== mid) return; // left meanwhile: the flags are another match's now
       nightAiWaitingRef.current = false;
       nightAiWaitedRef.current = true;
-      if (phaseRef.current === 'night' && matchInstanceIdRef.current === mid) resume();
+      if (phaseRef.current === 'night') resume();
     });
     return true;
   };
@@ -3957,6 +3958,9 @@ export default function App() {
     // Stamp first, then state: a callback firing before the next render must already see the old match as gone.
     matchInstanceIdRef.current += 1;
     setMatchInstanceId((m) => m + 1);
+    // a night confirm may still be waiting on the bots: its wait belongs to the match being left
+    nightAiWaitingRef.current = false;
+    nightAiWaitedRef.current = false;
     nightAiTokenRef.current = '';
     sound.dropMatchSounds();
     clearScheduledBotChats();

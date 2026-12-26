@@ -32,3 +32,8 @@ test('an enraged pack still bites two when the AI names only the scripted second
   // the three places an AI answer lands: live, at dawn, and when the night is skipped to my turn
   assert.equal(app.split('aiPackBites(').length - 1, 3);
 });
+
+test('leaving a match drops the night wait, so a resume in the same tab is not stuck behind it', () => {
+  assert.match(from('const resetMatchUiState = useCallback', 1800), /nightAiWaitingRef\.current = false;/);
+  assert.match(from('const waitForNightAi = ', 2400), /matchInstanceIdRef\.current !== mid\) return;[^\n]*\n\s*nightAiWaitingRef\.current = false;/, 'a late wait leaves the new match alone');
+});
