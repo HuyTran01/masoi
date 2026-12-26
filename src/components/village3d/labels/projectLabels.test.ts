@@ -63,7 +63,7 @@ test('a pass measures the plates after writing them all, not one layout per seat
 });
 
 /** One winner who is gone, its plate on the tombstone near the top edge: where the plate's bottom lands. */
-function tombPlateY(alive: 'true' | 'false') {
+function tombPlateY(alive: 'true' | 'false', sheetTop?: number, graveY = 3) {
   const plate = {
     dataset: { alive, mode: 'name' } as Record<string, string>,
     style: { display: 'none', transform: '', zIndex: '' } as Record<string, string>,
@@ -77,8 +77,9 @@ function tombPlateY(alive: 'true' | 'false') {
   camera.updateMatrixWorld();
   const group = new THREE.Group();
   group.updateMatrixWorld();
-  const seat = { playerId: 'p0', group, headGroup: new THREE.Object3D(), ghostGroup: { visible: false }, homePos: new THREE.Vector3(0, 3, 0), worldPos: new THREE.Vector3(0, 3, 0) };
-  Object.assign(globalThis, { document: { querySelectorAll: () => [] } });
+  const seat = { playerId: 'p0', group, headGroup: new THREE.Object3D(), ghostGroup: { visible: false }, homePos: new THREE.Vector3(0, graveY, 0), worldPos: new THREE.Vector3(0, graveY, 0) };
+  const sheet = sheetTop === undefined ? null : { getBoundingClientRect: () => ({ top: sheetTop, width: 320 }) };
+  Object.assign(globalThis, { document: { querySelectorAll: () => [], querySelector: () => sheet } });
   projectLabels(
     { st: { cameraPreset: 'overhead', phase: 'game_over', userPlayerId: 'nobody', gameWinner: 'tanner' }, activePlayers: [{ id: 'p0', roleId: 'tanner', isAlive: false, lynched: true }] } as never,
     { seats: [seat] } as never,
@@ -99,4 +100,11 @@ test('the winner plate on a tombstone comes down to fit under the top edge', () 
 // marks a fallen winner alive: this only pins the rule down.)
 test('the tombstone clamp leaves a plate that is still standing alone', () => {
   assert.ok(tombPlateY('true') < tombPlateY('false'), `${tombPlateY('true')} vs ${tombPlateY('false')}`);
+});
+
+test('the winner plate stays above a bottom sheet that leaves room for it', () => {
+  const free = tombPlateY('false', undefined, 0); // a grave well down the screen
+  assert.ok(free > 100, `the fixture's grave sits at ${free}`);
+  assert.equal(tombPlateY('false', 90, 0), 88);
+  assert.equal(tombPlateY('false', 20, 0), 44 + 8); // no room above the sheet: under the top edge, as before
 });
