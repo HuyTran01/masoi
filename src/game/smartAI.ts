@@ -183,6 +183,8 @@ export interface ScheduledBotBeat {
   claimedRole?: RoleId;
   targetId?: string;
   checkResult?: 'wolf' | 'good';
+  /** This line answers these speakers' Seer claims: it is only true once all of them are in the chat. */
+  needsSeerClaims?: string[];
 }
 
 export interface SmartChatVoteSignals {
@@ -306,6 +308,9 @@ function addPublicClaim(brain: AIMatchBrain, claim: PublicRoleClaim): void {
 }
 
 const heardClaims = (brain: AIMatchBrain) => brain.publicClaims.filter((c) => !c.unheard);
+
+export const seerClaimsHeard = (brain: AIMatchBrain, speakerIds: string[]) =>
+  speakerIds.every((id) => heardClaims(brain).some((c) => c.speakerId === id && c.claimedRole === 'seer'));
 
 function getLivingSeerClaimers(brain: AIMatchBrain, players: Player[], claims = heardClaims(brain)): string[] {
   const aliveIds = new Set(players.filter((p) => p.isAlive).map((p) => p.id));
@@ -1882,6 +1887,7 @@ export function generateScheduledDiscussionBeats(
         en: `Huge clash: ${names} each claim Seer! Only one of them is real — focus the vote right here!`,
       });
       pushBeat(reactor, text);
+      beats[beats.length - 1].needsSeerClaims = seerClaimersNow;
     }
   }
 

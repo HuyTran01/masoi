@@ -927,3 +927,44 @@ for (const key of ['Escape', 'c']) {
     await expect(page.getByTestId('role-card')).toBeHidden();
   });
 }
+
+test('my turn arriving while a jump waits for the bots frees the buttons and drops the jump', async ({ page }) => {
+  await page.route('**/api/ai/status', (r) => r.fulfill({ json: { solo: true } }));
+  await page.route('**/api/ai/solo', () => {}); // the model never answers
+  await startSolo(page, 'werewolf', 8);
+  // short nights: every step lasts nightActionSec, a bot's as well (added after startSolo's, so it wins on reload)
+  await page.addInitScript(() => localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 8, botStepSec: 3, dayDiscussSec: 90, dayVoteSec: 30 })));
+  await expect.poll(async () => (await saved(page))?.phase).toBe('night');
+  // round 2 opens two steps before mine: the Hunter's, the Bodyguard's, then the wolves'
+  await page.evaluate(() => {
+    const match = JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!);
+    const keep = ['werewolf', 'bodyguard', 'hunter'];
+    for (const p of match.players) {
+      if (p.isBot) p.roleId = keep.pop() ?? 'villager';
+      p.isAlive = true;
+      delete p.loverId;
+    }
+    Object.assign(match, {
+      roleDeck: match.players.map((p: { roleId: string }) => p.roleId), phase: 'night', round: 2, nightStepIndex: 0, timerSeconds: 2,
+      cupidLovers: null, tonightWolfVictimId: null, dawnBoard: undefined, roleCardUnread: undefined, nightConfirmed: undefined,
+    });
+    sessionStorage.setItem('werewolf_active_match_v1', JSON.stringify(match));
+  });
+  await resume(page);
+  const jump = page.getByTestId('blindfold-jump-my-turn-btn');
+  await expect.poll(async () => (await saved(page) as { nightStepIndex?: number } | null)?.nightStepIndex, { intervals: [100] }).toBe(1);
+  // press with 2 s left on the Bodyguard's step, which ends by itself (the model call is still open)
+  const left = async () => Number((await page.getByTestId('moon-dial').first().textContent())?.match(/^(?:ĐÊM 2)?(\d+)(?:còn|$)/)?.[1] ?? NaN);
+  await expect.poll(left).toBeGreaterThan(3); // the dial has moved on to this step
+  await expect.poll(left, { timeout: 40_000, intervals: [150] }).toBeLessThanOrEqual(3);
+  await jump.click();
+  await expect(jump).toHaveAttribute('aria-busy', 'true');
+  const mine = page.getByTestId('role-console-confirm-btn');
+  await expect(mine).toBeVisible({ timeout: 4000 });
+  await expect(mine).toBeEnabled({ timeout: 1000 });
+  // the jump was dropped: it does not fire seven seconds later and clear what I picked
+  await page.locator('[data-testid^="dock-player-bot_"]:not([disabled])').last().click();
+  await expect(mine).toContainText('Cắn');
+  await page.waitForTimeout(8000); // past the moment the dropped jump would have run, still inside my turn
+  await expect(mine).toContainText('Cắn');
+});

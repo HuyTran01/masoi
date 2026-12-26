@@ -1,6 +1,7 @@
 import test from 'node:test';
 import { ROLES } from './roles';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import type { Language, Player, RoleId, StorylineId } from '../types/game.ts';
 import {
   STORYLINE_CATALOG,
@@ -13,6 +14,7 @@ import {
   computeSmartBotVotes,
   suggestWolfPackTargets,
   hearClaim,
+  seerClaimsHeard,
   pickSmartBotHunterTargetWithBrain,
   generateScheduledDiscussionBeats,
   generateGallowsDefenseBeat,
@@ -1005,3 +1007,17 @@ test('the village and the pack do not vote on a Seer claim nobody has heard yet'
   assert.ok(after.onSeer > before.onSeer * 1.3 && after.onAccused > before.onAccused * 1.5, `said out loud: ${seen}`);
 });
 
+
+test('the "two Seers" reaction waits until both claims were really said', () => {
+  const players = makeRoster([['u1', 'Bạn', 'villager'], ['se', 'Sen', 'seer'], ['w', 'Sói', 'werewolf'], ['a', 'An', 'villager'], ['b', 'Bình', 'villager']]);
+  const brain = createAIMatchBrain(players, 'classic_deduction', 'u1', makeSeededRng(5));
+  brain.publicClaims.push({ speakerId: 'se', claimedRole: 'seer', round: 1, unheard: true }, { speakerId: 'w', claimedRole: 'seer', round: 1, unheard: true });
+  const beat = generateScheduledDiscussionBeats(brain, { players, round: 2, lang: 'vi', killedNames: [], rng: makeSeededRng(7) }).find((x) => x.needsSeerClaims);
+  assert.ok(beat, 'the reaction says which claims it answers');
+  assert.equal(seerClaimsHeard(brain, beat.needsSeerClaims!), false, 'lined up, not said');
+  hearClaim(brain, 'se', 'seer');
+  assert.equal(seerClaimsHeard(brain, beat.needsSeerClaims!), false, 'only one said');
+  hearClaim(brain, 'w', 'seer');
+  assert.equal(seerClaimsHeard(brain, beat.needsSeerClaims!), true);
+  assert.match(readFileSync(new URL('../App.tsx', import.meta.url), 'utf8'), /beat\.needsSeerClaims && .*!seerClaimsHeard\(/, 'the line is dropped at the moment it would be said');
+});

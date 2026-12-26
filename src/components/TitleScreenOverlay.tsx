@@ -25,7 +25,7 @@ import { Language, RoleId, StorylineId } from '../types/game';
 import { ROLES } from '../game/roles';
 import { canPreferRole, dealtAtSize } from '../game/rules';
 import { CustomTimerConfig, DEFAULT_TIMER_CONFIG } from '../game/autoGM';
-import { STORYLINE_LIST } from '../game/smartAI';
+import { STORYLINE_CATALOG, STORYLINE_LIST } from '../game/smartAI';
 import { AGROU_TITLES, AGROU_BIOMES, AgrouAvatarConfig, AgrouMapBiome } from '../game/agrouMechanics';
 import { RoleEmblem } from './icons/RoleEmblems';
 import { UI_TEXT } from '../utils/i18n';
@@ -598,7 +598,7 @@ export const TitleScreenOverlay: React.FC<TitleScreenOverlayProps> = ({
                 {m.extra}
               </summary>
               <div className="space-y-4 pt-1">
-                {onChangeRolePool && <RolePoolPicker solo={preferredRole === 'random' && preferredStoryline === 'random_dramatic'} value={rolePool} onChange={onChangeRolePool} lang={lang} playerCount={villageSize} />}
+                {onChangeRolePool && <RolePoolPicker forced={[...(preferredRole !== 'random' && canPreferRole(villageSize, preferredRole) ? [preferredRole] : []), ...(STORYLINE_CATALOG[preferredStoryline].requiredRoles?.filter((r) => dealtAtSize(villageSize, r)) ?? [])]} solo={preferredRole === 'random' && preferredStoryline === 'random_dramatic'} value={rolePool} onChange={onChangeRolePool} lang={lang} playerCount={villageSize} />}
                 {onChangePreferredStoryline && (
                   <label className="block">
                     <span className={LABEL}>{t.storylineLabel}</span>

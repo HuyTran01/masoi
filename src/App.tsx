@@ -187,6 +187,7 @@ import {
   generateHumanChatResponses,
   suggestWolfPackTargets,
   hearClaim,
+  seerClaimsHeard,
 } from './game/smartAI';
 import { botEyes } from './game/soloAi';
 import { dealSoloDeck } from './game/soloDeal';
@@ -195,7 +196,7 @@ import { matchNote } from './utils/serverText';
 import { GHOST_REPLIERS, isTalk, canSeeGhostChat, canSeeWolfChat, replyMayUseAi, scriptedAfterMatchReply, scriptedDefence, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedTableReply, tabAtPhaseChange, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, joinChat, writeDraft, carryDraft, type ChatChannel, type ChatDrafts, lastPackLine } from './game/chatChannels';
 import { createReplyLane, REPLY_QUIET_MS, type ReplyLane } from './game/replyLane';
 import { isPackRole, namedPrey, soloSpeakers, tabSpeakers } from './game/chatChannels';
-import { askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
+import { aiPackBites, askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
 import { MENU_TEXT } from './utils/i18nMenu';
 import { sound } from './utils/sound';
@@ -1159,6 +1160,8 @@ export default function App() {
   const nightAiRef = useRef<{ key: string; calls: Map<string, Promise<BotAiDecision | null>>; done: Map<string, BotAiDecision>; settled: Set<string> }>({ key: '', calls: new Map(), done: new Map(), settled: new Set() });
   const nightAiWaitedRef = useRef(false);
   const nightAiWaitingRef = useRef(false);
+  const [nightAiWaiting, setNightAiWaiting] = useState(false); // same as the ref, for the night buttons
+  const nightAiWaitIdRef = useRef(0); // bumped to drop a wait whose jump must not run any more
   const factCtx = () => ({ phase: phaseRef.current === 'night' || phaseRef.current === 'day_discussion' || phaseRef.current === 'day_voting' ? phaseRef.current : undefined, since: dayStartedAtRef.current, votes: votesRef.current });
 
   /** Resolves when every line is out. `replyTo` = an answer the player is owed: then a dead or silent speaker is replaced. */
@@ -1206,6 +1209,8 @@ export default function App() {
             text = scriptedTableReply(replyTo!.text)[aiCtxRef.current.lang];
             act = null;
           }
+          // A claim it answers never reached the chat (swapped, or its speaker died): the line would be made up.
+          if (beat.needsSeerClaims && text === beat.text && aiBrainRef.current && !seerClaimsHeard(aiBrainRef.current, beat.needsSeerClaims)) return;
           const by = speaker;
           setMessages((prev) => [
             ...prev,
@@ -1862,6 +1867,7 @@ export default function App() {
     nightAiRef.current = { key, calls: new Map(), done: new Map(), settled: new Set() };
     nightAiWaitedRef.current = false;
     nightAiWaitingRef.current = false;
+    setNightAiWaiting(false);
     const base = { lang, round, players, messages: messagesRef.current, brain: aiBrainRef.current, mayorId, wolfPupFrenzy };
     for (const st of nightSchedule) {
       if (st.key === 'witch' || isPlayerAwakeForNightStep(me, st.key, round)) continue; // the human plays that step
@@ -1908,15 +1914,25 @@ export default function App() {
     const pending = [...ref.calls].filter(([k]) => !ref.settled.has(k)).map(([, pr]) => pr);
     if (pending.length === 0) return false;
     nightAiWaitingRef.current = true;
-    setEventBanner(lang === 'vi' ? '🤔 Các bot đang cân nhắc hành động đêm…' : '🤔 The bots are still deciding their night moves…');
+    setNightAiWaiting(true);
+    const waitId = ++nightAiWaitIdRef.current;
     void Promise.race([Promise.allSettled(pending), new Promise((r) => window.setTimeout(r, NIGHT_AI_SKIP_WAIT_MS))]).then(async () => {
       if (isPaused()) await whenResumed();
+      if (waitId !== nightAiWaitIdRef.current) return;
       nightAiWaitingRef.current = false;
+      setNightAiWaiting(false);
       nightAiWaitedRef.current = true;
       if (phaseRef.current === 'night' && matchInstanceIdRef.current === mid) resume();
     });
     return true;
   };
+  // My turn came round by itself while a jump waited for the bots: free the buttons and drop the jump.
+  useEffect(() => {
+    if (phase !== 'night' || !isPlayerAwakeAtNight || !nightAiWaitingRef.current) return;
+    nightAiWaitIdRef.current += 1;
+    nightAiWaitingRef.current = false;
+    setNightAiWaiting(false);
+  }, [nightStepIndex, round]); // eslint-disable-line react-hooks/exhaustive-deps -- only a new step: a wait begun on my own confirm stays
   const handleResolveNightRef = useRef<(o?: { hunterTargetId?: string | null }) => void>(() => undefined);
   const handleJumpToMyNightTurnRef = useRef<() => void>(() => undefined);
 
@@ -2061,8 +2077,11 @@ export default function App() {
               );
             }
             const victimShown = wolfVictimLockRef.current === aiToken;
-            if (u.wolfTargetId && !victimShown) setTonightWolfVictimId(u.wolfTargetId);
-            if (u.secondWolfTargetId && !victimShown) setSecondWolfTargetId(u.secondWolfTargetId);
+            if (d.step === 'werewolf' && !victimShown) {
+              const bites = aiPackBites({ wolfTargetId: botUpdates.wolfTargetId ?? currentActions.wolfTargetId, secondWolfTargetId: botUpdates.secondWolfTargetId ?? currentActions.secondWolfTargetId }, u, wolfPupFrenzy);
+              if (bites.wolfTargetId) setTonightWolfVictimId(bites.wolfTargetId);
+              if (wolfPupFrenzy) setSecondWolfTargetId(bites.secondWolfTargetId);
+            }
             if (d.step === 'witch') {
               setWitchHealTargetTonightId(u.witchHealTargetId ?? null);
               setWitchPoisonTargetId(u.witchPoisonTargetId ?? null);
@@ -4539,8 +4558,7 @@ export default function App() {
     {
       // The human witch already decided about the victim on screen: keep it.
       const a = humanIs('witch') && tonightWolfVictimId ? null : aiOf('werewolf');
-      if (a?.wolfTargetId) wolfTarget = a.wolfTargetId;
-      if (wolfPupFrenzy && a?.secondWolfTargetId) secondTarget = a.secondWolfTargetId;
+      if (a) ({ wolfTargetId: wolfTarget, secondWolfTargetId: secondTarget } = aiPackBites({ wolfTargetId: wolfTarget, secondWolfTargetId: secondTarget }, a, wolfPupFrenzy));
     }
     if (!humanIs('witch') && livingWitches.length > 0) {
       const a = aiOf('witch');
@@ -5065,6 +5083,7 @@ export default function App() {
         const aiD = nightAiRef.current.key === `${matchInstanceIdRef.current}:${round}` ? nightAiRef.current.done.get(step.key) : undefined;
         if (aiD) {
           const u = nightDecisionToActions(aiD);
+          if (step.key === 'werewolf') Object.assign(u, aiPackBites({ wolfTargetId: botAct.wolfTargetId ?? simWolfTarget, secondWolfTargetId: botAct.secondWolfTargetId ?? simSecondTarget }, u, wolfPupFrenzy));
           botAct = { ...botAct, ...Object.fromEntries(Object.entries(u).filter(([, v]) => v !== undefined)) };
           if (step.key === 'witch' && botAct.witchHealTargetId && botAct.witchHealTargetId !== simWolfTarget && botAct.witchHealTargetId !== botAct.secondWolfTargetId && botAct.witchHealTargetId !== simSecondTarget) botAct = { ...botAct, witchHealTargetId: undefined };
         }
@@ -5074,7 +5093,7 @@ export default function App() {
         if (botAct.hunterTargetId !== undefined) simHunterTarget = botAct.hunterTargetId;
         if (botAct.witchHealTargetId) simWitchHeal = botAct.witchHealTargetId;
         if (botAct.witchPoisonTargetId) simWitchPoison = botAct.witchPoisonTargetId;
-        if (botAct.cupidLovers) simLovers = botAct.cupidLovers;
+        if (botAct.cupidLovers && !simLovers?.includes(me.id)) simLovers = botAct.cupidLovers;
         if (botAct.doppelgangerTargetId) simDoppel = botAct.doppelgangerTargetId;
       }
 
@@ -7769,6 +7788,7 @@ export default function App() {
           preferredRole={preferredRole}
           handleSwitchToActiveNightRole={handleSwitchToActiveNightRole}
           handleJumpToMyNightTurn={handleJumpToMyNightTurn}
+          waiting={nightAiWaiting}
           handleAdvancePhaseFast={handleAdvancePhaseFast}
           onOpenChat={() => toggleDrawerPanel('chat')}
           covered={showMyRoleModal}
@@ -8022,6 +8042,7 @@ export default function App() {
                 cupidLovers={cupidLovers}
                 isOnlineWaitingConfirm={nightTurnDone}
                 isSeerInspectPending={isSeerInspectPending}
+                waiting={nightAiWaiting}
                 canAdvanceBotStep={gameMode !== 'online' && !isNightBlindfolded}
                 wolfPackPicks={visibleWolfPackPicks}
                 ghostNightState={effectiveGhostNightState}
