@@ -261,6 +261,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
       window.clearTimeout(flipTimer.current);
       playerTokenRef.current = '';
       setPlayerToken('');
+      shownRef.current = null;
       setPlayerView(null);
       setSelectedSelfRole(null);
       setTurning(false);
@@ -408,6 +409,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
     }
     setRoomIdInput(view.code);
     lastMatchIdRef.current = view.matchId || null;
+    shownRef.current = view;
     setPlayerView(view);
     setIsRevealed(false);
     if (view.mySeat?.roleId) {
@@ -632,7 +634,11 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
         return;
       }
       sound.playCardFlip();
-      setPlayerView(data.view);
+      // The socket may already have shown a newer card than this answer.
+      if (!isOldView(shownRef.current, data.view)) {
+        shownRef.current = data.view;
+        setPlayerView(data.view);
+      }
       setIsEditingOwnRole(false);
       setIsRevealed(false);
       setStatusNotice(
