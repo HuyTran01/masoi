@@ -199,6 +199,8 @@ export function layoutNameplates(
       // next passes would hold the covered spot.
       const clamped = r.y;
       for (const b of blocked) if (b.y + b.h <= viewport.h / 3 && overlaps(r, b)) r.y = b.y + b.h + 1;
+      // A tall side drawer is the screen's edge to a puppet left of it: slide the name out from under it.
+      for (const b of blocked) if (b.h > viewport.h / 2 && item.x < b.x && overlaps(r, b)) r.x = b.x - r.w - 1;
       // ...except onto another name or face: then it is a seat number (the button still names your pick).
       if (!placed.some((p) => overlaps(r, p)) && !onOther(r)) {
         placed.push({ id: item.id, mode: item.mode, leader: false, ...r });

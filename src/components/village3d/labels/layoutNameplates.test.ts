@@ -189,3 +189,10 @@ test('a focused plate clamped under the clock hangs below it, never under a side
   assert.ok(placed[0].y >= dial.y + dial.h, `y=${placed[0].y}`);
   assert.equal(memory.has('m'), false);
 });
+
+test('a focused plate at a side drawer slides out from under it', () => {
+  const drawer: Rect = { x: 485, y: 0, w: 359, h: 390 };
+  const mayor: PlateItem = { id: 'm', x: 470, y: 100, w: 100, h: 28, mode: 'focus', selected: false, speaking: false, mayor: true, hovered: false, depth: 8, seat: 4 };
+  const { placed } = layoutNameplates([mayor], { w: 844, h: 390 }, [drawer]);
+  assert.ok(placed.length === 1 && !overlaps(placed[0], drawer), JSON.stringify(placed));
+});
