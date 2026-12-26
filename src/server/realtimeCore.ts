@@ -1257,6 +1257,17 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   }
 
   /**
+   * A refused press: the reason, then the state the server still holds, or the screen keeps showing the new pick.
+   * To that socket alone: at night a frame to the room would tell that somebody pressed.
+   */
+  function refusePress(ws: CoreSocket, code: string, userId: string, error: string) {
+    sendJson(ws, { type: 'error', message: error });
+    const now = Date.now();
+    const view = roomManager.getMatchViewForUser(code, userId, now);
+    if (view) sendJson(ws, { type: 'room:match_state', code, view, serverNow: now });
+  }
+
+  /**
    * For what a page sends on its own: a voice link still saying goodbye (or setting up) after its seat left, was
    * kicked or the room closed, and the "I am here" hint. Nobody did anything, so nobody is told off: the sessions
    * went with the seat.
@@ -3142,7 +3153,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                   : String(actionObj.secondTargetId).slice(0, 64),
             });
             if (!res.ok) {
-              sendJson(ws, { type: 'error', message: res.error });
+              refusePress(ws, code, meta.userId!, res.error);
               return;
             }
             applyEloIfNeeded(code, res.eloUpdates);
@@ -3168,7 +3179,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             const ready = msg.ready !== false;
             const res = roomManager.submitDayReady(code, meta.userId!, ready, Date.now());
             if (!res.ok) {
-              sendJson(ws, { type: 'error', message: res.error });
+              refusePress(ws, code, meta.userId!, res.error);
               return;
             }
             if (res.transitioned) {
@@ -3337,7 +3348,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
             if (!meta) return;
             const res = roomManager.castVote(code, meta.userId!, String(msg.targetId || ''));
             if (!res.ok) {
-              sendJson(ws, { type: 'error', message: res.error });
+              refusePress(ws, code, meta.userId!, res.error);
               return;
             }
             broadcastToRoom(code, { type: 'room:votes', code, votes: res.votes });
