@@ -9,8 +9,8 @@ import { ROLES } from '../game/roles';
 import type { RoleId } from '../types/game';
 
 const without = (...off: RoleId[]) => ALL_ROLE_IDS.filter((r) => !off.includes(r));
-const skipped = (playerCount: number, value: RoleId[] | undefined, solo = false) => {
-  const html = renderToStaticMarkup(createElement(RolePoolPicker, { value, onChange: () => {}, lang: 'vi', playerCount, solo }));
+const skipped = (playerCount: number, value: RoleId[] | undefined, solo = false, forced?: RoleId[]) => {
+  const html = renderToStaticMarkup(createElement(RolePoolPicker, { value, onChange: () => {}, lang: 'vi', playerCount, solo, forced }));
   return html.match(/data-testid="role-pool-skipped"[^>]*>(.*?)<\/p>/)?.[1] ?? '';
 };
 
@@ -43,4 +43,11 @@ test('the callers say what will really be dealt', () => {
   assert.match(read('./TitleScreenOverlay.tsx'), /<RolePoolPicker solo=\{preferredRole === 'random' && preferredStoryline === 'random_dramatic'\}/);
   // Online: a room started short of its seats is dealt by the people in it
   assert.match(read('./RoomLobbyModal.tsx'), /playerCount=\{participants\.length >= 4 \? participants\.length : liveRoom\.villageSize\}/);
+});
+
+test('a role the chosen story or role will put in this match is not struck', () => {
+  const line = skipped(4, without('doppelganger'), false, ['bodyguard', 'witch']);
+  assert.ok(!line.includes('Bảo Vệ') && !line.includes('Phù Thủy'), line);
+  assert.ok(line.includes('Già Làng'), line);
+  assert.match(readFileSync(new URL('./TitleScreenOverlay.tsx', import.meta.url), 'utf8'), /<RolePoolPicker forced=\{.*preferredRole.*requiredRoles.*dealtAtSize\(villageSize/);
 });

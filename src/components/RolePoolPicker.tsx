@@ -14,10 +14,12 @@ interface RolePoolPickerProps {
   playerCount: number;
   /** Chơi với máy: its default deal differs at 7 seats. */
   solo?: boolean;
+  /** Roles the chosen role or storyline puts in this match whatever the random deal does. */
+  forced?: RoleId[];
 }
 
 /** Toggle chips choosing which roles the random dealer may use (undefined = all). */
-export default function RolePoolPicker({ value, onChange, lang, disabled, playerCount, solo }: RolePoolPickerProps) {
+export default function RolePoolPicker({ value, onChange, lang, disabled, playerCount, solo, forced }: RolePoolPickerProps) {
   const vi = lang === 'vi';
   const isOn = (id: RoleId) => !value || value.includes(id);
   const toggle = (id: RoleId) => {
@@ -33,7 +35,8 @@ export default function RolePoolPicker({ value, onChange, lang, disabled, player
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const dealable = useMemo(() => value && dealableRoles(playerCount, value), [playerCount, poolKey]);
   const skipped = onRoles.filter(
-    (r) => !inRandomDeal(playerCount, r.id, solo && !value) || (dealable && !dealable.has(r.id) && !ALWAYS_ON_ROLES.includes(r.id)),
+    (r) => !forced?.includes(r.id) &&
+      (!inRandomDeal(playerCount, r.id, solo && !value) || (dealable && !dealable.has(r.id) && !ALWAYS_ON_ROLES.includes(r.id))),
   );
   // The dealer always picks a roster within +-3, so the raw sum of all enabled weights means nothing; ask the dealer instead.
   // eslint-disable-next-line react-hooks/exhaustive-deps
