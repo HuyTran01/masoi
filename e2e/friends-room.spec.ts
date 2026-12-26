@@ -161,3 +161,23 @@ test('a double tap on "accept" accepts one request, and the line about it is put
     await context.close();
   }
 });
+
+test('a friend action that never answers unlocks the list after a while, and says so until it is read', async ({ browser, request }) => {
+  const { b, one, two } = await friends(browser, request);
+  try {
+    await one.page.route('**/api/social/friends/remove', () => new Promise(() => {}));
+    await openFriends(one.page);
+    const row = one.page.getByTestId(`friend-row-${b.id}`);
+    const unfriend = row.getByRole('button', { name: /^Xóa bạn:/ });
+    await unfriend.click();
+    await row.getByRole('button', { name: 'Xóa bạn', exact: true }).click();
+    await expect(unfriend).toBeDisabled();
+    await expect(one.page.getByRole('alert').filter({ hasText: 'máy chủ' })).toBeVisible();
+    await expect(unfriend).toBeEnabled();
+    await one.page.waitForTimeout(6000);
+    await expect(one.page.getByRole('alert').filter({ hasText: 'máy chủ' })).toBeVisible();
+  } finally {
+    await one.context.close();
+    await two.context.close();
+  }
+});
