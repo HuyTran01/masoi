@@ -192,7 +192,7 @@ import { botEyes } from './game/soloAi';
 import { dealSoloDeck } from './game/soloDeal';
 import { buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, followsPack, packBallot, packSwitchLine, packVoteWish, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
 import { matchNote } from './utils/serverText';
-import { GHOST_REPLIERS, isTalk, canSeeGhostChat, canSeeWolfChat, replyMayUseAi, scriptedAfterMatchReply, scriptedDefence, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedTableReply, tabAtPhaseChange, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, joinChat, writeDraft, carryDraft, type ChatChannel, type ChatDrafts } from './game/chatChannels';
+import { GHOST_REPLIERS, isTalk, canSeeGhostChat, canSeeWolfChat, replyMayUseAi, scriptedAfterMatchReply, scriptedDefence, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedTableReply, tabAtPhaseChange, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, joinChat, writeDraft, carryDraft, type ChatChannel, type ChatDrafts, lastPackLine } from './game/chatChannels';
 import { createReplyLane, REPLY_QUIET_MS, type ReplyLane } from './game/replyLane';
 import { isPackRole, namedPrey, soloSpeakers, tabSpeakers } from './game/chatChannels';
 import { askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
@@ -1039,8 +1039,12 @@ export default function App() {
     const tid = window.setTimeout(() => setMicNote(''), 6500);
     return () => window.clearTimeout(tid);
   }, [micNote]);
-  // A line belongs to the phase it was said in: carried into the day, it would show who had night work.
-  useEffect(() => setMicNote(''), [phase]);
+  // A line said in the night does not outlive it: carried into the day, it would show who had night work.
+  const notePhaseRef = useRef(phase);
+  useEffect(() => {
+    if (notePhaseRef.current === 'night') setMicNote('');
+    notePhaseRef.current = phase;
+  }, [phase]);
 
   const t = UI_TEXT[lang];
 
@@ -2403,7 +2407,8 @@ export default function App() {
     if (passwordChange.busy) return;
     try {
       const stored = localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
-      if (stored && stored !== token) {
+      // Somebody else's sign-in is not ours to take: this one still ends.
+      if (stored && stored !== token && tokenUserId(stored) === tokenUserId(token)) {
         setAuthToken(stored); // renewed or signed in again in another tab: carry on with that one
         return;
       }
@@ -7073,11 +7078,11 @@ export default function App() {
   }, [phase, chatTab]);
 
   const activeChatTab = openChannel(chatTab, chatMe, phase);
-  const packLineCount = messages.filter((m) => isTalk(m) && m.isWolf && canSeeWolfChat(chatMe)).length;
-  const [packSeen, setPackSeen] = useState(packLineCount);
+  const packLast = lastPackLine(messages, chatMe);
+  const [packSeen, setPackSeen] = useState(packLast);
   useEffect(() => {
-    if ((activeDrawer === 'chat' && activeChatTab === 'wolf') || packLineCount < packSeen) setPackSeen(packLineCount);
-  }, [activeDrawer, activeChatTab, packLineCount, packSeen]);
+    if ((activeDrawer === 'chat' && activeChatTab === 'wolf') || !packLast) setPackSeen(packLast);
+  }, [activeDrawer, activeChatTab, packLast]);
   const chooseChatTab = (tab: SetStateAction<'main' | 'ghost' | 'wolf'>) => {
     // Opening the pack tab: the village stops hearing inside this click, before anything else.
     if (tab === 'wolf' && canSeeWolfChat(chatMe) && phase !== 'game_over') onlineVoice.cutMain();
@@ -8111,7 +8116,7 @@ export default function App() {
 
       {/* 4. MODAL DRAWERS FOR CHAT, GM ASSISTANT, VIRTUAL CARDS, LEADERBOARD, HISTORY, ENCYCLOPEDIA */}
       {activeDrawer !== 'none' && (
-        <ChatDrawerModal activeDrawer={activeDrawer} activeSpeakers={tabSpeakers(activeChatTab, gameMode === 'online', activeSpeakers, packSpeakers)} chatBottomRef={chatBottomRef} chatInput={chatInput} chatNotice={chatNotice || micNote} chatTab={activeChatTab} currentUser={currentUser} gameMode={gameMode} gmDeckMode={gmDeckMode} handleSendMessage={handleSendMessage} handleToggleMicSafe={handleToggleMicSafe} handleTriggerUserSpeech={handleTriggerUserSpeech} isMicOn={isMicOn} lang={lang} me={chatMe} messages={messages} onRetryMessage={handleRetryMessage} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} setActiveDrawer={setActiveDrawer} setChatInput={setChatInput} packNew={packLineCount > packSeen} setChatTab={chooseChatTab} setLobbyResetKey={setLobbyResetKey} setShellState={setShellState} t={t} villageSize={villageSize} virtualCardRoomId={virtualCardRoomId} onSignIn={() => { setActiveDrawer('none'); setInitialAccountTab('login'); setShowProfileModal(true); }} />
+        <ChatDrawerModal activeDrawer={activeDrawer} activeSpeakers={tabSpeakers(activeChatTab, gameMode === 'online', activeSpeakers, packSpeakers)} chatBottomRef={chatBottomRef} chatInput={chatInput} chatNotice={chatNotice || micNote} chatTab={activeChatTab} currentUser={currentUser} gameMode={gameMode} gmDeckMode={gmDeckMode} handleSendMessage={handleSendMessage} handleToggleMicSafe={handleToggleMicSafe} handleTriggerUserSpeech={handleTriggerUserSpeech} isMicOn={isMicOn} lang={lang} me={chatMe} messages={messages} onRetryMessage={handleRetryMessage} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} setActiveDrawer={setActiveDrawer} setChatInput={setChatInput} packNew={packLast !== '' && packLast !== packSeen} setChatTab={chooseChatTab} setLobbyResetKey={setLobbyResetKey} setShellState={setShellState} t={t} villageSize={villageSize} virtualCardRoomId={virtualCardRoomId} onSignIn={() => { setActiveDrawer('none'); setInitialAccountTab('login'); setShowProfileModal(true); }} />
       )}
 
       {/* 5. PAUSE & SETTINGS MODAL (Includes Language, Sound & Camera Controls for Mobile & Desktop) */}

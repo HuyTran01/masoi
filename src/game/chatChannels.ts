@@ -79,6 +79,10 @@ export const writeDraft = (d: ChatDrafts, match: string, channel: ChatChannel, t
   text: { ...(d.match === match ? d.text : {}), [channel]: text },
 });
 
+/** The newest pack line the viewer may read, '' for none: what the pack tab's dot goes by. */
+export const lastPackLine = <T extends { id: string; isWolf?: boolean; isNotice?: boolean }>(log: T[], me: Parameters<typeof canSeeWolfChat>[0]): string =>
+  (canSeeWolfChat(me) && log.filter((m) => m.isWolf && isTalk(m as never)).at(-1)?.id) || '';
+
 /** A rematch keeps the unsent line for the village (public). Words for the pack or the ghosts stay with their match. */
 export const carryDraft = (d: ChatDrafts, match: string): ChatDrafts =>
   d.text.main ? { match, text: { main: d.text.main } } : NO_DRAFTS;
