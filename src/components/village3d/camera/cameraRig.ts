@@ -703,24 +703,32 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
     } else camera.setViewOffset(w, h, shift.x, shift.y, w, h);
   };
 
-  // Phones: the chat sheet covers the lower screen, so pan the view up to keep the ring visible above it.
+  // Phones: the chat sheet covers the lower screen, so pan the view up to keep the ring visible above it. A drawer on
+  // the right (sideways phone, desktop) covers that side, so the view slides until the fire sits in what is left.
   let pan = 0;
+  let panX = 0;
   const fire = new THREE.Vector3();
   const panAboveSheet = (overlayOpen: boolean, dt: number) => {
-    const rect = overlayOpen ? document.querySelector('[data-testid="chat-drawer"]')?.getBoundingClientRect() : undefined;
+    const rect = overlayOpen ? document.querySelector('[data-testid="chat-drawer"], [data-testid="agrou-notebook-drawer"]')?.getBoundingClientRect() : undefined;
     const { innerWidth: w, innerHeight: h } = window;
     const covered = rect && rect.width >= w * 0.9 && rect.top > 0 ? rect : null;
-    if (!covered && pan === 0) return;
+    const aside = rect && rect.width < w * 0.6 && rect.left > w * 0.3 ? rect : null;
+    if (!covered && !aside && pan === 0 && panX === 0) return;
     camera.updateMatrixWorld();
-    const fireY = ((1 - fire.set(0, 1, 0).project(camera).y) / 2) * h + pan; // where the fire sits without the pan
+    fire.set(0, 1, 0).project(camera);
+    const fireY = ((1 - fire.y) / 2) * h + pan; // where the fire sits without the pan
+    const fireX = ((fire.x + 1) / 2) * w + panX;
+    const targetX = aside ? Math.max(0, fireX - aside.left / 2) : 0;
     // the ring is centred under the clock, not under the screen's edge: the far heads and their names sat behind it
     const top = covered ? document.querySelector('[data-testid="moon-dial"]')?.getBoundingClientRect().bottom ?? 56 : 56;
     const target = covered ? Math.min(h * 0.45, Math.max(0, fireY - (top + covered.top) / 2)) : 0;
-    pan += (target - pan) * (1 - Math.exp(-8 * dt));
-    if (target === 0 && pan < 0.5) {
-      pan = 0;
+    const ease = 1 - Math.exp(-8 * dt);
+    pan += (target - pan) * ease;
+    panX += (targetX - panX) * ease;
+    if (target === 0 && targetX === 0 && pan < 0.5 && panX < 0.5) {
+      pan = panX = 0;
       camera.clearViewOffset();
-    } else camera.setViewOffset(w, h, 0, pan, w, h);
+    } else camera.setViewOffset(w, h, panX, pan, w, h);
   };
 
   // Night and day swap where a living player hears from: the ear walks there, a jump would be heard.
