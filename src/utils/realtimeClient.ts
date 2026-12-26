@@ -1160,7 +1160,7 @@ class WerewolfRealtimeClient {
     }
 
     if (!replayedJoin && this.activeRoomJoin) {
-      void this.joinRoomHttp(this.activeRoomJoin);
+      void this.joinRoomHttp(this.reconnectJoin(this.activeRoomJoin));
     }
     if (!replayedGm && this.activeGmSub) {
       this.startGmHttpPolling();
@@ -1265,7 +1265,7 @@ class WerewolfRealtimeClient {
     if (this.transportMode === 'http') {
       this.setStatus('connected');
       if (this.activeRoomJoin) {
-        void this.joinRoomHttp(this.activeRoomJoin);
+        void this.joinRoomHttp(this.reconnectJoin(this.activeRoomJoin));
       }
       if (this.activeGmSub) {
         void this.pollGMRoomOnce();
@@ -1623,10 +1623,11 @@ class WerewolfRealtimeClient {
       if ((await this.handleHttpQuotaResponse(res)) || !this.isCurrentRoom(code)) return;
       if (res.status === 403) {
         this.setHttpRoomDown(false);
-        // An account's secret is replaced when its password changes: ask for the seat once more, with the token.
-        if (userId.startsWith('acc_') && this.rejoinedFor !== secret) {
+        // The join's own answer says why (a chair swept while we slept), which this poll's 403 does not.
+        if (this.rejoinedFor !== secret) {
           this.rejoinedFor = secret;
-          this.httpRejoinDue = true;
+          // Awaited: a second poll must not answer for the join that is still on its way.
+          await this.joinRoomHttp({ ...this.activeRoomJoin!, isReconnect: true }, true);
           return;
         }
         this.stopRoomHttpPolling();
@@ -1667,7 +1668,7 @@ class WerewolfRealtimeClient {
       // until a join lands, so send that now.
       if (this.httpRejoinDue) {
         this.httpRejoinDue = false;
-        void this.joinRoomHttp(this.activeRoomJoin, true);
+        void this.joinRoomHttp(this.reconnectJoin(this.activeRoomJoin), true);
         return;
       }
       if (data.unchanged) {
@@ -2126,6 +2127,11 @@ class WerewolfRealtimeClient {
    * A replay of the held join asks for what was first asked. A create that no seat has answered yet stays a create,
    * so a code somebody else holds comes back "taken"; as a join it would sit us down in their room.
    */
+  // Once seated, an HTTP fallback or retry must ask to reclaim the seat, not sit down fresh past lostLobbySeat/wasKicked.
+  private reconnectJoin(params: RoomJoinParams): RoomJoinParams {
+    return this.seatedCode === normalizeClientCode(params.code) ? { ...params, isReconnect: true } : params;
+  }
+
   private stillCreating(): boolean {
     const held = this.activeRoomJoin;
     return Boolean(held?.createIfMissing) && this.seatedCode !== normalizeClientCode(held!.code);

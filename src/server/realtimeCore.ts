@@ -2564,6 +2564,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         asked.set(targetUserId, now);
         // Nobody at this table needs asking to it, and the pop-up would let a dead player ping a living one.
         if (roomManager.getRoom(roomCode)!.participants.some((p) => p.id === targetUserId)) return;
+        // Only from the seat this socket sat down in, the proof a kick asks for.
+        if (meta.userId === fromUserId && roomManager.pardon(roomCode, fromUserId, targetUserId)) scheduleSnapshotSave();
         const sender = roomManager.getRoom(roomCode)!.participants.find((p) => p.id === fromUserId)!;
         const invitePayload = {
           type: 'friend:invite',

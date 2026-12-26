@@ -12,6 +12,7 @@ import {
   computeSmartBotNightAction,
   computeSmartBotVotes,
   suggestWolfPackTargets,
+  hearClaim,
   pickSmartBotHunterTargetWithBrain,
   generateScheduledDiscussionBeats,
   generateGallowsDefenseBeat,
@@ -964,3 +965,43 @@ test('Solo wolves do not all pile onto the same player, and never onto a packmat
   }
   assert.ok(onWagon > 40 && onWagon < 240, String(onWagon));
 });
+
+test('the pack does not act on a Seer claim nobody has heard yet', () => {
+  const players = makeRoster([['u1', 'Bạn', 'villager'], ['w', 'Sói', 'werewolf'], ['a', 'An', 'villager'], ['b', 'Bình', 'villager'], ['se', 'Sen', 'seer']]);
+  const brain = createAIMatchBrain(players, 'classic_deduction', 'u1', makeSeededRng(5));
+  brain.publicClaims.push({ speakerId: 'se', claimedRole: 'seer', round: 1, unheard: true });
+  const bites = () => {
+    const rng = makeSeededRng(1000);
+    let n = 0;
+    for (let i = 0; i < 200; i++) if (suggestWolfPackTargets(brain, players, false, rng).primaryTargetId === 'se') n++;
+    return n;
+  };
+  assert.ok(bites() < 80, `lined up, not said: ${bites()}/200`);
+  hearClaim(brain, 'se', 'seer');
+  assert.ok(bites() > 130, `said out loud: ${bites()}/200`);
+});
+
+test('the village and the pack do not vote on a Seer claim nobody has heard yet', () => {
+  const players = makeRoster([['u1', 'Bạn', 'villager'], ['w', 'Sói', 'werewolf'], ['w2', 'Sói Hai', 'werewolf'], ['a', 'An', 'villager'], ['b', 'Bình', 'villager'], ['se', 'Sen', 'seer']]);
+  const brain = createAIMatchBrain(players, 'classic_deduction', 'u1', makeSeededRng(5));
+  brain.publicClaims.push({ speakerId: 'se', claimedRole: 'seer', round: 1, targetId: 'w', checkResult: 'wolf', unheard: true });
+  const tally = () => {
+    const rng = makeSeededRng(1000);
+    let onSeer = 0;
+    let onAccused = 0;
+    for (let i = 0; i < 200; i++) {
+      for (const v of computeSmartBotVotes(brain, players, { rng })) {
+        if (v.voterId === 'w2' && v.targetId === 'se') onSeer++;
+        if ((v.voterId === 'a' || v.voterId === 'b') && v.targetId === 'w') onAccused++;
+      }
+    }
+    return { onSeer, onAccused };
+  };
+  const before = tally();
+  hearClaim(brain, 'se', 'seer');
+  const after = tally();
+  const seen = JSON.stringify({ before, after });
+  // Same seed both times: without the filter the two tallies are identical.
+  assert.ok(after.onSeer > before.onSeer * 1.3 && after.onAccused > before.onAccused * 1.5, `said out loud: ${seen}`);
+});
+
