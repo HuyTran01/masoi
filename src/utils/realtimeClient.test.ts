@@ -730,3 +730,59 @@ test('a press that throws does not stop the ones after it', async () => {
   assert.equal(ran, true);
   assert.equal(client.pressesOut, 0);
 });
+
+test('over HTTP, a press the server is too busy to take says so every time, not only the first', async () => {
+  const reply = { status: 200, json: async () => ({ ok: true, playerSecret: 's', rooms: [] }) };
+  const busy = { status: 429, json: async () => ({ ok: false, code: 'RATE_LIMITED', error: 'slow down' }) };
+  fetchImpl = async (url) => (url.includes('/action') ? busy : reply);
+  const client = realtimeClient as any;
+  timers.forEach((t) => (t.cleared = true));
+  client.setPlayerSecret('BUSY', 'u1', 's');
+  realtimeClient.createOrJoinRoom({ code: 'BUSY', user });
+  client.switchToHttpTransport();
+  await tick();
+  realtimeClient.sendNightAction('BUSY', { actionType: 'wolf_bite', targetId: 'x' });
+  await tick();
+  events.length = 0; // the first refusal has been announced
+  realtimeClient.sendNightAction('BUSY', { actionType: 'confirm_done' });
+  await tick();
+  assert.ok(events.some((e) => e.type === 'error'), 'the screen still says the turn is locked');
+  events.length = 0;
+  realtimeClient.sendVote('BUSY', 'u1', 'a');
+  await tick();
+  assert.ok(events.some((e) => e.type === 'error'), 'the ballot vanished without a word');
+  realtimeClient.leaveRoom('BUSY', 'u1');
+});
+
+test('a press waiting its turn keeps its place when the line falls back to HTTP', async () => {
+  const reply = { status: 200, json: async () => ({ ok: true, playerSecret: 's', rooms: [] }) };
+  const asked: string[] = [];
+  const answer: Array<() => void> = [];
+  fetchImpl = async (url, init?: { body?: string }) => {
+    if (!url.includes('/action')) return reply;
+    asked.push((JSON.parse(init!.body!) as { targetId: string }).targetId);
+    return new Promise((resolve) => answer.push(() => resolve(reply)));
+  };
+  const client = realtimeClient as any;
+  timers.forEach((t) => (t.cleared = true));
+  client.setPlayerSecret('DOWN', 'u1', 's');
+  realtimeClient.createOrJoinRoom({ code: 'DOWN', user });
+  client.switchToHttpTransport();
+  await tick();
+  realtimeClient.sendVote('DOWN', 'u1', 'a'); // still on the way
+  await tick();
+  winListeners.get('online')!();
+  timers.filter((t) => !t.cleared && t.ms <= 500).at(-1)!.fn();
+  sockets.at(-1)!.open();
+  roomSockets('DOWN').at(-1)!.open();
+  realtimeClient.sendVote('DOWN', 'u1', 'b'); // waits behind a, on the socket
+  client.switchToHttpTransport(); // and the socket dies again
+  realtimeClient.sendVote('DOWN', 'u1', 'c');
+  for (let i = 0; i < 3; i++) {
+    await tick();
+    answer.shift()?.();
+  }
+  await tick();
+  assert.deepEqual(asked, ['a', 'b', 'c'], 'an older ballot lands last');
+  realtimeClient.leaveRoom('DOWN', 'u1');
+});

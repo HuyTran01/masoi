@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { canWriteTo, NO_DRAFTS, openChannel, readDraft, returnRefused, joinChat, writeDraft, carryDraft } from './chatChannels.ts';
@@ -77,4 +78,15 @@ test('a line marked unsent that comes back from the server did arrive: the mark 
   assert.deepEqual(next.map((m) => [m.id, Boolean(m.unsent)]), [['a', false], ['b', true], ['c', false]]);
   assert.deepEqual(arrived, ['a']);
   assert.equal(joinChat(next, [{ id: 'c', text: 'new' }]), next, 'nothing new: the same list');
+});
+
+// The App half of "a line that did arrive": nothing else goes red if it is dropped.
+test('the app keeps the id on a second try and listens for a line that landed', () => {
+  const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  const retry = app.slice(app.indexOf('const handleRetryMessage'), app.indexOf('const handleSendMessage'));
+  assert.match(retry, /const again/);
+  assert.doesNotMatch(retry, /const again[^\n]*\bid:/, 'send again makes a new id');
+  assert.equal(app.match(/id: messages\.find\(\(m\) => m\.unsent && m\.text === text|const msgId = messages\.find\(\(m\) => m\.unsent && m\.text === text/g)?.length, 2, 'typing the words again makes a new id');
+  assert.equal(app.match(/joinChat\(prev, [^;]*landedChatRef\.current\(m\)/g)?.length, 2);
+  assert.match(app, /landedChatRef\.current = \(m\) =>/);
 });
