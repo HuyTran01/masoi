@@ -33,7 +33,7 @@ export function keepScreenLit(): () => void {
     try {
       Promise.resolve(wakeLock.request('screen'))
         .then((got) => {
-          if (stopped || document.hidden) {
+          if (stopped || document.hidden || (lock && !lock.released)) {
             try {
               got?.release?.()?.catch?.(() => {});
             } catch {
@@ -54,9 +54,13 @@ export function keepScreenLit(): () => void {
   };
   request();
   document.addEventListener('visibilitychange', onVisibility);
+  // Safari grants a lock only within a few seconds of a tap, and a guest enters a match on a server message: ask
+  // again at the next tap. `request` does nothing while a lock is held.
+  document.addEventListener('click', request, true);
   return () => {
     stopped = true;
     document.removeEventListener('visibilitychange', onVisibility);
+    document.removeEventListener('click', request, true);
     release();
   };
 }
