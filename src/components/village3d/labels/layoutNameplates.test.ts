@@ -178,3 +178,14 @@ test('a focused plate that only clips the side of a button steps aside', () => {
   const [placed] = layoutNameplates([item], { w: 390, h: 844 }, [button, board]).placed;
   assert.ok(!overlaps(placed, button) && placed.x + placed.w / 2 >= 99, JSON.stringify(placed));
 });
+
+test('a focused plate clamped under the clock hangs below it, never under a side drawer', () => {
+  const dial: Rect = { x: 130, y: 8, w: 100, h: 106 };
+  const side: Rect = { x: 260, y: 0, w: 100, h: 740 };
+  const mayor: PlateItem = { id: 'm', x: 180, y: 120, w: 84, h: 28, mode: 'focus', selected: false, speaking: false, mayor: true, hovered: false, depth: 8, seat: 6 };
+  const { placed, memory } = layoutNameplates([mayor], { w: 360, h: 740 }, [dial, side]);
+  assert.equal(placed.length, 1);
+  assert.ok(!overlaps(placed[0], dial), `overlaps dial: ${JSON.stringify(placed[0])}`);
+  assert.ok(placed[0].y >= dial.y + dial.h, `y=${placed[0].y}`);
+  assert.equal(memory.has('m'), false);
+});
