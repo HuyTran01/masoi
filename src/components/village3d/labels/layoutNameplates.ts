@@ -191,23 +191,34 @@ export function layoutNameplates(
       continue;
     }
     if (isFocus(item)) {
-      // A focused plate is never hidden: clamp it on screen and let later plates give way.
-      const r = box(0, item.w, item.h);
-      r.x = Math.min(viewport.w - MARGIN - r.w, Math.max(MARGIN, r.x));
-      r.y = Math.min(viewport.h - MARGIN - r.h, Math.max(MARGIN, r.y));
-      // Clamped under the clock it would name nobody: hang it just below that panel instead. Not remembered, or the
-      // next passes would hold the covered spot.
-      const clamped = r.y;
-      for (const b of blocked) if (b.y + b.h <= viewport.h / 3 && overlaps(r, b)) r.y = b.y + b.h + 1;
-      // A tall side drawer is the screen's edge to a puppet left of it: slide the name out from under it.
-      for (const b of blocked) if (b.h > viewport.h / 2 && item.x < b.x && overlaps(r, b)) r.x = b.x - r.w - 1;
-      // ...except onto another name or face: then it is a seat number (the button still names your pick).
-      if (!placed.some((p) => overlaps(r, p)) && !onOther(r)) {
-        placed.push({ id: item.id, mode: item.mode, leader: false, ...r });
-        if (r.y === clamped) memory.set(item.id, { offset: 0, bad: 0 });
-        else memory.delete(item.id);
-        continue;
-      }
+      // A focused plate is never hidden: clamp it on screen and let later plates give way. Clamped under the clock it
+      // would name nobody, so it hangs below that panel instead: there it takes no face, not even its own (below the
+      // chin), and gives up the role line, then the name, before it gives up the place.
+      const sizes: [number, number, PlateMode][] = [[item.w, item.h, item.mode]];
+      if (item.mode === 'role') sizes.push([item.w, NAME_H, 'name']);
+      sizes.push([PILL.w, PILL.h, 'pill']);
+      const done = sizes.some(([w, h, mode]) => {
+        const r = box(0, w, h);
+        r.x = Math.min(viewport.w - MARGIN - w, Math.max(MARGIN, r.x));
+        r.y = Math.min(viewport.h - MARGIN - h, Math.max(MARGIN, r.y));
+        const [x0, y0] = [r.x, r.y];
+        for (const b of blocked) if (b.y + b.h <= viewport.h / 3 && overlaps(r, b)) r.y = b.y + b.h + 1;
+        if (r.y !== y0 && chin && overlaps(r, chin)) r.y = chin.y + chin.h + 1;
+        // A tall side drawer is the screen's edge to a puppet left of it: slide the name out from under it.
+        for (const b of blocked) if (b.h > viewport.h / 2 && item.x < b.x && overlaps(r, b)) r.x = b.x - w - 1;
+        const moved = r.x !== x0 || r.y !== y0;
+        // where it stands, only the full plate is tried: the smaller ones have their own places below
+        if (!moved && mode !== item.mode) return false;
+        // ...except onto another name or face: then it is a seat number (the button still names your pick).
+        if (placed.some((p) => overlaps(r, p)) || onOther(r)) return false;
+        if (moved && (!inside(r) || [...faces, ...blocked].some((b) => overlaps(r, b)))) return false;
+        placed.push({ id: item.id, mode, leader: false, ...r });
+        // a moved spot is not remembered, or the next passes would hold the covered one
+        if (moved) memory.delete(item.id);
+        else memory.set(item.id, { offset: 0, bad: 0 });
+        return true;
+      });
+      if (done) continue;
     }
     if (item.mode === 'role') {
       const k = fit(item.w, NAME_H); // drop the role line before the name
