@@ -343,7 +343,9 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveWaitingCode, liveSeats]);
   // Folding the modal keeps the seat, so it keeps listening to that room (BUG-26).
-  const listening = isOpen || Boolean(liveWaitingCode);
+  // A chair asked for but not heard of yet counts: folded before the answer, the lobby would never learn it has one.
+  const unheard = !liveRoom && !launchedRef.current && Boolean(autoCreatedCodeRef.current || restoringRef.current);
+  const listening = isOpen || Boolean(liveWaitingCode) || unheard;
   const isOpenRef = useRef(isOpen);
   isOpenRef.current = isOpen;
   const onSeatLostRef = useRef(onRestoreFailed);

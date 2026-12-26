@@ -2176,6 +2176,11 @@ class WerewolfRealtimeClient {
     }
   }
 
+  /** The room whose chair this tab holds or has asked for, before the lobby has heard anything of it. */
+  heldRoomCode(): string | null {
+    return this.activeRoomJoin?.code ?? null;
+  }
+
   /** User clicked "use this tab": reconnect and push the other tab out (the server sends it room:superseded). */
   takeOverRoom(): boolean {
     const join = this.supersededJoin;
