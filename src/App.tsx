@@ -1157,6 +1157,7 @@ export default function App() {
   const nightAiWaitedRef = useRef(false);
   const nightAiWaitingRef = useRef(false);
   const [nightAiWaiting, setNightAiWaiting] = useState(false); // same as the ref, for the night buttons
+  const nightAiWaitIdRef = useRef(0); // bumped to drop a wait whose jump must not run any more
   const factCtx = () => ({ phase: phaseRef.current === 'night' || phaseRef.current === 'day_discussion' || phaseRef.current === 'day_voting' ? phaseRef.current : undefined, since: dayStartedAtRef.current, votes: votesRef.current });
 
   /** Resolves when every line is out. `replyTo` = an answer the player is owed: then a dead or silent speaker is replaced. */
@@ -1910,8 +1911,10 @@ export default function App() {
     if (pending.length === 0) return false;
     nightAiWaitingRef.current = true;
     setNightAiWaiting(true);
+    const waitId = ++nightAiWaitIdRef.current;
     void Promise.race([Promise.allSettled(pending), new Promise((r) => window.setTimeout(r, NIGHT_AI_SKIP_WAIT_MS))]).then(async () => {
       if (isPaused()) await whenResumed();
+      if (waitId !== nightAiWaitIdRef.current) return;
       nightAiWaitingRef.current = false;
       setNightAiWaiting(false);
       nightAiWaitedRef.current = true;
@@ -1919,6 +1922,13 @@ export default function App() {
     });
     return true;
   };
+  // My turn came round by itself while a jump waited for the bots: free the buttons and drop the jump.
+  useEffect(() => {
+    if (phase !== 'night' || !isPlayerAwakeAtNight || !nightAiWaitingRef.current) return;
+    nightAiWaitIdRef.current += 1;
+    nightAiWaitingRef.current = false;
+    setNightAiWaiting(false);
+  }, [nightStepIndex, round]); // eslint-disable-line react-hooks/exhaustive-deps -- only a new step: a wait begun on my own confirm stays
   const handleResolveNightRef = useRef<(o?: { hunterTargetId?: string | null }) => void>(() => undefined);
   const handleJumpToMyNightTurnRef = useRef<() => void>(() => undefined);
 
