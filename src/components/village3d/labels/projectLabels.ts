@@ -52,6 +52,7 @@ export function projectLabels(
   const hovered = st.hoveredPlayerId ?? (isDirectLook ? st.aimedPlayerId : null);
   if (hovered) hoverUntil.set(hovered, now + 2500);
   const items: PlateItem[] = [];
+  const drawn: Array<{ el: HTMLDivElement; item: PlateItem; standing: boolean }> = [];
   const faces: Array<Rect & { id: string }> = [];
   const bodies: Array<Rect & { id: string }> = [];
   const shown = new Map<string, HTMLDivElement>();
@@ -115,22 +116,21 @@ export function projectLabels(
     const mayor = !numbersOnly && el.dataset.mayor === 'true';
     const hover = !numbersOnly && (hoverUntil.get(id) ?? 0) > now;
     const full = el.dataset.role === 'true' ? 'role' : !alive ? 'dead' : selected || speaking || mayor || hover ? 'focus' : common;
-    let mode: PlateMode = numbersOnly && !selected && !bite ? 'pill' : full;
+    const mode: PlateMode = numbersOnly && !selected && !bite ? 'pill' : full;
     el.dataset.mode = mode;
     el.style.display = 'flex';
-    // A name that does not fit its chip becomes the seat number: "Minh Ho…" names nobody.
-    const name = el.querySelector<HTMLElement>('[data-name]');
-    if (mode !== 'pill' && !selected && name && name.scrollWidth > name.clientWidth) el.dataset.mode = mode = 'pill';
     const footY = seat.group.visible ? (1 - _projVec.copy(seat.group.position).project(camera).y) * 0.5 * cH + 4 : undefined;
-    // the result sheet and the top edge leave the winner's plate little room: it comes down to fit, role and all
-    items.push({
-      id, x, y: el.dataset.winner === 'true' ? Math.max(y, el.offsetHeight + 8) : y, footY, mode, selected, speaking, mayor, hovered: hover, seat: i,
+    const standing = alive && seat.group.visible;
+    const item: PlateItem = {
+      id, x, y, footY, mode, selected, speaking, mayor, hovered: hover, seat: i,
       depth: camera.position.distanceTo(seat.worldPos),
-      w: el.offsetWidth,
-      h: el.offsetHeight,
-    });
+      w: 0, // measured below
+      h: 0,
+    };
+    items.push(item);
+    drawn.push({ el, item, standing });
     shown.set(id, el);
-    if (alive && seat.group.visible) {
+    if (standing) {
       // keep plates off other players' faces
       seat.headGroup.getWorldPosition(_head);
       const top = _projVec.set(0, 0.2, 0).applyQuaternion(camera.quaternion).add(_head).project(camera).y;
@@ -139,9 +139,24 @@ export function projectLabels(
       const [hx, hy] = [(_head.x + 1) * 0.5 * cW, (-_head.y + 1) * 0.5 * cH];
       faces.push({ id, x: hx - size / 2, y: hy - size / 2, w: size, h: size });
       // on a small screen the anchor lands inside the face: the plate stands on top of it instead
-      items[items.length - 1].y = Math.min(y, hy - size / 2 - 1);
+      item.y = Math.min(y, hy - size / 2 - 1);
       bodies.push({ id, x: hx - size * 0.55, y: hy + size / 2, w: size * 1.1, h: size * 1.3 });
     }
+  }
+
+  // Every plate is written above before any is measured here: a read after each write laid the page out once per seat.
+  // A name that does not fit its chip becomes the seat number: "Minh Ho…" names nobody.
+  const cut = drawn.filter(({ el, item }) => {
+    if (item.mode === 'pill' || item.selected) return false;
+    const name = el.querySelector<HTMLElement>('[data-name]');
+    return Boolean(name && name.scrollWidth > name.clientWidth);
+  });
+  for (const { el, item } of cut) el.dataset.mode = item.mode = 'pill';
+  for (const { el, item, standing } of drawn) {
+    item.w = el.offsetWidth;
+    item.h = el.offsetHeight;
+    // the result sheet and the top edge leave the winner's plate little room: it comes down to fit, role and all
+    if (!standing && el.dataset.winner === 'true') item.y = Math.max(item.y, item.h + 8);
   }
 
   // A lantern's name shows for two seconds as it opens: living plates step aside instead of crossing it.
