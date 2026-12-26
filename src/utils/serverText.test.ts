@@ -58,6 +58,9 @@ test('the account forms tell an English player the real reason', () => {
     assert.match(router, new RegExp(`'${code}'`));
     assert.notEqual(say(code), 'fallback', code);
   }
+  // a code with no line of its own still says what the server said, in English
+  const google = say('INVALID_GOOGLE_TOKEN', 'Đăng nhập Google thất bại. Vui lòng thử lại.');
+  assert.ok(google !== 'fallback' && !/[À-ỹĐđ]/.test(google), google);
   assert.equal(accountError('vi', { code: 'USERNAME_TAKEN', error: 'Tên này có rồi' }, 'x'), 'Tên này có rồi');
 });
 

@@ -205,6 +205,11 @@ export const HOST_AWAY_MS = 3 * 60_000;
 /** Presence is kept in steps of this, so a moderator polling over HTTP costs at most two writes a minute. */
 const HOST_SEEN_STEP_MS = 30_000;
 
+/** `updatedAt` also numbers the room's versions, which the host goes by: it only ever goes up. */
+const touch = (room: GMRoomHostState, now = Date.now()) => {
+  room.updatedAt = Math.max(now, room.updatedAt + 1);
+};
+
 const newRef = () => `r_${crypto.randomBytes(9).toString('base64url')}`;
 const isFull = (room: GMRoomHostState) => room.seats.length >= MAX_SEATS && room.seats.every((s) => s.claimedByUserId);
 function safeTokenEqual(expected: string, provided?: string): boolean {
@@ -556,7 +561,7 @@ export class GMRoomManager {
         if (!tokens) this.playerTokens.set(code, (tokens = new Map()));
         tokens.set(request.userId, request.token);
         this.requests.set(code, this.requests.get(code)!.filter((r) => r !== request));
-        room.updatedAt = now;
+        touch(room, now);
       } else {
         // No new updatedAt: asking must not keep a room alive.
         request.state = 'declined';
@@ -923,7 +928,7 @@ export class GMRoomManager {
           ? ((!isReset && existing?.roleDeck) || deckOf(payload.deck?.length ? payload.deck : nextSeats.map((s) => s.roleId)))
           : undefined,
       createdAt: existing?.createdAt || now,
-      updatedAt: now,
+      updatedAt: existing ? Math.max(now, existing.updatedAt + 1) : now,
     };
 
     if (!existing) {
@@ -1020,7 +1025,7 @@ export class GMRoomManager {
         if (!given) existingSeat.name = seatName(room, existingSeat, cleanName);
         existingSeat.avatar = cleanAvatar;
       }
-      room.updatedAt = now;
+      touch(room, now);
       return okJoin();
     }
 
@@ -1044,7 +1049,7 @@ export class GMRoomManager {
     }
     const tookSeat = () => {
       this.noteClaim(code, cleanUserId, net, options?.device);
-      room.updatedAt = now;
+      touch(room, now);
       return okJoin();
     };
 
@@ -1113,7 +1118,7 @@ export class GMRoomManager {
     seat.roleId = roleId;
     seat.roleSource = 'self_input';
     seat.elderLives = roleId === 'elder' ? 2 : undefined;
-    room.updatedAt = Date.now();
+    touch(room);
 
     return {
       ok: true,
@@ -1145,7 +1150,7 @@ export class GMRoomManager {
     if (seat) {
       seat.claimedByUserId = null;
       wipeSelfInput(seat);
-      room.updatedAt = Date.now();
+      touch(room);
     }
     this.playerTokens.get(code)?.delete(cleanUserId);
     return { ok: true, room: this.cloneHostState(room) };

@@ -98,6 +98,10 @@ export function returnRefused(
 /** A line a player said, or a notice about one. Other GM and system lines stay in the log (bots read them), unshown. */
 export const isTalk = (m: { isSystem?: boolean; isNotice?: boolean; senderId: string }): boolean => m.isNotice || (!m.isSystem && m.senderId !== 'sys');
 
+/** Lines behind the number on the chat button. Never the pack's: it would tick on a Wolf's screen while the table is silent. */
+export const badgeLines = (messages: Array<{ isSystem?: boolean; isNotice?: boolean; senderId: string; isWolf?: boolean; isGhost?: boolean }>, me: { isAlive: boolean }): number =>
+  messages.filter((m) => isTalk(m) && !m.isWolf && (!m.isGhost || !me.isAlive)).length;
+
 export interface ChatPeriod {
   kind: 'night' | 'day' | 'over';
   n: number;

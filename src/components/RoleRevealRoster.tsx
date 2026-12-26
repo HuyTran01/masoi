@@ -127,9 +127,10 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
               </span>
               <span className="@container relative block py-0.5 [@media(max-height:400px)]:py-0 border-t-2 border-ink text-center leading-tight">
                 {/* On the picture's bottom corner at every size: beside the name it cut ten-letter names on a sideways
-                    phone, where the "was" line lies on it and lets the tap through. */}
+                    phone, where the "was" line lies on it and lets the tap through. The shortest screens' picture is so
+                    low that the disc would reach the seat number: it steps aside there. */}
                 {addable && (
-                  <span className="absolute left-0 bottom-full flex">{renderAction!(player.id!)}</span>
+                  <span className="absolute left-0 bottom-full flex [@media(max-height:360px)]:left-7">{renderAction!(player.id!)}</span>
                 )}
                 {/* The moderator's cards are never truncated: a long name takes a second line. A word is never broken in
                     two: the letters shrink until the longest one fits (the whole name on a sideways phone's one line).
@@ -140,7 +141,7 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
                 <span className={`block text-[13px] leading-tight font-semibold tracking-tight ${FACTION_TONE[role.faction]}`}>{shortRoleName(roleName)}</span>
                 {was && (
                   /* a third line would push the second row off a sideways phone: one small line over the picture's foot, under the seat number */
-                  <span className="pointer-events-none block text-[13px] leading-tight text-fg-muted text-balance [@media(max-height:500px)]:absolute [@media(max-height:500px)]:inset-x-0 [@media(max-height:500px)]:bottom-full [@media(max-height:500px)]:bg-surface/90 [@media(max-height:500px)]:text-fg [@media(max-height:500px)]:!text-[length:min(10px,11.5cqw)] [@media(max-height:500px)]:!leading-[10px]">{was}</span>
+                  <span style={{ fontSize: fitName(longestWord(was), 13, 0.56) }} className="pointer-events-none block leading-tight tracking-tight text-fg-muted text-balance [@media(max-height:500px)]:absolute [@media(max-height:500px)]:inset-x-0 [@media(max-height:500px)]:bottom-full [@media(max-height:500px)]:bg-surface/90 [@media(max-height:500px)]:text-fg [@media(max-height:500px)]:!text-[length:min(10px,11.5cqw)] [@media(max-height:500px)]:!leading-[10px]">{was}</span>
                 )}
               </span>
             </li>

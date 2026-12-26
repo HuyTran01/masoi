@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ACTIVE_ONLINE_ROOM_KEY, claimGuestIdentity, dropClaimedTabGuest, forgetGuestIdentity, keepsGuestCookie, markGuestsClaimed, rememberGuestName } from './guestIdentity.ts';
+import { isOwnSignIn, otherOwner } from './account.ts';
 
 const memory = () => {
   const m = new Map<string, string>();
@@ -181,4 +182,17 @@ test('a guest an account took is never started from again, in this tab or a new 
   markGuestsClaimed(...Array.from({ length: 25 }, (_, i) => `usr_${i}`));
   const list = JSON.parse(local.getItem('werewolf_claimed_guests')!);
   assert.deepEqual([list.length, list.at(-1)], [20, 'usr_24']);
+});
+
+test('two accounts in one browser: neither signs the other out', () => {
+  const token = (userId: string) => `${Buffer.from(JSON.stringify({ userId })).toString('base64url')}.sig`;
+  assert.equal(isOwnSignIn(token('acc_x'), token('acc_x')), true);
+  assert.equal(isOwnSignIn(token('acc_y'), token('acc_x')), false, 'signing out leaves the other account stored');
+  assert.equal(isOwnSignIn(null, token('acc_x')), false);
+  // a reload after the other tab wrote its profile: the token says who this is
+  assert.equal(otherOwner('acc_x', token('acc_y')), 'acc_y');
+  assert.equal(otherOwner('usr_guest', token('acc_y')), 'acc_y');
+  assert.equal(otherOwner('acc_y', token('acc_y')), null);
+  assert.equal(otherOwner('acc_x', null), null);
+  assert.equal(otherOwner('acc_x', 'garbage'), null);
 });

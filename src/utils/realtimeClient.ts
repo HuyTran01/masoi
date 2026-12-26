@@ -337,6 +337,8 @@ class WerewolfRealtimeClient {
   private httpBackoffActive = false;
   /** Which back-off the player was last told about, so each is said once. */
   private backoffNotice: 'quota' | 'busy' | null = null;
+  /** The sentence that notice was said with. */
+  private backoffSaid = '';
   private visibilityBound = false;
 
   getStatus() {
@@ -1202,7 +1204,7 @@ class WerewolfRealtimeClient {
     }
 
     if (!replayedJoin && this.activeRoomJoin) {
-      void this.joinRoomHttp(this.activeRoomJoin);
+      void this.joinRoomHttp(this.reconnectJoin(this.activeRoomJoin));
     }
     if (!replayedGm && this.activeGmSub) {
       this.startGmHttpPolling();
@@ -1307,7 +1309,7 @@ class WerewolfRealtimeClient {
     if (this.transportMode === 'http') {
       this.setStatus('connected');
       if (this.activeRoomJoin) {
-        void this.joinRoomHttp(this.activeRoomJoin);
+        void this.joinRoomHttp(this.reconnectJoin(this.activeRoomJoin));
       }
       if (this.activeGmSub) {
         void this.pollGMRoomOnce();
@@ -1437,7 +1439,7 @@ class WerewolfRealtimeClient {
         this.emit({
           type: 'error',
           code: spent ? 'QUOTA_EXCEEDED' : 'RATE_LIMITED',
-          message: spent ? this.msg('quota') : body?.error || this.msg('busy'),
+          message: (this.backoffSaid = spent ? this.msg('quota') : body?.error || this.msg('busy')),
         });
       }
       return true;
@@ -1593,7 +1595,7 @@ class WerewolfRealtimeClient {
         }
         if (!this.isCurrentRoom(code)) return;
         // A create resent by the seat's own maker after the chair was swept: the room is theirs to walk back into.
-        if (data?.codeTaken && this.seatedCode === code) return void this.joinRoomHttp({ ...params, createIfMissing: false }, resend);
+        if (data?.codeTaken && this.seatedCode === code) return this.joinRoomHttp({ ...params, createIfMissing: false }, resend);
         if (!data?.ok) {
           if (data?.kicked) {
             this.activeRoomJoin = null;
@@ -1665,10 +1667,11 @@ class WerewolfRealtimeClient {
       if ((await this.handleHttpQuotaResponse(res)) || !this.isCurrentRoom(code)) return;
       if (res.status === 403) {
         this.setHttpRoomDown(false);
-        // An account's secret is replaced when its password changes: ask for the seat once more, with the token.
-        if (userId.startsWith('acc_') && this.rejoinedFor !== secret) {
+        // The join's own answer says why (a chair swept while we slept), which this poll's 403 does not.
+        if (this.rejoinedFor !== secret) {
           this.rejoinedFor = secret;
-          this.httpRejoinDue = true;
+          // Awaited: a second poll must not answer for the join that is still on its way.
+          await this.joinRoomHttp({ ...this.activeRoomJoin!, isReconnect: true }, true);
           return;
         }
         this.stopRoomHttpPolling();
@@ -1709,7 +1712,7 @@ class WerewolfRealtimeClient {
       // until a join lands, so send that now.
       if (this.httpRejoinDue) {
         this.httpRejoinDue = false;
-        void this.joinRoomHttp(this.activeRoomJoin, true);
+        void this.joinRoomHttp(this.reconnectJoin(this.activeRoomJoin), true);
         return;
       }
       if (data.unchanged) {
@@ -1760,8 +1763,13 @@ class WerewolfRealtimeClient {
         body: JSON.stringify({ userId, action, ...extra }),
         signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
       });
+      const beforeNotice = this.backoffNotice;
       if ((await this.handleHttpQuotaResponse(res))) {
-        if (chatId) lost(this.msg('send'));
+        // The press that raised the busy or quota notice must not cover it with the general sentence; a line still has
+        // to be marked unsent, so it says the same thing again. Later refusals are reported every time.
+        const raised = this.backoffNotice !== beforeNotice ? this.backoffNotice : null;
+        if (chatId) lost(raised ? this.backoffSaid : this.msg('send'));
+        else if (!raised && REVERTIBLE_ACTIONS.has(action)) lost(this.msg('send'));
         return failed();
       }
       const data = await res.json();
@@ -1885,6 +1893,17 @@ class WerewolfRealtimeClient {
     };
   }
 
+  private postPress(payload: Record<string, unknown>): Promise<void> {
+    const code = String(payload.code || '');
+    if (payload.type === 'room:vote') return this.sendRoomActionHttp(code, 'vote', { targetId: payload.targetId }, String(payload.voterId || ''));
+    const action = (payload.action || {}) as Record<string, unknown>;
+    return this.sendRoomActionHttp(code, 'night_action', {
+      actionType: action.actionType,
+      targetId: action.targetId ?? null,
+      secondTargetId: action.secondTargetId ?? null,
+    });
+  }
+
   private dispatchHttpPayload(payload: Record<string, unknown>) {
     const type = String(payload.type || '');
     const code = String(payload.code || '');
@@ -1942,21 +1961,11 @@ class WerewolfRealtimeClient {
         void this.sendRoomActionHttp(code, 'emote', { event: payload.event });
         break;
       case 'room:vote':
-        this.inTurn(() => this.sendRoomActionHttp(code, 'vote', { targetId: payload.targetId }, String(payload.voterId || '')));
-        break;
       case 'room:night_action': {
-        const action = (payload.action || {}) as Record<string, unknown>;
+        const confirm = (payload.action as { actionType?: string } | undefined)?.actionType === 'confirm_done';
         const lost = this.lostPresses;
         // In turn: a confirm must not overtake its pick, nor go without one that never landed.
-        this.inTurn(() =>
-          action.actionType === 'confirm_done' && this.lostPresses !== lost
-            ? undefined
-            : this.sendRoomActionHttp(code, 'night_action', {
-                actionType: action.actionType,
-                targetId: action.targetId ?? null,
-                secondTargetId: action.secondTargetId ?? null,
-              })
-        );
+        this.inTurn(() => (confirm && this.lostPresses !== lost ? undefined : this.postPress(payload)));
         break;
       }
       case 'room:day_ready':
@@ -2022,7 +2031,9 @@ class WerewolfRealtimeClient {
       const confirm = (payload.action as { actionType?: string } | undefined)?.actionType === 'confirm_done';
       this.inTurn(() => {
         const now = this.lastView?.event.view;
-        if (this.isCurrentRoom(behind) && (now && phaseOf(now)) === phase && !(confirm && this.lostPresses !== lost)) this.transmit(payload);
+        if (!this.isCurrentRoom(behind) || (now && phaseOf(now)) !== phase || (confirm && this.lostPresses !== lost)) return;
+        // Back on HTTP meanwhile: post it in this turn, queued again it would land behind a later press.
+        return this.transportMode === 'http' ? this.postPress(payload) : this.transmit(payload);
       });
       return;
     }
@@ -2165,6 +2176,11 @@ class WerewolfRealtimeClient {
    * A replay of the held join asks for what was first asked. A create that no seat has answered yet stays a create,
    * so a code somebody else holds comes back "taken"; as a join it would sit us down in their room.
    */
+  // Once seated, an HTTP fallback or retry must ask to reclaim the seat, not sit down fresh past lostLobbySeat/wasKicked.
+  private reconnectJoin(params: RoomJoinParams): RoomJoinParams {
+    return this.seatedCode === normalizeClientCode(params.code) ? { ...params, isReconnect: true } : params;
+  }
+
   private stillCreating(): boolean {
     const held = this.activeRoomJoin;
     return Boolean(held?.createIfMissing) && this.seatedCode !== normalizeClientCode(held!.code);

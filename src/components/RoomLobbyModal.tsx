@@ -464,7 +464,10 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     setConnectTimedOut(false);
     setInvitedFriendIds({});
     const cleanJoin = initialJoinCode?.trim().toUpperCase() || '';
+    // A restore given up before the server answered must not claim a later refusal as its own.
+    if (restoringRef.current !== cleanJoin) restoringRef.current = null;
     if (cleanJoin) {
+      setSettingsOpen(false); // the old room's rules sheet would cover the one being joined
       setModeTab('online');
       modeTabRef.current = 'online';
       setActionTab('join');
@@ -1399,7 +1402,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
           </div>
           <RolePoolPicker
             value={liveRoom.rolePool}
-            playerCount={liveRoom.villageSize}
+            playerCount={participants.length >= 4 ? participants.length : liveRoom.villageSize}
             disabled={!isHost}
             lang={lang}
             // Server maps the full role list back to "all" (undefined); an empty list would mean werewolf+villager only.

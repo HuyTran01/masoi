@@ -185,6 +185,36 @@ test("kick: someone on the host's own network is remembered alone", () => {
   assert.ok(join('usr_family', '1.1.1.1'));
 });
 
+test('kick: an invite from the host lifts the ban for that one person, nobody else\'s does', async () => {
+  const core = await newCore({ onForwardUserEvent: () => {} });
+  const host = connect(core, '1.1.1.1');
+  await host.join('OUT2', 'usr_host');
+  const mate = connect(core, '3.3.3.3');
+  await mate.join('OUT2', 'usr_mate');
+  await connect(core, '2.2.2.2').join('OUT2', 'usr_bad');
+  await host.send({ type: 'room:kick', code: 'OUT2', targetId: 'usr_bad' });
+  const seats = async (id: string) => {
+    const back = connect(core, '2.2.2.2');
+    await back.join('OUT2', id);
+    return back.got('room:joined').length === 1;
+  };
+
+  await mate.send({ type: 'friend:invite', targetUserId: 'usr_bad', roomCode: 'OUT2' });
+  assert.equal(await seats('usr_bad'), false, 'a guest of the room cannot undo the host');
+  await host.send({ type: 'friend:invite', targetUserId: 'usr_bad', roomCode: 'OUT2' });
+  assert.equal(await seats('usr_other'), false, 'their network stays closed to everybody else');
+
+  // A server that slept in between still knows.
+  const woken = new RealtimeRoomManager();
+  woken.importSnapshot(JSON.parse(JSON.stringify(core.roomManager.exportSnapshot('OUT2'))));
+  assert.ok(woken.createOrJoinRoom('OUT2', { id: 'usr_bad', name: 'b', avatar: '🐺', elo: 1500 }, { net: 'x' }).ok);
+  assert.ok(await seats('usr_bad'));
+
+  await host.send({ type: 'room:kick', code: 'OUT2', targetId: 'usr_bad' });
+  assert.equal(await seats('usr_bad'), false, 'removed again, out again');
+  core.closeAll();
+});
+
 test('kick: the refusal reaches a fresh join over the socket and over HTTP', async () => {
   const core = await newCore();
   const host = connect(core, '1.1.1.1');

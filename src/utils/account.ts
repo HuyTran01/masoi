@@ -73,6 +73,18 @@ export function countOnlineResult<T extends { elo: number; matchesPlayed?: numbe
 export const changedFields = <T extends object>(opened: T, now: T): Partial<T> =>
   Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== opened[k as keyof T])) as Partial<T>;
 
+/** The shared storage holds this tab's own sign-in: only then may signing out take it away. */
+export const isOwnSignIn = (stored: string | null, mine: string | null) => Boolean(stored && mine && tokenUserId(stored) === tokenUserId(mine));
+
+/**
+ * The saved profile is shared between tabs, so another account's tab may have written its own over ours. Returns whom
+ * the token speaks for when that is not the saved id.
+ */
+export function otherOwner(savedId: string, token: string | null): string | null {
+  const owner = token ? tokenUserId(token) : '';
+  return owner.startsWith('acc_') && owner !== savedId ? owner : null;
+}
+
 /** Whose sign-in a token is. Read only to compare: the server is who verifies it. */
 export function tokenUserId(token: string): string {
   try {

@@ -185,11 +185,12 @@ import {
   generateGallowsDefenseBeat,
   generateHumanChatResponses,
   suggestWolfPackTargets,
+  hearClaim,
 } from './game/smartAI';
 import { botEyes } from './game/soloAi';
 import { dealSoloDeck } from './game/soloDeal';
 import { buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, followsPack, packBallot, packSwitchLine, packVoteWish, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
-import { GHOST_REPLIERS, canSeeGhostChat, canSeeWolfChat, replyMayUseAi, scriptedAfterMatchReply, scriptedDefence, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedTableReply, tabAtPhaseChange, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, joinChat, writeDraft, carryDraft, type ChatChannel, type ChatDrafts } from './game/chatChannels';
+import { GHOST_REPLIERS, isTalk, canSeeGhostChat, canSeeWolfChat, replyMayUseAi, scriptedAfterMatchReply, scriptedDefence, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedTableReply, tabAtPhaseChange, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, joinChat, writeDraft, carryDraft, type ChatChannel, type ChatDrafts } from './game/chatChannels';
 import { createReplyLane, REPLY_QUIET_MS, type ReplyLane } from './game/replyLane';
 import { isPackRole, namedPrey, soloSpeakers, tabSpeakers } from './game/chatChannels';
 import { askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
@@ -197,7 +198,7 @@ import { UI_TEXT } from './utils/i18n';
 import { MENU_TEXT } from './utils/i18nMenu';
 import { sound } from './utils/sound';
 import { addMatchHistory } from './utils/storage';
-import { appliedResultKey, isResultApplied, countOnlineResult, holdTabToken, tokenUserId, saveOutfitToAccount, syncOutfit, UNAUTHORIZED_EVENT, passwordChange } from './utils/account';
+import { appliedResultKey, isResultApplied, countOnlineResult, holdTabToken, isOwnSignIn, otherOwner, tokenUserId, saveOutfitToAccount, syncOutfit, UNAUTHORIZED_EVENT, passwordChange } from './utils/account';
 import { ACTIVE_ONLINE_ROOM_KEY, CLAIMED_KEY, dropClaimedTabGuest, keepsGuestCookie, newGuestId, rememberGuestName } from './utils/guestIdentity';
 import { pausableTimeout } from './utils/pausableTimeout';
 import confetti from 'canvas-confetti';
@@ -260,6 +261,8 @@ interface SavedAIMatchSnapshot {
   witchSaveUsedTonight?: boolean;
   witchPoisonTargetId: string | null;
   hasInspectedTonight?: boolean;
+  /** My turn tonight is confirmed (its film may still be playing): a resume moves on, it does not ask again. */
+  nightConfirmed?: boolean;
   seerInspectResult?: string | null;
   knownWolfIds?: string[];
   villageSize: number;
@@ -611,10 +614,13 @@ export default function App() {
             (isSignedInAccount || !isAutoGuestName)
               ? parsed.name
               : fallback.name;
+          const owner = otherOwner(resolvedId, authToken);
           return {
             ...fallback,
             ...parsed,
             id: resolvedId,
+            // `/me` fills in the rest; asking about the other account with this token would end a good sign-in.
+            ...(owner ? { id: owner, provider: 'account' } : {}),
             name: resolvedName,
             avatar:
               typeof parsed.avatar === 'string' && parsed.avatar
@@ -888,6 +894,7 @@ export default function App() {
     initialBootState.prepared.completedBotRoleIds.includes('witch')
   );
   const resumingNightRef = useRef<boolean>(false);
+  const [nightConfirmedRound, setNightConfirmedRound] = useState(0); // Solo: the round whose turn I confirmed
   const lastNightStepRunRef = useRef<string>('');
   const [witchPoisonTargetId, setWitchPoisonTargetId] = useState<string | null>(
     () => initialBootState.prepared.preSimulatedActions.witchPoisonTargetId || null
@@ -1201,6 +1208,8 @@ export default function App() {
               timestamp: Date.now(),
             },
           ]);
+          // The claim counts once its own words are out, not when they were lined up (or swapped for others).
+          if (aiBrainRef.current && beat.claimedRole && text === beat.text && by.id === beat.speakerId) hearClaim(aiBrainRef.current, by.id, beat.claimedRole);
           if (act) {
             const k = `${scheduledMatchId}:${aiCtxRef.current.round}:${by.id}`;
             const lg = botActLogRef.current.get(k) ?? { n: 0, at: 0 };
@@ -1453,11 +1462,8 @@ export default function App() {
   // Persist authToken in localStorage & validate on mount via GET /api/accounts/me
   useEffect(() => {
     try {
-      if (authToken) {
-        localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, authToken);
-      } else {
-        localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
-      }
+      // Removing is left to whoever ends the session: the stored one may be another tab's account.
+      if (authToken) localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, authToken);
     } catch {
       // ignore storage errors
     }
@@ -1788,6 +1794,7 @@ export default function App() {
       setSeerInspectResult(null);
       setIsUserRoaming(false);
       setAimedOwnSeat(false);
+      setNightConfirmedRound(0);
 
       setDoppelgangerTargetId(prepared.preSimulatedActions.doppelgangerTargetId || null);
       if (targetRound === 1) {
@@ -2403,10 +2410,14 @@ export default function App() {
         const line = [owner, room || (owner === id ? had : '')].filter(Boolean).join(' ');
         localStorage.setItem(SESSION_CUT_KEY, (CUT_MARK[code!] ?? '') + line);
       }
-      // After the reason: another tab reads it the moment the token goes.
-      localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
     } catch {
-      // blocked or full: nothing is remembered, but the sign-in is over all the same
+      // blocked or full: nothing is remembered, still try to clear the revoked token below
+    }
+    try {
+      // After the reason: another tab reads it the moment the token goes; leave another account's token alone.
+      if (isOwnSignIn(localStorage.getItem(AUTH_TOKEN_STORAGE_KEY), token)) localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+    } catch {
+      // blocked: the sign-in is over in memory all the same
     }
     if (cut(code) || code === 'ACCOUNT_NOT_FOUND') dropOnlineSeat();
     else if (lobbyRoomCode) {
@@ -3904,6 +3915,7 @@ export default function App() {
   // Clean reset of match-scoped UI overlays, popovers, pointer lock & movement (BUG-19)
   const resetMatchUiState = useCallback((rematch = false) => {
     setShowRoleList(false);
+    setShowOnboardingTour(false);
     setIsNotebookOpen(false);
     setShowMyRoleModal(false);
     setIsRoleCardInitialOpen(false);
@@ -4942,6 +4954,7 @@ export default function App() {
 
     if (pendingNightAdvanceRef.current !== null) return;
     sound.playSealStamp();
+    setNightConfirmedRound(round);
 
     if (phase === 'night' && me.isAlive && currentNightStep) {
       const cutscenes = buildNightSkillCutsceneForStep({
@@ -6272,6 +6285,7 @@ export default function App() {
         witchHealTargetTonightId,
         witchPoisonTargetId,
         hasInspectedTonight,
+        nightConfirmed: (phase === 'night' && nightConfirmedRound === round) || undefined,
         seerInspectResult,
         knownWolfIds,
         villageSize,
@@ -6295,7 +6309,7 @@ export default function App() {
     }
     };
     // Phase/round/step changes, every ballot and a verdict are saved right away; other state changes are debounced.
-    const nightKey = [tonightWolfVictimId, secondWolfTargetId, guardTargetTonightId, hunterTargetTonightId, witchHealTargetTonightId, witchPoisonTargetId, seerTargetTonightId, hasInspectedTonight, doppelgangerTargetId, cupidLovers].join();
+    const nightKey = [tonightWolfVictimId, secondWolfTargetId, guardTargetTonightId, hunterTargetTonightId, witchHealTargetTonightId, witchPoisonTargetId, seerTargetTonightId, hasInspectedTonight, nightConfirmedRound, doppelgangerTargetId, cupidLovers].join();
     const phaseKey = `${nightKey}|${phase}|${round}|${nightStepIndex}|${pendingNightTransition ? 'verdict' : ''}|${pendingSoloFinish ? 'finished' : ''}|${isRoleCardInitialOpen}|${(gmAnnouncement ?? pendingDawnAfterDeath)?.id}|${votes.map((v) => v.voterId + v.targetId).join()}`;
     if (phaseKey !== lastSnapshotPhaseKeyRef.current) {
       lastSnapshotPhaseKeyRef.current = phaseKey;
@@ -6335,6 +6349,7 @@ export default function App() {
     witchPoisonTargetId,
     hasInspectedTonight,
     seerTargetTonightId,
+    nightConfirmedRound,
     soloRoleDeck,
     seerInspectResult,
     knownWolfIds,
@@ -6434,6 +6449,9 @@ export default function App() {
     setEventBanner(savedMatchSnapshot.eventBanner || '');
     setSavedMatchSnapshot(null);
     resumingNightRef.current = savedMatchSnapshot.phase === 'night';
+    setNightConfirmedRound(savedMatchSnapshot.nightConfirmed ? savedMatchSnapshot.round : 0);
+    // the drain effect below resolves the night once the restored table has rendered
+    if (savedMatchSnapshot.nightConfirmed) pendingNightAdvanceRef.current = 'resolve_night';
     setLastDawnAnnouncement(savedMatchSnapshot.lastDawn ?? null);
     setShellState('playing');
     if (savedMatchSnapshot.roleCardUnread) {
@@ -7012,7 +7030,11 @@ export default function App() {
         if (isOnlineSessionActive) {
           // a failed action is followed by the server's last view: the local pick must not outlive it
           pendingNightPickUntilRef.current = 0;
-          setEventBanner(`⚠️ ${evt.message}`);
+          // Said beside the buttons, without a sound (a server limit has its own notice). At night in words that name
+          // no action: somebody looking over a shoulder must not learn what was pressed.
+          if (evt.code !== 'SERVER_FULL' && evt.code !== 'QUOTA_EXCEEDED') {
+            setMicNote(phaseRef.current !== 'night' ? `⚠️ ${evt.message}` : lang === 'vi' ? '⚠️ Chưa gửi được, thử lại sau giây lát.' : '⚠️ Not sent, try again in a moment.');
+          }
         }
       }
     });
@@ -7040,6 +7062,11 @@ export default function App() {
   }, [phase, chatTab]);
 
   const activeChatTab = openChannel(chatTab, chatMe, phase);
+  const packLineCount = messages.filter((m) => isTalk(m) && m.isWolf && canSeeWolfChat(chatMe)).length;
+  const [packSeen, setPackSeen] = useState(packLineCount);
+  useEffect(() => {
+    if ((activeDrawer === 'chat' && activeChatTab === 'wolf') || packLineCount < packSeen) setPackSeen(packLineCount);
+  }, [activeDrawer, activeChatTab, packLineCount, packSeen]);
   const chooseChatTab = (tab: SetStateAction<'main' | 'ghost' | 'wolf'>) => {
     // Opening the pack tab: the village stops hearing inside this click, before anything else.
     if (tab === 'wolf' && canSeeWolfChat(chatMe) && phase !== 'game_over') onlineVoice.cutMain();
@@ -7887,7 +7914,6 @@ export default function App() {
           live={gameMode === 'online'}
           aliveTotal={players.filter((p) => p.isAlive).length}
           totalPlayers={players.length}
-          myElderLives={me.roleId === 'elder' && me.isAlive ? (me.elderLives ?? 2) : null}
           roleKindCount={new Set(matchRoleDeck).size}
           // The head-count button opens the one lookup sheet, on its log tab.
           onOpenRoleList={() => (showRoleList ? setShowRoleList(false) : toggleNotebookPanel())}
@@ -7897,7 +7923,7 @@ export default function App() {
         />
       )}
       {isMicOn && !isVoiceMicLockedAtNight(me.isAlive, phase, me.roleId) && shellState !== 'title' && (isNightBlindfolded || hudHidden || showRoleList || shellState === 'paused' || (isNotebookOpen && window.innerWidth < 640)) && (
-        <MicLiveButton lang={lang} audience={voice.audience} connecting={onlineVoice.isMicConnecting} onMute={handleToggleMicSafe} />
+        <MicLiveButton lang={lang} audience={voice.audience} connecting={onlineVoice.isMicConnecting} quiet={isNightBlindfolded} onMute={handleToggleMicSafe} />
       )}
       {shellState !== 'title' && (
         <HudFrame reserveBadge={RESERVE_NETLIFY_BADGE} hidden={hudHidden}>
@@ -8074,7 +8100,7 @@ export default function App() {
 
       {/* 4. MODAL DRAWERS FOR CHAT, GM ASSISTANT, VIRTUAL CARDS, LEADERBOARD, HISTORY, ENCYCLOPEDIA */}
       {activeDrawer !== 'none' && (
-        <ChatDrawerModal activeDrawer={activeDrawer} activeSpeakers={tabSpeakers(activeChatTab, gameMode === 'online', activeSpeakers, packSpeakers)} chatBottomRef={chatBottomRef} chatInput={chatInput} chatNotice={chatNotice || micNote} chatTab={activeChatTab} currentUser={currentUser} gameMode={gameMode} gmDeckMode={gmDeckMode} handleSendMessage={handleSendMessage} handleToggleMicSafe={handleToggleMicSafe} handleTriggerUserSpeech={handleTriggerUserSpeech} isMicOn={isMicOn} lang={lang} me={chatMe} messages={messages} onRetryMessage={handleRetryMessage} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} setActiveDrawer={setActiveDrawer} setChatInput={setChatInput} setChatTab={chooseChatTab} setLobbyResetKey={setLobbyResetKey} setShellState={setShellState} t={t} villageSize={villageSize} virtualCardRoomId={virtualCardRoomId} onSignIn={() => { setActiveDrawer('none'); setInitialAccountTab('login'); setShowProfileModal(true); }} />
+        <ChatDrawerModal activeDrawer={activeDrawer} activeSpeakers={tabSpeakers(activeChatTab, gameMode === 'online', activeSpeakers, packSpeakers)} chatBottomRef={chatBottomRef} chatInput={chatInput} chatNotice={chatNotice || micNote} chatTab={activeChatTab} currentUser={currentUser} gameMode={gameMode} gmDeckMode={gmDeckMode} handleSendMessage={handleSendMessage} handleToggleMicSafe={handleToggleMicSafe} handleTriggerUserSpeech={handleTriggerUserSpeech} isMicOn={isMicOn} lang={lang} me={chatMe} messages={messages} onRetryMessage={handleRetryMessage} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} setActiveDrawer={setActiveDrawer} setChatInput={setChatInput} packNew={packLineCount > packSeen} setChatTab={chooseChatTab} setLobbyResetKey={setLobbyResetKey} setShellState={setShellState} t={t} villageSize={villageSize} virtualCardRoomId={virtualCardRoomId} onSignIn={() => { setActiveDrawer('none'); setInitialAccountTab('login'); setShowProfileModal(true); }} />
       )}
 
       {/* 5. PAUSE & SETTINGS MODAL (Includes Language, Sound & Camera Controls for Mobile & Desktop) */}
@@ -8324,7 +8350,8 @@ export default function App() {
                 if (token) {
                   localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
                 } else {
-                  localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+                  signInMovedRef.current = false; // signed out here: do not walk into the other tab's account
+                  if (isOwnSignIn(localStorage.getItem(AUTH_TOKEN_STORAGE_KEY), authToken)) localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
                 }
               } catch {
                 // ignore

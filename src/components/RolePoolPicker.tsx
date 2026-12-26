@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { Check, Dices, Scale } from 'lucide-react';
 import { poolBalance } from '../game/poolBalance';
 import { ROLES } from '../game/roles';
-import { ALWAYS_ON_ROLES, ROLE_BALANCE, inRandomDeal, sanitizeRolePool } from '../game/rules';
+import { ALWAYS_ON_ROLES, ROLE_BALANCE, dealableRoles, inRandomDeal, sanitizeRolePool } from '../game/rules';
 import type { Language, RoleId } from '../types/game';
 
 interface RolePoolPickerProps {
@@ -29,7 +29,10 @@ export default function RolePoolPicker({ value, onChange, lang, disabled, player
   const roles = Object.values(ROLES).sort((a, b) => (FACTION_ORDER[a.faction] ?? 3) - (FACTION_ORDER[b.faction] ?? 3));
   const onRoles = roles.filter((r) => isOn(r.id));
   // Enabled, but never dealt at this table size.
-  const skipped = onRoles.filter((r) => !inRandomDeal(playerCount, r.id, solo && !value));
+  const dealable = value && dealableRoles(playerCount, value);
+  const skipped = onRoles.filter(
+    (r) => !inRandomDeal(playerCount, r.id, solo && !value) || (dealable && !dealable.has(r.id) && !ALWAYS_ON_ROLES.includes(r.id)),
+  );
   // The dealer always picks a roster within +-3, so the raw sum of all enabled weights means nothing; ask the dealer instead.
   const poolKey = value ? [...value].sort().join(',') : 'all';
   // eslint-disable-next-line react-hooks/exhaustive-deps
