@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canWriteTo, NO_DRAFTS, openChannel, readDraft, returnRefused, joinChat, writeDraft, carryDraft, lastPackLine } from './chatChannels.ts';
+import { canWriteTo, NO_DRAFTS, openChannel, readDraft, returnRefused, joinChat, writeDraft, carryDraft, lastPackLine, followsTalk } from './chatChannels.ts';
 
 const wolf = { isAlive: true, roleId: 'werewolf' as const };
 const villager = { isAlive: true, roleId: 'villager' as const };
@@ -98,4 +98,22 @@ test('the pack dot follows the last pack line, not how many there are', () => {
   assert.equal(lastPackLine([line('a'), line('b')], me), 'b');
   assert.equal(lastPackLine([line('b'), line('c'), line('d', false)], me), 'c');
   assert.equal(lastPackLine([line('a')], { ...(me as object), roleId: 'villager' } as never), '');
+});
+
+test('the pack dot ignores my own line, which a fast clock sorts last', () => {
+  const me = { id: 'me', isAlive: true, roleId: 'werewolf' } as never;
+  const line = (id: string, senderId: string) => ({ id, senderId, senderName: senderId, text: id, timestamp: 1, isWolf: true }) as never;
+  assert.equal(lastPackLine([line('mate', 'w2'), line('mine', 'me')], me), 'mate');
+});
+
+test('the waiting-room talk follows new lines only for somebody who is at its end', () => {
+  const reading = { open: true, newest: 'a', unsent: 1 };
+  const now = { open: true, newest: 'b', mine: false, unsent: 1 };
+  assert.equal(followsTalk(now, reading, 400), false, 'pulled away from an old line');
+  assert.equal(followsTalk(now, reading, 30), true);
+  assert.equal(followsTalk({ ...now, mine: true }, reading, 400), true);
+  assert.equal(followsTalk({ ...now, unsent: 2 }, reading, 400), true);
+  assert.equal(followsTalk(now, { ...reading, open: false }, 400), true);
+  // a line dropped while reading up: my older line being newest is no reason to jump
+  assert.equal(followsTalk({ ...now, newest: 'a', mine: true, unsent: 0 }, reading, 400), false);
 });
