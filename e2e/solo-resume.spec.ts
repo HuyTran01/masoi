@@ -585,8 +585,9 @@ const NAMES = ['Khách 807', 'Đức Huy', 'Thảo My', 'Minh Hoàng', 'Tuấn K
 for (const [lang, winner] of [['vi', 'tanner'], ['en', 'werewolves']]) {
   // the longest verdict line of each language
   test(`result on a sideways phone shows all 8 role cards at every size (Solo, ${lang})`, async ({ page }) => {
-    const players = NAMES.map((name, i) => ({ id: i ? `bot_${i}` : 'me', name, avatar: '🦊', roleId: i === 7 ? 'tanner' : i ? 'villager' : 'werewolf', isAlive: !i, isBot: i > 0, isHost: !i }));
-    const gameResult = { winner, reason: 'x', rounds: 3, eloDelta: null, won: false, survivors: 1 };
+    const players = NAMES.map((name, i) => ({ id: i ? `bot_${i}` : 'me', name, avatar: '🦊', roleId: i === 7 ? 'tanner' : i ? 'villager' : 'werewolf', isAlive: i < 4, isBot: i > 0, isHost: !i }));
+    // The vi one carries the ELO line of an Online result (the longer of the two) and four alive: a taller header shows.
+    const gameResult = { winner, reason: 'x', rounds: 3, eloDelta: null, eloNote: lang === 'vi' ? 'online' : 'solo', won: false, survivors: 4 };
     await page.addInitScript(
       ([l, done]) => {
         localStorage.setItem('werewolf_lang', l);
