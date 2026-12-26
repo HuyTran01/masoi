@@ -40,7 +40,7 @@ test('the list agrees with the real dealer: nothing it deals is named as never d
 test('the callers say what will really be dealt', () => {
   const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
   // Solo: the Traitor trade happens only when neither a role nor a storyline was chosen
-  assert.match(read('./TitleScreenOverlay.tsx'), /<RolePoolPicker solo=\{preferredRole === 'random' && preferredStoryline === 'random_dramatic'\}/);
+  assert.match(read('./TitleScreenOverlay.tsx'), /<RolePoolPicker .*solo=\{preferredRole === 'random' && preferredStoryline === 'random_dramatic'\}/);
   // Online: a room started short of its seats is dealt by the people in it
   assert.match(read('./RoomLobbyModal.tsx'), /playerCount=\{participants\.length >= 4 \? participants\.length : liveRoom\.villageSize\}/);
 });
