@@ -156,9 +156,41 @@ export const SERVER_TEXT_RULES: Array<[RegExp, string]> = [
   [/^Biểu cảm không hợp lệ/, 'Invalid emote.'],
   [/^Loại hành động đêm/, 'Invalid night action.'],
   [/quá nhanh/, 'Too fast, wait a moment.'],
+  [/^Chưa gửi được lời mời/, 'The invite was not sent.'],
   [/^Cần tối thiểu 4 người/, 'At least 4 players needed.'],
   [/khi ván đấu đang diễn ra/, 'Not possible while a match is running.'],
 ];
+
+export type NoteKind = 'quiet' | 'asis';
+
+/** Mid-match, nobody needs telling: the moment just passed, a resend of what had already arrived, or nothing they did. */
+const QUIET = [
+  /^Chỉ có thể xác nhận sẵn sàng/,
+  /^Hiện chưa đến pha Bỏ Phiếu|^Phiếu đã khóa|^Phòng chưa vào ván/,
+  /^Hiện không phải pha Ban Đêm|^Không có lượt đêm nào|^Hiện chưa đến lượt vai trò|^Không phải lượt /,
+  /^Bạn đã xác nhận lượt đêm|^Bạn đã soi 1 người|^(Cupid chỉ ghép đôi|Nhân Bản chỉ chọn)/,
+  /^Chỉ có thể ném đạo cụ vào Ban Ngày|^Ban đêm không thể dùng biểu cảm|đã được (ném|gửi) rồi/,
+  // the player died or the target did a moment ago: the screen already shows it
+  /^Chỉ người chơi còn sống mới có thể|^Bạn đã tử trận|^Bạn đã thành Hồn Ma — không thể ném|^Hồn Ma không thể dùng|^Chỉ có thể ném đạo cụ vào người chơi/,
+  // our own plumbing and reconnecting
+  /^Bạn chưa tham gia phòng này|^(Ban đêm không đồng bộ|Người đang ngồi yên)|^Invalid JSON/,
+];
+/** Name no press and ask something of the player, whatever their role: said as they are, at night too. */
+const ASIS = /^(Máy chủ đang bận|Thao tác quá nhanh|Máy chủ vừa cập nhật|Bạn đang ở phòng này|Phiên đăng nhập|Cần đăng nhập lại)/;
+
+/** Read from the server's own (Vietnamese) words, before they are put into English. */
+export const noteKind = (text: string): NoteKind | undefined =>
+  QUIET.some((rule) => rule.test(text)) ? 'quiet' : ASIS.test(text) ? 'asis' : undefined;
+
+/**
+ * The line a running Online match puts beside the buttons for an error, or '' for none. At night it names no action:
+ * somebody looking over a shoulder must not learn what was pressed. (A server limit has its own notice.)
+ */
+export function matchNote(e: { message: string; code?: string; chatId?: string; note?: NoteKind }, night: boolean, lang: Language): string {
+  if (e.note === 'quiet' || e.code === 'SERVER_FULL' || e.code === 'QUOTA_EXCEEDED') return '';
+  if (!night || (e.note === 'asis' && !e.chatId)) return `⚠️ ${e.message}`;
+  return lang === 'vi' ? '⚠️ Chưa gửi được, thử lại sau giây lát.' : '⚠️ Not sent, try again in a moment.';
+}
 
 export function serverText(text: string, lang: Language | undefined): string {
   if (lang !== 'en') return text;

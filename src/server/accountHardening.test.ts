@@ -651,3 +651,79 @@ test('signed out everywhere gives a waiting-room chair up; a password change kee
   assert.ok(friend.sent.some((m) => m.type === 'room:host_changed'), 'the new host is told');
   core.closeAll();
 });
+
+test('room invites over HTTP follow the socket rules: friend only, cookie checked, rate-limited, silent without a forwarder', async () => {
+  const { store, core, api, socket } = await hub();
+  const [a, b, c] = ['usr_hhost', 'usr_hfriend', 'usr_hstranger'];
+  const jar: Record<string, string> = {};
+  for (const id of [a, b, c]) jar[id] = await claimed(store, id);
+  const presence = new PresenceTracker();
+  presence.markWsConnected({ userId: b, displayName: 'B', avatar: 'x' });
+  const req = await sendFriendRequest(store, presence, { sender: { userId: a, displayName: 'A', avatar: 'x' }, targetUserId: b });
+  assert.ok(req.ok);
+  await respondToFriendRequest(store, { userId: b, requestId: req.ok ? req.request.id : '', decision: 'accept' });
+
+  const friend = socket(jar[b]);
+  await friend.send({ type: 'presence:identify', user: { userId: b, displayName: 'B', avatar: 'x' } });
+  const join = async (code: string, id: string, headers: Record<string, string> = {}) =>
+    (await api(`/api/rooms/${code}/join`, { code, user: { id, name: id, avatar: 'x' } }, headers)).data.playerSecret as string;
+  const invite = (code: string, userId: string, secret: string, targetUserId: string, headers: Record<string, string> = {}) =>
+    api(`/api/rooms/${code}/action`, { userId, action: 'invite', targetUserId }, { 'x-room-player-secret': secret, ...headers });
+
+  const hostSecret = await join('HINV', a, { cookie: jar[a] });
+  assert.equal((await invite('HINV', a, hostSecret, b, { cookie: jar[a] })).status, 200);
+  await wait();
+  assert.equal(invites(friend).length, 1);
+
+  // A stranger's invite passes the HTTP checks but is dropped at delivery because they are not friends.
+  const spamSecret = await join('HSPAM', c, { cookie: jar[c] });
+  assert.equal((await invite('HSPAM', c, spamSecret, b, { cookie: jar[c] })).status, 200);
+  await wait();
+  assert.equal(invites(friend).length, 1);
+
+  // Same public id without the browser's cookie: refused.
+  const fakeSecret = await join('HFAKE', a);
+  assert.equal((await invite('HFAKE', a, fakeSecret, b)).status, 403);
+  await wait();
+  assert.equal(invites(friend).length, 1);
+
+  // Without a forwarder (Netlify): refuses cleanly so the button does not flip to "Invited".
+  const netlify = createApiRouter({ store, isNetlify: true, persistRooms: false, disableRateLimits: true });
+  const nJoin = (await (await netlify.handleRequest(new Request('http://x/api/rooms/NINV/join', {
+    method: 'POST', headers: { 'content-type': 'application/json', cookie: jar[a] },
+    body: JSON.stringify({ code: 'NINV', user: { id: a, name: 'A', avatar: 'x' } }),
+  }))).json()) as { playerSecret: string };
+  const nRes = await netlify.handleRequest(new Request('http://x/api/rooms/NINV/action', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-room-player-secret': nJoin.playerSecret, cookie: jar[a] },
+    body: JSON.stringify({ userId: a, action: 'invite', targetUserId: b }),
+  }));
+  assert.equal(nRes.status, 400);
+
+  // Rate limit: a repeat to the same friend inside 1.5 s is dropped; another friend is fine.
+  const limited = createRealtimeCore({ store, disableRateLimits: false });
+  await limited.ready;
+  const f2 = 'usr_hfriend2';
+  const jarF2 = await claimed(store, f2);
+  presence.markWsConnected({ userId: f2, displayName: 'F2', avatar: 'x' });
+  const req2 = await sendFriendRequest(store, presence, { sender: { userId: a, displayName: 'A', avatar: 'x' }, targetUserId: f2 });
+  await respondToFriendRequest(store, { userId: f2, requestId: req2.ok ? req2.request.id : '', decision: 'accept' });
+  const sockB = { readyState: WS_OPEN, sent: [] as any[], send(s: string) { this.sent.push(JSON.parse(s)); }, close() {} };
+  const sockF2 = { readyState: WS_OPEN, sent: [] as any[], send(s: string) { this.sent.push(JSON.parse(s)); }, close() {} };
+  await limited.onConnection(sockB, '10.0.0.2', jar[b]).onMessage(JSON.stringify({ type: 'presence:identify', user: { userId: b, displayName: 'B', avatar: 'x' } }));
+  await limited.onConnection(sockF2, '10.0.0.3', jarF2).onMessage(JSON.stringify({ type: 'presence:identify', user: { userId: f2, displayName: 'F2', avatar: 'x' } }));
+  const lJoin = (await (await limited.apiRouter.handleRequest(new Request('http://x/api/rooms/LINV/join', {
+    method: 'POST', headers: { 'content-type': 'application/json', cookie: jar[a] },
+    body: JSON.stringify({ code: 'LINV', user: { id: a, name: 'A', avatar: 'x' } }),
+  }))).json()) as { playerSecret: string };
+  const lInv = (to: string) => limited.apiRouter.handleRequest(new Request('http://x/api/rooms/LINV/action', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-room-player-secret': lJoin.playerSecret, cookie: jar[a] },
+    body: JSON.stringify({ userId: a, action: 'invite', targetUserId: to }),
+  }));
+  await lInv(b); await lInv(f2); await lInv(b);
+  await wait();
+  assert.equal(invites(sockB).length, 1);
+  assert.equal(invites(sockF2).length, 1);
+
+  limited.closeAll();
+  core.closeAll();
+});

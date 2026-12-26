@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { RealtimeRoomManager } from '../server/realtimeRooms';
 import { realtimeClient } from './realtimeClient';
-import { serverText, accountError, SERVER_TEXT_RULES } from './serverText';
+import { serverText, accountError, matchNote, noteKind, SERVER_TEXT_RULES } from './serverText';
 
 const VIETNAMESE = /[À-ỹĐđ]/;
 const user = (id: string) => ({ id, name: id, avatar: '🙂', elo: 1000 });
@@ -94,4 +94,70 @@ test('every refusal the server writes reaches an English player as its own Engli
   }
   assert.ok(seen > 200, `only ${seen} lines read`);
   assert.deepEqual(bad, []);
+});
+
+test('mid-match notices: late clicks and background work stay quiet, night hides what was pressed', () => {
+  const note = (message: string, night = false, extra: { code?: string; chatId?: string; note?: 'quiet' | 'asis' } = {}, lang: 'vi' | 'en' = 'vi') =>
+    matchNote({ message: serverText(message, lang), note: extra.note ?? noteKind(message), ...extra }, night, lang);
+
+  // Late / already-done clicks and background work: silent day and night.
+  for (const msg of [
+    'Chỉ có thể xác nhận sẵn sàng bỏ phiếu trong pha Thảo Luận ban ngày.',
+    'Hiện chưa đến pha Bỏ Phiếu ban ngày.',
+    'Phiếu đã khóa.',
+    'Phòng chưa vào ván đấu.',
+    'Hiện không phải pha Ban Đêm.',
+    'Không có lượt đêm nào đang hoạt động.',
+    'Hiện chưa đến lượt vai trò của bạn.',
+    'Không phải lượt Ma Sói.',
+    'Bạn đã xác nhận lượt đêm này rồi.',
+    'Bạn đã soi 1 người trong đêm nay rồi.',
+    'Cupid chỉ ghép đôi vào Đêm 1.',
+    'Nhân Bản chỉ chọn hình mẫu vào Đêm 1.',
+    'Chỉ có thể ném đạo cụ vào Ban Ngày (Thảo Luận / Bỏ Phiếu).',
+    'Ban đêm không thể dùng biểu cảm 3D.',
+    'Đạo cụ này đã được ném rồi.',
+    'Biểu cảm này đã được gửi rồi.',
+    'Ban đêm không đồng bộ chuyển động của người còn sống.',
+    'Người đang ngồi yên không cần đồng bộ.',
+    'Bạn chưa tham gia phòng này.',
+    'Chỉ người chơi còn sống mới có thể bỏ phiếu.',
+    'Chỉ người chơi còn sống mới có thể xác nhận sẵn sàng bỏ phiếu.',
+    'Bạn đã tử trận và không thể hành động ban đêm.',
+    'Bạn đã thành Hồn Ma — không thể ném đạo cụ tương tác với người sống!',
+    'Hồn Ma không thể dùng biểu cảm 3D.',
+    'Chỉ có thể ném đạo cụ vào người chơi khác còn sống.',
+    'Invalid JSON message',
+  ]) {
+    assert.equal(note(msg, false), '', `day should be silent: ${msg}`);
+    assert.equal(note(msg, true), '', `night should be silent: ${msg}`);
+  }
+  assert.equal(note('Lỗi kết nối máy chủ phòng chơi.', true, { note: 'quiet' }), '');
+  assert.equal(note('Phòng hoặc máy chủ đã đầy, thử lại sau ít phút.', false, { code: 'SERVER_FULL' }), '');
+  assert.equal(note('Máy chủ miễn phí đã hết lượt hôm nay.', true, { code: 'QUOTA_EXCEEDED' }), '');
+
+  // Role-free notices say what happened even at night, except when tied to a chat line.
+  for (const msg of [
+    'Máy chủ đang bận, thử lại sau ít phút.',
+    'Thao tác quá nhanh. Vui lòng chờ giây lát.',
+    'Máy chủ vừa cập nhật — vui lòng tải lại trang để vào phòng.',
+    'Bạn đang ở phòng này trên máy hoặc tab khác.',
+    'Phiên đăng nhập không hợp lệ.',
+    'Cần đăng nhập lại.',
+  ]) {
+    assert.equal(note(msg, true), `⚠️ ${msg}`);
+  }
+  assert.equal(note('Thao tác quá nhanh. Vui lòng chờ giây lát.', true, { chatId: 'm1' }), '⚠️ Chưa gửi được, thử lại sau giây lát.');
+
+  // A ghost's chat line in the main room is a real refusal, unlike a ghost's late throw.
+  assert.notEqual(note('Bạn đã thành Hồn Ma — không thể gửi tin nhắn vào phòng chính!', false, { chatId: 'm3' }), '');
+
+  // Real refusals: shown by day, generic at night (never name the pressed action).
+  assert.equal(note('Mục tiêu bỏ phiếu không hợp lệ.', false), '⚠️ Mục tiêu bỏ phiếu không hợp lệ.');
+  assert.equal(note('Không thể bảo vệ cùng một người 2 đêm liên tiếp!', true), '⚠️ Chưa gửi được, thử lại sau giây lát.');
+  assert.equal(note('Bạn đã dùng Bình Độc hoặc quyền năng đã bị phong ấn.', true, {}, 'en'), '⚠️ Not sent, try again in a moment.');
+  assert.equal(note('Bạn gửi tin nhắn quá nhanh. Vui lòng chờ vài giây.', true, { chatId: 'm2' }), '⚠️ Chưa gửi được, thử lại sau giây lát.');
+
+  const app = readFileSync('src/App.tsx', 'utf8');
+  assert.match(app, /const note = evt\.type === 'error' \? matchNote\(evt, phaseRef\.current === 'night', lang\) : '';/);
 });

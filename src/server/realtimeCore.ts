@@ -646,6 +646,21 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     sendToUser(targetUserId, payload);
   }
 
+  /** The invite as the friend gets it, from the sender's seat. The friendship is checked where it is delivered. */
+  function forwardInvite(roomCode: string, fromUserId: string, targetUserId: string) {
+    const sender = roomManager.getRoom(roomCode)?.participants.find((p) => p.id === fromUserId);
+    if (!sender) return;
+    const payload = {
+      type: 'friend:invite',
+      fromUserId,
+      fromName: String(sender.name || 'Player').slice(0, 40),
+      fromAvatar: String(sender.avatar || '🐺').slice(0, 16),
+      roomCode,
+      sentAt: Date.now(),
+    };
+    return opts.onForwardUserEvent ? opts.onForwardUserEvent(targetUserId, payload) : deliverUserEvent(targetUserId, payload);
+  }
+
   function syncSocketAttachment(ws: CoreSocket) {
     const meta = socketMeta.get(ws);
     if (!meta || !ws.onAttachmentChange) return;
@@ -1625,6 +1640,9 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     workersAiAvailable: Boolean(opts.ai?.runWorkersAi),
     adminEnv: opts.ai?.adminEnv,
     hooks: {
+      onInvite(code, fromUserId, targetUserId) {
+        void forwardInvite(code, fromUserId, targetUserId);
+      },
       onRoomMutated(code, kind, extra) {
         applyEloIfNeeded(code); // an HTTP-path ELO call that failed is retried here with backoff
         scheduleSnapshotSave();
@@ -2566,17 +2584,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         if (roomManager.getRoom(roomCode)!.participants.some((p) => p.id === targetUserId)) return;
         // Only from the seat this socket sat down in, the proof a kick asks for.
         if (meta.userId === fromUserId && roomManager.pardon(roomCode, fromUserId, targetUserId)) scheduleSnapshotSave();
-        const sender = roomManager.getRoom(roomCode)!.participants.find((p) => p.id === fromUserId)!;
-        const invitePayload = {
-          type: 'friend:invite',
-          fromUserId,
-          fromName: String(sender.name || 'Player').slice(0, 40),
-          fromAvatar: String(sender.avatar || '🐺').slice(0, 16),
-          roomCode,
-          sentAt: now,
-        };
-        const forward = () =>
-          opts.onForwardUserEvent ? opts.onForwardUserEvent(targetUserId, invitePayload) : deliverUserEvent(targetUserId, invitePayload);
+        const forward = () => forwardInvite(roomCode, fromUserId, targetUserId);
         // A per-room object has no guest claims of its own (the check at binding passes anything), so it asks the hub.
         // A room socket opened before the browser's first cookie carries none, so a seat proven since (over HTTP, by
         // the cookie) speaks for itself; only the socket that sat down in it may use that.

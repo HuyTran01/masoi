@@ -190,6 +190,7 @@ import {
 import { botEyes } from './game/soloAi';
 import { dealSoloDeck } from './game/soloDeal';
 import { buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, followsPack, packBallot, packSwitchLine, packVoteWish, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
+import { matchNote } from './utils/serverText';
 import { GHOST_REPLIERS, isTalk, canSeeGhostChat, canSeeWolfChat, replyMayUseAi, scriptedAfterMatchReply, scriptedDefence, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedTableReply, tabAtPhaseChange, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, joinChat, writeDraft, carryDraft, type ChatChannel, type ChatDrafts } from './game/chatChannels';
 import { createReplyLane, REPLY_QUIET_MS, type ReplyLane } from './game/replyLane';
 import { isPackRole, namedPrey, soloSpeakers, tabSpeakers } from './game/chatChannels';
@@ -7030,11 +7031,9 @@ export default function App() {
         if (isOnlineSessionActive) {
           // a failed action is followed by the server's last view: the local pick must not outlive it
           pendingNightPickUntilRef.current = 0;
-          // Said beside the buttons, without a sound (a server limit has its own notice). At night in words that name
-          // no action: somebody looking over a shoulder must not learn what was pressed.
-          if (evt.code !== 'SERVER_FULL' && evt.code !== 'QUOTA_EXCEEDED') {
-            setMicNote(phaseRef.current !== 'night' ? `⚠️ ${evt.message}` : lang === 'vi' ? '⚠️ Chưa gửi được, thử lại sau giây lát.' : '⚠️ Not sent, try again in a moment.');
-          }
+          // Said beside the buttons, without a sound: see matchNote for what is worth saying.
+          const note = evt.type === 'error' ? matchNote(evt, phaseRef.current === 'night', lang) : '';
+          if (note) setMicNote(note);
         }
       }
     });
@@ -8468,12 +8467,12 @@ export default function App() {
           setShowFriendsModal(false);
           void joinRoomByCode(code);
         }}
-        onInviteFriendToRoom={(friendUserId, code) => {
+        onInviteFriendToRoom={(friendUserId, code) =>
           realtimeClient.sendFriendInvite(friendUserId, code, {
             name: currentUser.name,
             avatar: currentUser.avatar,
-          });
-        }}
+          })
+        }
         onClose={() => setShowFriendsModal(false)}
       />
 

@@ -8,7 +8,7 @@ import type {
   RealtimeTimerConfig,
 } from '../server/realtimeRooms';
 import { passwordChange } from './account';
-import { serverText } from './serverText';
+import { noteKind, serverText, type NoteKind } from './serverText';
 import { keepsGuestCookie, tabGuestId } from './guestIdentity';
 import type { GMAskStatus, GMHostRequest, GMRoomHostState, GMRoomPlayerView, GMRoomSummary } from '../server/gmRooms';
 import type {
@@ -93,7 +93,7 @@ export type ServerWsEvent =
   | { type: 'gm:room_list'; rooms: GMRoomSummary[] }
   | { type: 'gm:host_requests'; code: string; requests: GMHostRequest[] }
   | ({ type: 'gm:request_state'; ref: string } & GMAskStatus)
-  | { type: 'error'; message: string; code?: string; chatId?: string; lapsed?: boolean; codeTaken?: boolean };
+  | { type: 'error'; message: string; code?: string; chatId?: string; lapsed?: boolean; codeTaken?: boolean; note?: NoteKind };
 
 type EventListener = (event: ServerWsEvent) => void;
 type StatusListener = (status: 'connecting' | 'connected' | 'disconnected') => void;
@@ -319,7 +319,7 @@ class WerewolfRealtimeClient {
   }
 
   private emit(event: ServerWsEvent) {
-    if (event.type === 'error') event = { ...event, message: serverText(event.message, this.lang()) };
+    if (event.type === 'error') event = { ...event, note: event.note ?? noteKind(event.message), message: serverText(event.message, this.lang()) };
     else if (event.type === 'room:kicked' || event.type === 'room:closed') event = { ...event, reason: serverText(event.reason, this.lang()) };
     if (event.type === 'room:match_state') {
       this.lastView = { event, at: Date.now() };
@@ -1377,7 +1377,8 @@ class WerewolfRealtimeClient {
     return this.backoffNotice === 'quota' ? this.msg('quota') : null;
   }
 
-  private async handleHttpQuotaResponse(res: Response): Promise<boolean> {
+  /** `unasked`: a poll, a rejoin or a ping of our own hit the limit, so a running match keeps quiet about a busy server. */
+  private async handleHttpQuotaResponse(res: Response, unasked = false): Promise<boolean> {
     if (res.status === 429 || res.status === 503) {
       // Ours always says ok:false; Cloudflare's own "error 1027" page, served when the Worker's day is spent, does not.
       const body = await (res.clone?.() ?? res).json().catch(() => null);
@@ -1397,6 +1398,7 @@ class WerewolfRealtimeClient {
         this.emit({
           type: 'error',
           code: spent ? 'QUOTA_EXCEEDED' : 'RATE_LIMITED',
+          ...(unasked ? { note: 'quiet' as const } : !spent && !body?.error ? { note: 'asis' as const } : {}),
           message: (this.backoffSaid = spent ? this.msg('quota') : body?.error || this.msg('busy')),
         });
       }
@@ -1545,7 +1547,7 @@ class WerewolfRealtimeClient {
           signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
         });
         if (res.status >= 500) this.retryRoomByPolling(code, params.user.id);
-        if ((await this.handleHttpQuotaResponse(res))) return;
+        if ((await this.handleHttpQuotaResponse(res, resend || Boolean(params.isReconnect)))) return;
         const data = await res.json();
         // Saved even if the user already left: the queued leave needs it.
         if (data?.ok && typeof data.playerSecret === 'string' && data.playerSecret) {
@@ -1579,7 +1581,7 @@ class WerewolfRealtimeClient {
         }
         this.startRoomHttpPolling();
       } catch {
-        this.emit({ type: 'error', message: this.msg('conn') });
+        this.emit({ type: 'error', message: this.msg('conn'), note: 'quiet' }); // the link banner says this
         this.retryRoomByPolling(code, params.user.id);
       }
     })();
@@ -1622,7 +1624,7 @@ class WerewolfRealtimeClient {
         signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
       });
       if (res.status >= 500 && this.isCurrentRoom(code)) this.setHttpRoomDown(true);
-      if ((await this.handleHttpQuotaResponse(res)) || !this.isCurrentRoom(code)) return;
+      if ((await this.handleHttpQuotaResponse(res, true)) || !this.isCurrentRoom(code)) return;
       if (res.status === 403) {
         this.setHttpRoomDown(false);
         // The join's own answer says why (a chair swept while we slept), which this poll's 403 does not.
@@ -1634,7 +1636,7 @@ class WerewolfRealtimeClient {
         }
         this.stopRoomHttpPolling();
         // In a waiting room this means the chair is gone (the grace ran out while we were away).
-        this.emit({ type: 'error', message: this.msg('join'), ...(this.launchedMatchIds.has(code) ? {} : { code: 'JOIN_REJECTED' }) });
+        this.emit({ type: 'error', message: this.msg('join'), note: 'asis', ...(this.launchedMatchIds.has(code) ? {} : { code: 'JOIN_REJECTED' }) });
         return;
       }
       const data = await res.json();
@@ -1709,7 +1711,8 @@ class WerewolfRealtimeClient {
     };
     const lost = (message: string) => {
       if (chatId) this.unheardChat.delete(chatId); // shown as unsent: the retry button is now the only way out
-      this.emit({ type: 'error', message, ...(chatId ? { chatId } : {}) });
+      // `here`, `set_lang` and `pose` go by themselves: nobody is waiting to hear about them.
+      this.emit({ type: 'error', message, ...(chatId ? { chatId } : {}), ...(action === 'here' || action === 'set_lang' || action === 'pose' ? { note: 'quiet' as const } : {}) });
     };
     try {
       const res = await fetch(`/api/rooms/${encodeURIComponent(code)}/action`, {
@@ -1722,7 +1725,7 @@ class WerewolfRealtimeClient {
         signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
       });
       const beforeNotice = this.backoffNotice;
-      if ((await this.handleHttpQuotaResponse(res))) {
+      if ((await this.handleHttpQuotaResponse(res, action === 'here' || action === 'set_lang'))) {
         // The press that raised the busy or quota notice must not cover it with the general sentence; a line still has
         // to be marked unsent, so it says the same thing again. Later refusals are reported every time.
         const raised = this.backoffNotice !== beforeNotice ? this.backoffNotice : null;
@@ -2368,9 +2371,10 @@ class WerewolfRealtimeClient {
     targetUserId: string,
     roomCode: string,
     fromUser: { name: string; avatar: string }
-  ) {
+  ): Promise<boolean> {
     const cleanCode = normalizeClientCode(roomCode);
-    if (!targetUserId || !cleanCode) return;
+    if (!targetUserId || !cleanCode) return Promise.resolve(false);
+    if (this.transportMode === 'http') return this.inviteHttp(cleanCode, targetUserId);
     this.send({
       type: 'friend:invite',
       targetUserId,
@@ -2378,6 +2382,25 @@ class WerewolfRealtimeClient {
       fromName: fromUser.name,
       fromAvatar: fromUser.avatar,
     });
+    return Promise.resolve(true);
+  }
+
+  /** Answers whether the invite really left, so the button can say so. No error line: the asker shows its own. */
+  private async inviteHttp(code: string, targetUserId: string): Promise<boolean> {
+    const userId = this.activeRoomJoin?.user.id;
+    const secret = userId ? this.getPlayerSecret(code, userId) : null;
+    if (!secret) return false;
+    try {
+      const res = await fetch(`/api/rooms/${encodeURIComponent(code)}/action`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-room-player-secret': secret },
+        body: JSON.stringify({ userId, action: 'invite', targetUserId }),
+        signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+      });
+      return (await res.json()).ok === true;
+    } catch {
+      return false;
+    }
   }
 
   // `side`: the second link (the pack's, or a ghost's on the village). It has its own message types, and a

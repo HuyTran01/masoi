@@ -32,7 +32,7 @@ interface FriendsModalProps {
   /** Resolves false when the server could not be reached. */
   onRefreshOverview: () => Promise<boolean | void> | void;
   onJoinFriendRoom: (roomCode: string) => void;
-  onInviteFriendToRoom: (friendUserId: string, roomCode: string) => void;
+  onInviteFriendToRoom: (friendUserId: string, roomCode: string) => void | Promise<boolean>;
   onClose: () => void;
 }
 
@@ -280,10 +280,13 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     }
   };
 
-  const handleInviteFriend = (friendUserId: string) => {
+  const handleInviteFriend = async (friendUserId: string) => {
     if (!activeOnlineRoomCode) return;
     sound.playCardFlip();
-    onInviteFriendToRoom(friendUserId, activeOnlineRoomCode);
+    if ((await onInviteFriendToRoom(friendUserId, activeOnlineRoomCode)) === false) {
+      setNotice({ tone: 'err', text: lang === 'vi' ? 'Chưa gửi được lời mời. Thử lại sau giây lát.' : 'The invite was not sent. Try again in a moment.' });
+      return;
+    }
     setInvitedIds((prev) => ({ ...prev, [`${activeOnlineRoomCode} ${friendUserId}`]: true }));
     setNotice({
       tone: 'ok',

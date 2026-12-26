@@ -77,7 +77,7 @@ interface RoomLobbyModalProps {
   initialJoinCode?: string | null;
   onlineFriends?: FriendWithPresence[];
   renderQuickFriend?: (userId: string) => React.ReactNode;
-  onInviteFriend?: (friendUserId: string, roomCode: string) => void;
+  onInviteFriend?: (friendUserId: string, roomCode: string) => void | Promise<boolean>;
   /** Reports the joined Online lobby code (null when none) so App can advertise it in presence. */
   /** The waiting room we hold a seat in (also while the modal is folded), with its "2/8". */
   onLiveRoomCodeChange?: (code: string | null, seats?: string) => void;
@@ -302,6 +302,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   const sideways = useSideways();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [invitedFriendIds, setInvitedFriendIds] = useState<Record<string, boolean>>({});
+  const [inviteFailed, setInviteFailed] = useState(false);
   // "Invited" lasts 30s, or until that friend has been in the room and left.
   const inviteTimersRef = useRef(new Map<string, number>());
   const forgetInvite = useCallback((id: string) => {
@@ -1249,10 +1250,11 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
                 <Button
                   key={fr.userId}
                   disabled={invited}
-                  onClick={() => {
+                  onClick={async () => {
                     sound.playCardFlip();
-                    onInviteFriend(fr.userId, liveRoom.code);
-                    markInvited(fr.userId);
+                    setInviteFailed(false);
+                    if ((await onInviteFriend(fr.userId, liveRoom.code)) === false) setInviteFailed(true);
+                    else markInvited(fr.userId);
                   }}
                   className="!px-3 !text-caption"
                 >
@@ -1262,6 +1264,9 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
               );
             })}
           </div>
+          {inviteFailed && (
+            <p role="alert" className="text-caption font-bold text-danger">{lang === 'vi' ? 'Chưa gửi được lời mời. Thử lại sau giây lát.' : 'The invite was not sent. Try again in a moment.'}</p>
+          )}
         </div>
       ) : null;
 
