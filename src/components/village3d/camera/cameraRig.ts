@@ -718,7 +718,9 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
     fire.set(0, 1, 0).project(camera);
     const fireY = ((1 - fire.y) / 2) * h + pan; // where the fire sits without the pan
     const fireX = ((fire.x + 1) / 2) * w + panX;
-    const targetX = aside ? Math.max(0, fireX - aside.left / 2) : 0;
+    // Never more than brings the middle of the screen to the middle of the free part: a camera looking away from the
+    // fire, or a result framing that owns the view offset for a while, reads it far off screen.
+    const targetX = aside ? Math.min((w - aside.left) / 2, Math.max(0, fireX - aside.left / 2)) : 0;
     // the ring is centred under the clock, not under the screen's edge: the far heads and their names sat behind it
     const top = covered ? document.querySelector('[data-testid="moon-dial"]')?.getBoundingClientRect().bottom ?? 56 : 56;
     const target = covered ? Math.min(h * 0.45, Math.max(0, fireY - (top + covered.top) / 2)) : 0;
