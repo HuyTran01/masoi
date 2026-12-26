@@ -464,6 +464,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
     setIsStarting(false);
     setConnectTimedOut(false);
     setInvitedFriendIds({});
+    setInviteFailed(false);
     const cleanJoin = initialJoinCode?.trim().toUpperCase() || '';
     // A restore given up before the server answered must not claim a later refusal as its own.
     if (restoringRef.current !== cleanJoin) restoringRef.current = null;
