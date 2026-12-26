@@ -461,7 +461,8 @@ test('over HTTP a refused chat carries its id, and a refused restore is told apa
 test('Cloudflare\'s spent-day page reads as "back at 07:00", our own limiter does not', async () => {
   const client = realtimeClient as any;
   const said = () => events.filter((e) => e.type === 'error').map((e) => `${e.code}`);
-  await client.handleHttpQuotaResponse({ status: 200 }); // an earlier test left the client backed off
+  client.busyUntil = 0; // an earlier test left the client backed off
+  await client.handleHttpQuotaResponse({ status: 200 });
   events.length = 0;
   const ours = { status: 429, json: async () => ({ ok: false, code: 'RATE_LIMITED', error: 'slow down' }) };
   await client.handleHttpQuotaResponse(ours);
@@ -480,6 +481,7 @@ test('Cloudflare\'s spent-day page reads as "back at 07:00", our own limiter doe
 
   await client.handleHttpQuotaResponse({ status: 429, json: async () => { throw new SyntaxError(); }, text: async () => 'error code: 1015' });
   assert.equal(realtimeClient.quotaNotice(), null, 'a firewall rate limit passes in seconds');
+  client.busyUntil = 0;
   await client.handleHttpQuotaResponse({ status: 200 });
 });
 
@@ -888,28 +890,22 @@ test('a press waiting its turn keeps its place when the line falls back to HTTP'
   realtimeClient.leaveRoom('DOWN', 'u1');
 });
 
-test('codeTaken in joinRoomHttp waits for the retry before returning', async () => {
+test('a seated page on HTTP never asks for its room to be made again, and hears that it has closed', async () => {
   const client = realtimeClient as any;
-  let release!: () => void;
-  let calls = 0;
-  fetchImpl = async () => {
-    calls += 1;
-    if (calls === 1) return { status: 403, json: async () => ({ ok: false, codeTaken: true, error: 'taken' }) };
-    return new Promise((resolve) => (release = () => resolve({ status: 403, json: async () => ({ ok: false, lapsed: true, error: 'gone' }) })));
+  const bodies: any[] = [];
+  fetchImpl = async (_url, init?: { body?: string }) => {
+    bodies.push(JSON.parse(init!.body!));
+    return { status: 410, json: async () => ({ ok: false, roomClosed: true, error: 'closed' }) };
   };
   timers.forEach((t) => (t.cleared = true));
   client.transportMode = 'http';
   client.seatedCode = 'WAIT';
   client.activeRoomJoin = { code: 'WAIT', user, createIfMissing: true };
-  let done = false;
-  const p = client.joinRoomHttp(client.activeRoomJoin).then(() => void (done = true));
-  await tick();
-  assert.equal(calls, 2);
-  assert.equal(done, false, 'returned before the retry answered');
-  release();
-  await p;
-  assert.equal(done, true);
-  client.activeRoomJoin = null;
+  events.length = 0;
+  await client.joinRoomHttp(client.activeRoomJoin);
+  assert.deepEqual([bodies[0].createIfMissing, bodies[0].isReconnect], [false, true]);
+  assert.deepEqual(events.map((e) => e.type), ['room:closed']);
+  assert.equal(client.activeRoomJoin, null);
   client.seatedCode = null;
 });
 
@@ -1263,4 +1259,112 @@ test('an HTTP join refused after the page is back on WebSocket says nothing to t
   await p;
   assert.deepEqual(events.filter((e) => e.type === 'error'), [], 'a refusal of the HTTP join closed the socket now seated');
   client.activeRoomJoin = null;
+});
+
+test('a first join answered "you are seated" after the WebSocket came back still draws the lobby', async () => {
+  const client = realtimeClient as any;
+  let answer!: () => void;
+  fetchImpl = () =>
+    new Promise((resolve) => (answer = () => resolve({ status: 200, json: async () => ({ ok: true, playerSecret: 's', room: { code: 'FIRST', status: 'waiting', version: 1, updatedAt: 1, participants: [{ id: 'u1' }] } }) })));
+  client.transportMode = 'http';
+  client.seatedCode = null;
+  client.activeRoomJoin = { code: 'FIRST', user, createIfMissing: true };
+  const p = client.joinRoomHttp(client.activeRoomJoin);
+  client.setTransportMode('ws');
+  events.length = 0;
+  answer();
+  await p;
+  assert.ok(events.some((e) => e.type === 'room:state'), 'the seat was thrown away: the lobby waits for the room socket');
+  assert.equal(client.seatedCode, 'FIRST');
+  client.activeRoomJoin = null;
+  client.seatedCode = null;
+});
+
+/** Phones on one address, the server's 600 a minute in fixed windows (the worst case), a clock of our own. */
+async function cafe(phones: number, seconds: number, extraPerMinute = 0) {
+  const Client = (realtimeClient as any).constructor;
+  const win = (globalThis as any).window;
+  const kept = { setInterval: win.setInterval, clearInterval: win.clearInterval, now: Date.now, fetch: fetchImpl };
+  let now = 10_000_000;
+  const ticking = new Map<number, { fn: () => void; ms: number; at: number }>();
+  let next = 1;
+  Date.now = () => now;
+  win.setInterval = (fn: () => void, ms: number) => (ticking.set(next, { fn, ms, at: now + ms }), next++);
+  win.clearInterval = (id: number) => void ticking.delete(id);
+  let windowStart = now;
+  let used = 0;
+  const answered = new Map<string, number[]>();
+  const room = (code: string) => ({ code, status: 'playing', version: 1, updatedAt: 1, participants: Array.from({ length: phones }, (_, i) => ({ id: `p${i}` })) });
+  fetchImpl = async (url) => {
+    if (now - windowStart >= 60_000) (windowStart = now), (used = 0);
+    if (++used > 600 - extraPerMinute) return { status: 429, json: async () => ({ ok: false, code: 'RATE_LIMITED', error: 'slow down' }) };
+    const who = new URL(url, 'http://x').searchParams.get('userId')!;
+    answered.get(who)!.push(now);
+    return { status: 200, json: async () => ({ ok: true, room: room('CAFE') }) };
+  };
+  const clients = Array.from({ length: phones }, (_, i) => {
+    const c = new Client();
+    c.transportMode = 'http';
+    c.activeRoomJoin = { code: 'CAFE', user: { id: `p${i}` } };
+    c.setPlayerSecret('CAFE', `p${i}`, 's');
+    answered.set(`p${i}`, [now]);
+    return c;
+  });
+  try {
+    for (let i = 0; i < phones; i++) {
+      now += 37; // nobody starts on the same millisecond
+      clients[i].startRoomHttpPolling();
+    }
+    for (const end = now + seconds * 1000; ; ) {
+      let due: { fn: () => void; ms: number; at: number } | undefined;
+      for (const t of ticking.values()) if (!due || t.at < due.at) due = t;
+      if (!due || due.at > end) break;
+      now = due.at;
+      due.at += due.ms;
+      due.fn();
+      for (let i = 0; i < 12; i++) await null;
+      await tick();
+    }
+    const gaps = [...answered.values()].map((at) => Math.max(...at.slice(1).map((t, i) => t - at[i]), now - at.at(-1)!));
+    return { worst: Math.max(...gaps), every: [...ticking.values()].map((t) => t.ms), locked: clients.some((c) => c.httpRoomDown) };
+  } finally {
+    win.setInterval = kept.setInterval;
+    win.clearInterval = kept.clearInterval;
+    Date.now = kept.now;
+    fetchImpl = kept.fetch;
+  }
+}
+
+test('sixteen phones behind one address play a whole match over HTTP without one standing still for five seconds', async () => {
+  // 180 a minute taken by presses, pings and the friends list
+  const full = await cafe(16, 20 * 60, 180);
+  assert.ok(full.worst <= 5000, `a phone stood ${full.worst} ms`);
+  assert.equal(full.locked, false);
+});
+
+test('a small table over HTTP is asked for as often as before', async () => {
+  const small = await cafe(6, 120);
+  assert.deepEqual([...new Set(small.every)], [1000]);
+});
+
+test('a busy answer is followed by a slower pace that holds, and only a spent day waits half a minute', async () => {
+  const client = new ((realtimeClient as any).constructor)();
+  const realNow = Date.now;
+  let now = 50_000_000;
+  Date.now = () => now;
+  try {
+    const busy = { status: 429, json: async () => ({ ok: false, code: 'RATE_LIMITED', error: 'slow down' }) };
+    const spent = { status: 429, json: async () => ({ code: 'QUOTA_EXCEEDED' }) };
+    const pace = () => client.pollMs(1000, 0);
+    await client.handleHttpQuotaResponse(busy, true);
+    assert.equal(pace(), 2500);
+    await client.handleHttpQuotaResponse({ status: 200 });
+    assert.equal(pace(), 2500, 'one answer does not mean the address has room again');
+    now += 61_000;
+    assert.equal(pace(), 1000);
+    await client.handleHttpQuotaResponse(spent, true);
+    assert.equal(pace(), 30_000);
+  } finally {
+    Date.now = realNow;
+  }
 });

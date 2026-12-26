@@ -164,10 +164,19 @@ test('mid-match notices: late clicks and background work stay quiet, night hides
 
 test('App: a line beside the buttons does not outlive its phase, and playing solo from the keyboard gives the chair back', () => {
   const app = readFileSync('src/App.tsx', 'utf8');
-  assert.match(app, /useEffect\(\(\) => setMicNote\(''\), \[phase\]\);/);
+  // cleared on leaving the night, and only then: a mic line said as the vote opens stays its 6.5 seconds
+  assert.match(app, /if \(notePhaseRef\.current === 'night'\) setMicNote\(''\);\s*notePhaseRef\.current = phase;/);
   const keyStart = app.slice(app.indexOf('Never start over an unfinished match from the keyboard'), app.indexOf("window.addEventListener('keydown', onKeyDown)"));
   assert.match(keyStart, /giveUpLobbySeat\(\);\s*handleStartMatch\(/);
   const deps = app.slice(app.indexOf("window.addEventListener('keydown', onKeyDown)"), app.indexOf('// Subscribe to server-authoritative Online 3D match state'));
   assert.match(deps, /lobbyRoomCode,\s*roomSuperseded,/, 'the key handler would see a chair from an old render');
   assert.match(app, /if \(lobbyRoomCode\) setRoomStatusNotice\(\{ tone: 'host', text: MENU_TEXT\[lang\]\.leftRoom\(code\) \}\);/);
+});
+
+test('App and card: another account is not taken over, and an answer about a given-up chair is dropped', () => {
+  const app = readFileSync('src/App.tsx', 'utf8');
+  assert.match(app, /if \(stored && stored !== token && tokenUserId\(stored\) === tokenUserId\(token\)\)/);
+  const card = readFileSync('src/components/VirtualCardPlayerView.tsx', 'utf8');
+  const save = card.slice(card.indexOf('/self-role`'), card.indexOf('const handleLeaveRoom'));
+  assert.match(save, /if \(shownRef\.current\?\.code !== playerView\.code\) return;/);
 });
