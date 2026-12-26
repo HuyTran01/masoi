@@ -16,6 +16,7 @@ import { GM_PICK_KEY, gmRoomOwner, isFullGmRoom } from '../utils/gmTable';
 import { isOldView } from '../utils/gmSync';
 import { rollVillageName } from '../game/villageNames';
 import { RollNameButton } from './RollNameButton';
+import { useWakeLock } from '../hooks/useWakeLock';
 
 interface VirtualCardPlayerViewProps {
   initialRoomId?: string;
@@ -713,6 +714,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
   };
 
   const locked = playerView?.status === 'in_match' && !playerView.result;
+  useWakeLock(playerView?.status === 'in_match');
   const faceUp = Boolean(myRoleDef) && isRevealed;
   const editSelf = () => {
     setSelectedSelfRole(mySeat?.roleId ?? null);

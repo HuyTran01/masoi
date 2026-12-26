@@ -461,3 +461,41 @@ test('dead while away: their own board is still there after the day has moved on
   assert.match(news('p2')!.privateNotice!, /pháp trường/);
   assert.equal(news('p3'), undefined, 'the living get nothing');
 });
+
+test('two drop in the night, one with a night role and one without: the morning names neither early, both together if they stay away', () => {
+  const night = () => {
+    const x = table({ p1: 'werewolf', p2: 'seer', p3: 'villager' });
+    x.until(() => x.m().phase === 'day_discussion');
+    x.m().botVotePlan = [];
+    x.until(() => x.m().phase === 'night' && x.m().round === 2 && !x.m().gate);
+    // Seats p2 (a night role) and p3 (none) go dark at the same moment, as their phones lock.
+    const lost = x.m().phaseStartedAt + 100;
+    Object.assign(x.m(), { phaseEndsAt: lost + 30_000 });
+    x.drop('p2', lost);
+    x.drop('p3', lost);
+    const before = x.notices().length;
+    x.until(() => x.m().phase !== 'night');
+    const dawn = x.m().dayStartedAt!;
+    assert.ok(x.p('p2').isAlive && x.p('p3').isAlive, 'both live to see the morning');
+    assert.ok(dawn - lost > 20_000, 'the night outlasts the 15 s, or this proves nothing');
+    return { ...x, dawn, since: () => x.notices().slice(before), outs: () => x.mgr.getMatchViewForUser('OUT', 'p1')!.outs };
+  };
+
+  // Back 5 s after daybreak: not a word was ever said, and no mark ever showed.
+  const a = night();
+  for (let at = a.dawn; at <= a.dawn + 5000; at += 1000) a.mgr.tickRoom('OUT', at);
+  assert.deepEqual([a.since(), a.outs()], [[], undefined], 'named as day broke');
+  assert.ok(a.rejoin('p2', a.dawn + 5000).ok && a.rejoin('p3', a.dawn + 5000).ok);
+  a.mgr.tickRoom('OUT', a.dawn + 30_000);
+  assert.deepEqual([a.since(), a.outs()], [[], undefined], 'told of an absence nobody was told of');
+
+  // Still away: named once, both in the same breath, 15 s after daybreak.
+  const b = night();
+  b.mgr.tickRoom('OUT', b.dawn + 14_000);
+  assert.deepEqual(b.since(), []);
+  assert.ok(b.mgr.getNextTickAt(b.dawn + 14_000)! <= b.dawn + 15_000, 'no alarm comes to say it');
+  b.mgr.tickRoom('OUT', b.dawn + 15_000);
+  b.mgr.tickRoom('OUT', b.dawn + 16_000);
+  assert.deepEqual(b.since(), ['P2 rớt mạng.', 'P3 rớt mạng.']);
+  assert.deepEqual(Object.keys(b.outs()!), ['p2', 'p3']);
+});
