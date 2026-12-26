@@ -2406,10 +2406,14 @@ export default function App() {
         const line = [owner, room || (owner === id ? had : '')].filter(Boolean).join(' ');
         localStorage.setItem(SESSION_CUT_KEY, (CUT_MARK[code!] ?? '') + line);
       }
-      // After the reason: another tab reads it the moment the token goes.
-      localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
     } catch {
-      // blocked or full: nothing is remembered, but the sign-in is over all the same
+      // blocked or full: nothing is remembered, still try to clear the revoked token below
+    }
+    try {
+      // After the reason: another tab reads it the moment the token goes; leave another account's token alone.
+      if (isOwnSignIn(localStorage.getItem(AUTH_TOKEN_STORAGE_KEY), token)) localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+    } catch {
+      // blocked: the sign-in is over in memory all the same
     }
     if (cut(code) || code === 'ACCOUNT_NOT_FOUND') dropOnlineSeat();
     else if (lobbyRoomCode) {
