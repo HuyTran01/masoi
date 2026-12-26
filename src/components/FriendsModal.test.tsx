@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { renderToStaticMarkup } from 'react-dom/server';
 import React from 'react';
-import { FriendsModal } from './FriendsModal';
+import { FriendsModal, settleWithin } from './FriendsModal';
 import type { Language } from '../types/game';
 import type { SocialOverviewResponse } from '../server/socialStore';
 
@@ -23,4 +23,21 @@ test('a player with no friends still sees how many people are on the server, wit
 
 test('no count is printed before the server has answered', () => {
   assert.ok(!render('vi', null).includes('trên máy chủ'));
+});
+
+test('the refresh after an action never turns it into a failure, and never holds the rows past its limit', async () => {
+  const g = globalThis as { window?: unknown };
+  const had = g.window;
+  g.window = { setTimeout };
+  try {
+    await settleWithin(1000, async () => false);
+    await settleWithin(1000, async () => {
+      throw new Error('429');
+    });
+    const started = Date.now();
+    await settleWithin(30, () => new Promise(() => {}));
+    assert.ok(Date.now() - started < 1000);
+  } finally {
+    g.window = had;
+  }
 });

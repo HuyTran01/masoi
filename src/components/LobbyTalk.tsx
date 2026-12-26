@@ -32,17 +32,15 @@ export function LobbyTalk({ lang, messages, unsent = [], meId, micOn, onToggleMi
   const listRef = useRef<HTMLOListElement>(null);
   const newest = lines.at(-1)?.id;
   const mine = lines.at(-1)?.senderId === meId;
-  const was = useRef({ open: false, newest, unsent: unsent.length });
+  const was = useRef({ open: false, newest, unsent: unsent.length, height: 0 });
   useEffect(() => {
     const before = was.current;
-    was.current = { open, newest, unsent: unsent.length };
     const list = listRef.current;
     const box = list?.closest('.sheet-body');
+    was.current = { open, newest, unsent: unsent.length, height: box?.scrollHeight ?? 0 };
     if (!list || !box) return;
-    // how far from the end it was before this line came in (the newest sits after the unsent ones in the DOM)
-    const added = newest === before.newest ? 0 : (list.children[unsent.length] as HTMLElement | undefined)?.offsetHeight ?? 0;
     // braces around the call: newer browsers return a promise from scrollIntoView, which React would take for a cleanup
-    if (followsTalk({ newest, mine, unsent: unsent.length }, before, box.scrollHeight - box.scrollTop - box.clientHeight - added)) {
+    if (followsTalk({ newest, mine, unsent: unsent.length }, before, box)) {
       list.scrollIntoView({ block: 'end' });
     }
   }, [open, newest, unsent.length]);

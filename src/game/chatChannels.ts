@@ -90,9 +90,11 @@ export const lastPackLine = <T extends { id: string; senderId?: string; isWolf?:
 /** Whether the waiting-room talk scrolls to its end: somebody reading older lines is left where they are. */
 export const followsTalk = (
   now: { newest?: string; mine: boolean; unsent: number },
-  before: { open: boolean; newest?: string; unsent: number },
-  fromEnd: number,
-): boolean => !before.open || (now.mine && now.newest !== before.newest) || now.unsent > before.unsent || fromEnd <= 80;
+  /** `height`: how tall the talk was before these lines came in. */
+  before: { open: boolean; newest?: string; unsent: number; height: number },
+  box: { scrollTop: number; clientHeight: number },
+): boolean =>
+  !before.open || (now.mine && now.newest !== before.newest) || now.unsent > before.unsent || before.height - box.scrollTop - box.clientHeight <= 80;
 
 /** A rematch keeps the unsent line for the village (public). Words for the pack or the ghosts stay with their match. */
 export const carryDraft = (d: ChatDrafts, match: string): ChatDrafts =>

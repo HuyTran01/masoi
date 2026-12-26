@@ -39,6 +39,10 @@ interface FriendsModalProps {
 /** A request the network swallows must not keep the rows locked. */
 const FRIEND_TIMEOUT_MS = 8000;
 
+/** Resolves when `work` does, or after `ms`, and never rejects: the action it follows has already gone through. */
+export const settleWithin = (ms: number, work: () => unknown) =>
+  Promise.race([Promise.resolve().then(work).catch(() => undefined), new Promise<void>((resolve) => window.setTimeout(resolve, ms))]);
+
 type FriendsTab = 'friends' | 'requests' | 'search';
 
 type Text = (typeof MENU_TEXT)['vi'];
@@ -105,11 +109,12 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
   // One action at a time, and the rows stay locked a moment after the list has changed: a row that goes brings the next
   // one up under the finger, and the second tap of a double tap would act on that person.
   const release = () => window.setTimeout(() => setBusyKey(null), 400);
-  /** The list after an action: throws like the action itself when the server cannot be reached in time. */
-  const reload = async () => {
-    const slow = new Promise<false>((resolve) => window.setTimeout(() => resolve(false), FRIEND_TIMEOUT_MS));
-    if ((await Promise.race([onRefreshOverview(), slow])) === false) throw new Error('list not reloaded');
-  };
+  // The list after an action. A failed or slow refresh says nothing: the action's own line stays, and the list is
+  // asked for again every 10 s.
+  const reload = (then?: () => unknown) => settleWithin(FRIEND_TIMEOUT_MS, async () => {
+    await onRefreshOverview();
+    await then?.();
+  });
   // Server error strings are Vietnamese only, so English shows its own message.
   const serverError = (error: unknown, fallback: string) => (lang === 'vi' && typeof error === 'string' && error) || fallback;
 
@@ -215,8 +220,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
               ? 'Đã gửi lời mời kết bạn!'
               : 'Friend request sent!',
         });
-        await reload();
-        await runSearch(searchQuery);
+        await reload(() => runSearch(searchQuery));
       }
     } catch {
       setNotice({ tone: 'err', text: m.serverDown });
@@ -262,8 +266,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
               ? 'Đã thu hồi lời mời.'
               : 'Friend request cancelled.',
         });
-        await reload();
-        if (activeTab === 'search') await runSearch(searchQuery);
+        await reload(() => (activeTab === 'search' ? runSearch(searchQuery) : undefined));
       }
     } catch {
       setNotice({ tone: 'err', text: m.serverDown });
