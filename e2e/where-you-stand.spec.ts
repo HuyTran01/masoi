@@ -273,3 +273,57 @@ test('a phone that slept through the lobby grace on the result screen is sent ho
   await expect(guest.getByTestId('game-over-modal')).toHaveCount(0);
   await expect(guest.getByTestId('title-play-online-btn')).toBeVisible();
 });
+
+test('a match and the rematch after it each ring the first night bell once', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const host = await open(browser);
+  const guest = await open(browser);
+  const code = await hostRoom(host);
+  await joinByCode(guest, code);
+  await guest.evaluate(async () => {
+    const path = '/src/utils/sound.ts'; // the app's own instance, served by the dev server
+    const { sound } = await import(/* @vite-ignore */ path);
+    const w = window as unknown as { __bells: number };
+    w.__bells = 0;
+    const ring = sound.playNightBell.bind(sound);
+    sound.playNightBell = () => { w.__bells++; ring(); };
+  });
+  const bells = () => guest.evaluate(() => (window as unknown as { __bells: number }).__bells);
+  const enter = async (page: Page) => {
+    await page.getByTestId('role-card').click();
+    await page.getByTestId('role-card-enter-match-btn').click();
+  };
+  await host.getByTestId('lobby-fill-bots-btn').first().click();
+  await expect.poll(() => server.roomManager.getRoom(code)!.participants.length).toBeGreaterThan(3);
+  await host.getByTestId('lobby-start-online-btn').click();
+  for (const page of [host, guest]) await enter(page);
+  await guest.waitForTimeout(3000);
+  expect(await bells(), 'first match').toBe(1);
+
+  const match = server.roomManager.getMatchState(code)!;
+  for (const p of match.players) if (p.roleId.includes('wolf')) p.isAlive = false;
+  await expect.poll(() => {
+    if (match.phase !== 'game_over') Object.assign(match, { nightSchedule: [], phaseEndsAt: Date.now() });
+    return match.phase;
+  }).toBe('game_over');
+  // The guest stays on the result screen while the host starts the next match.
+  await expect(async () => {
+    for (const page of [host, guest]) for (const id of ['night-death-continue-btn', 'gm-announcement-continue-btn']) await page.getByTestId(id).click({ timeout: 500 }).catch(() => {});
+    await expect(host.getByTestId('game-over-modal')).toBeVisible({ timeout: 500 });
+    await expect(guest.getByTestId('game-over-modal')).toBeVisible({ timeout: 500 });
+  }).toPass({ timeout: 30_000 });
+  await guest.evaluate(() => ((window as unknown as { __bells: number }).__bells = 0));
+  // A phone that missed "match started" (a dropped link) learns of the rematch from the next state instead. (A phone
+  // that hears it starts the match afresh, and never rang twice.)
+  await guest.evaluate(async () => {
+    const path = '/src/utils/realtimeClient.ts';
+    const client = (await import(/* @vite-ignore */ path)).realtimeClient;
+    const emit = client.emit.bind(client);
+    client.emit = (e: { type: string }) => emit(e.type === 'room:match_started' ? { ...e, type: 'room:state' } : e);
+  });
+  await host.getByTestId('gameover-online-rematch-btn').click();
+  await host.getByTestId('lobby-start-online-btn').click();
+  for (const page of [host, guest]) await enter(page); // the night waits at its gate for both cards
+  await guest.waitForTimeout(3000);
+  expect(await bells(), 'rematch').toBe(1);
+});

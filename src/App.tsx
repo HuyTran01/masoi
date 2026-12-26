@@ -3389,7 +3389,7 @@ export default function App() {
         setCupidLovers(null);
         setDoppelgangerTargetId(null);
         setShellState('playing');
-        if (!late) sound.playNightBell();
+        // No bell here: night 1 rings it when its first step is called, as in any match.
       }
       lastOnlineMatchIdRef.current = view.matchId;
 
