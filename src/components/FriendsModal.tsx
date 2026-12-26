@@ -86,7 +86,13 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
   const [searchResults, setSearchResults] = useState<SocialSearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
+  /** `quiet`: said to a screen reader only, the button already shows it. */
+  const [notice, setNotice] = useState<{ tone: 'ok' | 'err'; text: string; quiet?: boolean } | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const id = window.setTimeout(() => setNotice(null), 5000); // it lies over the last row: not for long
+    return () => window.clearTimeout(id);
+  }, [notice]);
   const [invitedIds, setInvitedIds] = useState<Record<string, boolean>>({});
   const roomRef = React.useRef(activeOnlineRoomCode);
   roomRef.current = activeOnlineRoomCode;
@@ -296,6 +302,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     }
     setNotice({
       tone: 'ok',
+      quiet: true,
       text:
         lang === 'vi'
           ? `Đã gửi lời mời vào phòng ${activeOnlineRoomCode}!`
@@ -328,11 +335,6 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
           {totalOnlineCount > 0 && (
             <p data-testid="friends-presence" className="py-2 text-caption text-fg-muted">
               {m.presence(onlineCount, friends.length, totalOnlineCount)}
-            </p>
-          )}
-          {notice && (
-            <p role={notice.tone === 'err' ? 'alert' : 'status'} className={`border-2 rounded-cut px-3 py-2 mb-1 text-body font-bold ${notice.tone === 'ok' ? 'border-calm' : 'border-danger text-danger'}`}>
-              {notice.text}
             </p>
           )}
         </div>
@@ -489,6 +491,15 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
             )}
           </div>
         )}
+
+        {/* Takes no room, so no row moves under a second tap; taps pass through to whatever it lies over. */}
+        <div className="sticky bottom-0 z-10 h-0 !mt-0 pointer-events-none">
+          {notice && (
+            <p role={notice.tone === 'err' ? 'alert' : 'status'} className={notice.quiet ? 'sr-only' : `absolute inset-x-0 bottom-0 bg-surface border-2 rounded-cut px-3 py-2 text-body font-bold ${notice.tone === 'ok' ? 'border-calm' : 'border-danger text-danger'}`}>
+              {notice.text}
+            </p>
+          )}
+        </div>
       </div>
     </Sheet>
   );
