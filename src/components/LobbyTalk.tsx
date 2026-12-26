@@ -1,5 +1,5 @@
 // Chat and mic in the lobby after a match: people already back and people still on the result screen keep talking.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { MessageSquare, Mic, MicOff, Send, X } from 'lucide-react';
 import { isTalk } from '../game/chatChannels';
 import { MENU_TEXT } from '../utils/i18nMenu';
@@ -28,6 +28,13 @@ export function LobbyTalk({ lang, messages, unsent = [], meId, micOn, onToggleMi
   const others = lines.filter((x) => x.senderId !== meId).map((x) => x.id);
   const [seen, setSeen] = useState(() => others.at(-1));
   const unread = !open && others.length > 0 && others.at(-1) !== seen;
+  // The sheet scrolls from the top: bring the newest line, and any unsent one, into view.
+  const listRef = useRef<HTMLOListElement>(null);
+  const newest = lines.at(-1)?.id;
+  // braces: newer browsers return a promise from scrollIntoView, which React would take for a cleanup
+  useEffect(() => {
+    listRef.current?.scrollIntoView({ block: 'end' });
+  }, [open, newest, unsent.length]);
   const toggle = (next: boolean) => {
     setSeen(others.at(-1));
     setOpen(next);
@@ -64,8 +71,8 @@ export function LobbyTalk({ lang, messages, unsent = [], meId, micOn, onToggleMi
             </form>
           }
         >
-          {/* Reversed column: the newest line stays in view without any scrolling code. */}
-          <ol aria-live="polite" className="flex flex-col-reverse gap-1.5">
+          {/* Reversed column: newest first in the DOM, at the bottom on screen. */}
+          <ol ref={listRef} aria-live="polite" className="flex flex-col-reverse gap-1.5 scroll-mb-4">
             {[...unsent].reverse().map((x) => (
               <li key={x.id} className="break-words text-body">
                 <b>{m.you}</b> {x.text}
