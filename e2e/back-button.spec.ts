@@ -141,12 +141,13 @@ test('Solo day: Back closes chat, then the notebook, never the match', async ({ 
   await expect
     .poll(async () => {
       if (await page.getByTestId('day-discussion-console').isVisible()) return true;
+      // A seat before the buttons: "confirm" with nothing chosen is "Skip", and a human wolf then bites nobody.
+      const wolf = page.locator('[data-testid^="dock-player-"]:not([disabled])').last();
+      if (await page.getByTestId('active-night-role-console').isVisible()) await wolf.click({ timeout: 800 }).catch(() => {});
       for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn', 'blindfold-skip-night-btn', 'role-console-confirm-btn']) {
         const b = page.getByTestId(id).first();
         if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
       }
-      const wolf = page.locator('[data-testid^="dock-player-"]:not([disabled])').last();
-      if (await page.getByTestId('active-night-role-console').isVisible()) await wolf.click({ timeout: 800 }).catch(() => {});
       return false;
     }, { timeout: 60_000, intervals: [500] })
     .toBe(true);
@@ -335,6 +336,9 @@ test('result screen: Back closes the story scroll, then stays on the result', as
   await expect
     .poll(async () => {
       if (await page.getByTestId('game-over-modal').isVisible()) return true;
+      // Choose a seat once: a confirm with nothing chosen is a blank vote, and tied days drag on.
+      if (!(await page.locator('[data-testid^="dock-player-"][aria-pressed="true"]').count()))
+        await page.locator('[data-testid^="dock-player-"]:not([disabled])').last().click({ timeout: 800 }).catch(() => {});
       for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn', 'blindfold-skip-step-btn', 'blindfold-skip-night-btn', 'role-console-confirm-btn', 'day-console-go-vote-btn', 'voting-console-confirm-btn']) {
         const b = page.getByTestId(id).first();
         if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
@@ -382,13 +386,14 @@ test('a rematch closes the notebook over the new role card and keeps the unsent 
     await expect
       .poll(async () => {
         for (const p of [page, guest]) {
+          // A human who picks nobody can keep a match from ever ending: choose a seat once. Before the buttons,
+          // because a wolf's confirm button with nothing picked is "Skip": no bite, and the match drags on.
+          if (!(await p.locator('[data-testid^="dock-player-"][aria-pressed="true"]').count()))
+            await p.locator('[data-testid^="dock-player-"]:not([disabled])').last().click({ timeout: 800 }).catch(() => {});
           for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn', 'day-ready-vote-btn', 'day-console-go-vote-btn', 'voting-console-confirm-btn', 'role-console-confirm-btn']) {
             const b = p.getByTestId(id).first();
             if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
           }
-          // A human wolf (or voter) who picks nobody can keep a match from ever ending: choose a seat once.
-          if (!(await p.locator('[data-testid^="dock-player-"][aria-pressed="true"]').count()))
-            await p.locator('[data-testid^="dock-player-"]:not([disabled])').last().click({ timeout: 800 }).catch(() => {});
         }
         return (await page.getByTestId('game-over-modal').isVisible()) && (await guest.getByTestId('game-over-modal').isVisible());
       }, { timeout: 240_000, intervals: [700] })

@@ -100,11 +100,12 @@ async function toDay(page: Page, tag: string, measureDawn: boolean) {
       await page.waitForTimeout(800);
       if (!(await has(page, 'gm-announcement-continue-btn'))) return;
     }
-    for (const id of ['role-console-seer-confirm-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn', 'blindfold-skip-night-btn', 'blindfold-jump-my-turn-btn', 'role-console-confirm-btn', 'auto-gm-next-step-btn']) await click(page, id);
-    if ((await has(page, 'active-night-role-console')) && !(await has(page, 'role-console-confirm-btn'))) {
+    // A seat before the buttons: "confirm" with nothing chosen is "Skip", and a human wolf then bites nobody.
+    if ((await has(page, 'active-night-role-console')) && !(await page.locator('[data-testid^="dock-player-"][aria-pressed="true"]').count())) {
       const seats = page.locator('[data-testid^="dock-player-"]:not([disabled])');
       if (await seats.count()) await seats.last().click({ force: true }).catch(() => {});
     }
+    for (const id of ['role-console-seer-confirm-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn', 'blindfold-skip-night-btn', 'blindfold-jump-my-turn-btn', 'role-console-confirm-btn', 'auto-gm-next-step-btn']) await click(page, id);
     await page.waitForTimeout(600);
   }
   throw new Error('the day never came');

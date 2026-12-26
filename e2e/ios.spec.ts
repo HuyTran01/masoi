@@ -340,9 +340,8 @@ test('the echo of what was ringing at a lock does not sound on unlocking', async
   await page.context().close();
 });
 
-test('a village rebuilt after a lost context throws nothing again', async ({ browser }) => {
-  test.setTimeout(150_000);
-  const { page } = await open(browser, `${RECORDING_NARRATOR} localStorage.setItem('werewolf_pref_role', 'villager');`);
+/** Solo, by day, the player alive (ask for the villager with `werewolf_pref_role`). Returns the props button. */
+async function livingDay(page: Page) {
   const props = page.getByTestId('toggle-props-popover-btn');
   for (let match = 1; ; match++) {
     await page.getByTestId('title-quick-play-ai-btn').tap();
@@ -360,6 +359,42 @@ test('a village rebuilt after a lost context throws nothing again', async ({ bro
     await page.evaluate(() => sessionStorage.clear());
     await page.goto('/');
   }
+  return props;
+}
+
+test('a finger held on a seat tags it by day; while the seat is there to be picked a slow press still picks', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const { page } = await open(browser, `localStorage.setItem('werewolf_pref_role', 'villager');`);
+  await livingDay(page);
+  // The mayor's and the lover's badge stay over a tag, so those two seats cannot show one.
+  const seats = page.locator('[data-testid^="dock-player-bot_"]:not([disabled]):not(:has([data-badge="mayor"], [data-badge="lover"]))');
+  const cdp = await page.context().newCDPSession(page);
+  // A real touch: Chromium, like iOS Safari, fires no contextmenu for it here.
+  const hold = async (tile: ReturnType<typeof seats.nth>) => {
+    const box = (await tile.boundingBox())!;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
+    await page.waitForTimeout(800);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  const tag = '[data-badge="wolf"], [data-badge="suspect"]';
+  const talked = seats.nth(0);
+  await hold(talked);
+  await expect(talked.locator(tag)).toBeVisible({ timeout: 20_000 }); // the speaking badge goes first
+  await expect(talked).toHaveAttribute('aria-pressed', 'false');
+  await page.getByTestId('day-console-go-vote-btn').tap();
+  await expect(page.getByTestId('active-day-voting-console')).toBeVisible();
+  const voted = seats.nth(1);
+  await hold(voted);
+  await expect(voted).toHaveAttribute('aria-pressed', 'true');
+  await expect(voted.locator('[data-badge="speaking"]')).toHaveCount(0, { timeout: 20_000 });
+  await expect(voted.locator(tag)).toHaveCount(0);
+  await page.context().close();
+});
+
+test('a village rebuilt after a lost context throws nothing again', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const { page } = await open(browser, `${RECORDING_NARRATOR} localStorage.setItem('werewolf_pref_role', 'villager');`);
+  const props = await livingDay(page);
   await listen(page);
   await props.tap();
   await page.getByTestId('prop-btn-tomato').tap();

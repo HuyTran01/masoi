@@ -226,7 +226,8 @@ export function SeatTile({
         onPointerDown={(e) => {
           stopHold();
           hold.current.done = false;
-          if (!onContextMenu || e.pointerType === 'mouse') return;
+          // While the seat is there to be picked a slow press is still a pick: no tag by holding then.
+          if (!onContextMenu || selectable || e.pointerType === 'mouse') return;
           hold.current = { timer: window.setTimeout(held, 500), x: e.clientX, y: e.clientY, done: false };
         }}
         // a swipe or a scroll is not a hold

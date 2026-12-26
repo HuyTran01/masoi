@@ -223,3 +223,21 @@ for (const [w, h, dial] of [[360, 740, { x: 130, y: 8, w: 100, h: 106 }], [740, 
     assert.equal(hung(w, h, beside, dial).mode, 'pill');
   });
 }
+
+// A clamped spot remembered as offset 0 was drawn unclamped on the next two passes: the plate jumped 5 times a second.
+for (const [where, x, y] of [['top', 640, 20], ['left', 4, 400], ['right', 1276, 400], ['bottom', 640, 830]] as const) {
+  test(`a focused plate clamped at the ${where} edge stays put pass after pass`, () => {
+    const [a] = ring(20, 1280, 800, 270, 620).slice(1, 2);
+    const item = { ...a, mode: 'role' as const, speaking: true, selected: true, x, y, w: 112, h: 42, footY: y + 120 };
+    let memory: ReturnType<typeof layoutNameplates>['memory'] = new Map();
+    const seen = new Set<string>();
+    for (let pass = 0; pass < 6; pass++) {
+      const res = layoutNameplates([item], { w: 1280, h: 800 }, [], memory);
+      memory = res.memory;
+      const [p] = res.placed;
+      seen.add(`${p.mode} ${p.x},${p.y}`);
+      assert.ok(p.x >= 0 && p.y >= 0 && p.x + p.w <= 1280 && p.y + p.h <= 800, `off screen: ${p.x},${p.y}`);
+    }
+    assert.equal(seen.size, 1, [...seen].join(' | '));
+  });
+}
