@@ -165,7 +165,6 @@ export function buildSoloGhostView(i: Pick<SoloViewInput, 'lang' | 'round' | 'bo
   return view;
 }
 
-/** Maps a night decision to the NightActions fields it sets (same shape the rule-based bots return). */
 /** Merge an AI wolf answer over the scripted targets; on a frenzy night a collision swaps so the pack still bites two. */
 export function aiPackBites(
   scripted: { wolfTargetId?: string | null; secondWolfTargetId?: string | null },
@@ -181,6 +180,7 @@ export function aiPackBites(
   return { wolfTargetId, secondWolfTargetId: second };
 }
 
+/** Maps a night decision to the NightActions fields it sets (same shape the rule-based bots return). */
 export function nightDecisionToActions(d: BotAiDecision): Partial<NightActions> {
   if (d.kind !== 'night') return {};
   switch (d.step) {
