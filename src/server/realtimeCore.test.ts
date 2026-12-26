@@ -2310,3 +2310,37 @@ test('a tap the server refuses after "Done" gets that socket, and only it, the s
   }
   core.closeAll();
 });
+
+test('a Wolf whose sockets are taken off the room for HTTP leaves the pack link list too', async () => {
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+  await core.ready;
+  const clients = ['w1', 'w2'].map((id) => {
+    const m = makeMockSocket();
+    return { id, ...m, h: core.onConnection(m.sock, '127.0.0.1') };
+  });
+  const secrets: string[] = [];
+  for (const c of clients) {
+    c.h.onMessage(JSON.stringify({ type: 'room:join', code: 'PACK1', user: { id: c.id, name: c.id }, villageSize: 8, tab: c.id, sock: 1 }));
+    secrets.push((await waitForMessage(c.sent, (m) => m.type === 'room:joined')).playerSecret as string);
+  }
+  clients[0].h.onMessage(JSON.stringify({ type: 'room:fill_bots', code: 'PACK1' }));
+  await new Promise((r) => setTimeout(r, 20));
+  const customRoles = Object.fromEntries(
+    core.roomManager.getRoom('PACK1')!.participants.map((p) => [p.id, p.id.startsWith('w') ? 'werewolf' : 'villager'])
+  ) as Record<string, 'werewolf' | 'villager'>;
+  assert.equal(startPast(core.roomManager, 'PACK1', 'w1', { customRoles }).ok, true);
+  // Only the pack's own link, as a page has it at night.
+  for (const c of clients) c.h.onMessage(JSON.stringify({ type: 'room:voice_side_join', code: 'PACK1' }));
+  const listed = () => (clients[1].sent.filter((m) => m.type === 'room:voice_peers' && m.channel === 'wolf').at(-1)?.peers as Array<{ userId: string }> | undefined)?.map((p) => p.userId);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(listed(), ['w1', 'w2']);
+
+  const res = await core.apiRouter.handleRequest(new Request('http://localhost/api/rooms/PACK1/join', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ user: { id: 'w1', name: 'w1' }, playerSecret: secrets[0], tab: 'w1', sock: 1 }),
+  }));
+  assert.equal(res.status, 200);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(listed(), ['w2'], 'the packmate still sees the Wolf who left on the link');
+  core.closeAll();
+});

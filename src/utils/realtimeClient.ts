@@ -1614,7 +1614,8 @@ class WerewolfRealtimeClient {
         if (data?.ok && typeof data.playerSecret === 'string' && data.playerSecret) {
           this.setPlayerSecret(code, params.user.id, data.playerSecret);
         }
-        if (!this.isCurrentRoom(code)) return;
+        // Answered after the WebSocket came back: the room socket's answer is the newer one, and it has its own.
+        if (!this.isCurrentRoom(code) || this.transportMode !== 'http') return;
         // A create resent by the seat's own maker after the chair was swept: the room is theirs to walk back into.
         if (data?.codeTaken && this.seatedCode === code) return this.joinRoomHttp({ ...params, createIfMissing: false }, resend);
         if (!data?.ok) {

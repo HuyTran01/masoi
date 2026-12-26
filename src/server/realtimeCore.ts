@@ -1432,20 +1432,14 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       if (set.size === 0) roomSockets.delete(prevCode);
     }
 
-    const prevVoiceChannel = meta.voiceChannel;
-    const wasInPack = meta.sideChannel === 'wolf';
+    const { voiceChannel, sideChannel } = meta;
     meta.roomCode = null;
     meta.userId = null;
     meta.authUserId = null;
     meta.voiceChannel = null;
     meta.sideChannel = null;
     syncSocketAttachment(ws);
-    if (prevVoiceChannel) {
-      broadcastVoicePeers(prevCode, prevVoiceChannel);
-    }
-    if (wasInPack && prevVoiceChannel !== 'wolf') {
-      broadcastVoicePeers(prevCode, 'wolf');
-    }
+    broadcastLeftVoice(prevCode, voiceChannel, sideChannel);
 
     if (prevUserId) {
       const stillConnectedNow = Array.from(roomSockets.get(prevCode) || []).some(
@@ -1743,10 +1737,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
           if (m?.userId !== userId) continue;
           const own = m.tab === tab;
           if (own && (m.sockSeq ?? 0) > sockSeq) continue;
-          const voice = m.voiceChannel;
           releaseSocket(sock, code, !own);
           if (![...(roomSockets.get(code) ?? [])].some((s) => socketMeta.get(s)?.userId === userId)) dropVoiceSessions(code, userId);
-          if (voice) broadcastVoicePeers(code, voice);
         }
         // Still seated by a socket opened since: the late request must not leave the seat waiting for polls.
         if ([...(roomSockets.get(code) ?? [])].some((s) => socketMeta.get(s)?.userId === userId)) {
@@ -1804,10 +1796,20 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     if (tell) sendJson(ws, { type: 'room:superseded', code });
     const m = socketMeta.get(ws);
     if (!m) return;
+    const { voiceChannel, sideChannel } = m;
     m.roomCode = null;
     m.userId = null;
+    m.voiceChannel = null;
+    m.sideChannel = null;
     // or hibernation brings a dead socket back into the seat, and no stand-in ever takes it
     syncSocketAttachment(ws);
+    broadcastLeftVoice(code, voiceChannel, sideChannel);
+  }
+
+  /** A socket has left the room: the lists of the channels it was on (the pack's may be its second) still name it. */
+  function broadcastLeftVoice(code: string, voice?: VoiceChannel | null, side?: VoiceChannel | null) {
+    if (voice) broadcastVoicePeers(code, voice);
+    if (side === 'wolf' && voice !== 'wolf') broadcastVoicePeers(code, 'wolf');
   }
 
   /** A shown page promises a ping every `beatMs`; a hidden one says 0 and promises nothing, so it is never dropped. */
