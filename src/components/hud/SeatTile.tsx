@@ -163,6 +163,20 @@ export function SeatTile({
   // what sits beside the seal moves clear of it
   const clearOfSeal = seal && !row && (print || !under) ? { paddingLeft: Math.max(0, sealSize - 3) } : undefined;
 
+  // iOS Safari fires no contextmenu on a long press, so a finger held 500ms does what contextmenu does. Android
+  // fires both: whichever comes first wins. The click that follows the release is not a pick.
+  const hold = React.useRef<{ timer: number; x: number; y: number; done: boolean }>({ timer: 0, x: 0, y: 0, done: false });
+  const stopHold = () => {
+    window.clearTimeout(hold.current.timer);
+    hold.current.timer = 0;
+  };
+  React.useEffect(() => stopHold, []);
+  const held = () => {
+    stopHold();
+    hold.current.done = true;
+    onContextMenu?.();
+  };
+
   const frame = selected
     ? print
       ? `border-4 border-ink outline outline-4 outline-accent ${paper} text-ink`
@@ -201,13 +215,31 @@ export function SeatTile({
         aria-label={label}
         title={label}
         disabled={disabled}
-        onClick={onClick}
+        onClick={(e) => {
+          // a click right after a hold is not a pick; keyboard activation (detail 0) always goes through
+          if (e.detail > 0 && hold.current.done) {
+            hold.current.done = false;
+            return;
+          }
+          onClick();
+        }}
+        onPointerDown={(e) => {
+          stopHold();
+          hold.current.done = false;
+          if (!onContextMenu || e.pointerType === 'mouse') return;
+          hold.current = { timer: window.setTimeout(held, 500), x: e.clientX, y: e.clientY, done: false };
+        }}
+        // a swipe or a scroll is not a hold
+        onPointerMove={(e) => hold.current.timer && Math.hypot(e.clientX - hold.current.x, e.clientY - hold.current.y) > 10 && stopHold()}
+        onPointerUp={stopHold}
+        onPointerCancel={stopHold}
         onContextMenu={(e) => {
           if (!onContextMenu) return;
           e.preventDefault();
-          onContextMenu();
+          if (hold.current.timer) held();
+          else if (!hold.current.done) onContextMenu();
         }}
-        className={`relative flex w-full min-h-[44px] items-center justify-start rounded-cut p-0 ${row ? 'flex-row gap-0.5' : 'flex-col'} ${frame} ${seal ? 'animate-print-shake' : ''} ${
+        className={`relative flex w-full min-h-[44px] items-center justify-start rounded-cut p-0 ${onContextMenu ? 'select-none [-webkit-touch-callout:none]' : ''} ${row ? 'flex-row gap-0.5' : 'flex-col'} ${frame} ${seal ? 'animate-print-shake' : ''} ${
           disabled ? 'cursor-default' : tight ? 'cursor-pointer' : 'cursor-pointer motion-safe:hover:-translate-y-1'
         }`}
       >
