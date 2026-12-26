@@ -1001,12 +1001,13 @@ export class RealtimeRoomManager {
       }
       const pendingHost = this.pendingHostTransfers.get(code);
       if (pendingHost && !this.isHushed(code)) consider(pendingHost.transferAt);
-      // A dropped player is named after OUT_SHOWN_MS and covered after STAND_IN_MS.
+      // A dropped player is named after OUT_SHOWN_MS (measured from dawn if they dropped at night) and covered after STAND_IN_MS.
       const running = this.matchStates.get(code);
       if (room.status === 'in_match' && running && running.phase !== 'game_over') {
         for (const p of room.participants) {
           if (p.isBot || p.disconnectedAt === undefined) continue;
-          for (const t of [p.disconnectedAt + OUT_SHOWN_MS, p.disconnectedAt + STAND_IN_MS]) if (t > now) consider(t);
+          const outAt = Math.max(p.disconnectedAt, running.dayStartedAt ?? 0) + OUT_SHOWN_MS;
+          for (const t of [outAt, p.disconnectedAt + STAND_IN_MS]) if (t > now) consider(t);
         }
       }
 

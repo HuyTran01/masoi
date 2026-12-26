@@ -28,6 +28,7 @@ import { ChatDrawerModal } from './components/ChatDrawerModal';
 import { PauseModal } from './components/PauseModal';
 import { GameOverModal } from './components/GameOverModal';
 import { useFarewell } from './hooks/useFarewell';
+import { useWakeLock } from './hooks/useWakeLock';
 import { midTyping } from './utils/midTyping';
 import { emptyStory, type MatchStory, recordDay, recordNight } from './game/matchStory';
 import { readFinishedSolo, writeFinishedSolo } from './components/story/finishedSolo';
@@ -439,6 +440,7 @@ export default function App() {
     return 'title';
   });
   const { farewell, held, startResult } = useFarewell(shellState === 'gameover');
+  useWakeLock(shellState === 'playing' || shellState === 'paused' || shellState === 'gameover');
 
   const [gameMode, setGameMode] = useState<GameMode>(() => {
     const params = new URLSearchParams(window.location.search);

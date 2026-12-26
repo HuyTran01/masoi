@@ -1705,9 +1705,11 @@ export function publishOuts(match: OnlineMatchState, ctx: MatchRoomBridge, now: 
         }
         continue;
       }
-      // A reload is not worth a line.
+      // A reload is not worth a line. Drops during the night also wait OUT_SHOWN_MS past dawn, so a dark screen at
+      // night does not name who had nothing to press.
       const since = ctx.disconnectedAt?.(p.id);
-      if (since === undefined || now - since < OUT_SHOWN_MS || !(p.isAlive || was)) continue;
+      const from = since === undefined ? undefined : Math.max(since, match.dayStartedAt ?? 0);
+      if (from === undefined || now - from < OUT_SHOWN_MS || !(p.isAlive || was)) continue;
       out = match.standIn?.[p.id] ? 'away' : 'offline';
     }
     if (out === was) continue;

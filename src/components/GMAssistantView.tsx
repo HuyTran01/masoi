@@ -28,6 +28,7 @@ import { RolesScreen, SeatRoles, useShowCalled, type SeatRole } from './gm/Roles
 import { FIND_ONLY, calledSeats, claimClash, deckProblem, fitDeck, pointOut, rememberDeck, roleSentence, savedDeck, withoutSelfTarget } from '../utils/gmRoles';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useBack } from '../hooks/useBack';
+import { useWakeLock } from '../hooks/useWakeLock';
 import { lazyPanel } from './lazyPanel';
 import { MENU_TEXT } from '../utils/i18nMenu';
 import { PRESSED, PrimaryCta, Qr, READ_TEXT, Screen, UndoButton, roleName, calledName, nameList } from './gm/shared';
@@ -138,6 +139,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   }, [seats]);
 
   const [isGameStarted, setIsGameStarted] = useState<boolean>(stored?.isGameStarted ?? false);
+  useWakeLock(isGameStarted);
   const [roundNumber, setRoundNumber] = useState<number>(stored?.roundNumber ?? 1);
   /** History row of the running game. */
   const [gameId, setGameId] = useState<string>(() => stored?.gameId ?? `match_${Date.now()}`);
