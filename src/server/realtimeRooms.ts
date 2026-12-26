@@ -345,7 +345,8 @@ export class RealtimeRoomManager {
     );
     this.lobbyHostGraceMs = Math.max(0, options?.lobbyHostGraceMs ?? 60_000);
     this.emptyLobbyTtlMs = Math.max(0, options?.emptyLobbyTtlMs ?? 10 * 60_000);
-    this.emptyMatchGraceMs = Math.max(0, options?.emptyMatchGraceMs ?? 90_000);
+    // Five minutes: a whole table can lose its Wi-Fi at once (each phone is noticed about 20 s later).
+    this.emptyMatchGraceMs = Math.max(0, options?.emptyMatchGraceMs ?? 300_000);
     this.hostAfkTransferMs = Math.max(0, options?.hostAfkTransferMs ?? HOST_AFK_TRANSFER_MS);
   }
 

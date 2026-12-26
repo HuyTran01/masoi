@@ -274,6 +274,9 @@ class WerewolfRealtimeClient {
   /** Pings the room socket has not answered: a pong vouches only for what went before its own ping. */
   private roomPingsOut = 0;
   private stopRoomBeat: (() => void) | null = null;
+  /** This page, and its room sockets in order: a join over HTTP says which of them it has given up. */
+  private readonly tab = Math.random().toString(36).slice(2, 10);
+  private roomSockSeq = 0;
   /** Votes and night presses over HTTP go one at a time; `lostPresses` tells a waiting confirm its pick never landed. */
   private pressChain: Promise<unknown> = Promise.resolve();
   private pressesOut = 0;
@@ -690,6 +693,7 @@ class WerewolfRealtimeClient {
     this.roomWsCode = code;
     try {
       const socket = new WebSocket(this.getWsUrl(code));
+      this.roomSockSeq += 1;
       this.roomWs = socket;
       this.notifyRoomDown();
       const flags = { serverFullNotified: false };
@@ -737,10 +741,9 @@ class WerewolfRealtimeClient {
           this.markChatForResend(this.roomPendingQueue);
           const secret = this.getPlayerSecret(code, this.activeRoomJoin.user.id);
           socket.send(
-            JSON.stringify({
+            this.wire({
               type: 'room:join',
               ...this.activeRoomJoin,
-              beatMs: currentBeatMs(),
               createIfMissing: this.stillCreating(),
               isReconnect: true,
               ...(secret ? { playerSecret: secret } : {}),
@@ -758,7 +761,7 @@ class WerewolfRealtimeClient {
         }
         while (this.roomPendingQueue.length > 0 && socket.readyState === WebSocket.OPEN) {
           const item = this.roomPendingQueue.shift();
-          if (item) socket.send(JSON.stringify(item));
+          if (item) socket.send(this.wire(item));
         }
         this.notifyRoomDown();
       };
@@ -1598,7 +1601,7 @@ class WerewolfRealtimeClient {
         const res = await fetch(`/api/rooms/${encodeURIComponent(code)}/join`, {
           method: 'POST',
           headers,
-          body: JSON.stringify(params),
+          body: JSON.stringify({ ...params, tab: this.tab, sock: this.roomSockSeq }),
           signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
         });
         if (res.status >= 500) this.retryRoomByPolling(code, params.user.id);
@@ -2029,8 +2032,12 @@ class WerewolfRealtimeClient {
       || (actionType === 'wolf_second_bite' && bite?.secondary === targetId);
   }
 
+  /** As written to the room socket: a join speaks of the page and the socket as they are now, however long it queued. */
+  private wire(payload: Record<string, unknown>): string {
+    return JSON.stringify(payload.type === 'room:join' ? { ...payload, beatMs: currentBeatMs(), tab: this.tab, sock: this.roomSockSeq } : payload);
+  }
+
   private send(payload: Record<string, unknown>) {
-    if (payload.type === 'room:join') payload = { ...payload, beatMs: currentBeatMs() };
     this.connect();
     // Behind a press still held: sent straight, it would be overruled by the older one when that goes out.
     const behind = normalizeClientCode(String(payload.code || ''));
@@ -2074,7 +2081,7 @@ class WerewolfRealtimeClient {
       }
       const seen = this.lastView?.event;
       if (this.roomWs && this.roomWsCode === targetCode && this.roomWs.readyState === WebSocket.OPEN) {
-        this.roomWs.send(JSON.stringify(payload));
+        this.roomWs.send(this.wire(payload));
         if (PHASE_CLICKS.has(type) && seen) {
           // A quiet night gives a dead socket away only after many seconds: ask for an answer to this click now.
           // Every press is kept, in order: a confirm must never go again without the pick before it.

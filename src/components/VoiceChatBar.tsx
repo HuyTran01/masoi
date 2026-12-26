@@ -4,7 +4,7 @@ import { Player, Language, Phase } from '../types/game';
 import { UI_TEXT } from '../utils/i18n';
 import { sound } from '../utils/sound';
 import { realtimeClient, type TransportMode } from '../utils/realtimeClient';
-import type { VoiceChannelKind, VoicePeerInfo } from '../utils/ghostVoiceMesh';
+import type { VoiceChannelKind } from '../utils/ghostVoiceMesh';
 import { isVoiceMicLockedAtNight, resolveClientVoiceChannel } from '../game/agrouMechanics';
 import { RoleEmblem } from './icons/RoleEmblems';
 import { Button } from './ui/Button';
@@ -21,7 +21,6 @@ interface VoiceChatBarProps {
   /** The bar sits under the pack's tab, so a Wolf's mic speaks to the pack (see `voicePlan`). */
   packTab?: boolean;
   onlineRoomCode?: string | null;
-  voicePeers?: VoicePeerInfo[];
   micLevel?: number;
   audioBlocked?: boolean;
   onUnlockAudio?: () => void;
@@ -39,7 +38,7 @@ const TEXT = {
     locked: 'Mic khóa ban đêm',
     quick: 'Câu nhanh',
     speaking: (names: string) => `${names} đang nói`,
-    peers: (n: number) => `${n} người trong kênh thoại`,
+    peers: 'Tắt tiếng từng người',
     mute: 'Tắt tiếng',
     unmute: 'Bật tiếng',
     hear: 'Chạm để nghe',
@@ -62,7 +61,7 @@ const TEXT = {
     locked: 'Mic locked at night',
     quick: 'Quick line',
     speaking: (names: string) => `${names} talking`,
-    peers: (n: number) => `${n} in voice`,
+    peers: 'Mute people',
     mute: 'Mute',
     unmute: 'Unmute',
     hear: 'Tap to hear',
@@ -94,7 +93,6 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
   onTriggerUserSpeech,
   packTab,
   onlineRoomCode = null,
-  voicePeers = [],
   micLevel = 0,
   audioBlocked = false,
   onUnlockAudio,
@@ -153,7 +151,11 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
 
   const channelName = tx.channel[voiceChannel];
   const channelTone = isGhostChannel ? 'text-calm' : voiceChannel === 'wolf' ? 'text-danger' : 'text-accent';
-  const otherPeers = voicePeers.filter((p) => p.userId !== userPlayerId);
+  // The mute list names everyone the channel is for, not who is connected to it: a locked phone would be missing.
+  const otherPeers = players
+    .filter((p) => !p.isBot && p.id !== userPlayerId
+      && (phase === 'game_over' || (isGhostChannel ? !p.isAlive : p.isAlive && (voiceChannel !== 'wolf' || isWolf(p)))))
+    .map((p) => ({ userId: p.id, name: p.name }));
   const micLabel = isNightMuted ? tx.locked : isConnecting ? tx.connecting : isMicOn ? tx.on : tx.off;
 
   return (
@@ -232,7 +234,7 @@ export const VoiceChatBar: React.FC<VoiceChatBarProps> = ({
       {/* Local-only mutes, folded: nothing is sent to the server. */}
       {onTogglePeerMute && onlineRoomCode && otherPeers.length > 0 && (
         <details>
-          <summary className="min-h-11 flex items-center gap-1.5 text-caption font-bold cursor-pointer">{tx.peers(voicePeers.length)}</summary>
+          <summary className="min-h-11 flex items-center gap-1.5 text-caption font-bold cursor-pointer">{tx.peers}</summary>
           <div data-testid="voice-peer-mute-list" className="flex flex-wrap gap-1">
             {otherPeers.map((p) => {
               const muted = Boolean(mutedPeerIds[p.userId]);

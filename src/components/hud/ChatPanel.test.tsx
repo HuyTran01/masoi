@@ -247,3 +247,20 @@ describe('who a chat tab names as talking', () => {
     assert.deepEqual(tabSpeakers('wolf', false, ['A'], []), ['A']); // a Solo match has no links
   });
 });
+
+describe('the voice mute list', () => {
+  const [me, wolf, mate, ann, dead] = [player('Me', 'villager'), player('Soi', 'werewolf'), player('Ban', 'werewolf'), player('Ann', 'villager'), { ...player('Ma', 'villager'), isAlive: false }];
+  const bot = { ...player('May', 'villager'), isBot: true };
+  const listed = (who: string, phase: Phase, packTab = false) =>
+    [...renderToStaticMarkup(<VoiceChatBar lang="vi" phase={phase} userPlayerId={who} players={[me, wolf, mate, ann, dead, bot]} onlineRoomCode="R" onTogglePeerMute={() => {}} packTab={packTab} />)
+      .matchAll(/data-testid="voice-mute-peer-([^"]+)"/g)].map((m) => m[1]);
+
+  // Who is connected to the channel is not asked: a phone that dropped in the night must not be the one name missing.
+  it('names the people the channel is for, and no number of who is on it', () => {
+    assert.deepEqual(listed('Me', 'day_discussion'), ['Soi', 'Ban', 'Ann']);
+    assert.deepEqual(listed('Soi', 'night'), ['Ban']);
+    assert.deepEqual(listed('Soi', 'day_discussion', true), ['Ban']);
+    assert.deepEqual(listed('Ma', 'day_discussion'), []);
+    assert.deepEqual(listed('Me', 'game_over'), ['Soi', 'Ban', 'Ann', 'Ma']);
+  });
+});

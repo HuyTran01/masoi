@@ -99,7 +99,10 @@ test('a new outfit is sent once while seated, never to make a room and never aft
   ws.sent.length = 0;
   realtimeClient.updateAvatarConfig({ hat: 'pirate', cloakColor: 1 });
   assert.equal(ws.sent.length, 1);
-  assert.deepEqual(ws.sent[0], { type: 'room:join', code: 'HATS', user, avatarConfig: { hat: 'pirate', cloakColor: 1 }, createIfMissing: false, isReconnect: true, beatMs: 8000 });
+  const { tab, sock, ...join } = ws.sent[0] as unknown as Record<string, unknown>;
+  assert.equal(typeof tab, 'string');
+  assert.ok((sock as number) >= 1);
+  assert.deepEqual(join, { type: 'room:join', code: 'HATS', user, avatarConfig: { hat: 'pirate', cloakColor: 1 }, createIfMissing: false, isReconnect: true, beatMs: 8000 });
   // A later reconnect keeps the new outfit.
   ws.drop();
   const next = roomSockets('HATS').at(-1)!;
@@ -1046,4 +1049,46 @@ test('over HTTP, a busy server says so from the second refusal for every press, 
   events.length = 0;
   await tick();
   assert.deepEqual(events.filter((e) => e.type === 'error'), [], 'leaving is not news');
+});
+
+test('a join that waited for its socket speaks of the page as it is when sent, hidden on a rejoin too', () => {
+  const doc = (globalThis as unknown as { document: { hidden: boolean } }).document;
+  (realtimeClient as unknown as { transportMode: string }).transportMode = 'ws';
+  const beatOf = (s: FakeSocket) => (s.sent[0] as unknown as { beatMs: number; sock: number });
+  try {
+    realtimeClient.createOrJoinRoom({ code: 'HIDE', user });
+    const first = roomSockets('HIDE')[0];
+    doc.hidden = true; // locked while the socket was still opening
+    first.open();
+    assert.equal(beatOf(first).beatMs, 0);
+    doc.hidden = false;
+    winListeners.get('visibilitychange')?.({ type: 'visibilitychange' });
+    doc.hidden = true;
+    first.drop();
+    const before = timers.length;
+    const next = roomSockets('HIDE').at(-1)! !== first ? roomSockets('HIDE').at(-1)! : (timers.filter((t) => !t.cleared).at(-1)!.fn(), roomSockets('HIDE').at(-1)!);
+    assert.notEqual(next, first, `no new socket after ${before} timers`);
+    next.open();
+    assert.equal(beatOf(next).beatMs, 0, 'a hidden page promised to ping on rejoin');
+    assert.ok(beatOf(next).sock > beatOf(first).sock, 'the new socket is not numbered after the old');
+    realtimeClient.leaveRoom('HIDE', 'u1');
+  } finally {
+    doc.hidden = false;
+  }
+});
+
+test('a join over HTTP says which page and which room socket it has given up', async () => {
+  (realtimeClient as unknown as { transportMode: string }).transportMode = 'ws';
+  let body: { tab?: string; sock?: number } = {};
+  fetchImpl = async (url, init) => {
+    if (url.endsWith('/join')) body = JSON.parse(init.body);
+    return { status: 200, json: async () => ({ ok: false, error: 'x' }) };
+  };
+  realtimeClient.createOrJoinRoom({ code: 'GAVE', user });
+  const ws = roomSockets('GAVE')[0];
+  ws.open();
+  const said = ws.sent[0] as unknown as { tab: string; sock: number };
+  await (realtimeClient as unknown as { joinRoomHttp(p: object): Promise<void> }).joinRoomHttp({ code: 'GAVE', user });
+  assert.deepEqual([body.tab, body.sock], [said.tab, said.sock]);
+  realtimeClient.leaveRoom('GAVE', 'u1');
 });

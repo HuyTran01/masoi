@@ -77,6 +77,9 @@ export interface PersistedSocketAttachment {
   beatMs?: number;
   /** When the page last said it is visible with a beat: survives hibernation so a stale auto-ping cannot drop it. */
   beatAt?: number;
+  /** Which page, and which of its room sockets, this is (from `room:join`). */
+  tab?: string;
+  sockSeq?: number;
   /** The server gave this socket up; it must not be woken back into anything. */
   dropped?: boolean;
 }
@@ -125,6 +128,8 @@ interface SocketMeta {
   beatAt?: number;
   /** Last ping that reached the server's own handler. */
   pingAt?: number;
+  tab?: string;
+  sockSeq?: number;
   cookie?: string;
   /** Claims a guest id whose cookie it does not hold: it gets no room invites. */
   /** Re-binding this id skips the check: the upgrade cookie may predate the one the id was claimed with. */
@@ -696,6 +701,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       gmPlayer: meta.gmPlayer ?? null,
       beatMs: meta.beatMs,
       beatAt: meta.beatAt,
+      tab: meta.tab,
+      sockSeq: meta.sockSeq,
     });
   }
 
@@ -1714,14 +1721,21 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         broadcastRoomState(code, 'room:state');
         broadcastOpenRooms(code);
       },
-      onRoomJoinedHttp(code, userId) {
-        // Nothing is taken from those sockets; they are only no longer watched for silence.
-        for (const sock of roomSockets.get(code) ?? []) {
+      onRoomJoinedHttp(code, userId, tab, sockSeq) {
+        // The page is on HTTP now: the sockets it left hanging come off the room, another page's is told. A socket
+        // the same page has opened since (the request arrived late) stays. A page that names no tab keeps its own.
+        if (!tab) return;
+        // Kept even at night, when nobody is told: the socket no longer holds the seat through a sleep, `httpSeenAt` does.
+        scheduleSnapshotSave();
+        for (const sock of [...(roomSockets.get(code) ?? [])]) {
           const m = socketMeta.get(sock);
-          if (m?.userId !== userId || !m.beatMs) continue;
-          m.beatMs = undefined;
-          m.beatAt = undefined;
-          syncSocketAttachment(sock);
+          if (m?.userId !== userId) continue;
+          const own = m.tab === tab;
+          if (own && (m.sockSeq ?? 0) > sockSeq) continue;
+          const voice = m.voiceChannel;
+          releaseSocket(sock, code, !own);
+          if (![...(roomSockets.get(code) ?? [])].some((s) => socketMeta.get(s)?.userId === userId)) dropVoiceSessions(code, userId);
+          if (voice) broadcastVoicePeers(code, voice);
         }
       },
       onRoomPose(code, pose) {
@@ -1766,6 +1780,19 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       // ignore close failure
     }
     return left;
+  }
+
+  /** Takes a seat's socket off the room without touching the seat; `tell` says it was opened elsewhere. */
+  function releaseSocket(ws: CoreSocket, code: string, tell: boolean) {
+    roomSockets.get(code)?.delete(ws);
+    // Told so that it stops reconnecting (otherwise two tabs would fight over the seat).
+    if (tell) sendJson(ws, { type: 'room:superseded', code });
+    const m = socketMeta.get(ws);
+    if (!m) return;
+    m.roomCode = null;
+    m.userId = null;
+    // or hibernation brings a dead socket back into the seat, and no stand-in ever takes it
+    syncSocketAttachment(ws);
   }
 
   /** A shown page promises a ping every `beatMs`; a hidden one says 0 and promises nothing, so it is never dropped. */
@@ -1869,6 +1896,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     meta.guestOk = att.guestOk;
     meta.beatMs = att.beatMs;
     meta.beatAt = att.beatAt;
+    meta.tab = att.tab;
+    meta.sockSeq = att.sockSeq;
 
     if (att.roomCode && att.userId) {
       const code = normalizeRoomCode(att.roomCode);
@@ -2665,6 +2694,14 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
 
       const lockCode = normalizeRoomCode(String(msg.code || socketMeta.get(ws)?.roomCode || ''));
 
+      // Noted as the join arrives, not when its turn at the room lock comes: a later "I am hidden" ping must win.
+      const joining = type === 'room:join' ? socketMeta.get(ws) : undefined;
+      if (joining) {
+        noteBeat(ws, msg.beatMs);
+        joining.tab = typeof msg.tab === 'string' ? msg.tab.slice(0, 16) : undefined;
+        joining.sockSeq = Number(msg.sock) || 0;
+      }
+
       const handleRoomBoundMessage = async () => {
         try {
           if (type === 'room:list') {
@@ -2691,7 +2728,6 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               return;
             }
             const code = normalizeRoomCode(String(msg.code || ''));
-            noteBeat(ws, msg.beatMs);
             const pinned = opts.pinnedRoomCode?.();
             if (pinned && code !== pinned) {
               sendJson(ws, { type: 'error', message: 'Sai mã phòng kết nối.' });
@@ -2844,17 +2880,8 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
                   });
                   return;
                 }
-                // Replace stale socket cleanly on authenticated reconnect
-                existingSockets.delete(conflictingSocket);
-                // The newest tab wins: tell the old one so it stops reconnecting (otherwise the two tabs would fight).
-                sendJson(conflictingSocket, { type: 'room:superseded', code });
-                const oldMeta = socketMeta.get(conflictingSocket);
-                if (oldMeta) {
-                  oldMeta.roomCode = null;
-                  oldMeta.userId = null;
-                  // or hibernation brings a dead socket back into the seat, and no stand-in ever takes it
-                  syncSocketAttachment(conflictingSocket);
-                }
+                // Replace stale socket cleanly on authenticated reconnect: the newest tab wins.
+                releaseSocket(conflictingSocket, code, true);
               }
             }
 
