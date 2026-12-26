@@ -71,7 +71,7 @@ async function hostRoom(page: Page) {
   await page.getByTestId('title-play-online-btn').click();
   const code = await roomCode(page);
   await expect.poll(() => server.roomManager.getRoom(code)?.participants.length).toBe(1);
-  // The page has heard it too (the invite row and the bot buttons need the room itself).
+  // Seat 1 is drawn before the server answers, so this is no proof the page has heard of its room.
   await expect(page.getByTestId('lobby-seat-filled-1').first()).toBeVisible();
   return code;
 }
@@ -144,6 +144,62 @@ test('a seat another tab took is not reported when this tab goes on to play the 
   const one = await open(browser, account);
   const code = await hostRoom(one);
   await one.keyboard.press('Escape');
+  const two = await open(browser, account);
+  await two.getByTestId('title-play-online-btn').click();
+  await expect(two.getByTestId('lobby-room-code').first()).toBeVisible();
+  await two.getByTestId('lobby-leave-room-btn').first().click();
+  await two.getByTestId('lobby-join-code-input').fill(code);
+  await two.getByTestId('lobby-join-submit-btn').click();
+  await expect(one.getByTestId('room-superseded-notice')).toBeVisible();
+  await one.getByTestId('title-quick-play-ai-btn').click();
+  await expect(one.getByTestId('role-card')).toBeVisible();
+  await expect(one.getByTestId('room-superseded-notice')).toHaveCount(0);
+  await expect.poll(() => server.roomManager.getRoom(code)?.participants.length).toBe(1);
+});
+
+// The server's room news to this page stays on the wire: the lobby is folded before it ever heard about its chair.
+async function deaf(page: Page) {
+  const held: Array<() => void> = [];
+  let holding = true;
+  await page.routeWebSocket(/\/ws\?room=/, (ws) => {
+    const up = ws.connectToServer();
+    up.onMessage((m) => (holding && String(m).includes('"room:state"') ? held.push(() => ws.send(m)) : ws.send(m)));
+  });
+  await page.reload();
+  return () => { holding = false; held.splice(0).forEach((send) => send()); };
+}
+
+async function hostAndFoldUnheard(page: Page) {
+  await page.getByTestId('title-play-online-btn').click();
+  const code = await roomCode(page);
+  await expect.poll(() => server.roomManager.getRoom(code)?.participants.length).toBe(1);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('title-quick-play-ai-btn')).toBeVisible();
+  return code;
+}
+
+test('a lobby folded before the server answered still learns of its chair', async ({ browser }) => {
+  const page = await open(browser);
+  const answer = await deaf(page);
+  await hostAndFoldUnheard(page);
+  answer();
+  await expect(page.getByTestId('title-room-seat')).toBeVisible();
+});
+
+test('a chair this page never heard about is still given up to play the machine', async ({ browser }) => {
+  const page = await open(browser);
+  await deaf(page);
+  const code = await hostAndFoldUnheard(page);
+  await page.getByTestId('title-quick-play-ai-btn').click();
+  await expect(page.getByTestId('role-card')).toBeVisible();
+  await expect.poll(() => server.roomManager.getRoom(code)?.participants.length ?? 0).toBe(0);
+});
+
+test('another tab taking a chair this tab never heard about leaves no notice over the machine match', async ({ browser }) => {
+  const account = await register('Chưa Nghe', 'chuanghe');
+  const one = await open(browser, account);
+  await deaf(one); // never answered
+  const code = await hostAndFoldUnheard(one);
   const two = await open(browser, account);
   await two.getByTestId('title-play-online-btn').click();
   await expect(two.getByTestId('lobby-room-code').first()).toBeVisible();
