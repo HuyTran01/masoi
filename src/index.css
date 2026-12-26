@@ -37,8 +37,10 @@
 }
 
 @layer base {
-  /* A downward swipe on a phone must not reload the page mid-match. Boxes that scroll still scroll. */
-  html {
+  /* A downward swipe on a phone must not reload the page mid-match (Chrome before 140 reads this from body).
+     Boxes that scroll still scroll. */
+  html,
+  body {
     overscroll-behavior: none;
   }
 
