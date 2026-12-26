@@ -387,13 +387,14 @@ test('B does nothing over the bite film and the verdict board', async ({ page })
     let bitten = false;
     await expect
       .poll(async () => {
+        // A seat before the buttons: "confirm" with nothing chosen is "Skip", and a human wolf then bites nobody.
+        const seat = page.locator('[data-testid^="dock-player-bot_"]:not([disabled])').first();
+        if ((await page.getByTestId('role-console-confirm-btn').isVisible()) && (await page.locator('[data-testid^="dock-player-"][aria-pressed="true"]').count()) === 0)
+          await seat.click({ timeout: 800 }).catch(() => {});
         for (const id of ['blindfold-skip-night-btn', 'role-console-confirm-btn']) {
           const b = page.getByTestId(id).first();
           if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
         }
-        const seat = page.locator('[data-testid^="dock-player-bot_"]:not([disabled])').first();
-        if ((await page.getByTestId('role-console-confirm-btn').isVisible()) && (await page.locator('[data-testid^="dock-player-"][aria-pressed="true"]').count()) === 0)
-          await seat.click({ timeout: 800 }).catch(() => {});
         bitten = await film.isVisible();
         return bitten || page.getByTestId('gm-announcement-overlay').isVisible();
       }, { timeout: 90_000, intervals: [400] })
