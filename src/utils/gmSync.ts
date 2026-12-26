@@ -13,6 +13,10 @@ export interface HostSide {
   released: ReadonlySet<string>;
   /** Every seat id this table has had: one of these that is gone was removed here, and stays removed. */
   known?: ReadonlySet<string>;
+  /** The seats on this table now. */
+  here?: readonly GMPlayerSeat[];
+  /** How often each removed seat has been sent again; counted here. */
+  resent?: Map<string, number>;
   /** The highest `updatedAt` the server has shown this machine. */
   seen?: number;
 }
@@ -30,7 +34,16 @@ export function readHostRoom(
   // A server still playing the match this table dropped holds last match's roles, which the whole village has seen.
   // With nothing running here, a running match is that one, whether or not the reset is still owed.
   const oldMatch = room.status === 'in_match' && (host.resetOwed || !started);
-  const behind = oldMatch || host.unsent;
+  // Removed here yet still on the server's table: it missed the removal, so ours goes again. Three times at most, or a
+  // server that kept answering with the seat would be written to for ever.
+  let missed = false;
+  for (const x of room.seats) {
+    if (!host.known?.has(x.id) || !host.here || host.here.some((s) => s.id === x.id)) continue;
+    const tries = host.resent?.get(x.id) ?? 0;
+    host.resent?.set(x.id, tries + 1);
+    if (tries < 3) missed = true;
+  }
+  const behind = oldMatch || host.unsent || missed;
   const merge = (prev: GMPlayerSeat[]) => {
     const theirs = room.seats.filter((x) => !host.known?.has(x.id) || prev.some((s) => s.id === x.id));
     if (!started && !behind) return theirs;

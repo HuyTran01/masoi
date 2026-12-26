@@ -63,3 +63,18 @@ test('a phone ignores a view older than the one it shows (a slow poll answering 
   assert.equal(isOldView({ code: 'GM-1', updatedAt: 9 }, { code: 'GM-2', updatedAt: 5 }), false);
   assert.equal(isOldView(null, { code: 'GM-1', updatedAt: 5 }), false);
 });
+
+test('an answer that still holds a removed seat gets the removal sent again, three times and no more', () => {
+  const server = { status: 'setup' as const, updatedAt: 2, seats: [seat(1, 'seer'), seat(2, 'werewolf'), seat(3, 'witch')] };
+  const here = [seat(1, 'seer'), seat(2, 'werewolf')];
+  // Nothing failed and no reset is owed: only the extra seat says the server is behind.
+  const side = host({ known: new Set(['p_1', 'p_2', 'p_3']), here, resent: new Map() });
+  assert.deepEqual(Array.from({ length: 5 }, () => readHostRoom(server, side)!.behind), [true, true, true, false, false]);
+  assert.deepEqual(readHostRoom(server, side)!.merge(here).map((s) => s.id), ['p_1', 'p_2']);
+});
+
+test('a server that holds no removed seat is not behind', () => {
+  const server = { status: 'setup' as const, updatedAt: 2, seats: [seat(1, 'seer'), seat(3, 'villager', 'late', 'p_x1_3')] };
+  const side = host({ known: new Set(['p_1']), here: [seat(1, 'seer')], resent: new Map() });
+  assert.equal(readHostRoom(server, side)!.behind, false);
+});

@@ -269,6 +269,9 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   // Stored, or a reload forgets which seats were removed while the server had not heard of it.
   const knownSeatsRef = React.useRef<Set<string>>(new Set(stored?.knownSeats));
   for (const s of seats) knownSeatsRef.current.add(s.id);
+  const seatsRef = React.useRef(seats);
+  seatsRef.current = seats;
+  const resentRef = React.useRef<Map<string, number>>(new Map());
 
   /** The newest version of the room the server has shown this machine. */
   const seenRef = React.useRef<number>(0);
@@ -281,6 +284,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       unsent: unsentRef.current,
       released: releaseSeatIdsRef.current,
       known: knownSeatsRef.current,
+      here: seatsRef.current,
+      resent: resentRef.current,
     });
     if (!read) return;
     seenRef.current = room.updatedAt;
@@ -295,9 +300,14 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   const takeRequests = React.useCallback((list: GMHostRequest[] | undefined) => {
     setRequests((list ?? []).map((r) => ({ ...r, until: Date.now() + r.ttlMs })));
   }, []);
+  const roomOfRef = React.useRef(roomId);
   useEffect(() => {
     setRequests([]);
+    if (roomOfRef.current === roomId) return; // a mount keeps what was stored
+    roomOfRef.current = roomId;
     seenRef.current = 0; // another room counts its own versions
+    knownSeatsRef.current = new Set(seatsRef.current.map((s) => s.id)); // and never saw the seats removed here
+    resentRef.current = new Map();
   }, [roomId]);
   useEffect(() => {
     if (!requests.length) return;
