@@ -196,3 +196,30 @@ test('a focused plate at a side drawer slides out from under it', () => {
   const { placed } = layoutNameplates([mayor], { w: 844, h: 390 }, [drawer]);
   assert.ok(placed.length === 1 && !overlaps(placed[0], drawer), JSON.stringify(placed));
 });
+
+// A ghost's mayor plate carries the role line (twice the height). Hung under the clock it must not take anybody's
+// face, its own included: go below the chin, then lose the role line, then become the seat number.
+const hung = (w: number, h: number, faces: (Rect & { id: string })[], dial: Rect) => {
+  const x = dial.x + dial.w / 2;
+  const mayor: PlateItem = { id: 'm', x, y: dial.y + dial.h - 10, footY: dial.y + dial.h + 90, w: 120, h: 48, mode: 'role', selected: false, speaking: false, mayor: true, hovered: false, depth: 8, seat: 6 };
+  const [p] = layoutNameplates([mayor], { w, h }, [dial], new Map(), [], faces).placed;
+  assert.ok(p, 'the mayor keeps a plate');
+  for (const r of [dial, ...faces]) assert.ok(!overlaps(p, r), `${JSON.stringify(p)} over ${JSON.stringify(r)}`);
+  return p;
+};
+for (const [w, h, dial] of [[360, 740, { x: 130, y: 8, w: 100, h: 106 }], [740, 360, { x: 335, y: 8, w: 70, h: 70 }]] as const) {
+  const under = dial.y + dial.h + 1;
+  const cx = dial.x + dial.w / 2;
+  test(`a role plate hung under the clock at ${w}x${h}: below its own chin, never over its face`, () => {
+    const p = hung(w, h, [{ id: 'm', x: cx - 12, y: under + 2, w: 24, h: 24 }], dial);
+    assert.equal(p.mode, 'role');
+    assert.ok(p.y > under + 26);
+  });
+  test(`a role plate hung under the clock at ${w}x${h}: the role line goes first`, () => {
+    assert.equal(hung(w, h, [{ id: 'o', x: cx - 12, y: under + 30, w: 24, h: 24 }], dial).mode, 'name');
+  });
+  test(`a role plate hung under the clock at ${w}x${h}: then only the seat number`, () => {
+    const beside = [{ id: 'l', x: cx - 50, y: under, w: 34, h: 40 }, { id: 'r', x: cx + 16, y: under, w: 34, h: 40 }];
+    assert.equal(hung(w, h, beside, dial).mode, 'pill');
+  });
+}
