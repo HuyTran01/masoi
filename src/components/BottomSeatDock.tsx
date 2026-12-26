@@ -494,9 +494,12 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         </div>
       )}
       {micNote && activeToolPopover === 'none' && (
-        <p role="alert" data-testid="mic-note" className={`[grid-area:extra] ${kind === 'L' ? 'justify-self-end' : 'justify-self-start'} ui-panel max-w-[20rem] px-2 py-1 text-caption font-bold text-danger pointer-events-auto`}>
-          {micNote}
-        </p>
+        // hangs above the `extra` cell: the night console and the potions live in that cell and must stay clear
+        <div className="[grid-area:extra] relative self-start h-0 z-30">
+          <p role="alert" data-testid="mic-note" className={`absolute bottom-1 ${kind === 'L' ? 'right-0' : 'left-0'} ui-panel w-max max-w-[min(20rem,100%)] px-2 py-1 text-caption font-bold text-danger`}>
+            {micNote}
+          </p>
+        </div>
       )}
 
       {showSeats && hung && (
