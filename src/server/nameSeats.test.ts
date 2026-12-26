@@ -15,7 +15,7 @@ function table() {
   const user = (id: string, name = asked[id]) => ({ id, name, avatar: '🙂', elo: 1500 });
   const join = (id: string, now = T0, name = asked[id]) =>
     mgr.createOrJoinRoom('NAMES', user(id, name), { villageSize: 8, now, net: `10.0.0.${id.slice(1)}` });
-  for (const id of ['p1', 'p2', 'p3']) assert.ok(join(id).ok);
+  for (const id of ['p1', 'p3', 'p2']) assert.ok(join(id).ok); // p3 first, so p2's drawn name can never be theirs
   const room = () => mgr.getRoom('NAMES')!;
   const nameOf = (id: string) => room().participants.find((p) => p.id === id)!.name;
   const drawn = nameOf('p2');
