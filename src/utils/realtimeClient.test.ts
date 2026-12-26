@@ -929,3 +929,37 @@ test('over HTTP, a chat line refused by a busy server is marked unsent the first
   assert.equal(new Set(said.map((e) => e.message)).size, 1, 'two different sentences for one refusal');
   realtimeClient.leaveRoom('LINE', 'u1');
 });
+
+test('a clock that steps back does not stop the beat, and hiding tells the room at once', async () => {
+  const doc = (globalThis as unknown as { document: { hidden: boolean } }).document;
+  const realNow = Date.now;
+  let now = 200_000;
+  Date.now = () => now;
+  (realtimeClient as unknown as { transportMode: string }).transportMode = 'ws';
+  try {
+    const start = timers.length;
+    realtimeClient.createOrJoinRoom({ code: 'CLK1', user });
+    const ws = roomSockets('CLK1')[0];
+    ws.open();
+    ws.sent.length = 0;
+    const timer = timers.slice(start).find((x) => x.ms === 8000 && !x.cleared)!;
+    timer.fn();
+    assert.equal(ws.sent.length, 1);
+    now -= 60_000; // NTP stepped the clock back a minute
+    timer.fn();
+    assert.equal(ws.sent.length, 2, 'skipped the beat after a backward clock jump');
+
+    ws.sent.length = 0;
+    doc.hidden = true;
+    winListeners.get('visibilitychange')?.({ type: 'visibilitychange' });
+    assert.deepEqual(ws.sent, [{ type: 'ping', beatMs: 0 }]);
+    doc.hidden = false;
+    winListeners.get('visibilitychange')?.({ type: 'visibilitychange' });
+    assert.deepEqual(ws.sent.at(-1), { type: 'ping', beatMs: 8000 });
+    realtimeClient.leaveRoom('CLK1', 'u1');
+    ws.drop();
+  } finally {
+    doc.hidden = false;
+    Date.now = realNow;
+  }
+});

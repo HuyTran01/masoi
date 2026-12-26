@@ -73,8 +73,10 @@ export interface PersistedSocketAttachment {
   } | null;
   gmHost?: { code: string; hostSecret?: string } | null;
   gmPlayer?: { code: string; userId: string; playerToken: string; ref?: string } | null;
-  /** The page pings the room at least this often, hidden tab included (from `room:join`). */
+  /** The shown page pings at least this often (from `room:join` or `ping`); unset while hidden and on older pages. */
   beatMs?: number;
+  /** When the page last said it is visible with a beat: survives hibernation so a stale auto-ping cannot drop it. */
+  beatAt?: number;
   /** The server gave this socket up; it must not be woken back into anything. */
   dropped?: boolean;
 }
@@ -117,8 +119,10 @@ interface SocketMeta {
   connectedAt: number;
   /** Last message from this socket; unset until one arrives. */
   seenAt?: number;
-  /** Set only by pages that keep the promise: an older one is silent in a busy room and is never dropped for it. */
+  /** Set only by a shown page that keeps the promise: older and hidden ones are never dropped for silence. */
   beatMs?: number;
+  /** When the page last reported visible with a beat (persisted alongside beatMs). */
+  beatAt?: number;
   /** Last ping that reached the server's own handler. */
   pingAt?: number;
   cookie?: string;
@@ -676,6 +680,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
       gmHost: meta.gmHost ?? null,
       gmPlayer: meta.gmPlayer ?? null,
       beatMs: meta.beatMs,
+      beatAt: meta.beatAt,
     });
   }
 
@@ -1697,6 +1702,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
           const m = socketMeta.get(sock);
           if (m?.userId !== userId || !m.beatMs) continue;
           m.beatMs = undefined;
+          m.beatAt = undefined;
           syncSocketAttachment(sock);
         }
       },
@@ -1747,8 +1753,18 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   /**
    * The seats of running matches whose link can die without a word (a phone in a lift closes nothing), each with the
    * last moment it could still have been there: the 15 s and 60 s of a lost player count from that, never earlier.
-   * Pings set it (never night presses); no ping on record means nothing is known, and the seat is left alone.
+   * Pings set it (never night presses); no ping on record means nothing is known, and the seat is left alone. So is
+   * a hidden page (see noteBeat): a locked phone stops running long before its owner leaves the table.
    */
+  /** A shown page promises a ping every `beatMs`; a hidden one says 0 and promises nothing, so it is never dropped. */
+  function noteBeat(ws: CoreSocket, raw: unknown) {
+    const m = socketMeta.get(ws);
+    if (!m || raw === undefined) return;
+    const n = Number(raw);
+    m.beatMs = n > 0 ? Math.min(30_000, Math.max(1000, n)) : undefined;
+    m.beatAt = Date.now(); // back from hiding: counted from now, not from a ping sent before
+  }
+
   function beatingSeats(): Array<[CoreSocket, number]> {
     const out: Array<[CoreSocket, number]> = [];
     for (const [code, set] of roomSockets) {
@@ -1759,7 +1775,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         const m = socketMeta.get(sock);
         if (!m?.beatMs || !m.userId) continue;
         const ping = Math.max(m.pingAt ?? 0, sock.lastPingAt?.() ?? 0);
-        if (ping) out.push([sock, Math.max(ping, started) + m.beatMs]);
+        if (ping) out.push([sock, Math.max(ping, m.beatAt ?? 0, started) + m.beatMs]);
       }
     }
     return out;
@@ -1834,6 +1850,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     meta.cookie = att.cookie;
     meta.guestOk = att.guestOk;
     meta.beatMs = att.beatMs;
+    meta.beatAt = att.beatAt;
 
     if (att.roomCode && att.userId) {
       const code = normalizeRoomCode(att.roomCode);
@@ -1986,6 +2003,11 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         // Where the runtime does not answer pings itself (and time them: `lastPingAt`).
         const pinging = socketMeta.get(ws);
         if (pinging) pinging.pingAt = Date.now();
+        if (msg.beatMs !== undefined) {
+          noteBeat(ws, msg.beatMs);
+          syncSocketAttachment(ws); // the runtime's ping time is from before the page hid; this one must survive sleep
+          opts.onScheduleAlarm?.();
+        }
         sendJson(ws, { type: 'pong' });
         return;
       }
@@ -2661,9 +2683,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
               return;
             }
             const code = normalizeRoomCode(String(msg.code || ''));
-            const beating = socketMeta.get(ws);
-            const beatMs = Number(msg.beatMs);
-            if (beating && beatMs > 0) beating.beatMs = Math.min(30_000, Math.max(1000, beatMs));
+            noteBeat(ws, msg.beatMs);
             const pinned = opts.pinnedRoomCode?.();
             if (pinned && code !== pinned) {
               sendJson(ws, { type: 'error', message: 'Sai mã phòng kết nối.' });

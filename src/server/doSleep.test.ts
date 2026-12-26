@@ -343,17 +343,19 @@ test('a private room asks for its removal once, however often its state goes out
 const BEAT = 8000;
 
 /** A running match of two people and two bots, their links pinging until the test says otherwise. */
-async function beatingTable(t: any, beats: Array<number | undefined>, lobby?: (io: { sockets: ReturnType<typeof socket>[]; wait: (ms: number) => void }) => void) {
+async function beatingTable(t: any, beats: Array<number | undefined>, lobby?: (io: { sockets: ReturnType<typeof socket>[]; wait: (ms: number) => void }) => void, seedStart = 1) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: T0 });
+  let seed = seedStart;
+  t.mock.method(Math, 'random', () => (seed = (seed * 16807) % 2147483647) / 2147483647);
   const { GameHub, GameRoom } = await import(String(new URL('../../worker/index.ts', import.meta.url)));
   let hub: any;
   const env = { SESSION_SECRET: 's'.repeat(32), HUB: { idFromName: (n: string) => n, get: () => hub.object } };
   hub = await boot(GameHub, disk(), env);
   const d = disk();
-  const sockets = [socket('10.0.0.1'), socket('10.0.0.2')];
+  const sockets = beats.map((_, i) => socket(`10.0.0.${i + 1}`));
   let room = await boot(GameRoom, d, env, sockets);
   await room.object.fetch(new Request(`http://x/api/rooms/${CODE}/state`));
-  const ids = ['usr_an', 'usr_binh'];
+  const ids = beats.map((_, i) => `usr_${['an', 'binh', 'chi', 'dung'][i]}`);
   const secrets: string[] = [];
   const flush = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
   const send = async (i: number, msg: object) => {
@@ -361,11 +363,10 @@ async function beatingTable(t: any, beats: Array<number | undefined>, lobby?: (i
     await flush();
   };
   const join = async (i: number) => {
-    await send(i, { type: 'room:join', user: { id: ids[i], name: ['An', 'Binh'][i] }, villageSize: 4, playerSecret: secrets[i], beatMs: beats[i] });
+    await send(i, { type: 'room:join', user: { id: ids[i], name: ['An', 'Binh', 'Chi', 'Dung'][i] }, villageSize: 4, playerSecret: secrets[i], beatMs: beats[i] });
     secrets[i] = sockets[i].got.find((m) => m.type === 'room:joined')?.playerSecret ?? secrets[i];
   };
-  await join(0);
-  await join(1);
+  for (let i = 0; i < beats.length; i++) await join(i);
   lobby?.({ sockets, wait: (ms) => t.mock.timers.tick(ms) });
   await send(0, { type: 'room:fill_bots' });
   await send(0, { type: 'room:start' });
@@ -406,7 +407,11 @@ async function beatingTable(t: any, beats: Array<number | undefined>, lobby?: (i
     assert.equal(res.status, 200, await res.text());
     await flush();
   };
-  return { ids, sockets, pass, seat, match, lose, sleep, back, send, http, d, alarms: () => alarms };
+  const until = async (there: () => boolean) => {
+    for (let i = 0; i < 300 && !there(); i++) await pass(1000);
+    assert.ok(there(), `never got there: ${match().phase}`);
+  };
+  return { ids, sockets, pass, until, seat, match, lose, sleep, back, send, http, d, alarms: () => alarms };
 }
 
 test('a phone that drops off the network without closing is named at 15 s and covered at 60 s', { timeout: 30_000 }, async (t) => {
@@ -524,4 +529,59 @@ test('a phone that moved to HTTP is not marked lost by the socket it left hangin
   await r.sleep(); // the old socket is handed out again
   await r.pass(40_000);
   assert.equal(r.seat(1).connected, true);
+});
+
+test('a page that says it is hidden is not dropped in 10 min of day and night, nor the instant it returns', { timeout: 60_000 }, async (t) => {
+  const r = await beatingTable(t, [BEAT, BEAT]);
+  await r.pass(40_000);
+  await r.send(1, { type: 'ping', beatMs: 0 });
+  const hidAt = r.lose(1);
+  await r.sleep();
+  for (let i = 0; i < 60; i++) {
+    await r.pass(10_000, i % 6 === 0);
+    assert.equal(r.seat(1).connected, true, `dropped after ${Date.now() - hidAt} ms while hidden (${r.match().phase})`);
+    assert.equal(r.match().standIn?.[r.ids[1]], undefined, 'a bot took a hidden seat');
+  }
+  // Back: its last auto-ping is 10 min old, so it must not be dropped before it has time to ping again.
+  const back = Date.now();
+  await r.send(1, { type: 'ping', beatMs: BEAT });
+  await r.sleep();
+  await r.pass(14_000);
+  assert.equal(r.seat(1).connected, true, 'dropped right after coming back, on an old ping');
+  await r.pass(back + BEAT + 17_000 - Date.now());
+  assert.equal(r.seat(1).connected, false);
+  assert.equal(r.seat(1).disconnectedAt, back + BEAT);
+});
+
+test('two shown phones go silent at night, one with a night role and one without: morning treats them alike', { timeout: 30_000 }, async (t) => {
+  const r = await beatingTable(t, [BEAT, BEAT, BEAT, BEAT], undefined, 2);
+  await r.until(() => r.match().phase === 'night' && !r.match().gate);
+  const awake = new Set<string>(r.match().nightSchedule.map((s: any) => s.roleId));
+  const roleOf = (i: number) => r.match().players.find((x: any) => x.id === r.ids[i]).roleId;
+  const sleepers = [0, 1, 2, 3];
+  const nightSeat = sleepers.find((i) => awake.has(roleOf(i)))!;
+  const daySeat = sleepers.find((i) => !awake.has(roleOf(i)))!;
+  const watchers = sleepers.filter((i) => i !== nightSeat && i !== daySeat);
+  await r.pass(BEAT);
+  const last0 = r.lose(nightSeat);
+  const last1 = r.lose(daySeat);
+  assert.equal(last0, last1);
+  await r.until(() => r.match().phase !== 'night');
+  const dawn = r.match().dayStartedAt;
+  assert.deepEqual([r.seat(nightSeat).connected, r.seat(daySeat).connected], [false, false]);
+  assert.equal(r.seat(nightSeat).disconnectedAt, r.seat(daySeat).disconnectedAt);
+  /** Every notice that socket has been sent, once each, with its time. */
+  const noticesFor = (i: number) => [...new Map(r.sockets[i].got
+    .flatMap((m) => (m.message?.id ? [m.message] : (m.room?.chatMessages ?? [])))
+    .filter((c) => c.isNotice)
+    .map((c) => [c.id, `${c.timestamp} ${c.text}`])).values()];
+  assert.equal(r.match().shownOut, undefined, 'named before the morning grace ran out');
+  await r.pass(dawn + 16_000 - Date.now());
+  // One kind of mark for both ('away' once a bot has covered them), in the same broadcast.
+  const shown = r.match().shownOut ?? {};
+  assert.deepEqual(Object.keys(shown).sort(), [r.ids[nightSeat], r.ids[daySeat]].sort());
+  assert.equal(shown[r.ids[nightSeat]], shown[r.ids[daySeat]]);
+  assert.deepEqual(noticesFor(watchers[0]), noticesFor(watchers[1]));
+  assert.equal(noticesFor(watchers[0]).length, 2, JSON.stringify(noticesFor(watchers[0])));
+  assert.equal(new Set(noticesFor(watchers[0]).map((n) => n.split(' ')[0])).size, 1, 'not said at the same moment');
 });
