@@ -1737,6 +1737,10 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
           if (![...(roomSockets.get(code) ?? [])].some((s) => socketMeta.get(s)?.userId === userId)) dropVoiceSessions(code, userId);
           if (voice) broadcastVoicePeers(code, voice);
         }
+        // Still seated by a socket opened since: the late request must not leave the seat waiting for polls.
+        if ([...(roomSockets.get(code) ?? [])].some((s) => socketMeta.get(s)?.userId === userId)) {
+          roomManager.markParticipantConnected(code, userId);
+        }
       },
       onRoomPose(code, pose) {
         broadcastPoseToRoom(code, pose);

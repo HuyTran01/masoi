@@ -18,6 +18,7 @@ import {
   buildPlayerMatchView,
   OUT_SHOWN_MS,
   outShownAt,
+  unseenDrop,
   STAND_IN_MS,
   publishOuts,
   standInFor,
@@ -606,18 +607,9 @@ export class RealtimeRoomManager {
       const mine = cloned.participants.find((p) => p.id === viewerId);
       cloned.hostId = face.hostId;
       cloned.participants = face.participants.map((p) => (mine && p.id === viewerId ? mine : { ...p }));
-    } else if (match && match.phase !== 'night' && match.phase !== 'game_over' && match.phase !== 'lobby') {
-      // A seat dropped at night stays looking connected until outShownAt (same mark as publishOuts).
+    } else if (match) {
       for (const p of cloned.participants) {
-        if (
-          p.id !== viewerId &&
-          !p.isBot &&
-          p.connected === false &&
-          typeof p.disconnectedAt === 'number' &&
-          p.disconnectedAt < (match.dayStartedAt ?? 0) &&
-          !match.shownOut?.[p.id] &&
-          now < outShownAt(match, p.disconnectedAt)
-        ) {
+        if (p.id !== viewerId && !p.isBot && !p.connected && this.looksHere(match, p, now)) {
           p.connected = true;
           delete p.disconnectedAt;
         }
@@ -678,6 +670,11 @@ export class RealtimeRoomManager {
     return cloned;
   }
 
+  /** Connected as far as the village may know: a night drop still looks here until outShownAt, as publishOuts tells it. */
+  private looksHere(match: OnlineMatchState, p: RealtimeParticipant, now: number): boolean {
+    return Boolean(p.connected) || (unseenDrop(match, p.id, p.disconnectedAt) && now < outShownAt(match, p.disconnectedAt));
+  }
+
   getMatchViewForUser(
     rawCode: string,
     viewerId: string,
@@ -695,7 +692,7 @@ export class RealtimeRoomManager {
       explicitLang === 'en' || (!explicitLang && participantLang === 'en') ? 'en' : 'vi';
     const connectedUserIds = new Set(
       (room?.participants || [])
-        .filter((p) => !p.isBot && Boolean(p.connected))
+        .filter((p) => !p.isBot && this.looksHere(match, p, serverNow))
         .map((p) => p.id)
     );
     return buildPlayerMatchView(match, viewerId, serverNow, viewerLang, connectedUserIds);
@@ -981,16 +978,7 @@ export class RealtimeRoomManager {
   ): number {
     const match = this.matchStates.get(room.code);
     const host = room.participants.find((p) => p.id === pending.disconnectedHostId);
-    if (
-      match &&
-      match.phase !== 'night' &&
-      match.phase !== 'game_over' &&
-      match.phase !== 'lobby' &&
-      host &&
-      host.connected === false &&
-      typeof host.disconnectedAt === 'number' &&
-      host.disconnectedAt < (match.dayStartedAt ?? 0)
-    ) {
+    if (match && host?.connected === false && unseenDrop(match, host.id, host.disconnectedAt)) {
       return Math.max(pending.transferAt, outShownAt(match, host.disconnectedAt));
     }
     return pending.transferAt;

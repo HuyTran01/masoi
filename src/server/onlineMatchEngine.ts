@@ -1307,9 +1307,12 @@ function keepDeathNews(match: OnlineMatchState, beforePlayers: Player[]): void {
   }
 }
 
-/** Real people a gate waits for: every one of them at the deal, the living ones later. */
+/**
+ * Real people a gate waits for: every one of them at the deal, the living ones later. A seat covered in the night still
+ * counts until the village is told a bot is there.
+ */
 function gateWaiters(match: OnlineMatchState): Player[] {
-  return match.players.filter((p) => !isAuto(match, p) && p.isAlive);
+  return match.players.filter((p) => p.isAlive && !p.isBot && match.standIn?.[p.id] !== 'left' && !speaksFor(match, p));
 }
 
 /** When the open gate should open: now if nobody is left to wait for, never later than its deadline. */
@@ -1326,7 +1329,8 @@ export function gateOpenAt(match: OnlineMatchState, ctx: Pick<MatchRoomBridge, '
     }
     if (here) return match.phaseEndsAt;
     const since = ctx.disconnectedAt?.(p.id);
-    if (since !== undefined) hold = Math.max(hold, since + VOTE_DROP_GRACE_MS);
+    // Dropped in the night: a gate opening on the others before the village is told would tell it.
+    if (since !== undefined) hold = Math.max(hold, unseenDrop(match, p.id, since) ? outShownAt(match, since) : since + VOTE_DROP_GRACE_MS);
   }
   // Nobody pressed and the rest are away: the gate runs its full time, or an empty table would race through the
   // match. A ghost who is connected is somebody watching: they do not sit out the time of the absent.
@@ -1694,6 +1698,14 @@ export function syncStandIns(match: OnlineMatchState, ctx: MatchRoomBridge, now:
 /** When a dropped player may be shown to the village: OUT_SHOWN_MS past dawn if they dropped at night. */
 export const outShownAt = (match: Pick<OnlineMatchState, 'dayStartedAt'>, disconnectedAt: number): number =>
   Math.max(disconnectedAt, match.dayStartedAt ?? 0) + OUT_SHOWN_MS;
+
+/**
+ * A drop in the night the village has not been told of. Until outShownAt such a seat is here to the seat list, the
+ * counts and the gate alike.
+ */
+export const unseenDrop = (match: Pick<OnlineMatchState, 'phase' | 'dayStartedAt' | 'shownOut'>, userId: string, since: number | undefined): since is number =>
+  match.phase !== 'night' && match.phase !== 'game_over' && match.phase !== 'lobby' &&
+  since !== undefined && since < (match.dayStartedAt ?? 0) && !match.shownOut?.[userId];
 
 /** Tell the village, one line each in seat order, who went and who is back. Never at night. */
 export function publishOuts(match: OnlineMatchState, ctx: MatchRoomBridge, now: number): boolean {

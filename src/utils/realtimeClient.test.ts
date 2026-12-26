@@ -898,6 +898,7 @@ test('codeTaken in joinRoomHttp waits for the retry before returning', async () 
     return new Promise((resolve) => (release = () => resolve({ status: 403, json: async () => ({ ok: false, lapsed: true, error: 'gone' }) })));
   };
   timers.forEach((t) => (t.cleared = true));
+  client.transportMode = 'http';
   client.seatedCode = 'WAIT';
   client.activeRoomJoin = { code: 'WAIT', user, createIfMissing: true };
   let done = false;
@@ -1088,7 +1089,98 @@ test('a join over HTTP says which page and which room socket it has given up', a
   const ws = roomSockets('GAVE')[0];
   ws.open();
   const said = ws.sent[0] as unknown as { tab: string; sock: number };
+  (realtimeClient as unknown as { transportMode: string }).transportMode = 'http'; // the socket died
   await (realtimeClient as unknown as { joinRoomHttp(p: object): Promise<void> }).joinRoomHttp({ code: 'GAVE', user });
   assert.deepEqual([body.tab, body.sock], [said.tab, said.sock]);
   realtimeClient.leaveRoom('GAVE', 'u1');
+});
+
+// The poll that `resume` sends beside the WebSocket try answers after the try has won. A join sent then would carry the
+// new room socket's number, and the server would take that live socket off the room.
+for (const [answer, reply] of [
+  ['ok with a rejoin due', { status: 200, json: async () => ({ ok: true, unchanged: true }) }],
+  ['403', { status: 403, json: async () => ({ ok: false }) }],
+] as const) {
+  test(`no join goes over HTTP once back on WebSocket (the poll answers late: ${answer})`, async () => {
+    const tick = () => new Promise((r) => setImmediate(r));
+    const client = realtimeClient as any;
+    const joins: string[] = [];
+    let answerPoll!: () => void;
+    fetchImpl = async (url) => {
+      if (url.includes('/state')) return new Promise((resolve) => (answerPoll = () => resolve(reply)));
+      if (url.endsWith('/join')) joins.push(url);
+      return { status: 200, json: async () => ({ ok: true, playerSecret: 's', rooms: [] }) };
+    };
+    client.transportMode = 'ws';
+    client.rejoinedFor = null;
+    client.roomPollInFlight = false;
+    realtimeClient.createOrJoinRoom({ code: 'LATE', user });
+    roomSockets('LATE').at(-1)!.open();
+    client.switchToHttpTransport();
+    await tick();
+    client.httpRejoinDue = true; // a join that never got through while the network was down
+    joins.length = 0;
+    events.length = 0;
+    timers.forEach((t) => (t.cleared = true));
+    client.clearWsUpgradeProbe();
+    winListeners.get('online')!({ type: 'online' });
+    timers.filter((t) => !t.cleared && t.ms <= 500).at(-1)!.fn();
+    sockets.at(-1)!.open(); // the probe wins
+    assert.equal(realtimeClient.getTransportMode(), 'ws');
+    const room = roomSockets('LATE').at(-1)!;
+    room.open();
+    assert.equal(room.sent[0].type, 'room:join');
+    answerPoll();
+    await tick();
+    assert.deepEqual(joins, [], 'a join went over HTTP from a page on WebSocket');
+    assert.equal(client.httpRejoinDue, false, 'the rejoin stays due for the next spell on HTTP');
+    assert.equal(client.rejoinedFor, null, 'the one rejoin a 403 is allowed was spent on nothing');
+    assert.deepEqual(events.filter((e) => e.type === 'error'), []);
+    realtimeClient.leaveRoom('LATE', 'u1');
+  });
+}
+
+test('an HTTP join that answers or fails after the page is back on WebSocket starts no polling', async () => {
+  const tick = () => new Promise((r) => setImmediate(r));
+  const client = realtimeClient as any;
+  for (const fails of [false, true]) {
+    let settle!: () => void;
+    fetchImpl = async (url) => {
+      if (!url.endsWith('/join')) return { status: 200, json: async () => ({ ok: true, rooms: [] }) };
+      return new Promise((resolve, reject) => (settle = () => (fails ? reject(new Error('offline')) : resolve({ status: 200, json: async () => ({ ok: true, playerSecret: 's' }) }))));
+    };
+    client.transportMode = 'http';
+    client.stopRoomHttpPolling();
+    client.activeRoomJoin = { code: 'SLOW', user };
+    realtimeClient.setPlayerSecret('SLOW', 'u1', 's');
+    const p = client.joinRoomHttp(client.activeRoomJoin);
+    client.setTransportMode('ws');
+    settle();
+    await p;
+    await tick();
+    assert.equal(client.roomPollTimer, null, `polling on WebSocket after a join that ${fails ? 'failed' : 'answered'}`);
+    assert.equal(client.httpRejoinDue, false);
+  }
+  client.activeRoomJoin = null;
+});
+
+test('a code taken while the page was on HTTP is not asked for again once back on WebSocket', async () => {
+  const client = realtimeClient as any;
+  let answer!: () => void;
+  let calls = 0;
+  fetchImpl = async () => {
+    const taken = { status: 403, json: async () => ({ ok: false, codeTaken: true, error: 'taken' }) };
+    if (++calls > 1) return { status: 403, json: async () => ({ ok: false, error: 'x' }) };
+    return new Promise((resolve) => (answer = () => resolve(taken)));
+  };
+  client.transportMode = 'http';
+  client.seatedCode = 'BACKWS';
+  client.activeRoomJoin = { code: 'BACKWS', user, createIfMissing: true };
+  const p = client.joinRoomHttp(client.activeRoomJoin);
+  client.setTransportMode('ws');
+  answer();
+  await p;
+  assert.equal(calls, 1, 'the retry went over HTTP');
+  client.activeRoomJoin = null;
+  client.seatedCode = null;
 });

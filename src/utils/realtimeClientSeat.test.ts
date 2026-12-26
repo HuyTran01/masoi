@@ -316,7 +316,9 @@ test('over HTTP, the maker of a room takes a swept chair back instead of being t
   assert.deepEqual(everyone(code), ['stays']);
   events.length = 0;
   // What the fallback does when the phone wakes: it sends the join it was holding, create flag and all.
-  await (realtimeClient as unknown as { joinRoomHttp(p: typeof make): Promise<void> }).joinRoomHttp(make);
+  const client = realtimeClient as unknown as { transportMode: string; joinRoomHttp(p: typeof make): Promise<void> };
+  client.transportMode = 'http';
+  await client.joinRoomHttp(make);
   await settle();
   assert.deepEqual(events.filter((e) => e.type === 'error'), []);
   assert.ok(everyone(code).includes('me'), 'no chair again');
