@@ -8,7 +8,7 @@ import { MicLiveButton } from './MicLiveButton';
 import { Badge } from './SeatTile';
 import { UI_TEXT } from '../../utils/i18n';
 import { toViewChat } from '../../game/botAi';
-import { chatPeriods, soloSpeakers } from '../../game/chatChannels';
+import { chatPeriods, soloSpeakers, tabSpeakers } from '../../game/chatChannels';
 import type { ChatMessage, Phase, Player, RoleId } from '../../types/game';
 
 const player = (id: string, roleId: RoleId, isAlive = true) => ({ id, name: id, avatar: '🙂', roleId, isAlive }) as Player;
@@ -236,5 +236,14 @@ describe('who is shown as talking', () => {
   it('the floating mic says when it is still connecting', () => {
     assert.match(renderToStaticMarkup(<MicLiveButton lang="vi" audience="living" connecting onMute={() => {}} />), /aria-busy="true"/);
     assert.doesNotMatch(renderToStaticMarkup(<MicLiveButton lang="vi" audience="living" onMute={() => {}} />), /aria-busy/);
+  });
+});
+
+describe('who a chat tab names as talking', () => {
+  it('the pack tab of an Online match names only those heard on the pack link', () => {
+    // A lights the village mic, B the pack's: the pack tab must not say A is talking to the pack.
+    assert.deepEqual(tabSpeakers('wolf', true, ['A', 'B'], ['B']), ['B']);
+    assert.deepEqual(tabSpeakers('main', true, ['A', 'B'], ['B']), ['A']);
+    assert.deepEqual(tabSpeakers('wolf', false, ['A'], []), ['A']); // a Solo match has no links
   });
 });

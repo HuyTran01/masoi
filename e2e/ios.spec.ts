@@ -183,6 +183,122 @@ test('a device back in the middle of the night says nothing, whatever its role',
   for (const p of players) await p.page.context().close();
 });
 
+/** One human and bots, a few seconds into the first night; then the server's room frames stop, so only forged ones arrive. */
+async function onlineWithBots(browser: Browser, init: string) {
+  const { page } = await open(browser, init);
+  const link = { frozen: false, last: '', send: (_message: object) => {} };
+  await page.routeWebSocket(/\/ws/, (ws) => {
+    const server = ws.connectToServer();
+    link.send = (message) => ws.send(JSON.stringify(message));
+    server.onMessage((raw) => {
+      const text = String(raw);
+      if (link.frozen && text.includes('"room:')) return;
+      if (text.includes('"room:match_state"')) link.last = text;
+      ws.send(raw);
+    });
+  });
+  await page.reload();
+  await page.getByTestId('title-play-online-btn').tap();
+  await expect(page.getByTestId('lobby-seat-filled-1').first()).toBeVisible();
+  await page.getByTestId('lobby-fill-bots-btn').tap();
+  await page.getByTestId('lobby-start-online-btn').tap();
+  await page.getByTestId('role-card').tap();
+  await page.getByTestId('role-card-enter-match-btn').tap();
+  await expect.poll(() => link.last.includes('"currentNightStep":{')).toBe(true);
+  await page.waitForTimeout(6000); // the bell and the first call die out
+  link.frozen = true;
+  return { page, link, frame: JSON.parse(link.last) };
+}
+
+test('a throw that arrives old makes no sound, and a phone whose clock is fast still hears a fresh one', async ({ browser }) => {
+  const { page, link, frame } = await onlineWithBots(browser, `${RECORDING_NARRATOR} const now = Date.now; Date.now = () => now() + 60_000;`);
+  const [from, to] = (frame.view.players as { id: string }[]).map((p) => p.id).filter((id) => id.startsWith('bot_'));
+  const toss = (age: number) =>
+    link.send({ type: 'room:prop', code: frame.code, event: { id: `toss_${age}`, propType: 'tomato', fromPlayerId: from, targetPlayerId: to, timestamp: Date.now() - age } });
+  await listen(page);
+  toss(30_000); // a room read again over HTTP, or frames a frozen page gets all at once
+  await page.waitForTimeout(2000);
+  expect((await heard(page)).loud).toBe(false);
+  toss(0);
+  await expect.poll(async () => (await heard(page)).loud).toBe(true);
+  await page.context().close();
+});
+
+// The table heard the dusk at the night gate, before step 0: a device that missed the gate must stay quiet about it.
+for (const [title, nightStepIndex, knock] of [
+  ['back in the first step of a later night, the bell rings and the dusk news is not heard again', 0, 'playNightBell'],
+  ['back in a later step of the night, the dusk news is shown but not heard again', 1, 'playNightStepEnd'],
+] as const) test(title, async ({ browser }) => {
+  const { page, link, frame } = await onlineWithBots(browser, RECORDING_NARRATOR);
+  const send = (view: object) =>
+    link.send({ ...frame, serverNow: Date.now(), view: { ...frame.view, gate: null, phaseStartedAt: Date.now(), phaseEndsAt: Date.now() + 60_000, ...view } });
+  send({ phase: 'day_voting', currentNightStep: null }); // what this device saw before its link dropped
+  await page.waitForTimeout(3000);
+  // Which sounds are asked for, by name: the night step has sounds of its own, so loudness cannot tell them apart.
+  await page.evaluate(async (path) => {
+    const { sound } = await import(/* @vite-ignore */ path); // the dev server hands out the app's own instance
+    const w = window as unknown as { __said: string[]; __calls: string[]; __from: number };
+    const proto = Object.getPrototypeOf(sound);
+    for (const name of Object.getOwnPropertyNames(proto)) {
+      const real = Object.getOwnPropertyDescriptor(proto, name)!.value;
+      if (name === 'constructor' || typeof real !== 'function') continue;
+      sound[name] = function (...args: unknown[]) {
+        w.__calls?.push(`${Math.round(performance.now() - w.__from)} ${name}`);
+        return real.apply(this, args);
+      };
+    }
+  }, '/src/utils/sound.ts');
+  const news = {
+    id: 'old_dusk', kind: 'dusk', round: 1, badge: 'Tin', headline: 'Tin thử', gmQuote: '', spokenNarration: 'Lời hoàng hôn cũ',
+    chatMessageText: '', dayBarSummary: '', victims: [], publicEvents: [], privateNotice: null, aliveCount: 4, totalCount: 4, ctaLabel: 'Tiếp', isHumanDead: false,
+  };
+  await page.evaluate(() => {
+    const w = window as unknown as { __said: string[]; __calls: string[]; __from: number };
+    w.__said.length = 0;
+    w.__calls = [];
+    w.__from = performance.now();
+  });
+  send({ nightStepIndex, announcement: news });
+  await expect(page.getByTestId('gm-announcement-overlay')).toBeVisible();
+  await page.waitForTimeout(3500);
+  const { calls, said } = await page.evaluate(() => {
+    const w = window as unknown as { __said: string[]; __calls: string[] };
+    return { calls: w.__calls, said: w.__said };
+  });
+  const asked = calls.map((c) => c.split(' ')[1]);
+  expect(asked).toContain(knock); // the knock every device gets, and proof the names are heard
+  expect(asked.filter((n) => n !== knock && /^play(NightBell|Gavel|GhostWail|GMAnnouncement|Death|DayGong)$/.test(n))).toEqual([]);
+  expect(said).not.toContain(news.spokenNarration);
+  await page.context().close();
+});
+
+test('in an Online room an iPhone speaks no line of the narrator', async ({ browser }) => {
+  const { page } = await onlineWithBots(
+    browser,
+    `${RECORDING_NARRATOR} Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari' });`,
+  );
+  expect((await heard(page)).said).toEqual([]);
+  await page.context().close();
+});
+
+test('a sound booked before a lock does not ring out on unlocking', async ({ browser }) => {
+  const { page } = await open(browser, `${RECORDING_NARRATOR} window.AudioContext = class extends AudioContext { constructor() { super(); window.__ctx = this; } };`);
+  await page.getByTestId('title-quick-play-ai-btn').tap();
+  await page.getByTestId('role-card').tap();
+  await page.getByTestId('role-card-enter-match-btn').tap(); // night falls: the bell books a howl 2 to 5 s ahead
+  await page.waitForTimeout(800);
+  await page.getByTestId('hud-pause-btn').tap(); // nothing new is booked from here
+  await page.waitForTimeout(500);
+  const audio = (act: 'suspend' | 'resume') => page.evaluate((a) => (window as unknown as { __ctx: AudioContext }).__ctx[a](), act);
+  await audio('suspend');
+  await page.waitForTimeout(2000);
+  await listen(page);
+  await audio('resume');
+  await page.waitForTimeout(4000);
+  expect((await heard(page)).loud).toBe(false);
+  await page.context().close();
+});
+
 test('a village rebuilt after a lost context throws nothing again', async ({ browser }) => {
   test.setTimeout(150_000);
   const { page } = await open(browser, `${RECORDING_NARRATOR} localStorage.setItem('werewolf_pref_role', 'villager');`);

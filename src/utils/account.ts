@@ -101,6 +101,10 @@ export function tokenUserId(token: string): string {
 export const appliedResultKey = (code: string, matchId: number, endedAt: number | undefined, userId: string) =>
   `werewolf_applied_${code}_${matchId}_${endedAt ?? ''}_${userId}`;
 
+/** True when either this build's key or the previous build's (without the end time) already counted the result. */
+export const isResultApplied = (read: (key: string) => string | null, code: string, matchId: number, endedAt: number | undefined, userId: string) =>
+  read(appliedResultKey(code, matchId, endedAt, userId)) === '1' || read(`werewolf_applied_${code}_${matchId}_${userId}`) === '1';
+
 type Outfit = Pick<AgrouAvatarConfig, 'hat' | 'cloakColor' | 'titleId'>;
 
 /** Hat, cloak and title follow the account; the map stays this device's choice. */

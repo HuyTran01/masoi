@@ -78,3 +78,21 @@ test('an audio context stopped by a call or a locked screen is resumed by a tap 
   assert.equal(resumed, 2);
   (sound as any).ctx = null;
 });
+
+test('at night neither a tap nor the return wakes it: the music would come back on this device alone', () => {
+  let resumed = 0;
+  const engine = sound as any;
+  engine.ctx = { state: 'interrupted', resume: () => (resumed++, Promise.resolve()) };
+  engine.preloadStarted = true;
+  sound.setNight(true);
+  fire('touchend');
+  fire('click');
+  fire('visibilitychange');
+  assert.equal(resumed, 0);
+  engine.initCtx(); // the table's next sound
+  assert.equal(resumed, 1);
+  sound.setNight(false);
+  fire('click');
+  assert.equal(resumed, 2);
+  engine.ctx = null;
+});

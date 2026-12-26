@@ -190,15 +190,15 @@ import {
 import { botEyes } from './game/soloAi';
 import { dealSoloDeck } from './game/soloDeal';
 import { buildNightMemory, packFor, inferAct, mentionsName, pickGrillTarget, pickRevoters, plainName, planBotVoteSlots, replyFrom, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, temperOf, voteSayFor, toWolfTalk, followsPack, packBallot, packSwitchLine, packVoteWish, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
-import { GHOST_REPLIERS, canSeeGhostChat, canSeeWolfChat, replyMayUseAi, scriptedAfterMatchReply, scriptedDefence, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedTableReply, tabAtPhaseChange, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, writeDraft, carryDraft, type ChatChannel, type ChatDrafts } from './game/chatChannels';
+import { GHOST_REPLIERS, canSeeGhostChat, canSeeWolfChat, replyMayUseAi, scriptedAfterMatchReply, scriptedDefence, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedTableReply, tabAtPhaseChange, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, joinChat, writeDraft, carryDraft, type ChatChannel, type ChatDrafts } from './game/chatChannels';
 import { createReplyLane, REPLY_QUIET_MS, type ReplyLane } from './game/replyLane';
-import { isPackRole, namedPrey, soloSpeakers } from './game/chatChannels';
+import { isPackRole, namedPrey, soloSpeakers, tabSpeakers } from './game/chatChannels';
 import { askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
 import { MENU_TEXT } from './utils/i18nMenu';
 import { sound } from './utils/sound';
 import { addMatchHistory } from './utils/storage';
-import { appliedResultKey, countOnlineResult, holdTabToken, isOwnSignIn, otherOwner, tokenUserId, saveOutfitToAccount, syncOutfit, UNAUTHORIZED_EVENT, passwordChange } from './utils/account';
+import { appliedResultKey, isResultApplied, countOnlineResult, holdTabToken, isOwnSignIn, otherOwner, tokenUserId, saveOutfitToAccount, syncOutfit, UNAUTHORIZED_EVENT, passwordChange } from './utils/account';
 import { ACTIVE_ONLINE_ROOM_KEY, CLAIMED_KEY, dropClaimedTabGuest, keepsGuestCookie, newGuestId, rememberGuestName } from './utils/guestIdentity';
 import { pausableTimeout } from './utils/pausableTimeout';
 import confetti from 'canvas-confetti';
@@ -1001,8 +1001,9 @@ export default function App() {
     []
   );
   useEffect(() => {
-    if (shellState === 'title') setRoomSuperseded(false);
-  }, [shellState]);
+    // With a room still held (folded) the notice is true; "leave room" drops the code without leaving Home.
+    if (shellState === 'title' && !lobbyRoomCode) setRoomSuperseded(false);
+  }, [shellState, lobbyRoomCode]);
   type RoomNotice = {
     tone: 'host' | 'closed';
     text: string;
@@ -1040,6 +1041,7 @@ export default function App() {
   const [chatDrafts, setChatDrafts] = useState<ChatDrafts>(NO_DRAFTS);
   // Set during render below: the room event handler must see the match, seat and phase of now, not of its subscription.
   const refusedChatRef = useRef<(lost: ChatMessage) => void>(() => undefined);
+  const landedChatRef = useRef<(m: ChatMessage) => void>(() => {});
   // Lines sent with "send again": a second refusal must not push their words into the box.
   const resentChatIdsRef = useRef(new Set<string>());
   const [chatNotice, setChatNotice] = useState<string>('');
@@ -2327,6 +2329,7 @@ export default function App() {
     setLobbyRoomCode(null);
     setLobbyModalState((s) => (s.mode === 'online' ? { ...s, isOpen: false } : s));
     setLobbyResetKey((k) => k + 1);
+    setRoomSuperseded(false); // no chair left to say "open in another tab" about, nor to keep the mic shut over
     if (gameMode !== 'online' || shellState === 'title') return;
     lastRoleCardMatchIdRef.current = 0;
     remotePlayerPosesRef.current = {};
@@ -3292,21 +3295,11 @@ export default function App() {
   const mergeOnlineChatMessages = useCallback(
     (incoming: RealtimeChatMessage[] | undefined, replaceExisting = false) => {
       if (!Array.isArray(incoming)) return;
-      if (replaceExisting) {
-        setMessages(
-          incoming
-            .filter((m) => m && m.id)
-            .slice()
-            .sort((a, b) => a.timestamp - b.timestamp)
-        );
-        return;
-      }
-      if (incoming.length === 0) return;
+      const lines: ChatMessage[] = incoming.filter((m) => m && m.id);
       setMessages((prev) => {
-        const seen = new Set(prev.map((m) => m.id));
-        const additions = incoming.filter((m) => m && m.id && !seen.has(m.id));
-        if (additions.length === 0) return prev;
-        return [...prev, ...additions].sort((a, b) => a.timestamp - b.timestamp);
+        const next = joinChat(prev, lines, (m) => landedChatRef.current(m));
+        if (replaceExisting) return lines.slice().sort((a, b) => a.timestamp - b.timestamp);
+        return next === prev ? prev : next.slice().sort((a, b) => a.timestamp - b.timestamp);
       });
     },
     []
@@ -3628,7 +3621,8 @@ export default function App() {
       if (stepChanged) {
         if (view.phase === 'night' && view.currentNightStep) {
           // The first night has no previous phase to change from.
-          const nightFalls = phaseChanged || prevGate?.kind === 'start' || (prevPhase === null && view.round === 1 && view.nightStepIndex === 0);
+          // Back in a later step, this device knocks like every other one.
+          const nightFalls = view.nightStepIndex === 0 && (phaseChanged || prevGate?.kind === 'start' || (prevPhase === null && view.round === 1));
           const calledRole = view.currentNightStep.roleId;
           onBeat(() => {
             if (nightFalls) sound.playNightBell();
@@ -3672,8 +3666,7 @@ export default function App() {
       // A match that ended at dawn/dusk keeps its final film + announcement; the result screen waits for them.
       let gameOverAlreadyShown = false;
       try {
-        gameOverAlreadyShown =
-          localStorage.getItem(appliedKeyOf(view)) === '1';
+        gameOverAlreadyShown = isResultApplied((k) => localStorage.getItem(k), activeOnlineRoomCodeRef.current || roomId, view.matchId, view.gameResult?.endedAt, currentUserRef.current.id);
       } catch {
         // ignore
       }
@@ -3708,6 +3701,9 @@ export default function App() {
       // A page that has just loaded into the night saw this verdict before the reload: no poster, falling puppet or
       // sound over its turn, only the notebook line. By day and at the end the poster still opens.
       const oldVerdict = prevPhase === null && view.phase === 'night' && view.announcement?.kind === 'dusk';
+      // The table heard the dusk at the night gate, before step 0: whoever first meets it in the night was away, and only
+      // gets the poster. A ghost at step 0 still hears it: with nobody alive to wait for, news and night come together.
+      const toldBefore = view.phase === 'night' && (view.nightStepIndex > 0 || Boolean(viewer?.isAlive));
       // Reloaded behind a gate after pressing on: the news was read, only the waiting button comes back.
       const readAlready = prevPhase === null && view.gate?.mine === true;
 
@@ -3733,10 +3729,10 @@ export default function App() {
           const ann = view.announcement;
           if (!lateDawn && !readAlready) {
             setPendingDawnAfterDeath(ann);
-            onBeat(() =>
+            if (!toldBefore) onBeat(() =>
               sound.playGMAnnouncement(ann.kind, ann.victims.length > 0, ann.spokenNarration, curLang)
             );
-            if (view.deathCinematic.mode === 'victim_death' && !late) sound.playGhostWail(7.6);
+            if (view.deathCinematic.mode === 'victim_death' && !late && !toldBefore) sound.playGhostWail(7.6);
           }
           appendAnnouncementToNotebook(ann);
         }
@@ -3745,7 +3741,7 @@ export default function App() {
         const ann = view.announcement;
         if (!oldVerdict && !lateDawn && !readAlready) {
           setGmAnnouncement(ann);
-          onBeat(() =>
+          if (!toldBefore) onBeat(() =>
             sound.playGMAnnouncement(ann.kind, ann.victims.length > 0, ann.spokenNarration, curLang)
           );
         }
@@ -3769,7 +3765,7 @@ export default function App() {
         const appliedKey = appliedKeyOf(view);
         let alreadyApplied = false;
         try {
-          alreadyApplied = localStorage.getItem(appliedKey) === '1';
+          alreadyApplied = isResultApplied((k) => localStorage.getItem(k), activeOnlineRoomCodeRef.current || roomId, view.matchId, view.gameResult?.endedAt, currentUserRef.current.id);
           localStorage.setItem(appliedKey, '1');
         } catch {
           // ignore
@@ -6886,16 +6882,16 @@ export default function App() {
         }
       } else if (evt.type === 'room:chat' && targetCode && evt.code === targetCode) {
         if (isOnlineSessionActive) {
-          setMessages((prev) =>
-            prev.some((m) => m.id === evt.message.id) ? prev : [...prev, evt.message]
-          );
+          setMessages((prev) => joinChat(prev, [evt.message as ChatMessage], (m) => landedChatRef.current(m)));
         }
       } else if (evt.type === 'room:emote' && targetCode && evt.code === targetCode) {
         if (isOnlineSessionActive && evt.event.playerId !== currentUserRef.current.id) {
           handleTriggerEmote(evt.event.emote, evt.event.playerId, evt.event);
         }
       } else if (evt.type === 'room:prop' && targetCode && evt.code === targetCode) {
-        if (isOnlineSessionActive && evt.event.fromPlayerId !== currentUserRef.current.id) {
+        // One that arrives old (a frozen page, a room read again over HTTP) would sound on this device alone.
+        const age = Date.now() + onlineClockOffsetRef.current - evt.event.timestamp;
+        if (isOnlineSessionActive && evt.event.fromPlayerId !== currentUserRef.current.id && age < LATE_SOUND_MS) {
           handleThrowProp(
             evt.event.fromPlayerId,
             evt.event.targetPlayerId,
@@ -7059,11 +7055,15 @@ export default function App() {
   const setChatInput = (next: SetStateAction<string>) =>
     setChatDrafts((d) => writeDraft(d, chatMatch, activeChatTab, typeof next === 'function' ? next(readDraft(d, chatMatch, activeChatTab)) : next));
   refusedChatRef.current = (lost) => setChatDrafts((d) => returnRefused(d, chatMatch, lost, chatMe, phase));
+  // It did arrive: its words leave the box again, or Enter would say them twice.
+  landedChatRef.current = (m) =>
+    setChatDrafts((d) => (readDraft(d, chatMatch, channelOfMessage(m)) === m.text ? writeDraft(d, chatMatch, channelOfMessage(m), '') : d));
 
   // Send a refused line again, straight into its own channel: the input box is not touched.
   const handleRetryMessage = (msg: ChatMessage) => {
     if (netDown || !canWriteTo(channelOfMessage(msg), chatMe, phase)) return;
-    const again: ChatMessage = { ...msg, id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, timestamp: Date.now(), unsent: undefined };
+    // The same id: if the line did arrive and only the answer was lost, the server knows it and says it once.
+    const again: ChatMessage = { ...msg, timestamp: Date.now(), unsent: undefined };
     resentChatIdsRef.current.add(again.id);
     setMessages((prev) => [...prev.filter((m) => m.id !== msg.id), again]);
     realtimeClient.sendChat(roomId, again);
@@ -7087,7 +7087,7 @@ export default function App() {
       if (!text) return;
       setChatNotice('');
       const wolfMsg: ChatMessage = {
-        id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        id: messages.find((m) => m.unsent && m.text === text && channelOfMessage(m) === 'wolf')?.id ?? `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         senderId: me.id,
         senderName: me.name,
         text,
@@ -7115,7 +7115,7 @@ export default function App() {
     const text = chatInput.trim();
     if (!text) return;
     const isGhostMsg = !me.isAlive && activeChatTab === 'ghost';
-    const msgId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const msgId = messages.find((m) => m.unsent && m.text === text && channelOfMessage(m) === activeChatTab)?.id ?? `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     setChatNotice('');
     const nextMsg: ChatMessage = {
       id: msgId,
@@ -8078,7 +8078,7 @@ export default function App() {
 
       {/* 4. MODAL DRAWERS FOR CHAT, GM ASSISTANT, VIRTUAL CARDS, LEADERBOARD, HISTORY, ENCYCLOPEDIA */}
       {activeDrawer !== 'none' && (
-        <ChatDrawerModal activeDrawer={activeDrawer} activeSpeakers={activeChatTab === 'wolf' ? activeSpeakers : activeSpeakers.filter((n) => !packSpeakers.includes(n))} chatBottomRef={chatBottomRef} chatInput={chatInput} chatNotice={chatNotice || micNote} chatTab={activeChatTab} currentUser={currentUser} gameMode={gameMode} gmDeckMode={gmDeckMode} handleSendMessage={handleSendMessage} handleToggleMicSafe={handleToggleMicSafe} handleTriggerUserSpeech={handleTriggerUserSpeech} isMicOn={isMicOn} lang={lang} me={chatMe} messages={messages} onRetryMessage={handleRetryMessage} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} setActiveDrawer={setActiveDrawer} setChatInput={setChatInput} setChatTab={chooseChatTab} setLobbyResetKey={setLobbyResetKey} setShellState={setShellState} t={t} villageSize={villageSize} virtualCardRoomId={virtualCardRoomId} onSignIn={() => { setActiveDrawer('none'); setInitialAccountTab('login'); setShowProfileModal(true); }} />
+        <ChatDrawerModal activeDrawer={activeDrawer} activeSpeakers={tabSpeakers(activeChatTab, gameMode === 'online', activeSpeakers, packSpeakers)} chatBottomRef={chatBottomRef} chatInput={chatInput} chatNotice={chatNotice || micNote} chatTab={activeChatTab} currentUser={currentUser} gameMode={gameMode} gmDeckMode={gmDeckMode} handleSendMessage={handleSendMessage} handleToggleMicSafe={handleToggleMicSafe} handleTriggerUserSpeech={handleTriggerUserSpeech} isMicOn={isMicOn} lang={lang} me={chatMe} messages={messages} onRetryMessage={handleRetryMessage} onlineVoice={onlineVoice} phase={phase} players={uiPlayers} roomId={roomId} setActiveDrawer={setActiveDrawer} setChatInput={setChatInput} setChatTab={chooseChatTab} setLobbyResetKey={setLobbyResetKey} setShellState={setShellState} t={t} villageSize={villageSize} virtualCardRoomId={virtualCardRoomId} onSignIn={() => { setActiveDrawer('none'); setInitialAccountTab('login'); setShowProfileModal(true); }} />
       )}
 
       {/* 5. PAUSE & SETTINGS MODAL (Includes Language, Sound & Camera Controls for Mobile & Desktop) */}

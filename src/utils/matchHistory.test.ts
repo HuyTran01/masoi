@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mergeHistory, sideResult } from './matchHistory.ts';
 import { buildOnlineMatchRecords } from '../server/onlineMatchEngine.ts';
 import { buildMatchHistoryEntry } from '../server/socialStore.ts';
-import { appliedResultKey, authHeaders, changedFields, countOnlineResult, holdTabToken, syncOutfit, tokenUserId } from './account.ts';
+import { appliedResultKey, authHeaders, changedFields, countOnlineResult, holdTabToken, isResultApplied, syncOutfit, tokenUserId } from './account.ts';
 import { signSessionToken } from '../server/auth.ts';
 import { DEFAULT_AGROU_AVATAR } from '../game/agrouMechanics.ts';
 import type { GameHistoryRecord } from '../types/game.ts';
@@ -69,6 +69,11 @@ test('a later room that draws the same code is not mistaken for a result already
   const first = appliedResultKey('ONL-1234', 1, 1_000, 'acc_a');
   assert.notEqual(appliedResultKey('ONL-1234', 1, 9_000, 'acc_a'), first);
   assert.equal(appliedResultKey('ONL-1234', 1, 1_000, 'acc_a'), first); // the reload of that same result
+  // Result already counted by the previous build, which wrote the key without the end time.
+  const old = 'werewolf_applied_ONL-1234_1_acc_a';
+  assert.equal(isResultApplied((k) => (k === old ? '1' : null), 'ONL-1234', 1, 1_000, 'acc_a'), true);
+  assert.equal(isResultApplied((k) => (k === first ? '1' : null), 'ONL-1234', 1, 1_000, 'acc_a'), true);
+  assert.equal(isResultApplied(() => null, 'ONL-1234', 1, 1_000, 'acc_a'), false);
 });
 
 test('a token says whose it is, so a tab can tell a renewed sign-in from somebody else\'s', () => {
