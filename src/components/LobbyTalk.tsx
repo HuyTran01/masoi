@@ -8,9 +8,12 @@ import type { Language } from '../types/game';
 import { IconButton } from './ui/Button';
 import { Sheet } from './ui/Sheet';
 
-export function LobbyTalk({ lang, messages, meId, micOn, onToggleMic, onSend }: {
+export function LobbyTalk({ lang, messages, unsent = [], meId, micOn, onToggleMic, onSend, onRetry }: {
   lang: Language;
   messages: RealtimeChatMessage[];
+  /** Own lines the server refused or never got. */
+  unsent?: RealtimeChatMessage[];
+  onRetry?: (message: RealtimeChatMessage) => void;
   meId: string;
   micOn: boolean;
   onToggleMic: () => void;
@@ -62,6 +65,14 @@ export function LobbyTalk({ lang, messages, meId, micOn, onToggleMic, onSend }: 
         >
           {/* Reversed column: the newest line stays in view without any scrolling code. */}
           <ol aria-live="polite" className="flex flex-col-reverse gap-1.5">
+            {[...unsent].reverse().map((x) => (
+              <li key={x.id} className="break-words text-body">
+                <b>{m.you}</b> {x.text}
+                <button type="button" data-testid="chat-retry-btn" onClick={() => onRetry?.(x)} className="block min-h-11 text-caption font-bold text-danger underline cursor-pointer">
+                  {lang === 'vi' ? 'Chưa gửi. Bấm để gửi lại' : 'Not sent. Tap to send again'}
+                </button>
+              </li>
+            ))}
             {[...lines].reverse().map((x) => (
               <li key={x.id} className="break-words text-body">
                 {x.isNotice ? null : <><b>{x.senderId === meId ? m.you : x.senderName}</b> </>}{x.text}

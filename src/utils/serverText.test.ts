@@ -161,3 +161,13 @@ test('mid-match notices: late clicks and background work stay quiet, night hides
   const app = readFileSync('src/App.tsx', 'utf8');
   assert.match(app, /const note = evt\.type === 'error' \? matchNote\(evt, phaseRef\.current === 'night', lang\) : '';/);
 });
+
+test('App: a line beside the buttons does not outlive its phase, and playing solo from the keyboard gives the chair back', () => {
+  const app = readFileSync('src/App.tsx', 'utf8');
+  assert.match(app, /useEffect\(\(\) => setMicNote\(''\), \[phase\]\);/);
+  const keyStart = app.slice(app.indexOf('Never start over an unfinished match from the keyboard'), app.indexOf("window.addEventListener('keydown', onKeyDown)"));
+  assert.match(keyStart, /giveUpLobbySeat\(\);\s*handleStartMatch\(/);
+  const deps = app.slice(app.indexOf("window.addEventListener('keydown', onKeyDown)"), app.indexOf('// Subscribe to server-authoritative Online 3D match state'));
+  assert.match(deps, /lobbyRoomCode,\s*roomSuperseded,/, 'the key handler would see a chair from an old render');
+  assert.match(app, /if \(lobbyRoomCode\) setRoomStatusNotice\(\{ tone: 'host', text: MENU_TEXT\[lang\]\.leftRoom\(code\) \}\);/);
+});

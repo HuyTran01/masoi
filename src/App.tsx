@@ -1039,6 +1039,8 @@ export default function App() {
     const tid = window.setTimeout(() => setMicNote(''), 6500);
     return () => window.clearTimeout(tid);
   }, [micNote]);
+  // A line belongs to the phase it was said in: carried into the day, it would show who had night work.
+  useEffect(() => setMicNote(''), [phase]);
 
   const t = UI_TEXT[lang];
 
@@ -2472,7 +2474,8 @@ export default function App() {
       realtimeClient.forgetSeat();
     } else if (code) {
       realtimeClient.leaveRoom(code, currentUser.id);
-      setRoomStatusNotice({ tone: 'host', text: MENU_TEXT[lang].leftRoom(code) });
+      // Only asked for, perhaps never seated: nothing to report having left.
+      if (lobbyRoomCode) setRoomStatusNotice({ tone: 'host', text: MENU_TEXT[lang].leftRoom(code) });
     }
     setLobbyRoomCode(null);
     setRestoreRoomCode(null);
@@ -6706,6 +6709,7 @@ export default function App() {
         // Never start over an unfinished match from the keyboard: the buttons ask first.
         if (!isInteractiveFocused && !isTitleModalOrMenuOpen && !savedMatchSnapshot) {
           e.preventDefault();
+          giveUpLobbySeat();
           handleStartMatch(
             villageSize,
             preferredRole,
@@ -6854,6 +6858,11 @@ export default function App() {
     handleSelect3DPlayer,
     handleVoteCampfireAbstain,
     savedMatchSnapshot,
+    // giveUpLobbySeat reads these
+    lobbyRoomCode,
+    roomSuperseded,
+    currentUser.id,
+    lang,
   ]);
 
   // Subscribe to server-authoritative Online 3D match state, chat, props, votes & rematches

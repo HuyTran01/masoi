@@ -3242,9 +3242,12 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
 
           if (type === 'room:chat') {
             const code = normalizeRoomCode(String(msg.code || ''));
-            const meta = requireBoundSocket(ws, code);
-            if (!meta) return;
             const chatId = String((msg.message as Partial<RealtimeChatMessage> | undefined)?.id || '').slice(0, 80);
+            const meta = boundSocket(ws, code);
+            if (!meta) {
+              sendJson(ws, { type: 'error', message: 'Bạn chưa tham gia phòng này.', chatId }); // named, so the line is marked unsent
+              return;
+            }
             // Counted for the person (a reconnect keeps it) and for the socket (one socket cannot swap people to reset).
             const underLimit = (key: string) => checkWsRateBucket(wsChatRateMap, key, WS_CHAT_LIMIT, WS_CHAT_WINDOW_MS);
             if (!underLimit(`${code}:u${meta.userId}`) || !underLimit(`${code}:s${meta.sockKey}`)) {

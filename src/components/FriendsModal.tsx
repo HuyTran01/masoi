@@ -88,6 +88,8 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
   const [invitedIds, setInvitedIds] = useState<Record<string, boolean>>({});
+  const roomRef = React.useRef(activeOnlineRoomCode);
+  roomRef.current = activeOnlineRoomCode;
   const [removingId, setRemovingId] = useState<string | null>(null);
   const m = MENU_TEXT[lang];
   // Server error strings are Vietnamese only, so English shows its own message.
@@ -283,11 +285,15 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
   const handleInviteFriend = async (friendUserId: string) => {
     if (!activeOnlineRoomCode) return;
     sound.playCardFlip();
-    if ((await onInviteFriendToRoom(friendUserId, activeOnlineRoomCode)) === false) {
+    const key = `${activeOnlineRoomCode} ${friendUserId}`;
+    setInvitedIds((prev) => ({ ...prev, [key]: true })); // locked while the answer is on its way
+    const sent = (await onInviteFriendToRoom(friendUserId, activeOnlineRoomCode)) !== false;
+    if (!sent) setInvitedIds((prev) => ({ ...prev, [key]: false }));
+    if (roomRef.current !== activeOnlineRoomCode) return; // another room by now: not its news
+    if (!sent) {
       setNotice({ tone: 'err', text: lang === 'vi' ? 'Chưa gửi được lời mời. Thử lại sau giây lát.' : 'The invite was not sent. Try again in a moment.' });
       return;
     }
-    setInvitedIds((prev) => ({ ...prev, [`${activeOnlineRoomCode} ${friendUserId}`]: true }));
     setNotice({
       tone: 'ok',
       text:

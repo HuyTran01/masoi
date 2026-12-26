@@ -2238,3 +2238,13 @@ test('proving a guest seat in the middle of the night sends the others nothing',
   assert.ok(saves > 0, 'the proof is forgotten when the room sleeps');
   core.closeAll();
 });
+
+test('a chat line from a socket with no seat is refused by name, so the page can mark it unsent', async () => {
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+  await core.ready;
+  const s = makeMockSocket();
+  await core.onConnection(s.sock, '127.0.0.1').onMessage(JSON.stringify({ type: 'room:chat', code: 'NOSEAT', message: { id: 'line7', text: 'hi' } }));
+  const err = (s.sent as any[]).find((m) => m.type === 'error');
+  assert.equal(err?.chatId, 'line7');
+  core.closeAll();
+});
