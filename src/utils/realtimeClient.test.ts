@@ -992,3 +992,19 @@ test('a join that waited for its socket speaks of the page as it is when sent, h
     doc.hidden = false;
   }
 });
+
+test('a join over HTTP says which page and which room socket it has given up', async () => {
+  (realtimeClient as unknown as { transportMode: string }).transportMode = 'ws';
+  let body: { tab?: string; sock?: number } = {};
+  fetchImpl = async (url, init) => {
+    if (url.endsWith('/join')) body = JSON.parse(init.body);
+    return { status: 200, json: async () => ({ ok: false, error: 'x' }) };
+  };
+  realtimeClient.createOrJoinRoom({ code: 'GAVE', user });
+  const ws = roomSockets('GAVE')[0];
+  ws.open();
+  const said = ws.sent[0] as unknown as { tab: string; sock: number };
+  await (realtimeClient as unknown as { joinRoomHttp(p: object): Promise<void> }).joinRoomHttp({ code: 'GAVE', user });
+  assert.deepEqual([body.tab, body.sock], [said.tab, said.sock]);
+  realtimeClient.leaveRoom('GAVE', 'u1');
+});
