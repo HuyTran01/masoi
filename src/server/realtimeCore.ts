@@ -1747,8 +1747,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
   /**
    * The seats of running matches whose link can die without a word (a phone in a lift closes nothing), each with the
    * last moment it could still have been there: the 15 s and 60 s of a lost player count from that, never earlier.
-   * Pings set it, so a night press moves nothing; a message newer than the last promised ping is believed all the same.
-   * No ping on record means nothing is known, and the seat is left alone.
+   * Pings set it (never night presses); no ping on record means nothing is known, and the seat is left alone.
    */
   function beatingSeats(): Array<[CoreSocket, number]> {
     const out: Array<[CoreSocket, number]> = [];
@@ -1760,7 +1759,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
         const m = socketMeta.get(sock);
         if (!m?.beatMs || !m.userId) continue;
         const ping = Math.max(m.pingAt ?? 0, sock.lastPingAt?.() ?? 0);
-        if (ping) out.push([sock, Math.max(ping + m.beatMs, m.seenAt ?? 0, started)]);
+        if (ping) out.push([sock, Math.max(ping, started) + m.beatMs]);
       }
     }
     return out;

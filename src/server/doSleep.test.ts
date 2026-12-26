@@ -47,7 +47,8 @@ function socket(ip: string) {
     pingAt: 0,
     readyState: 1,
     send: (raw: string) => void got.push(JSON.parse(raw)),
-    close() { this.readyState = 2; },
+    closes: 0,
+    close() { this.closes++; this.readyState = 2; },
     serializeAttachment: (a: unknown) => void (attachment = structuredClone(a)),
     deserializeAttachment: () => structuredClone(attachment),
   };
@@ -462,11 +463,14 @@ for (const after of ['closing', 'gone'] as const) {
     assert.equal(r.seat(1).connected, false);
     if (after === 'gone') r.sockets[1].readyState = 3; // the close was answered after all
     const before = r.alarms();
+    const closes = r.sockets[1].closes;
     await r.pass(600_000, true);
+    assert.equal(r.sockets[1].closes, closes, 'a woken room took the dropped socket up again, to drop it again');
     assert.ok(!r.seat(1) || r.seat(1).connected === false, 'a socket that was dropped came back to life');
     assert.equal(r.d.past, 0, 'an alarm set in the past');
     // A sleeping table with one person left: a watch every 15 s or so, and the match's own clocks.
     assert.ok(r.alarms() - before < 90, `${r.alarms() - before} wakes`);
+    console.log(`# wakes in 10 min: ${r.alarms() - before}`);
   });
 }
 
@@ -500,8 +504,8 @@ test('a night press does not move the moment a lost phone is named', { timeout: 
   await r.pass(BEAT * 2 - ((Date.now() - T0) % BEAT)); // just after a beat
   r.lose(0);
   const last = r.lose(1);
-  await r.pass(5000);
-  // Seat 0 presses something before its link dies; seat 1 only ever pinged.
+  await r.pass(BEAT + 2000);
+  // Seat 0 presses something after its last beat; seat 1 only ever pinged.
   await r.send(0, { type: 'room:night_action', action: { actionType: 'confirm_done' } });
   await r.pass(last + BEAT + 17_000 - Date.now());
   assert.deepEqual([r.seat(0).connected, r.seat(1).connected], [false, false]);
