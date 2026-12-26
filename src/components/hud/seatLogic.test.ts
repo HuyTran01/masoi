@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { actionTargets, chipSpec, seatsNeedOwnRow, hudKind, keepNames, printSpec, sealSlots, voteLeaders, type HudKind } from './seatLogic';
+import { actionTargets, chipSpec, seatsNeedOwnRow, stackedDock, hudKind, keepNames, printSpec, sealSlots, voteLeaders, type HudKind } from './seatLogic';
 
 test('layout kind follows the three target screens', () => {
   assert.equal(hudKind(1280, 800), 'L');
@@ -103,4 +103,9 @@ test('landscape phones: the seat grid never outgrows its frame, and takes its ow
     assert.ok(c.oneLine && c.cols === 8 && c.w >= 70 && 2 * (c.face + 18) + c.gap < 342 * 0.35, `${width}: ${c.w}x${c.face}`);
   }
   assert.ok(!chipSpec('S', 8, 420, true).oneLine);
+});
+
+test('a narrow desktop window beside an open drawer gives the seats their own row', () => {
+  assert.ok(stackedDock('L', 405) && !stackedDock('L', 480) && !stackedDock('L', 1280));
+  assert.equal(chipSpec('L', 8, 405 - 40, false).cols, 4);
 });

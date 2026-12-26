@@ -160,7 +160,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   // landscape phones: from 15 seats the two rows take the whole width (wide one-line cards) and the buttons go below
   const oneRow = players.length * 48 - 4;
   const ownRow = kind === 'S' && !stackedDock(kind, screenW) && oneRow > beside && (oneRow <= inner || players.length >= 15 || seatsNeedOwnRow(players.length, beside));
-  const dockW = kind === 'L' ? screenW - 276 - 40 : stackedDock(kind, screenW) || ownRow ? inner : beside;
+  const dockW = stackedDock(kind, screenW) || ownRow ? inner : kind === 'L' ? screenW - 276 - 40 : beside;
 
   const tally = tallyVotesWithMayor(votes, mayorId);
   const entries = buildVoteTallyEntries(players, votes.filter((v) => v.targetId !== CAMPFIRE_ABSTAIN_ID));

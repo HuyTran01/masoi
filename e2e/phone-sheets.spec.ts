@@ -169,10 +169,27 @@ test('side drawers on a small tablet: the tabs clear the close button and the do
     const dockRight = await page.locator('[data-tour-id="bottom-dock"]').evaluate((el) => el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight));
     return (await box(page, drawer)).x - dockRight;
   };
-  expect(await gap('agrou-notebook-drawer')).toBeLessThanOrEqual(20);
+  const clear = async (drawer: string) => {
+    const g = await gap(drawer);
+    expect(g, drawer).toBeLessThanOrEqual(20);
+    expect(g, `${drawer}: the dock runs under it`).toBeGreaterThanOrEqual(0);
+  };
+  await clear('agrou-notebook-drawer');
   await page.getByRole('button', { name: 'Đóng nhật ký' }).click();
   await page.getByRole('button', { name: 'Chat Làng & Hồn Ma' }).click();
-  expect(await gap('chat-drawer')).toBeLessThanOrEqual(20);
+  await clear('chat-drawer');
+
+  // Half a laptop screen: beside the drawer the seats take their own row, not one tall column over the role card.
+  await page.setViewportSize({ width: 683, height: 630 });
+  await page.waitForTimeout(800);
+  const covered = await page.evaluate(() => {
+    const card = document.querySelector('[data-testid="hud-my-role-btn"]')!.getBoundingClientRect();
+    return [...document.querySelectorAll('[data-testid^="dock-player-"]')].filter((e) => {
+      const r = e.getBoundingClientRect();
+      return r.top < 0 || (r.left < card.right && r.right > card.left && r.top < card.bottom && r.bottom > card.top);
+    }).length;
+  });
+  expect(covered, 'seats off the top or on the role card').toBe(0);
   await page.context().close();
 });
 
