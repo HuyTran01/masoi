@@ -61,3 +61,42 @@ test('a pass measures the plates after writing them all, not one layout per seat
   assert.equal(plates[4].dataset.mode, 'name');
   assert.ok(layouts <= 2, `${layouts} layouts in one pass`);
 });
+
+/** One winner who is gone, its plate on the tombstone near the top edge: where the plate's bottom lands. */
+function tombPlateY(alive: 'true' | 'false') {
+  const plate = {
+    dataset: { alive, mode: 'name' } as Record<string, string>,
+    style: { display: 'none', transform: '', zIndex: '' } as Record<string, string>,
+    querySelector: () => null,
+    offsetWidth: 100,
+    offsetHeight: 44,
+  };
+  const camera = new THREE.PerspectiveCamera(46, 320 / 568, 0.12, 520);
+  camera.position.set(0, 4, 12);
+  camera.lookAt(0, -1.5, 0); // looking low: the grave sits high on the screen
+  camera.updateMatrixWorld();
+  const group = new THREE.Group();
+  group.updateMatrixWorld();
+  const seat = { playerId: 'p0', group, headGroup: new THREE.Object3D(), ghostGroup: { visible: false }, homePos: new THREE.Vector3(0, 3, 0), worldPos: new THREE.Vector3(0, 3, 0) };
+  Object.assign(globalThis, { document: { querySelectorAll: () => [] } });
+  projectLabels(
+    { st: { cameraPreset: 'overhead', phase: 'game_over', userPlayerId: 'nobody', gameWinner: 'tanner' }, activePlayers: [{ id: 'p0', roleId: 'tanner', isAlive: false, lynched: true }] } as never,
+    { seats: [seat] } as never,
+    camera,
+    { clientWidth: 320, clientHeight: 568 } as HTMLDivElement,
+    { current: [plate] as never },
+  );
+  assert.equal(plate.style.display, 'flex');
+  assert.equal(plate.dataset.winner, 'true');
+  return Number(/translate3d\([^,]+, (-?\d+)px/.exec(plate.style.transform)![1]);
+}
+
+test('the winner plate on a tombstone comes down to fit under the top edge', () => {
+  assert.ok(tombPlateY('false') >= 44 + 8, `bottom at ${tombPlateY('false')}`);
+});
+
+// A plate still marked standing is placed by its owner's head: the tombstone clamp is not for it. (A match never
+// marks a fallen winner alive: this only pins the rule down.)
+test('the tombstone clamp leaves a plate that is still standing alone', () => {
+  assert.ok(tombPlateY('true') < tombPlateY('false'), `${tombPlateY('true')} vs ${tombPlateY('false')}`);
+});
