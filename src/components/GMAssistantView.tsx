@@ -907,6 +907,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     timerSeconds,
     clockRan,
     story,
+    heirTold,
   });
 
   const pushUndoSnapshot = (label: string) =>
@@ -935,7 +936,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     if (gameResult?.isOver) removeMatchHistory(gameId); // the ending is taken back
     setGameResult(null);
     setLynchCascadeBanner(null);
-    setHeirTold(''); // the hanging may be made again, and its news told again
+    // As it stood then: back before the hanging the news is told again, back into a night already told it is not.
+    setHeirTold(undoSnapshot.heirTold ?? '');
     setUndoStack((stack) => stack.slice(0, -1));
     showToast(lang === 'vi' ? `Đã hoàn tác: ${undoSnapshot.label}` : `Undid: ${undoSnapshot.label}`);
   };

@@ -74,8 +74,10 @@ async function toDay(page: Page) {
   await toDawnBoard(page);
   await expect
     .poll(async () => {
-      const b = page.getByTestId('gm-announcement-continue-btn').first();
-      if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
+      for (const id of ['night-death-continue-btn', 'gm-announcement-continue-btn']) {
+        const b = page.getByTestId(id).first();
+        if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
+      }
       return (await page.getByTestId('day-discussion-console').isVisible()) && !(await page.getByTestId('gm-announcement-overlay').isVisible());
     }, { timeout: 30_000, intervals: [400] })
     .toBe(true);

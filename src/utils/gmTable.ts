@@ -31,6 +31,7 @@ export interface GMUndoSnapshot {
   clockRan?: boolean;
   /** Absent in snapshots stored by an older build. */
   story?: MatchStory;
+  heirTold?: string;
 }
 
 export const GM_GAME_KEY = (code: string) => `gm_host_game_${code}`;

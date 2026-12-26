@@ -197,7 +197,7 @@ import { UI_TEXT } from './utils/i18n';
 import { MENU_TEXT } from './utils/i18nMenu';
 import { sound } from './utils/sound';
 import { addMatchHistory } from './utils/storage';
-import { appliedResultKey, countOnlineResult, holdTabToken, tokenUserId, saveOutfitToAccount, syncOutfit, UNAUTHORIZED_EVENT, passwordChange } from './utils/account';
+import { appliedResultKey, isResultApplied, countOnlineResult, holdTabToken, tokenUserId, saveOutfitToAccount, syncOutfit, UNAUTHORIZED_EVENT, passwordChange } from './utils/account';
 import { ACTIVE_ONLINE_ROOM_KEY, CLAIMED_KEY, dropClaimedTabGuest, keepsGuestCookie, newGuestId, rememberGuestName } from './utils/guestIdentity';
 import { pausableTimeout } from './utils/pausableTimeout';
 import confetti from 'canvas-confetti';
@@ -997,8 +997,9 @@ export default function App() {
     []
   );
   useEffect(() => {
-    if (shellState === 'title') setRoomSuperseded(false);
-  }, [shellState]);
+    // With a room still held (folded) the notice is true; "leave room" drops the code without leaving Home.
+    if (shellState === 'title' && !lobbyRoomCode) setRoomSuperseded(false);
+  }, [shellState, lobbyRoomCode]);
   type RoomNotice = {
     tone: 'host' | 'closed';
     text: string;
@@ -3662,8 +3663,7 @@ export default function App() {
       // A match that ended at dawn/dusk keeps its final film + announcement; the result screen waits for them.
       let gameOverAlreadyShown = false;
       try {
-        gameOverAlreadyShown =
-          localStorage.getItem(appliedKeyOf(view)) === '1';
+        gameOverAlreadyShown = isResultApplied((k) => localStorage.getItem(k), activeOnlineRoomCodeRef.current || roomId, view.matchId, view.gameResult?.endedAt, currentUserRef.current.id);
       } catch {
         // ignore
       }
@@ -3698,8 +3698,9 @@ export default function App() {
       // A page that has just loaded into the night saw this verdict before the reload: no poster, falling puppet or
       // sound over its turn, only the notebook line. By day and at the end the poster still opens.
       const oldVerdict = prevPhase === null && view.phase === 'night' && view.announcement?.kind === 'dusk';
-      // Back in a later step of the night: the table heard the dusk long ago. The poster still opens, without its voice.
-      const toldBefore = view.phase === 'night' && view.nightStepIndex > 0;
+      // The table heard the dusk at the night gate, before step 0: whoever first meets it in the night was away, and only
+      // gets the poster. A ghost at step 0 still hears it: with nobody alive to wait for, news and night come together.
+      const toldBefore = view.phase === 'night' && (view.nightStepIndex > 0 || Boolean(viewer?.isAlive));
       // Reloaded behind a gate after pressing on: the news was read, only the waiting button comes back.
       const readAlready = prevPhase === null && view.gate?.mine === true;
 
@@ -3761,7 +3762,7 @@ export default function App() {
         const appliedKey = appliedKeyOf(view);
         let alreadyApplied = false;
         try {
-          alreadyApplied = localStorage.getItem(appliedKey) === '1';
+          alreadyApplied = isResultApplied((k) => localStorage.getItem(k), activeOnlineRoomCodeRef.current || roomId, view.matchId, view.gameResult?.endedAt, currentUserRef.current.id);
           localStorage.setItem(appliedKey, '1');
         } catch {
           // ignore
