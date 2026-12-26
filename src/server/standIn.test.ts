@@ -462,11 +462,15 @@ test('dead while away: their own board is still there after the day has moved on
   assert.equal(news('p3'), undefined, 'the living get nothing');
 });
 
-test('two drop in the night, one with a night role and one without: the morning names neither early, both together if they stay away', () => {
+test('two drop in the night, one with a night role and one without: the morning names neither early, both together if they stay away', (t) => {
+  // Seeded: who the pack and the bots pick is chance, and this needs both seats alive on the second morning.
+  let seed = 1;
+  t.mock.method(Math, 'random', () => (seed = (seed * 16807) % 2147483647) / 2147483647);
   const night = () => {
+    seed = 1;
     const x = table({ p1: 'werewolf', p2: 'seer', p3: 'villager' });
-    x.until(() => x.m().phase === 'day_discussion');
-    x.m().botVotePlan = [];
+    x.until(() => x.m().phase === 'day_voting');
+    x.m().botVotePlan = []; // nobody is lynched
     x.until(() => x.m().phase === 'night' && x.m().round === 2 && !x.m().gate);
     // Seats p2 (a night role) and p3 (none) go dark at the same moment, as their phones lock.
     const lost = x.m().phaseStartedAt + 100;
