@@ -1,0 +1,23 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+// Solo's save and resume live inside App.tsx, which no unit test can render: these hold the wiring.
+const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+const from = (mark: string, length: number) => {
+  const at = app.indexOf(mark);
+  assert.ok(at >= 0, `App.tsx lost: ${mark}`);
+  return app.slice(at, at + length);
+};
+
+test('a confirmed Solo night turn is saved, and a resume moves on instead of asking again', () => {
+  const confirm = from('const handleConfirmNightAction = useCallback', 6000);
+  assert.match(confirm, /setNightConfirmedRound\(round\)/, 'the confirm is remembered');
+  const save = from('const snap: SavedAIMatchSnapshot = {', 2500);
+  assert.match(save, /nightConfirmed: \(phase === 'night' && nightConfirmedRound === round\) \|\| undefined/);
+  assert.match(from('const nightKey = [', 400), /nightConfirmedRound/, 'saved at once, not three seconds later');
+  const resume = from('const handleResumeSavedMatch = useCallback', 9000);
+  // an older save has no such field, and keeps asking as before
+  assert.match(resume, /if \(savedMatchSnapshot\.nightConfirmed\) pendingNightAdvanceRef\.current = 'resolve_night';/);
+  assert.match(from('const beginNewNight = useCallback', 4000), /setNightConfirmedRound\(0\)/, 'the next night asks again');
+});

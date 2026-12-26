@@ -1399,7 +1399,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
           </div>
           <RolePoolPicker
             value={liveRoom.rolePool}
-            playerCount={liveRoom.villageSize}
+            playerCount={participants.length >= 4 ? participants.length : liveRoom.villageSize}
             disabled={!isHost}
             lang={lang}
             // Server maps the full role list back to "all" (undefined); an empty list would mean werewolf+villager only.
