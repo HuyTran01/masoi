@@ -199,11 +199,12 @@ export function layoutNameplates(
       sizes.push([PILL.w, PILL.h, 'pill']);
       const done = sizes.some(([w, h, mode]) => {
         const r = box(0, w, h);
+        const [x0, y0] = [r.x, r.y];
         r.x = Math.min(viewport.w - MARGIN - w, Math.max(MARGIN, r.x));
         r.y = Math.min(viewport.h - MARGIN - h, Math.max(MARGIN, r.y));
-        const [x0, y0] = [r.x, r.y];
+        const clampedY = r.y;
         for (const b of blocked) if (b.y + b.h <= viewport.h / 3 && overlaps(r, b)) r.y = b.y + b.h + 1;
-        if (r.y !== y0 && chin && overlaps(r, chin)) r.y = chin.y + chin.h + 1;
+        if (r.y !== clampedY && chin && overlaps(r, chin)) r.y = chin.y + chin.h + 1;
         // A tall side drawer is the screen's edge to a puppet left of it: slide the name out from under it.
         for (const b of blocked) if (b.h > viewport.h / 2 && item.x < b.x && overlaps(r, b)) r.x = b.x - w - 1;
         const moved = r.x !== x0 || r.y !== y0;
