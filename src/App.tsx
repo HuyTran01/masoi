@@ -187,6 +187,7 @@ import {
   generateHumanChatResponses,
   suggestWolfPackTargets,
   hearClaim,
+  seerClaimsHeard,
 } from './game/smartAI';
 import { botEyes } from './game/soloAi';
 import { dealSoloDeck } from './game/soloDeal';
@@ -1202,6 +1203,8 @@ export default function App() {
             text = scriptedTableReply(replyTo!.text)[aiCtxRef.current.lang];
             act = null;
           }
+          // A claim it answers never reached the chat (swapped, or its speaker died): the line would be made up.
+          if (beat.needsSeerClaims && text === beat.text && aiBrainRef.current && !seerClaimsHeard(aiBrainRef.current, beat.needsSeerClaims)) return;
           const by = speaker;
           setMessages((prev) => [
             ...prev,
