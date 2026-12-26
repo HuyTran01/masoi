@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { aiPackBites } from './soloAi';
 
 // Solo's save and resume live inside App.tsx, which no unit test can render: these hold the wiring.
 const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
@@ -20,4 +21,14 @@ test('a confirmed Solo night turn is saved, and a resume moves on instead of ask
   // an older save has no such field, and keeps asking as before
   assert.match(resume, /if \(savedMatchSnapshot\.nightConfirmed\) pendingNightAdvanceRef\.current = 'resolve_night';/);
   assert.match(from('const beginNewNight = useCallback', 4000), /setNightConfirmedRound\(0\)/, 'the next night asks again');
+});
+
+test('an enraged pack still bites two when the AI names only the scripted second victim', () => {
+  const scripted = { wolfTargetId: 'a', secondWolfTargetId: 'b' };
+  assert.deepEqual(aiPackBites(scripted, { wolfTargetId: 'b' }, true), { wolfTargetId: 'b', secondWolfTargetId: 'a' });
+  assert.deepEqual(aiPackBites(scripted, { wolfTargetId: 'c', secondWolfTargetId: 'c' }, true), { wolfTargetId: 'c', secondWolfTargetId: 'b' });
+  assert.deepEqual(aiPackBites(scripted, { wolfTargetId: 'c' }, true), { wolfTargetId: 'c', secondWolfTargetId: 'b' });
+  assert.deepEqual(aiPackBites({ wolfTargetId: 'a' }, { wolfTargetId: 'b', secondWolfTargetId: 'd' }, false), { wolfTargetId: 'b', secondWolfTargetId: null });
+  // the three places an AI answer lands: live, at dawn, and when the night is skipped to my turn
+  assert.equal(app.split('aiPackBites(').length - 1, 3);
 });

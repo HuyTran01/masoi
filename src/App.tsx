@@ -195,7 +195,7 @@ import { matchNote } from './utils/serverText';
 import { GHOST_REPLIERS, isTalk, canSeeGhostChat, canSeeWolfChat, replyMayUseAi, scriptedAfterMatchReply, scriptedDefence, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedTableReply, tabAtPhaseChange, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, joinChat, writeDraft, carryDraft, type ChatChannel, type ChatDrafts } from './game/chatChannels';
 import { createReplyLane, REPLY_QUIET_MS, type ReplyLane } from './game/replyLane';
 import { isPackRole, namedPrey, soloSpeakers, tabSpeakers } from './game/chatChannels';
-import { askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
+import { aiPackBites, askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
 import { MENU_TEXT } from './utils/i18nMenu';
 import { sound } from './utils/sound';
@@ -2057,8 +2057,11 @@ export default function App() {
               );
             }
             const victimShown = wolfVictimLockRef.current === aiToken;
-            if (u.wolfTargetId && !victimShown) setTonightWolfVictimId(u.wolfTargetId);
-            if (u.secondWolfTargetId && !victimShown) setSecondWolfTargetId(u.secondWolfTargetId);
+            if (d.step === 'werewolf' && !victimShown) {
+              const bites = aiPackBites({ wolfTargetId: botUpdates.wolfTargetId ?? currentActions.wolfTargetId, secondWolfTargetId: botUpdates.secondWolfTargetId ?? currentActions.secondWolfTargetId }, u, wolfPupFrenzy);
+              if (bites.wolfTargetId) setTonightWolfVictimId(bites.wolfTargetId);
+              if (wolfPupFrenzy) setSecondWolfTargetId(bites.secondWolfTargetId);
+            }
             if (d.step === 'witch') {
               setWitchHealTargetTonightId(u.witchHealTargetId ?? null);
               setWitchPoisonTargetId(u.witchPoisonTargetId ?? null);
@@ -4534,8 +4537,7 @@ export default function App() {
     {
       // The human witch already decided about the victim on screen: keep it.
       const a = humanIs('witch') && tonightWolfVictimId ? null : aiOf('werewolf');
-      if (a?.wolfTargetId) wolfTarget = a.wolfTargetId;
-      if (wolfPupFrenzy && a?.secondWolfTargetId) secondTarget = a.secondWolfTargetId;
+      if (a) ({ wolfTargetId: wolfTarget, secondWolfTargetId: secondTarget } = aiPackBites({ wolfTargetId: wolfTarget, secondWolfTargetId: secondTarget }, a, wolfPupFrenzy));
     }
     if (!humanIs('witch') && livingWitches.length > 0) {
       const a = aiOf('witch');
@@ -5060,6 +5062,7 @@ export default function App() {
         const aiD = nightAiRef.current.key === `${matchInstanceIdRef.current}:${round}` ? nightAiRef.current.done.get(step.key) : undefined;
         if (aiD) {
           const u = nightDecisionToActions(aiD);
+          if (step.key === 'werewolf') Object.assign(u, aiPackBites({ wolfTargetId: botAct.wolfTargetId ?? simWolfTarget, secondWolfTargetId: botAct.secondWolfTargetId ?? simSecondTarget }, u, wolfPupFrenzy));
           botAct = { ...botAct, ...Object.fromEntries(Object.entries(u).filter(([, v]) => v !== undefined)) };
           if (step.key === 'witch' && botAct.witchHealTargetId && botAct.witchHealTargetId !== simWolfTarget && botAct.witchHealTargetId !== botAct.secondWolfTargetId && botAct.witchHealTargetId !== simSecondTarget) botAct = { ...botAct, witchHealTargetId: undefined };
         }
