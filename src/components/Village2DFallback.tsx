@@ -288,7 +288,8 @@ export const Village2DFallback: React.FC<Village2DFallbackProps> = ({
         </div>
         {showRole && (
           <div className="text-[10px] font-mono text-[#fcd34d] font-bold truncate">
-            {ROLES[p.roleId].name[lang]}
+            {/* the short screen's narrow chip drops the gloss in brackets: "Bán Sói (Kẻ Bị Nguyền)" did not fit */}
+            {compact ? ROLES[p.roleId].name[lang].replace(/\s*\(.*\)$/, '') : ROLES[p.roleId].name[lang]}
           </div>
         )}
       </button>
