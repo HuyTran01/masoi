@@ -6,7 +6,7 @@ import { AgrouEmoteEvent, AgrouEmoteId, AgrouNotebookState, CAMPFIRE_ABSTAIN_ID,
 import { AutoGMNightStep } from '../game/autoGM';
 import { ROLES } from '../game/roles';
 import { buildVoteTallyEntries, witchCanPoison } from '../game/rules';
-import { canSeeWolfChat, isTalk } from '../game/chatChannels';
+import { badgeLines } from '../game/chatChannels';
 import { ChatMessage, DrawerTool, GameMode, Language, Phase, Player, PropType, VoteRecord } from '../types/game';
 import { UITranslationSchema } from '../utils/i18n';
 import { HUD } from '../utils/i18nHud';
@@ -108,8 +108,8 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   const { w, h: vh, kind } = useHud();
   const [tallyOpen, setTallyOpen] = useState(false);
 
-  // Chat badge counts unread lines of talk the chat will actually show me, not the whole log.
-  const lines = messages.filter((m) => isTalk(m) && (!m.isWolf || canSeeWolfChat(me)) && (!m.isGhost || !me.isAlive)).length;
+  // Chat badge counts unread lines of talk, not the whole log; pack lines are marked inside the chat only.
+  const lines = badgeLines(messages, me);
   const [seen, setSeen] = useState(lines);
   useEffect(() => {
     if (activeDrawer === 'chat' || lines < seen) setSeen(lines);

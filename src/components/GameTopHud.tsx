@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Heart, IdCard, Menu, Users, WifiOff } from 'lucide-react';
+import { IdCard, Menu, Users, WifiOff } from 'lucide-react';
 import { MoonDial } from './ui/MoonDial';
 import { IconButton } from './ui/Button';
 import type { Countdown } from './ui/countdown';
@@ -21,8 +21,6 @@ interface GameTopHudProps {
   live?: boolean;
   aliveTotal: number;
   totalPlayers: number;
-  /** Elder only: lives left. Never drawn on screen, only read out on the "my role" button. */
-  myElderLives?: number | null;
   /** The right-hand drawer that is open, if any. */
   drawer?: 'chat' | 'wide' | null;
   /** Online only: the connection has been down for a moment. */
@@ -48,7 +46,6 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
   live,
   aliveTotal,
   totalPlayers,
-  myElderLives = null,
   roleKindCount = 0,
   offline = false,
   only = null,
@@ -73,7 +70,7 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
   const taken = drawer && wide ? drawerWidth(w, height, drawer === 'chat') : 0;
   const shift = taken && w - taken - 68 > w / 2 + 70 ? taken : 0;
   // Never the role name: the person sitting next to you could read it.
-  const myCard = `${h.myCard}${myElderLives === null ? '' : ` · ${h.elderLives(myElderLives)}`} [C]`;
+  const myCard = `${h.myCard} [C]`;
   const square = '!w-11 !h-11 !min-w-[44px] !min-h-[44px] !p-0';
 
   const cards = (
@@ -90,13 +87,6 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
       >
         <IdCard className="w-6 h-6 shrink-0" strokeWidth={2.5} aria-hidden />
         {wide && <span aria-hidden>{h.myCard}</span>}
-        {/* The Elder's lives, on their own screen only (the label says it too). */}
-        {myElderLives !== null && (
-          <span data-testid="hud-elder-lives" aria-hidden className="absolute -bottom-1.5 -right-1.5 flex items-center gap-px rounded-cut border border-ivory bg-ink px-0.5 text-[12px] leading-4 font-bold tabular-nums text-ivory">
-            <Heart className="w-3 h-3 fill-current text-danger" />
-            {myElderLives}
-          </span>
-        )}
       </IconButton>
       {!(onOpenRoleList && roleKindCount > 0) ? (
         // No role list to open (deck unknown): the alive count still shows, and opens the notebook.

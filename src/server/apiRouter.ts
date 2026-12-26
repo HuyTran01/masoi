@@ -2482,7 +2482,8 @@ export function createApiRouter(options: ApiRouterOptions) {
         } else if (action === 'gate_ready') {
           const res = mgr.submitGateReady(code, userId, String(body.gate || ''), Number(body.round), now);
           if (!res.ok) return jsonResponse(res, 400);
-          hushedGatePress = Boolean(res.hushed);
+          // A repeat press changed nothing: like the socket path, the table hears nothing.
+          hushedGatePress = Boolean(res.hushed) || !res.changed;
         } else if (action === 'night_action') {
           const actionType = String(body.actionType || '') as OnlineNightActionType;
           if (!VALID_NIGHT_ACTIONS.has(actionType)) {
