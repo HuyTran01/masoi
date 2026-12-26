@@ -36,6 +36,8 @@ interface NightActionConsoleProps {
   cupidLovers: [string, string] | null;
   isOnlineWaitingConfirm?: boolean;
   isSeerInspectPending?: boolean;
+  /** Solo with AI: the night is held for the bots' answers. Says nothing about who is still thinking. */
+  waiting?: boolean;
   canAdvanceBotStep?: boolean;
   wolfPackPicks?: Record<string, { primary?: string; secondary?: string }> | null;
   ghostNightState?: GhostNightSpectatorView | null;
@@ -125,6 +127,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
   cupidLovers,
   isOnlineWaitingConfirm = false,
   isSeerInspectPending = false,
+  waiting = false,
   canAdvanceBotStep = true,
   wolfPackPicks = null,
   ghostNightState = null,
@@ -185,8 +188,8 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
         <HudTip key="ghost" id="ghost" lang={lang} />
         <div className={actionArea}>
           {canAdvanceBotStep ? (
-            <Button data-testid="auto-gm-next-step-btn" onClick={onSkipStepFast || onAdvanceBotStep} className="flex-1">
-              {h.keepWatching}
+            <Button data-testid="auto-gm-next-step-btn" busy={waiting} onClick={onSkipStepFast || onAdvanceBotStep} className="flex-1">
+              {waiting ? h.waitNight : h.keepWatching}
             </Button>
           ) : (
             onOpenChat && <Button onClick={onOpenChat} className="flex-1">{h.ghostChat}</Button>
@@ -215,7 +218,9 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
   // First night of a small table with no one to cure: nothing to choose, only sleep (the step still runs its length).
   const idle = isWitch && poisonBarred && (healSpent || dyingWolfVictimIds.length === 0);
 
-  const board = confirmed
+  const board = waiting
+    ? h.waitNight
+    : confirmed
     ? h.nightDone
     : timerSeconds === 0
     ? t.timeUpConfirmCue
@@ -324,7 +329,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
                   type="button"
                   data-testid={i === 0 ? 'role-console-witch-heal-btn' : `role-console-witch-heal-btn-${victim.id}`}
                   aria-pressed={on}
-                  disabled={offline}
+                  disabled={offline || waiting}
                   onClick={() => onSelectWitchHealTarget(on ? null : victim.id)}
                   className={`${potion} !bg-son-lo !text-ivory cursor-pointer ${on ? chosenPotion : ''}`}
                 >
@@ -371,7 +376,8 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
                 type="button"
                 data-testid={second.testId}
                 onClick={second.onClick}
-                disabled={offline}
+                disabled={offline || waiting}
+                aria-busy={waiting || undefined}
                 className="ui-plaque shrink-0 max-w-[96px] px-2 text-body font-bold leading-tight cursor-pointer"
               >
                 {second.label}
@@ -381,7 +387,7 @@ export const NightActionConsole: React.FC<NightActionConsoleProps> = ({
               <Button
                 variant="primary"
                 data-testid={primary?.testId}
-                busy={primary?.busy}
+                busy={primary?.busy || waiting}
                 disabled={!primary || offline}
                 lockedLabel={
                   <>

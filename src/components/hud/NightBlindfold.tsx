@@ -28,6 +28,8 @@ interface NightBlindfoldProps {
   /** The role card is open on top: keep the dark, drop the board and buttons behind it. */
   covered?: boolean;
   offline?: boolean;
+  /** Solo with AI: the pressed button holds while the bots answer. */
+  waiting?: boolean;
   /** Online start gate: its button takes the bottom row. */
   gateSlot?: React.ReactNode;
 }
@@ -52,6 +54,7 @@ export function NightBlindfold({
   onOpenChat,
   covered = false,
   offline = false,
+  waiting = false,
   gateSlot,
 }: NightBlindfoldProps) {
   const h = HUD[lang];
@@ -106,10 +109,11 @@ export function NightBlindfold({
             <>
               <Button
                 data-testid={turnAhead ? 'blindfold-jump-my-turn-btn' : 'blindfold-skip-night-btn'}
+                busy={waiting}
                 onClick={turnAhead ? handleJumpToMyNightTurn : handleAdvancePhaseFast}
                 className={`pointer-events-auto !px-2 leading-tight ${wide}`}
               >
-                {turnAhead ? h.myTurn : h.toDawn}
+                {waiting ? h.waitNight : turnAhead ? h.myTurn : h.toDawn}
               </Button>
             </>
           )}

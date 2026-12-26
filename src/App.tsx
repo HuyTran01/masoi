@@ -1156,6 +1156,7 @@ export default function App() {
   const nightAiRef = useRef<{ key: string; calls: Map<string, Promise<BotAiDecision | null>>; done: Map<string, BotAiDecision>; settled: Set<string> }>({ key: '', calls: new Map(), done: new Map(), settled: new Set() });
   const nightAiWaitedRef = useRef(false);
   const nightAiWaitingRef = useRef(false);
+  const [nightAiWaiting, setNightAiWaiting] = useState(false); // same as the ref, for the night buttons
   const factCtx = () => ({ phase: phaseRef.current === 'night' || phaseRef.current === 'day_discussion' || phaseRef.current === 'day_voting' ? phaseRef.current : undefined, since: dayStartedAtRef.current, votes: votesRef.current });
 
   /** Resolves when every line is out. `replyTo` = an answer the player is owed: then a dead or silent speaker is replaced. */
@@ -1861,6 +1862,7 @@ export default function App() {
     nightAiRef.current = { key, calls: new Map(), done: new Map(), settled: new Set() };
     nightAiWaitedRef.current = false;
     nightAiWaitingRef.current = false;
+    setNightAiWaiting(false);
     const base = { lang, round, players, messages: messagesRef.current, brain: aiBrainRef.current, mayorId, wolfPupFrenzy };
     for (const st of nightSchedule) {
       if (st.key === 'witch' || isPlayerAwakeForNightStep(me, st.key, round)) continue; // the human plays that step
@@ -1907,10 +1909,11 @@ export default function App() {
     const pending = [...ref.calls].filter(([k]) => !ref.settled.has(k)).map(([, pr]) => pr);
     if (pending.length === 0) return false;
     nightAiWaitingRef.current = true;
-    setEventBanner(lang === 'vi' ? '🤔 Các bot đang cân nhắc hành động đêm…' : '🤔 The bots are still deciding their night moves…');
+    setNightAiWaiting(true);
     void Promise.race([Promise.allSettled(pending), new Promise((r) => window.setTimeout(r, NIGHT_AI_SKIP_WAIT_MS))]).then(async () => {
       if (isPaused()) await whenResumed();
       nightAiWaitingRef.current = false;
+      setNightAiWaiting(false);
       nightAiWaitedRef.current = true;
       if (phaseRef.current === 'night' && matchInstanceIdRef.current === mid) resume();
     });
@@ -7770,6 +7773,7 @@ export default function App() {
           preferredRole={preferredRole}
           handleSwitchToActiveNightRole={handleSwitchToActiveNightRole}
           handleJumpToMyNightTurn={handleJumpToMyNightTurn}
+          waiting={nightAiWaiting}
           handleAdvancePhaseFast={handleAdvancePhaseFast}
           onOpenChat={() => toggleDrawerPanel('chat')}
           covered={showMyRoleModal}
@@ -8023,6 +8027,7 @@ export default function App() {
                 cupidLovers={cupidLovers}
                 isOnlineWaitingConfirm={nightTurnDone}
                 isSeerInspectPending={isSeerInspectPending}
+                waiting={nightAiWaiting}
                 canAdvanceBotStep={gameMode !== 'online' && !isNightBlindfolded}
                 wolfPackPicks={visibleWolfPackPicks}
                 ghostNightState={effectiveGhostNightState}
