@@ -86,12 +86,21 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
   const [searchResults, setSearchResults] = useState<SocialSearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
+  /** `quiet`: said to a screen reader only, the button already shows it. */
+  const [notice, setNotice] = useState<{ tone: 'ok' | 'err'; text: string; quiet?: boolean } | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const id = window.setTimeout(() => setNotice(null), 5000); // it lies over the last row: not for long
+    return () => window.clearTimeout(id);
+  }, [notice]);
   const [invitedIds, setInvitedIds] = useState<Record<string, boolean>>({});
   const roomRef = React.useRef(activeOnlineRoomCode);
   roomRef.current = activeOnlineRoomCode;
   const [removingId, setRemovingId] = useState<string | null>(null);
   const m = MENU_TEXT[lang];
+  // One action at a time, and the rows stay locked a moment after the list has changed: a row that goes brings the next
+  // one up under the finger, and the second tap of a double tap would act on that person.
+  const release = () => window.setTimeout(() => setBusyKey(null), 400);
   // Server error strings are Vietnamese only, so English shows its own message.
   const serverError = (error: unknown, fallback: string) => (lang === 'vi' && typeof error === 'string' && error) || fallback;
 
@@ -202,7 +211,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     } catch {
       setNotice({ tone: 'err', text: m.serverDown });
     } finally {
-      setBusyKey(null);
+      release();
     }
   };
 
@@ -248,7 +257,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     } catch {
       setNotice({ tone: 'err', text: m.serverDown });
     } finally {
-      setBusyKey(null);
+      release();
     }
   };
 
@@ -278,7 +287,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     } catch {
       setNotice({ tone: 'err', text: m.serverDown });
     } finally {
-      setBusyKey(null);
+      release();
     }
   };
 
@@ -296,6 +305,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     }
     setNotice({
       tone: 'ok',
+      quiet: true,
       text:
         lang === 'vi'
           ? `Đã gửi lời mời vào phòng ${activeOnlineRoomCode}!`
@@ -303,8 +313,8 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     });
   };
 
-  const acceptBtn = (busy: boolean, onClick: () => void) => (
-    <Button disabled={busy} onClick={onClick} className="!px-3">
+  const acceptBtn = (onClick: () => void) => (
+    <Button disabled={Boolean(busyKey)} onClick={onClick} className="!px-3">
       {m.accept}
     </Button>
   );
@@ -328,11 +338,6 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
           {totalOnlineCount > 0 && (
             <p data-testid="friends-presence" className="py-2 text-caption text-fg-muted">
               {m.presence(onlineCount, friends.length, totalOnlineCount)}
-            </p>
-          )}
-          {notice && (
-            <p role={notice.tone === 'err' ? 'alert' : 'status'} className={`border-2 rounded-cut px-3 py-2 mb-1 text-body font-bold ${notice.tone === 'ok' ? 'border-calm' : 'border-danger text-danger'}`}>
-              {notice.text}
             </p>
           )}
         </div>
@@ -363,7 +368,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                       <span className="flex-1 text-caption font-bold">{m.unfriendAsk(f.displayName)}</span>
                       <Button
                         variant="danger"
-                        disabled={busyKey === `rem:${f.userId}`}
+                        disabled={Boolean(busyKey)}
                         onClick={() => {
                           setRemovingId(null);
                           void handleRemoveFriend(f.userId);
@@ -379,6 +384,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                     <>
                       {f.status === 'in_lobby' && f.roomCode && (
                         <Button
+                          disabled={Boolean(busyKey)}
                           onClick={() => {
                             sound.playCardFlip();
                             onJoinFriendRoom(f.roomCode!);
@@ -391,12 +397,12 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                         </Button>
                       )}
                       {activeOnlineRoomCode && f.status !== 'offline' && f.roomCode !== activeOnlineRoomCode && (
-                        <Button disabled={Boolean(invitedIds[`${activeOnlineRoomCode} ${f.userId}`])} onClick={() => handleInviteFriend(f.userId)} className="!px-3">
+                        <Button disabled={Boolean(busyKey) || Boolean(invitedIds[`${activeOnlineRoomCode} ${f.userId}`])} onClick={() => handleInviteFriend(f.userId)} className="!px-3">
                           <Send className="w-5 h-5" strokeWidth={2.5} aria-hidden />
                           {invitedIds[`${activeOnlineRoomCode} ${f.userId}`] ? m.invited : m.invite}
                         </Button>
                       )}
-                      <IconButton label={`${m.unfriend}: ${f.displayName}`} onClick={() => setRemovingId(f.userId)}>
+                      <IconButton label={`${m.unfriend}: ${f.displayName}`} disabled={Boolean(busyKey)} onClick={() => setRemovingId(f.userId)}>
                         <UserMinus className="w-5 h-5" strokeWidth={2.5} aria-hidden />
                       </IconButton>
                     </>
@@ -416,8 +422,8 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                 <ul className="divide-y-2 divide-edge">
                   {incomingRequests.map((req) => (
                     <PersonRow key={req.id} testId={`incoming-req-${req.id}`} id={req.senderId} name={req.senderName} detail={m.wantsFriend}>
-                      {acceptBtn(busyKey === `resp:${req.id}`, () => void handleRespondRequest(req.id, 'accept'))}
-                      <Button variant="ghost" disabled={busyKey === `resp:${req.id}`} onClick={() => void handleRespondRequest(req.id, 'decline')}>
+                      {acceptBtn(() => void handleRespondRequest(req.id, 'accept'))}
+                      <Button variant="ghost" disabled={Boolean(busyKey)} onClick={() => void handleRespondRequest(req.id, 'decline')}>
                         {m.decline}
                       </Button>
                     </PersonRow>
@@ -433,7 +439,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                 <ul className="divide-y-2 divide-edge">
                   {outgoingRequests.map((req) => (
                     <PersonRow key={req.id} id={req.receiverId} name={req.receiverName} detail={m.pending}>
-                      <Button variant="ghost" disabled={busyKey === `resp:${req.id}`} onClick={() => void handleRespondRequest(req.id, 'cancel')}>
+                      <Button variant="ghost" disabled={Boolean(busyKey)} onClick={() => void handleRespondRequest(req.id, 'cancel')}>
                         {m.cancel}
                       </Button>
                     </PersonRow>
@@ -476,9 +482,9 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                     ) : p.relation === 'outgoing_pending' ? (
                       <span className="text-caption text-fg-muted">{m.pending}</span>
                     ) : p.relation === 'incoming_pending' ? (
-                      acceptBtn(busyKey === `req:${p.userId}`, () => void handleSendRequest(p.userId))
+                      acceptBtn(() => void handleSendRequest(p.userId))
                     ) : (
-                      <Button data-testid={`add-friend-btn-${p.userId}`} disabled={busyKey === `req:${p.userId}`} onClick={() => void handleSendRequest(p.userId)} className="!px-3">
+                      <Button data-testid={`add-friend-btn-${p.userId}`} disabled={Boolean(busyKey)} onClick={() => void handleSendRequest(p.userId)} className="!px-3">
                         <UserPlus className="w-5 h-5" strokeWidth={2.5} aria-hidden />
                         {m.addFriend}
                       </Button>
@@ -489,6 +495,15 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
             )}
           </div>
         )}
+
+        {/* Takes no room, so no row moves under a second tap. The line takes its own taps: nobody may press the button it hides. */}
+        <div className="sticky bottom-0 z-10 h-0 !mt-0 pointer-events-none">
+          {notice && (
+            <p role={notice.tone === 'err' ? 'alert' : 'status'} onClick={() => setNotice(null)} className={notice.quiet ? 'sr-only' : `pointer-events-auto absolute inset-x-0 bottom-0 bg-surface border-2 rounded-cut px-3 py-2 text-body font-bold ${notice.tone === 'ok' ? 'border-calm' : 'border-danger text-danger'}`}>
+              {notice.text}
+            </p>
+          )}
+        </div>
       </div>
     </Sheet>
   );

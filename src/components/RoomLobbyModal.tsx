@@ -304,10 +304,10 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
   const [invitedFriendIds, setInvitedFriendIds] = useState<Record<string, boolean>>({});
   const [inviteFailed, setInviteFailed] = useState(false);
   // Lines the server never took stay in the after-match talk, marked, until sent again.
-  const talkSentRef = useRef(new Map<string, RealtimeChatMessage>());
+  const talkSentRef = useRef(new Map<string, { code: string; message: RealtimeChatMessage }>());
   const [talkUnsent, setTalkUnsent] = useState<RealtimeChatMessage[]>([]);
   const sendTalk = (code: string, message: RealtimeChatMessage) => {
-    talkSentRef.current.set(message.id, message);
+    talkSentRef.current.set(message.id, { code, message });
     setTalkUnsent((prev) => prev.filter((x) => x.id !== message.id));
     realtimeClient.sendChat(code, message);
   };
@@ -729,7 +729,7 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
         launchRoomMatch(liveRoomRef.current, evt.view, evt.serverNow);
       } else if (evt.type === 'error' && evt.chatId) {
         // A refused line, not a lobby failure: nothing being joined or started is affected.
-        const line = talkSentRef.current.get(evt.chatId);
+        const line = talkSentRef.current.get(evt.chatId)?.message;
         if (line) setTalkUnsent((prev) => [...prev.filter((x) => x.id !== line.id), line]);
       } else if (evt.type === 'error' && evt.codeTaken && !pendingJoinCodeRef.current && actionTabRef.current === 'create') {
         // The code drawn for a new room is somebody's private room: draw another.
@@ -1547,8 +1547,9 @@ export const RoomLobbyModal: React.FC<RoomLobbyModalProps> = ({
       <LobbyTalk
         lang={lang}
         messages={liveRoom.chatMessages}
-        unsent={talkUnsent.filter((x) => !liveRoom.chatMessages.some((y) => y.id === x.id))}
+        unsent={talkUnsent.filter((x) => talkSentRef.current.get(x.id)?.code === liveRoom.code && !liveRoom.chatMessages.some((y) => y.id === x.id))}
         onRetry={(message) => sendTalk(liveRoom.code, message)}
+        onDrop={(message) => setTalkUnsent((prev) => prev.filter((x) => x.id !== message.id))}
         meId={currentUser.id}
         micOn={talk.micOn}
         onToggleMic={talk.onToggleMic}

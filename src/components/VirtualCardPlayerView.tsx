@@ -575,7 +575,7 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
     realtimeClient.subscribeGMPlayer(roomCode, playerUid, activeToken || undefined);
 
     const pollInterval = window.setInterval(async () => {
-      if (realtimeClient.getTransportMode() === 'ws' && realtimeClient.getStatus() === 'connected') {
+      if (realtimeClient.pacesGm() || (realtimeClient.getTransportMode() === 'ws' && realtimeClient.getStatus() === 'connected')) {
         return;
       }
       try {
@@ -630,6 +630,8 @@ export const VirtualCardPlayerView: React.FC<VirtualCardPlayerViewProps> = ({
         }
       );
       const data = await res.json();
+      // The chair was given up while this was on its way: the answer must not seat the page again.
+      if (shownRef.current?.code !== playerView.code) return;
       if (!res.ok || !data?.ok) {
         setErrorMsg(errText(data, isVi ? 'Không thể lưu lá bài của bạn.' : 'Could not save your card.'));
         return;

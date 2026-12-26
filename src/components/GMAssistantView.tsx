@@ -361,7 +361,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     realtimeClient.subscribeGMHost(cleanCode, activeSecret);
 
     const pollInterval = window.setInterval(async () => {
-      if (realtimeClient.getTransportMode() === 'ws' && realtimeClient.getStatus() === 'connected') {
+      if (realtimeClient.pacesGm() || (realtimeClient.getTransportMode() === 'ws' && realtimeClient.getStatus() === 'connected')) {
         return;
       }
       if (syncInFlightCountRef.current > 0) return;

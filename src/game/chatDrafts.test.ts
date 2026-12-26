@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canWriteTo, NO_DRAFTS, openChannel, readDraft, returnRefused, joinChat, writeDraft, carryDraft } from './chatChannels.ts';
+import { canWriteTo, NO_DRAFTS, openChannel, readDraft, returnRefused, joinChat, writeDraft, carryDraft, lastPackLine } from './chatChannels.ts';
 
 const wolf = { isAlive: true, roleId: 'werewolf' as const };
 const villager = { isAlive: true, roleId: 'villager' as const };
@@ -89,4 +89,13 @@ test('the app keeps the id on a second try and listens for a line that landed', 
   assert.equal(app.match(/id: messages\.find\(\(m\) => m\.unsent && m\.text === text|const msgId = messages\.find\(\(m\) => m\.unsent && m\.text === text/g)?.length, 2, 'typing the words again makes a new id');
   assert.equal(app.match(/joinChat\(prev, [^;]*landedChatRef\.current\(m\)/g)?.length, 2);
   assert.match(app, /landedChatRef\.current = \(m\) =>/);
+});
+
+test('the pack dot follows the last pack line, not how many there are', () => {
+  const me = { id: 'w', isAlive: true, roleId: 'werewolf' } as never;
+  const line = (id: string, isWolf = true) => ({ id, senderId: 'x', senderName: 'x', text: id, timestamp: 1, isWolf }) as never;
+  // the log is capped: a new line pushes one out and the count stands still
+  assert.equal(lastPackLine([line('a'), line('b')], me), 'b');
+  assert.equal(lastPackLine([line('b'), line('c'), line('d', false)], me), 'c');
+  assert.equal(lastPackLine([line('a')], { ...(me as object), roleId: 'villager' } as never), '');
 });

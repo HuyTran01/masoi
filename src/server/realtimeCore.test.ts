@@ -2344,3 +2344,16 @@ test('a Wolf whose sockets are taken off the room for HTTP leaves the pack link 
   assert.deepEqual(listed(), ['w2'], 'the packmate still sees the Wolf who left on the link');
   core.closeAll();
 });
+
+test('a lone host back over HTTP to a room that was swept is told it closed, not given a new one', async () => {
+  const core = createRealtimeCore({ store: new MemoryStateStore(), disableRateLimits: true });
+  await core.ready;
+  const res = await core.apiRouter.handleRequest(new Request('http://localhost/api/rooms/SWEPT/join', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-room-player-secret': 'old' },
+    body: JSON.stringify({ code: 'SWEPT', user: { id: 'u1', name: 'A' }, createIfMissing: false, isReconnect: true }),
+  }));
+  const body = (await res.json()) as { roomClosed?: boolean };
+  assert.equal(body.roomClosed, true);
+  core.closeAll();
+});

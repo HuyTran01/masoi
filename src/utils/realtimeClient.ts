@@ -126,6 +126,14 @@ const GM_POLL_MS = 1500;
 const WS_PING_INTERVAL_MS = 25_000;
 const SERVER_FULL_RECONNECT_MS = 60_000;
 export const HTTP_QUOTA_BACKOFF_MS = 30_000;
+/**
+ * The server takes 600 requests a minute from one address, and a café of phones with WebSocket blocked is one address.
+ * So a crowded table asks less often from the start, and a "busy" answer slows everybody for a while.
+ */
+const HTTP_BUSY_POLL_MS = 2500;
+const HTTP_BUSY_HOLD_MS = 60_000;
+const CROWD = 8;
+const CROWD_POLL_PER_HEAD_MS = 150;
 const HTTP_TIMEOUT_MS = 8000;
 const ROOM_CHECK_MS = 5000;
 const ROOM_QUIET_MS = 8000;
@@ -341,7 +349,14 @@ class WerewolfRealtimeClient {
 
   private gmPollTimer: number | null = null;
   private gmPollInFlight = false;
+  /** The day's allowance is gone. */
   private httpBackoffActive = false;
+  private busyUntil = 0;
+  /** People at this table and seats at the moderator's, for the polling pace. */
+  private roomHeads = 0;
+  private gmHeads = 0;
+  private roomPollEvery = 0;
+  private gmPollEvery = 0;
   /** Which back-off the player was last told about, so each is said once. */
   private backoffNotice: 'quota' | 'busy' | null = null;
   /** The sentence that notice was said with. */
@@ -364,7 +379,12 @@ class WerewolfRealtimeClient {
       this.lastVotes = null;
     } else if (event.type === 'room:votes') {
       this.lastVotes = event;
+    } else if (event.type === 'gm:host_state') {
+      this.gmHeads = event.room.seats?.length ?? 0;
+    } else if (event.type === 'gm:player_state') {
+      this.gmHeads = event.view.totalPlayers ?? 0;
     } else if (event.type === 'room:state') {
+      this.roomHeads = event.room.participants?.filter((p) => !p.isBot).length ?? 0;
       const me = this.activeRoomJoin?.user.id;
       if (this.isCurrentRoom(event.room.code) && event.room.participants?.some((p) => p.id === me)) {
         this.seatedCode = normalizeClientCode(event.room.code);
@@ -1444,13 +1464,10 @@ class WerewolfRealtimeClient {
       // A firewall rate-limit page (error 1015) is a 429 too, and passes in seconds.
       const page = body ? '' : String((await res.text?.().catch(() => '')) ?? '');
       const spent = body?.code === 'QUOTA_EXCEEDED' || (res.status === 429 && body?.ok !== false && !page.includes('1015'));
-      this.quotaBackoffUntil = Date.now() + HTTP_QUOTA_BACKOFF_MS;
-      const wasBackedOff = this.httpBackoffActive;
-      this.httpBackoffActive = true;
-      if (!wasBackedOff) {
-        if (this.roomPollTimer !== null) this.startRoomHttpPolling();
-        if (this.gmPollTimer !== null) this.startGmHttpPolling(false);
-      }
+      this.quotaBackoffUntil = Date.now() + (spent ? HTTP_QUOTA_BACKOFF_MS : HTTP_BUSY_POLL_MS);
+      this.httpBackoffActive = spent;
+      if (!spent) this.busyUntil = Date.now() + HTTP_BUSY_HOLD_MS;
+      this.repacePolls();
       const notice = spent ? 'quota' : 'busy';
       if (this.backoffNotice !== notice) {
         this.backoffNotice = notice;
@@ -1465,14 +1482,28 @@ class WerewolfRealtimeClient {
     }
     if (res.status === 200) {
       this.quotaBackoffUntil = 0;
-      this.backoffNotice = null;
-      if (this.httpBackoffActive) {
-        this.httpBackoffActive = false;
-        if (this.roomPollTimer !== null) this.startRoomHttpPolling();
-        if (this.gmPollTimer !== null) this.startGmHttpPolling(false);
-      }
+      this.httpBackoffActive = false;
+      // Said once for a busy spell, not once for every refusal between two answers.
+      if (this.backoffNotice === 'quota' || Date.now() >= this.busyUntil) this.backoffNotice = null;
+      this.repacePolls();
     }
     return false;
+  }
+
+  private pollMs(base: number, heads: number) {
+    if (this.httpBackoffActive) return HTTP_QUOTA_BACKOFF_MS;
+    return Math.max(base, heads >= CROWD ? heads * CROWD_POLL_PER_HEAD_MS : 0, Date.now() < this.busyUntil ? HTTP_BUSY_POLL_MS : 0);
+  }
+
+  /** Restarts a running poll only when its pace has changed. */
+  private repacePolls() {
+    if (this.roomPollTimer !== null && this.pollMs(ROOM_POLL_MS, this.roomHeads) !== this.roomPollEvery) this.startRoomHttpPolling();
+    if (this.gmPollTimer !== null && this.pollMs(GM_POLL_MS, this.gmHeads) !== this.gmPollEvery) this.startGmHttpPolling(false);
+  }
+
+  /** The client is asking for the moderator's table at a slowed pace: a screen's own fallback must not ask on top. */
+  pacesGm(): boolean {
+    return this.gmPollTimer !== null && this.pollMs(GM_POLL_MS, this.gmHeads) > GM_POLL_MS;
   }
 
   private stopRoomHttpPolling() {
@@ -1485,11 +1516,11 @@ class WerewolfRealtimeClient {
   private startRoomHttpPolling() {
     if (typeof window === 'undefined' || this.transportMode !== 'http') return;
     this.stopRoomHttpPolling();
-    const intervalMs = this.httpBackoffActive ? HTTP_QUOTA_BACKOFF_MS : ROOM_POLL_MS;
+    this.roomPollEvery = this.pollMs(ROOM_POLL_MS, this.roomHeads);
     this.roomPollTimer = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       void this.pollOnlineRoomOnce();
-    }, intervalMs);
+    }, this.roomPollEvery);
   }
 
   private applyHttpRoomPayload(data: {
@@ -1594,6 +1625,8 @@ class WerewolfRealtimeClient {
     // Back on WebSocket the room socket holds the seat: a join now would name that socket as given up.
     if (this.transportMode !== 'http') return;
     const code = normalizeClientCode(params.code);
+    // Seated already: the room is asked for, never made again (as on the socket, `stillCreating`).
+    if (this.seatedCode === code) params = { ...params, createIfMissing: false, isReconnect: true };
     const cachedSecret = this.getPlayerSecret(code, params.user.id);
     const headers: Record<string, string> = { 'content-type': 'application/json' };
     if (cachedSecret) headers['x-room-player-secret'] = cachedSecret;
@@ -1614,10 +1647,16 @@ class WerewolfRealtimeClient {
         if (data?.ok && typeof data.playerSecret === 'string' && data.playerSecret) {
           this.setPlayerSecret(code, params.user.id, data.playerSecret);
         }
-        // Answered after the WebSocket came back: the room socket's answer is the newer one, and it has its own.
-        if (!this.isCurrentRoom(code) || this.transportMode !== 'http') return;
-        // A create resent by the seat's own maker after the chair was swept: the room is theirs to walk back into.
-        if (data?.codeTaken && this.seatedCode === code) return this.joinRoomHttp({ ...params, createIfMissing: false }, resend);
+        // Answered after the WebSocket came back: the room socket's answer is the newer one, and it has its own. Except
+        // a first "you are seated": nothing has said it yet, and the lobby would sit empty until the socket does.
+        if (!this.isCurrentRoom(code) || (this.transportMode !== 'http' && (!data?.ok || this.seatedCode === code))) return;
+        if (data?.roomClosed) {
+          this.stopRoomHttpPolling();
+          this.activeRoomJoin = null;
+          this.launchedMatchIds.delete(code);
+          this.emit({ type: 'room:closed', code, reason: data.error || this.msg('closed') });
+          return;
+        }
         if (!data?.ok) {
           if (data?.kicked) {
             this.activeRoomJoin = null;
@@ -1862,11 +1901,11 @@ class WerewolfRealtimeClient {
     if (typeof window === 'undefined') return;
     this.stopGmHttpPolling();
     if (immediate) void this.pollGMRoomOnce();
-    const intervalMs = this.httpBackoffActive ? HTTP_QUOTA_BACKOFF_MS : GM_POLL_MS;
+    this.gmPollEvery = this.pollMs(GM_POLL_MS, this.gmHeads);
     this.gmPollTimer = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       void this.pollGMRoomOnce();
-    }, intervalMs);
+    }, this.gmPollEvery);
   }
 
   private async pollGMRoomOnce(): Promise<void> {
@@ -1883,6 +1922,7 @@ class WerewolfRealtimeClient {
         const data = await res.json();
         if (data?.ok && data.room) {
           this.emit({ type: 'gm:host_state', room: data.room });
+          if (data.requests) this.emit({ type: 'gm:host_requests', code: sub.code, requests: data.requests });
         }
       } else {
         const headers: Record<string, string> = {};

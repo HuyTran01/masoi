@@ -2076,6 +2076,10 @@ export function createApiRouter(options: ApiRouterOptions) {
           }
         );
         if (!joinRes.ok) {
+          // As on the socket: a room that closed while the page was away says so.
+          if (body.isReconnect === true && !existingRoom) {
+            return jsonResponse({ ok: false, roomClosed: true, error: `Phòng ${code} đã bị hủy vì không còn người chơi nào.` }, 410);
+          }
           return jsonResponse(joinRes, 400);
         }
 
