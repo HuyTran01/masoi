@@ -424,9 +424,9 @@ test('the scholar gives my word on the result screen: open, send, close, and it 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   expect((await shake())[0]).toBe('none');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  // The title line holds both buttons on one row, down to a 360 px phone.
-  for (const width of [360, 390]) {
-    await page.setViewportSize({ width, height: width === 360 ? 640 : 844 });
+  // The title line holds both buttons on one row, down to a 360 px phone, upright or sideways.
+  for (const [width, height] of [[360, 640], [390, 844], [640, 360]]) {
+    await page.setViewportSize({ width, height });
     await page.waitForTimeout(600);
     const line = await button.evaluate((b) => {
       const header = b.closest('[data-testid="role-reveal-roster"]')!.firstElementChild as HTMLElement;
