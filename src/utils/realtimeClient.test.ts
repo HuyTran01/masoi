@@ -1281,7 +1281,7 @@ test('a first join answered "you are seated" after the WebSocket came back still
 });
 
 /** Phones on one address, the server's 600 a minute in fixed windows (the worst case), a clock of our own. */
-async function cafe(phones: number, seconds: number, extraPerMinute = 0) {
+async function cafe(phones: number, seconds: number, extraPerMinute = 0, fallen?: { admitted: number; windowEndsIn: number }) {
   const Client = (realtimeClient as any).constructor;
   const win = (globalThis as any).window;
   const kept = { setInterval: win.setInterval, clearInterval: win.clearInterval, now: Date.now, fetch: fetchImpl };
@@ -1291,14 +1291,14 @@ async function cafe(phones: number, seconds: number, extraPerMinute = 0) {
   Date.now = () => now;
   win.setInterval = (fn: () => void, ms: number) => (ticking.set(next, { fn, ms, at: now + ms }), next++);
   win.clearInterval = (id: number) => void ticking.delete(id);
-  let windowStart = now;
-  let used = 0;
+  let windowStart = fallen ? now - 60_000 + fallen.windowEndsIn : now;
+  let used = fallen ? 600 - extraPerMinute - fallen.admitted : 0;
   const answered = new Map<string, number[]>();
   const room = (code: string) => ({ code, status: 'playing', version: 1, updatedAt: 1, participants: Array.from({ length: phones }, (_, i) => ({ id: `p${i}` })) });
-  fetchImpl = async (url) => {
+  fetchImpl = async (url, init?: { body?: string }) => {
     if (now - windowStart >= 60_000) (windowStart = now), (used = 0);
     if (++used > 600 - extraPerMinute) return { status: 429, json: async () => ({ ok: false, code: 'RATE_LIMITED', error: 'slow down' }) };
-    const who = new URL(url, 'http://x').searchParams.get('userId')!;
+    const who = new URL(url, 'http://x').searchParams.get('userId') ?? (JSON.parse(init!.body!) as { user: { id: string } }).user.id;
     answered.get(who)!.push(now);
     return { status: 200, json: async () => ({ ok: true, room: room('CAFE') }) };
   };
@@ -1313,7 +1313,11 @@ async function cafe(phones: number, seconds: number, extraPerMinute = 0) {
   try {
     for (let i = 0; i < phones; i++) {
       now += 37; // nobody starts on the same millisecond
-      clients[i].startRoomHttpPolling();
+      // the socket dropped under a seated page: it asks for its seat again, and nothing else is running yet
+      if (fallen) void clients[i].joinRoomHttp({ ...clients[i].activeRoomJoin, isReconnect: true });
+      else clients[i].startRoomHttpPolling();
+      for (let j = 0; j < 12; j++) await null;
+      await tick();
     }
     for (const end = now + seconds * 1000; ; ) {
       let due: { fn: () => void; ms: number; at: number } | undefined;
@@ -1372,9 +1376,86 @@ test('a busy answer is followed by a slower pace that holds, and only a spent da
 test("the moderator's table asks by its seat count too, and then the screen's own fallback stays quiet", () => {
   const client = new ((realtimeClient as any).constructor)();
   client.gmPollTimer = 1;
-  client.emit({ type: 'gm:host_state', room: { seats: Array.from({ length: 7 }, () => ({})) } });
-  assert.deepEqual([client.pollMs(1500, client.gmHeads), client.pacesGm()], [1500, false]);
+  client.activeGmSub = { kind: 'host', code: 'GMGM' };
+  client.emit({ type: 'gm:host_state', room: { seats: Array.from({ length: 10 }, () => ({})) } });
+  // 10 seats keep the old pace, so the screen asking on top would put the address past its 600 a minute
+  assert.deepEqual([client.pollMs(1500, client.gmHeads), client.pacesGm()], [1500, true]);
   client.emit({ type: 'gm:player_state', view: { totalPlayers: 16 } });
-  // 16 phones and the moderator at this pace: 425 of the address's 600 a minute
-  assert.deepEqual([client.pollMs(1500, client.gmHeads), client.pacesGm()], [2400, true]);
+  assert.equal(client.pollMs(1500, client.gmHeads), 2400);
+  // waiting to be let in: the shared loop has nothing to ask, the screen still has to
+  client.activeGmSub = { kind: 'request', ref: 'r', userId: 'u', token: 't' };
+  assert.equal(client.pacesGm(), false);
+});
+
+test("the moderator's table poll gives up on a hung request", async () => {
+  const signals: unknown[] = [];
+  fetchImpl = async (_url, init?: { signal?: unknown }) => (signals.push(init?.signal), { status: 200, json: async () => ({ ok: false }) });
+  const client = new ((realtimeClient as any).constructor)();
+  for (const sub of [{ kind: 'host', code: 'GMGM' }, { kind: 'player', code: 'GMGM', userId: 'u1' }]) {
+    client.activeGmSub = sub;
+    await client.pollGMRoomOnce();
+  }
+  assert.deepEqual(signals.map((x) => x instanceof AbortSignal), [true, true]);
+});
+
+test('a whole table falling off the socket on a nearly full address: no phone stays stuck', async () => {
+  const fell = await cafe(16, 60, 180, { admitted: 9, windowEndsIn: 2000 });
+  assert.ok(fell.worst <= 5000, `a phone stood ${fell.worst} ms`);
+  assert.equal(fell.locked, false);
+});
+
+test('a rejoin refused as busy after a 403 is asked again, not read as a lost chair', async () => {
+  const client = new ((realtimeClient as any).constructor)();
+  let joins = 0;
+  fetchImpl = async (url) => {
+    if (url.includes('/join')) {
+      joins += 1;
+      return { status: 429, json: async () => ({ ok: false, code: 'RATE_LIMITED', error: 'slow down' }) };
+    }
+    return { status: 403, json: async () => ({ ok: false }) };
+  };
+  client.transportMode = 'http';
+  client.seatedCode = 'BUSY3';
+  client.activeRoomJoin = { code: 'BUSY3', user };
+  client.setPlayerSecret('BUSY3', 'u1', 's');
+  await client.pollOnlineRoomOnce();
+  await client.pollOnlineRoomOnce();
+  assert.equal(joins, 2);
+  assert.ok(client.activeRoomJoin);
+});
+
+test('a leave and a room list refused as busy are asked again by themselves', async () => {
+  const client = new ((realtimeClient as any).constructor)();
+  let busy = true;
+  const asked: string[] = [];
+  fetchImpl = async (url, init?: { body?: string }) => {
+    asked.push(init?.body ? (JSON.parse(init.body) as { action: string }).action : url);
+    return busy
+      ? { status: 429, json: async () => ({ ok: false, code: 'RATE_LIMITED', error: 'slow down' }) }
+      : { status: 200, json: async () => ({ ok: true, rooms: [] }) };
+  };
+  client.transportMode = 'http';
+  client.setPlayerSecret('GONE', 'u1', 's');
+  const before = timers.length;
+  await client.sendRoomActionHttp('GONE', 'leave', {}, 'u1');
+  await client.requestRoomListHttp();
+  busy = false;
+  client.quotaBackoffUntil = 0;
+  for (const t of timers.slice(before)) if (t.ms === 2500) t.fn();
+  await tick();
+  assert.equal(asked.filter((a) => a === 'leave').length, 2);
+  assert.ok(asked.filter((a) => a === '/api/rooms').length >= 1);
+});
+
+test('a press on create or join is answered every time the server is too busy', async () => {
+  const client = new ((realtimeClient as any).constructor)();
+  const said: string[] = [];
+  client.subscribe = client.subscribe.bind(client);
+  client.listeners.add((e: { type: string }) => e.type === 'error' && said.push(e.type));
+  fetchImpl = async () => ({ status: 429, json: async () => ({ ok: false, code: 'RATE_LIMITED', error: 'slow down' }) });
+  client.transportMode = 'http';
+  client.activeRoomJoin = { code: 'PRESS', user, createIfMissing: true };
+  await client.joinRoomHttp(client.activeRoomJoin);
+  await client.joinRoomHttp(client.activeRoomJoin);
+  assert.equal(said.length, 2);
 });

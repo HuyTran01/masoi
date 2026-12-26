@@ -1,7 +1,7 @@
 // Chat and mic in the lobby after a match: people already back and people still on the result screen keep talking.
 import { useEffect, useRef, useState } from 'react';
 import { MessageSquare, Mic, MicOff, Send, X } from 'lucide-react';
-import { isTalk } from '../game/chatChannels';
+import { followsTalk, isTalk } from '../game/chatChannels';
 import { MENU_TEXT } from '../utils/i18nMenu';
 import type { RealtimeChatMessage } from '../server/realtimeRooms';
 import type { Language } from '../types/game';
@@ -28,12 +28,23 @@ export function LobbyTalk({ lang, messages, unsent = [], meId, micOn, onToggleMi
   const others = lines.filter((x) => x.senderId !== meId).map((x) => x.id);
   const [seen, setSeen] = useState(() => others.at(-1));
   const unread = !open && others.length > 0 && others.at(-1) !== seen;
-  // The sheet scrolls from the top: bring the newest line, and any unsent one, into view.
+  // The sheet scrolls from the top: bring the newest line, and any unsent one, into view, but not somebody reading up.
   const listRef = useRef<HTMLOListElement>(null);
   const newest = lines.at(-1)?.id;
-  // braces: newer browsers return a promise from scrollIntoView, which React would take for a cleanup
+  const mine = lines.at(-1)?.senderId === meId;
+  const was = useRef({ open: false, newest, unsent: unsent.length });
   useEffect(() => {
-    listRef.current?.scrollIntoView({ block: 'end' });
+    const before = was.current;
+    was.current = { open, newest, unsent: unsent.length };
+    const list = listRef.current;
+    const box = list?.closest('.sheet-body');
+    if (!list || !box) return;
+    // how far from the end it was before this line came in (the newest sits after the unsent ones in the DOM)
+    const added = newest === before.newest ? 0 : (list.children[unsent.length] as HTMLElement | undefined)?.offsetHeight ?? 0;
+    // braces around the call: newer browsers return a promise from scrollIntoView, which React would take for a cleanup
+    if (followsTalk({ newest, mine, unsent: unsent.length }, before, box.scrollHeight - box.scrollTop - box.clientHeight - added)) {
+      list.scrollIntoView({ block: 'end' });
+    }
   }, [open, newest, unsent.length]);
   const toggle = (next: boolean) => {
     setSeen(others.at(-1));

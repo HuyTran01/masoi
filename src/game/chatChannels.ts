@@ -80,8 +80,19 @@ export const writeDraft = (d: ChatDrafts, match: string, channel: ChatChannel, t
 });
 
 /** The newest pack line the viewer may read, '' for none: what the pack tab's dot goes by. */
-export const lastPackLine = <T extends { id: string; isWolf?: boolean; isNotice?: boolean }>(log: T[], me: Parameters<typeof canSeeWolfChat>[0]): string =>
-  (canSeeWolfChat(me) && log.filter((m) => m.isWolf && isTalk(m as never)).at(-1)?.id) || '';
+export const lastPackLine = <T extends { id: string; senderId?: string; isWolf?: boolean; isNotice?: boolean }>(
+  log: T[],
+  me: (Parameters<typeof canSeeWolfChat>[0] & { id?: string }) | null | undefined,
+): string =>
+  // Not my own: it carries this device's clock, and a fast one would sort it last for good.
+  (canSeeWolfChat(me) && log.filter((m) => m.isWolf && m.senderId !== me!.id && isTalk(m as never)).at(-1)?.id) || '';
+
+/** Whether the waiting-room talk scrolls to its end: somebody reading older lines is left where they are. */
+export const followsTalk = (
+  now: { newest?: string; mine: boolean; unsent: number },
+  before: { open: boolean; newest?: string; unsent: number },
+  fromEnd: number,
+): boolean => !before.open || (now.mine && now.newest !== before.newest) || now.unsent > before.unsent || fromEnd <= 80;
 
 /** A rematch keeps the unsent line for the village (public). Words for the pack or the ghosts stay with their match. */
 export const carryDraft = (d: ChatDrafts, match: string): ChatDrafts =>

@@ -36,6 +36,9 @@ interface FriendsModalProps {
   onClose: () => void;
 }
 
+/** A request the network swallows must not keep the rows locked. */
+const FRIEND_TIMEOUT_MS = 8000;
+
 type FriendsTab = 'friends' | 'requests' | 'search';
 
 type Text = (typeof MENU_TEXT)['vi'];
@@ -89,7 +92,8 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
   /** `quiet`: said to a screen reader only, the button already shows it. */
   const [notice, setNotice] = useState<{ tone: 'ok' | 'err'; text: string; quiet?: boolean } | null>(null);
   useEffect(() => {
-    if (!notice) return;
+    // a failure stays until it is tapped or something else is pressed
+    if (!notice || notice.tone === 'err') return;
     const id = window.setTimeout(() => setNotice(null), 5000); // it lies over the last row: not for long
     return () => window.clearTimeout(id);
   }, [notice]);
@@ -101,6 +105,11 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
   // One action at a time, and the rows stay locked a moment after the list has changed: a row that goes brings the next
   // one up under the finger, and the second tap of a double tap would act on that person.
   const release = () => window.setTimeout(() => setBusyKey(null), 400);
+  /** The list after an action: throws like the action itself when the server cannot be reached in time. */
+  const reload = async () => {
+    const slow = new Promise<false>((resolve) => window.setTimeout(() => resolve(false), FRIEND_TIMEOUT_MS));
+    if ((await Promise.race([onRefreshOverview(), slow])) === false) throw new Error('list not reloaded');
+  };
   // Server error strings are Vietnamese only, so English shows its own message.
   const serverError = (error: unknown, fallback: string) => (lang === 'vi' && typeof error === 'string' && error) || fallback;
 
@@ -122,7 +131,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
           q: q.trim(),
           limit: '30',
         });
-        const res = await fetch(`/api/social/search?${qs.toString()}`, { headers: authHeaders });
+        const res = await fetch(`/api/social/search?${qs.toString()}`, { headers: authHeaders, signal: AbortSignal.timeout(FRIEND_TIMEOUT_MS) });
         const data = await res.json();
         if (seq !== searchSeqRef.current) return; // a newer keyword is on its way
         if (data?.ok && Array.isArray(data.players)) {
@@ -179,6 +188,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     try {
       const res = await fetch('/api/social/friends/request', {
         method: 'POST',
+        signal: AbortSignal.timeout(FRIEND_TIMEOUT_MS),
         headers: authHeaders,
         body: JSON.stringify({
           sender: {
@@ -205,7 +215,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
               ? 'Đã gửi lời mời kết bạn!'
               : 'Friend request sent!',
         });
-        await onRefreshOverview();
+        await reload();
         await runSearch(searchQuery);
       }
     } catch {
@@ -225,6 +235,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     try {
       const res = await fetch('/api/social/friends/respond', {
         method: 'POST',
+        signal: AbortSignal.timeout(FRIEND_TIMEOUT_MS),
         headers: authHeaders,
         body: JSON.stringify({
           userId: currentUser.id,
@@ -251,7 +262,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
               ? 'Đã thu hồi lời mời.'
               : 'Friend request cancelled.',
         });
-        await onRefreshOverview();
+        await reload();
         if (activeTab === 'search') await runSearch(searchQuery);
       }
     } catch {
@@ -268,6 +279,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     try {
       const res = await fetch('/api/social/friends/remove', {
         method: 'POST',
+        signal: AbortSignal.timeout(FRIEND_TIMEOUT_MS),
         headers: authHeaders,
         body: JSON.stringify({
           userId: currentUser.id,
@@ -280,7 +292,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
           tone: 'ok',
           text: lang === 'vi' ? 'Đã xóa khỏi danh sách bạn bè.' : 'Removed from friends.',
         });
-        await onRefreshOverview();
+        await reload();
       } else {
         setNotice({ tone: 'err', text: serverError(data?.error, m.removeFailed) });
       }
@@ -294,6 +306,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
   const handleInviteFriend = async (friendUserId: string) => {
     if (!activeOnlineRoomCode) return;
     sound.playCardFlip();
+    setNotice(null);
     const key = `${activeOnlineRoomCode} ${friendUserId}`;
     setInvitedIds((prev) => ({ ...prev, [key]: true })); // locked while the answer is on its way
     const sent = (await onInviteFriendToRoom(friendUserId, activeOnlineRoomCode)) !== false;
@@ -332,7 +345,10 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
               ['search', m.find, 'friends-tab-search'],
             ]}
             active={activeTab}
-            onSelect={setActiveTab}
+            onSelect={(tab) => {
+              setNotice(null);
+              setActiveTab(tab);
+            }}
           />
           {/* The viewer is online too, so 0 only means "not counted yet": say nothing rather than a false zero */}
           {totalOnlineCount > 0 && (
