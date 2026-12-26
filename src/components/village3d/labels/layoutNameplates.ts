@@ -195,10 +195,17 @@ export function layoutNameplates(
       const r = box(0, item.w, item.h);
       r.x = Math.min(viewport.w - MARGIN - r.w, Math.max(MARGIN, r.x));
       r.y = Math.min(viewport.h - MARGIN - r.h, Math.max(MARGIN, r.y));
+      // Clamped under the clock it would name nobody: hang it just below that panel instead. Not remembered, or the
+      // next passes would hold the covered spot.
+      const clamped = r.y;
+      for (const b of blocked) if (b.y + b.h <= viewport.h / 3 && overlaps(r, b)) r.y = b.y + b.h + 1;
+      // A tall side drawer is the screen's edge to a puppet left of it: slide the name out from under it.
+      for (const b of blocked) if (b.h > viewport.h / 2 && item.x < b.x && overlaps(r, b)) r.x = b.x - r.w - 1;
       // ...except onto another name or face: then it is a seat number (the button still names your pick).
       if (!placed.some((p) => overlaps(r, p)) && !onOther(r)) {
         placed.push({ id: item.id, mode: item.mode, leader: false, ...r });
-        memory.set(item.id, { offset: 0, bad: 0 });
+        if (r.y === clamped) memory.set(item.id, { offset: 0, bad: 0 });
+        else memory.delete(item.id);
         continue;
       }
     }

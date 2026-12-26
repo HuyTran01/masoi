@@ -160,7 +160,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   // landscape phones: from 15 seats the two rows take the whole width (wide one-line cards) and the buttons go below
   const oneRow = players.length * 48 - 4;
   const ownRow = kind === 'S' && !stackedDock(kind, screenW) && oneRow > beside && (oneRow <= inner || players.length >= 15 || seatsNeedOwnRow(players.length, beside));
-  const dockW = kind === 'L' ? screenW - 276 - 40 : stackedDock(kind, screenW) || ownRow ? inner : beside;
+  const dockW = stackedDock(kind, screenW) || ownRow ? inner : kind === 'L' ? screenW - 276 - 40 : beside;
 
   const tally = tallyVotesWithMayor(votes, mayorId);
   const entries = buildVoteTallyEntries(players, votes.filter((v) => v.targetId !== CAMPFIRE_ABSTAIN_ID));
@@ -494,9 +494,12 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         </div>
       )}
       {micNote && activeToolPopover === 'none' && (
-        <p role="alert" data-testid="mic-note" className={`[grid-area:extra] ${kind === 'L' ? 'justify-self-end' : 'justify-self-start'} ui-panel max-w-[20rem] px-2 py-1 text-caption font-bold text-danger pointer-events-auto`}>
-          {micNote}
-        </p>
+        // hangs above the `extra` cell: the night console and the potions live in that cell and must stay clear
+        <div className="[grid-area:extra] relative self-start h-0 z-30">
+          <p role="alert" data-testid="mic-note" className={`absolute bottom-1 ${kind === 'L' ? 'right-0' : 'left-0'} ui-panel w-max max-w-[min(20rem,100%)] px-2 py-1 text-caption font-bold text-danger`}>
+            {micNote}
+          </p>
+        </div>
       )}
 
       {showSeats && hung && (

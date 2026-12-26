@@ -5,8 +5,11 @@ export type HudKind = 'L' | 'P' | 'S';
 /** L: desktop/tablet, P: portrait phone, S: short (landscape phone, open keyboard). */
 export const hudKind = (w: number, h: number): HudKind => (h <= 500 ? 'S' : w / h < 0.8 ? 'P' : 'L');
 
-/** Seats get their own row above the buttons: always on portrait phones, and on short screens beside an open drawer. */
-export const stackedDock = (kind: HudKind, freeWidth: number) => kind === 'P' || (kind === 'S' && freeWidth < 640);
+/**
+ * Seats get their own row above the buttons: always on portrait phones, on short screens beside an open drawer, and on
+ * a narrow desktop window where the 276px button column would leave the seats one tall column.
+ */
+export const stackedDock = (kind: HudKind, freeWidth: number) => kind === 'P' || freeWidth < (kind === 'S' ? 640 : 480);
 
 /** Short landscape: two rows of seats are wider than the room beside the buttons, so they take a row of their own. */
 export const seatsNeedOwnRow = (n: number, besideWidth: number) => Math.ceil(n / 2) * 48 - 4 > besideWidth;

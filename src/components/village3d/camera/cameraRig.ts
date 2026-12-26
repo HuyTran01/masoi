@@ -713,7 +713,9 @@ export function createCameraRig(camera: THREE.PerspectiveCamera, fpv: ReturnType
     if (!covered && pan === 0) return;
     camera.updateMatrixWorld();
     const fireY = ((1 - fire.set(0, 1, 0).project(camera).y) / 2) * h + pan; // where the fire sits without the pan
-    const target = covered ? Math.min(h * 0.45, Math.max(0, fireY - (56 + covered.top) / 2)) : 0;
+    // the ring is centred under the clock, not under the screen's edge: the far heads and their names sat behind it
+    const top = covered ? document.querySelector('[data-testid="moon-dial"]')?.getBoundingClientRect().bottom ?? 56 : 56;
+    const target = covered ? Math.min(h * 0.45, Math.max(0, fireY - (top + covered.top) / 2)) : 0;
     pan += (target - pan) * (1 - Math.exp(-8 * dt));
     if (target === 0 && pan < 0.5) {
       pan = 0;

@@ -7030,7 +7030,11 @@ export default function App() {
         if (isOnlineSessionActive) {
           // a failed action is followed by the server's last view: the local pick must not outlive it
           pendingNightPickUntilRef.current = 0;
-          setEventBanner(`⚠️ ${evt.message}`);
+          // Said beside the buttons, without a sound (a server limit has its own notice). At night in words that name
+          // no action: somebody looking over a shoulder must not learn what was pressed.
+          if (evt.code !== 'SERVER_FULL' && evt.code !== 'QUOTA_EXCEEDED') {
+            setMicNote(phaseRef.current !== 'night' ? `⚠️ ${evt.message}` : lang === 'vi' ? '⚠️ Chưa gửi được, thử lại sau giây lát.' : '⚠️ Not sent, try again in a moment.');
+          }
         }
       }
     });
