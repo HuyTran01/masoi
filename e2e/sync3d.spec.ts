@@ -98,7 +98,8 @@ test('Online 3D sync: guest walking and throwing a prop is seen by the host', as
     // 1) Movement: guest walks forward; on the host screen the guest must move RELATIVE to a seated bot
     //    (the host camera drifts on its own, so absolute screen deltas prove nothing).
     const plate = host.locator(`[data-testid="player-nameplate"][data-player-id="${guestId}"]`);
-    const ref = host.locator('[data-testid="player-nameplate"][data-player-id^="bot_"]').first();
+    // A bot killed on night 1 has its plate hidden: measure against one still alive.
+    const ref = host.locator('[data-testid="player-nameplate"][data-player-id^="bot_"][data-alive="true"]').first();
     await expect(plate).toBeVisible({ timeout: 10_000 });
     await expect(ref).toBeVisible({ timeout: 10_000 });
     const rel = async () => {
