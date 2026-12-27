@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { StoryArt } from '../components/story/StoryArt.tsx';
 import assert from 'node:assert/strict';
 import { applyDayLynch, checkWinCondition, resolveNightActions, tallyVotes } from './rules.ts';
-import { awardsOf, buildScroll, cleanName, emptyStory, heirIds, MAX_PAGES, type MatchStory, MIN_PAGES, recordDay, recordNight, VERSES } from './matchStory.ts';
+import { awardsOf, buildScroll, cleanName, coupleHeld, emptyStory, heirIds, MAX_PAGES, type MatchStory, MIN_PAGES, recordDay, recordNight, VERSES } from './matchStory.ts';
 import { ROLES } from './roles.ts';
 import { cleanTale, MAX_TALE_BYTES } from '../server/gmTale.ts';
 import type { NightActions, Player, RoleId } from '../types/game.ts';
@@ -354,4 +354,16 @@ test('a Wolf Pup who falls last promises no double bite: there is no next night'
   // one that does not end the match still does
   const later = recordDay(story, { round: 2, before: hang.updatedPlayers, after: hang.updatedPlayers, votes: [], lynchedId: null, counts: {} });
   assert.match(names(later, hang.updatedPlayers, 'villagers'), /cắn hai người/);
+});
+
+test('the couple is not said to have kept going a match that ended on that very day', () => {
+  const p = (id: string, roleId: RoleId, extra: Partial<Player> = {}): Player => ({ id, name: id, avatar: '', roleId, isAlive: true, ...extra });
+  const table = [p('w1', 'werewolf', { loverId: 'v' }), p('w2', 'werewolf'), p('v', 'villager', { loverId: 'w1' }), p('t', 'tanner'), p('x', 'villager')];
+  const after = table.map((s) => (s.id === 't' ? { ...s, isAlive: false } : s));
+  // hanging the Tanner leaves two Wolves of four with the couple across the sides, and the Tanner has won
+  const ended = recordDay(emptyStory(), { round: 1, before: table, after, votes: [], lynchedId: 't', counts: { t: 3 } });
+  assert.equal(coupleHeld(ended, after), null);
+  assert.equal(coupleHeld(ended, after, true)?.k, 'day', 'while it runs, the moderator is told');
+  const on = recordNight(ended, { round: 2, before: after, after, actions: {} as never, result: { killedPlayerIds: [] } as never });
+  assert.deepEqual(coupleHeld(on, after), { k: 'day', r: 1, a: 0, b: 2 });
 });

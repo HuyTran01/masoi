@@ -58,13 +58,16 @@ const isWolf = (r: RoleId) => r === 'werewolf' || r === 'wolf_pup';
  */
 export function coupleHeld(
   story: MatchStory | null | undefined,
-  players: readonly Pick<Player, 'id' | 'loverId'>[]
+  players: readonly Pick<Player, 'id' | 'loverId'>[],
+  /** The match is still running: the last chapter written is not the end. */
+  running = false
 ): { k: 'night' | 'day'; r: number; a: Seat; b: Seat } | null {
   const a = players.findIndex((p) => p.loverId);
   const b = a < 0 ? -1 : players.findIndex((p) => p.id === players[a].loverId);
   if (!story || b < 0) return null;
   const dead = new Set<Seat>();
-  for (const c of story.ch) {
+  // a match that ended on that very night or day did not go on
+  for (const c of running ? story.ch : story.ch.slice(0, -1)) {
     const roles = [...c.roles];
     for (const e of c.ev) {
       if (e.t === 'bite' && e.out === 'turn') roles[e.to] = 'werewolf';
