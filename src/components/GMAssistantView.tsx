@@ -1023,10 +1023,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     setPlayers(asTyped(updatedPlayers));
     const told = recordNight(story, { round: roundNumber, before: players, after: updatedPlayers, actions: nightActions, result, frenzy: wolfPupFrenzy });
     setStory(told);
-    // The moderator wonders why nobody has won: a line in the private log, the morning after it first happens.
-    const couple = coupleHeld(told, updatedPlayers);
-    const fresh = couple && (couple.k === 'night' ? couple.r === roundNumber : couple.r === roundNumber - 1);
-    setLastNightSummary(fresh ? [...result.summary, coupleHeldLine(couple, asCalled(players), lang)] : result.summary);
+    setLastNightSummary(result.summary);
     setLastNightResult(result);
     setDayStage('dawn');
     setWolfPupFrenzy(Boolean(result.wolfPupTriggeredNextNight));
@@ -1505,6 +1502,11 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           players={players}
           result={lastNightResult}
           summary={lastNightSummary}
+          // Why nobody has won yet: the morning after a couple first keeps a lost match going.
+          note={(() => {
+            const held = coupleHeld(story, players, true);
+            return held && (held.k === 'night' ? held.r === roundNumber : held.r === roundNumber - 1) ? coupleHeldLine(held, asCalled(players), lang) : null;
+          })()}
           seconds={timerSeconds}
           running={isTimerRunning}
           onRunning={(running) => {

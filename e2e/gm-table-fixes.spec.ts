@@ -573,7 +573,8 @@ test('a couple that keeps a lost match going: a line in the private log then, an
   await bite(5);
   await hang(host, 6);
   await bite(7); // two Wolves and one Villager are left
-  expect((await stored(host)).lastNightSummary.join(' ')).toContain('đã đủ Sói');
+  await tap(host, 'gm-toggle-secret-log-btn');
+  await expect(host.getByText(/đã đủ Sói, nhưng Nguyễn Thị Phương Thảo/)).toBeVisible();
   await hang(host, 1);
   await expect(host.getByTestId('gameover-couple-held')).toContainText('Nguyễn Thị Phương Thảo và Trần Hoàng Bảo Khánh là Tình Nhân khác phe');
   await shots(host, 'gm-result');
