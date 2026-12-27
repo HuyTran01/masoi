@@ -2514,7 +2514,8 @@ export function buildPlayerMatchView(
   const viewer = match.players.find((p) => p.id === viewerId);
   const canSeeAll = match.phase === 'game_over' || Boolean(viewer && !viewer.isAlive);
   const viewerIsWolf = isInPack(match, viewer);
-  const viewerIsCupid = Boolean(viewer && viewer.roleId === 'cupid');
+  // the Cupid who drew the pair, not a Doppelganger who took the role over later
+  const viewerIsCupid = Boolean(viewer && viewer.roleId === 'cupid' && !viewer.targetPlayerId);
   const viewerIsGuard = Boolean(viewer && viewer.isAlive && viewer.roleId === 'bodyguard');
 
   const sanitizedPlayers: Player[] = match.players.map((p) => {

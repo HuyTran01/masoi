@@ -4056,7 +4056,9 @@ export default function App() {
       const afterMe = effectivePlayers.find((p) => p.id === humanId);
       if (!afterMe || !afterMe.isAlive) return announcement;
       const extraNotices: string[] = [];
-      if (afterMe.roleId === 'cupid' && resolvedLovers && resolvedLovers[0] && resolvedLovers[1]) {
+      // a Doppelganger who has just taken Cupid over drew no pair and is told none
+      const drewThePair = afterMe.roleId === 'cupid' && !afterMe.targetPlayerId;
+      if (drewThePair && resolvedLovers && resolvedLovers[0] && resolvedLovers[1]) {
         const idx1 = effectivePlayers.findIndex((p) => p.id === resolvedLovers[0]);
         const idx2 = effectivePlayers.findIndex((p) => p.id === resolvedLovers[1]);
         if (idx1 >= 0 && idx2 >= 0) {
@@ -4070,7 +4072,7 @@ export default function App() {
           );
         }
       } else if (
-        afterMe.roleId !== 'cupid' &&
+        !drewThePair &&
         afterMe.loverId &&
         !(announcement.privateNotice || '').includes('💘')
       ) {
@@ -7723,7 +7725,7 @@ export default function App() {
         }
         cupidLovers={
           shellState !== 'title' && !eyesShut &&
-          (me.roleId === 'cupid' ||
+          ((me.roleId === 'cupid' && !me.targetPlayerId) ||
           Boolean(me.loverId) ||
           !me.isAlive ||
           shellState === 'gameover')

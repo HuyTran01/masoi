@@ -59,7 +59,7 @@ export function updateSeatRings(frame: Frame, slot: SeatSlot) {
       p.id === me?.loverId ||
       st.revealAllRoles ||
       st.phase === 'game_over' ||
-      me?.roleId === 'cupid');
+      (me?.roleId === 'cupid' && !me.targetPlayerId));
   seat.loverHeart.rotation.y += simDt * 2.2;
 
   const isSelected = st.selectedTargetId === p.id || st.secondaryTargetId === p.id;
