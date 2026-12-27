@@ -79,6 +79,14 @@ function inherit(d: any, role: string, sealed: boolean) {
   if (sealed && faction(role) === 'villager') d.hasUsedPower = d.hasUsedHeal = d.hasUsedPoison = true;
 }
 
+/** Who takes over is settled when every death of the night or day has happened: the living only. */
+function heirs(ps: any[], fell: any[], sealed: boolean) {
+  for (const v of fell) {
+    const d = ps.find((p) => p.roleId === 'doppelganger' && p.isAlive && (p.targetPlayerId === v.id || (!p.targetPlayerId && p.targetRoleId === v.roleId)));
+    if (d && v.roleId !== 'doppelganger') inherit(d, v.roleId, sealed);
+  }
+}
+
 function nightOracle(before: any[], a: any, round: number, frenzy: boolean, sealed: boolean) {
   const ps = before.map((p) => ({ ...p }));
   const by = (id: any) => ps.find((p) => p.id === id);
@@ -125,20 +133,21 @@ function nightOracle(before: any[], a: any, round: number, frenzy: boolean, seal
   const doomed = new Set(dead);
   const queue = [...doomed];
   const add = (id: string) => { doomed.add(id); queue.push(id); };
+  const fell: any[] = [];
   while (queue.length) {
     const v = by(queue.shift());
     if (!v?.isAlive) continue;
     v.isAlive = false;
+    fell.push(v);
     if (v.roleId === 'hunter' && !v.hasUsedPower) {
       v.hasUsedPower = true;
       const m = v.hunterMarkId ? by(v.hunterMarkId) : null;
       if (m?.isAlive && !doomed.has(m.id)) add(m.id);
     }
-    const d = ps.find((p) => p.roleId === 'doppelganger' && p.isAlive && !doomed.has(p.id) && (p.targetPlayerId === v.id || (!p.targetPlayerId && p.targetRoleId === v.roleId)));
-    if (d && v.roleId !== 'doppelganger') inherit(d, v.roleId, sealed);
     const l = v.loverId ? by(v.loverId) : null;
     if (l?.isAlive && !doomed.has(l.id)) add(l.id);
   }
+  heirs(ps, fell, sealed);
   return ps;
 }
 
@@ -161,6 +170,7 @@ function duskOracle(before: any[], votes: any[], mayorId: string | null, sealed:
   const ps = before.map((p) => ({ ...p }));
   if (lynched) {
     let elder = false;
+    const fell: any[] = [];
     const q = [lynched];
     const done = new Set<string>();
     while (q.length) {
@@ -170,17 +180,17 @@ function duskOracle(before: any[], votes: any[], mayorId: string | null, sealed:
       const v = ps.find((p) => p.id === id);
       if (!v?.isAlive) continue;
       v.isAlive = false;
+      fell.push(v);
       if (id === lynched) v.lynched = true;
       if (id === lynched && v.roleId === 'elder') {
         elder = true;
         for (const p of ps) if (faction(p.roleId) === 'villager') { p.hasUsedPower = p.hasUsedHeal = p.hasUsedPoison = true; if (p.roleId === 'hunter') p.hunterMarkId = undefined; }
       }
       if (v.roleId === 'hunter') v.hunterMarkId = undefined;
-      const d = ps.find((p) => p.roleId === 'doppelganger' && p.isAlive && (p.targetPlayerId === v.id || (!p.targetPlayerId && p.targetRoleId === v.roleId)));
-      if (d && v.roleId !== 'doppelganger') inherit(d, v.roleId, sealed || elder);
       const l = v.loverId ? ps.find((p) => p.id === v.loverId) : null;
       if (l?.isAlive && !done.has(l.id)) q.push(l.id);
     }
+    heirs(ps, fell, sealed || elder);
   }
   return { ps, lynched };
 }
@@ -204,6 +214,12 @@ function judgeBotView(view: any, bot: any, ps: any[], turned: Map<string, number
   if (!isWolf(bot.roleId)) return;
   const expected = !night && (turned.get(bot.id) ?? 0) >= round ? [] : (night ? ps.filter((p) => isWolf(p.roleId)) : packAt(ps, turned, round)).filter((p) => p.isAlive).map((p) => p.id);
   if (set(view.pack ?? []) !== set(expected)) fail(`bot-pack:${night ? 'night' : 'day'}`, `${bot.id} told pack=${set(view.pack ?? [])} referee=${set(expected)} r${round}`);
+}
+
+function judgeKillers(result: any, before: any[], fail: Report) {
+  for (const d of result?.killedDetails ?? []) {
+    if (d.causeType === 'werewolf' && d.killerId && !isWolf(before.find((p) => p.id === d.killerId).roleId)) fail('killer', `${d.killerId} was no Wolf when the night began`);
+  }
 }
 
 // ---- Online: the real room manager and match engine ----
@@ -236,6 +252,7 @@ function runOnline(seed: number, fail: Report) {
       if (r !== 'werewolf' && r !== 'villager') { if (used.has(r)) r = 'villager'; used.add(r); }
       customRoles[p.id] = r;
     }
+    if (rnd() < 0.3) Object.assign(customRoles, { [all[0].id]: 'doppelganger', [all[1].id]: 'cupid', [all[2].id]: 'werewolf' });
   } else if (mode < 0.7) mgr.updateConfig(code, 'h0', { rolePool: ROLE_IDS.filter(() => rnd() < 0.6) as never });
   let t = 1_700_000_000_000 + seed * 1000;
   const started = mgr.startMatch(code, 'h0', { now: t, customRoles: customRoles as never });
@@ -273,6 +290,8 @@ function runOnline(seed: number, fail: Report) {
       if (set(shown) !== set(expected)) fail('screen-pack', `${id}(${me.roleId}) sees wolves ${set(shown)} referee=${set(expected)} ${m.phase} r${m.round}`);
       const step = night ? m.nightSchedule[m.nightStepIndex]?.key : null;
       if (step === 'werewolf' && view.isMyNightTurn !== isWolf(me.roleId)) fail('wolf-call', `${id}(${me.roleId}) called=${view.isMyNightTurn}`);
+      const paired = view.players.filter((p: any) => p.loverId && p.id !== id && p.id !== me.loverId).map((p: any) => p.id);
+      if (dealt[m.players.indexOf(me)] !== 'cupid' && paired.length) fail('screen-couple', `${id}(${me.roleId}, dealt ${dealt[m.players.indexOf(me)]}) is shown the couple ${set(paired)}`);
       const said = mgr.postChat(code, { id: `w${key}${id}`, senderId: id, senderName: id, text: 'x', timestamp: t, isWolf: true } as never);
       if (said.ok !== pack.includes(id)) fail('wolf-chat', `${id}(${me.roleId}) wrote=${said.ok} inPack=${pack.includes(id)} ${m.phase} r${m.round}`);
     }
@@ -301,6 +320,7 @@ function runOnline(seed: number, fail: Report) {
       const exp = nightOracle(before, a, m.round, prev.frenzy, prev.sealed);
       const d = diff(exp, now);
       if (d) fail(`night:${d.match(/\((\w+)\)\.(\w+)/)?.slice(1).join('.')}`, d);
+      judgeKillers(m.pendingDawnNightResult, before, fail);
       const look = m.pendingDawnNightResult?.seerInspection;
       if (look && look.isWerewolf !== isWolf(before.find((p: any) => p.id === look.playerId).roleId)) fail('seer', `look at ${look.playerId} said wolf=${look.isWerewolf} r${m.round}`);
       before.forEach((b: any, i: number) => { if (b.roleId === 'cursed' && exp[i].roleId === 'werewolf') { turned.set(b.id, m.round); bump('online:cursed-turned'); } });
@@ -389,6 +409,8 @@ function runOnline(seed: number, fail: Report) {
         let target: any = any();
         // a pack that hunts the Cursed and never itself, so turned wolves happen often
         if (type === 'wolf_bite' && style.pact) target = living.find((p: any) => p.roleId === 'cursed')?.id ?? living.find((p: any) => !isWolf(p.roleId))?.id ?? target;
+        const cupid = living.find((p: any) => p.roleId === 'cupid')?.id;
+        if (cupid && style.pact && (type === 'doppelganger_pick' || type === 'wolf_bite')) target = cupid;
         if (type === 'witch_heal') {
           if (view.dyingWolfVictimIds.length && rnd() < 0.6) took(mgr.submitNightAction(code, id, { actionType: 'witch_heal', targetId: pick<string>(view.dyingWolfVictimIds) }, t));
           if (rnd() < 0.5) took(mgr.submitNightAction(code, id, { actionType: 'witch_poison', targetId: any() }, t));
@@ -528,6 +550,7 @@ function runSolo(seed: number, fail: Report) {
     const exp = nightOracle(before, actions, round, frenzy, sealed);
     const d = diff(exp, players);
     if (d) fail(`solo-night:${d.match(/\((\w+)\)\.(\w+)/)?.slice(1).join('.')}`, d);
+    judgeKillers(night.result, before, fail);
     const look = night.result.seerInspection;
     if (look && look.isWerewolf !== isWolf(before.find((p) => p.id === look.playerId)!.roleId)) fail('solo-seer', `look at ${look.playerId} said wolf=${look.isWerewolf} r${round}`);
     before.forEach((b, i) => { if (b.roleId === 'cursed' && exp[i].roleId === 'werewolf') { turned.set(b.id, round); bump('solo:cursed-turned'); } });
@@ -634,4 +657,24 @@ test('Solo and Moderator: the same night, through the two calls both modes make,
   const p = (id: string, roleId: RoleId): Player => ({ id, name: id, avatar: '🙂', roleId, isAlive: true });
   const { updatedPlayers } = rules.resolveNightActions([p('me', 'cursed'), p('w', 'werewolf'), p('v', 'villager')], { wolfTargetId: 'me' }, { roundNumber: 2 });
   assert.equal(rules.checkWinCondition(updatedPlayers).winner, 'werewolves');
+});
+
+test('Online: the Doppelganger who takes over Cupid is not shown the couple it never drew', () => {
+  const mgr = new RealtimeRoomManager();
+  const ids = ['h0', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7'];
+  for (const id of ids) assert.ok(mgr.createOrJoinRoom('HEIR', { id, name: id, avatar: '🙂', elo: 1000 }, { villageSize: 8 }).ok);
+  let t = 1_700_000_000_000;
+  const customRoles = { h0: 'doppelganger', h1: 'cupid', h2: 'werewolf', h3: 'villager', h4: 'villager', h5: 'villager', h6: 'villager', h7: 'werewolf' } as const;
+  assert.ok(startPast(mgr, 'HEIR', 'h0', { now: t, customRoles: { ...customRoles } }).ok);
+  const m = () => mgr.getMatchState('HEIR')!;
+  while (m().phase === 'night') {
+    const key = m().nightSchedule[m().nightStepIndex].key;
+    if (key === 'doppelganger') assert.ok(mgr.submitNightAction('HEIR', 'h0', { actionType: 'doppelganger_pick', targetId: 'h1' }, t).ok);
+    if (key === 'cupid') assert.ok(mgr.submitNightAction('HEIR', 'h1', { actionType: 'cupid_link', targetId: 'h3', secondTargetId: 'h4' }, t).ok);
+    if (key === 'werewolf') assert.ok(mgr.submitNightAction('HEIR', 'h2', { actionType: 'wolf_bite', targetId: 'h1' }, t).ok);
+    mgr.tickRoom('HEIR', (t = Math.max(t, m().phaseEndsAt) + 1));
+  }
+  assert.equal(m().players[0].roleId, 'cupid');
+  const view = mgr.getMatchViewForUser('HEIR', 'h0', t)!;
+  assert.deepEqual(view.players.filter((p) => p.loverId).map((p) => p.id), []);
 });

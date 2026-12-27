@@ -1989,3 +1989,25 @@ test('the board that ends a match sends nobody on to talk or to sleep (vi + en)'
     }
   }
 });
+
+test('[Heir] a Doppelganger dying with its model (as its Lover) inherits nothing, by night, hanging or Hunter shot', () => {
+  const p = (id: string, roleId: RoleId, extra: Partial<Player> = {}): Player => ({ id, name: id, avatar: '', roleId, isAlive: true, ...extra });
+  const table = (model: RoleId, more: Player[] = []) => [p('d', 'doppelganger', { targetPlayerId: 'm', targetRoleId: model, loverId: 'm' }), p('m', model, { loverId: 'd' }), p('w', 'werewolf'), p('v', 'villager'), ...more];
+  assert.equal(applyDayLynch(table('seer'), 'm').updatedPlayers[0].roleId, 'doppelganger');
+  assert.equal(resolveNightActions(table('werewolf'), { witchPoisonTargetId: 'm' }, { roundNumber: 2 }).updatedPlayers[0].roleId, 'doppelganger', 'no witch at this table');
+  assert.equal(resolveNightActions(table('werewolf', [p('wi', 'witch')]), { witchPoisonTargetId: 'm' }, { roundNumber: 2 }).updatedPlayers[0].roleId, 'doppelganger');
+  // the Hunter dies first, the shot takes the model, and the heir follows as its Lover
+  const shot = table('seer', [p('h', 'hunter', { hunterMarkId: 'm' })]);
+  assert.equal(resolveNightActions(shot, { wolfTargetId: 'h', hunterTargetId: 'm' }, { roundNumber: 2 }).updatedPlayers[0].roleId, 'doppelganger');
+  // the last Wolf falls and a living heir takes its place: the match goes on
+  const last = [p('d', 'doppelganger', { targetPlayerId: 'w' }), p('w', 'werewolf'), p('v', 'villager'), p('x', 'villager')];
+  const after = applyDayLynch(last, 'w').updatedPlayers;
+  assert.equal(after[0].roleId, 'werewolf');
+  assert.equal(checkWinCondition(after).isOver, false);
+});
+
+test('[Film] the killer of a frenzy night is a Wolf from before the night, not the Cursed it turned', () => {
+  const p = (id: string, roleId: RoleId): Player => ({ id, name: id, avatar: '', roleId, isAlive: true });
+  const { result } = resolveNightActions([p('cur', 'cursed'), p('w', 'werewolf'), p('v', 'villager'), p('x', 'villager'), p('y', 'villager')], { wolfTargetId: 'cur', secondWolfTargetId: 'v' }, { wolfPupTriggered: true, roundNumber: 2 });
+  assert.equal(result.killedDetails!.find((d) => d.playerId === 'v')!.killerId, 'w');
+});
