@@ -534,7 +534,7 @@ test('a bitten Cursed is told at the end of that night, on a private screen, bef
   expect(await title(host)).toBe('Đêm 1 · Báo riêng');
   await shots(host, 'gm-told');
   await tap(host, 'gm-privacy-shield-btn');
-  await expect(host.getByTestId('gm-cover')).toContainText('Cả làng nhắm mắt');
+  await expect(host.getByTestId('gm-cover')).toContainText('cả làng vẫn nhắm mắt');
   await expect(host.getByTestId('gm-cover')).not.toContainText(name);
   await tap(host, 'gm-cover');
   await host.reload();
@@ -577,4 +577,52 @@ test('a couple that keeps a lost match going: a line in the private log then, an
   await hang(host, 1);
   await expect(host.getByTestId('gameover-couple-held')).toContainText('Nguyễn Thị Phương Thảo và Trần Hoàng Bảo Khánh là Tình Nhân khác phe');
   await shots(host, 'gm-result');
+});
+
+/** The loudest sample reaching the speakers over the next while. */
+const loudest = (page: Page, ms = 1500) =>
+  page.evaluate(async (ms) => {
+    let top = 0;
+    for (const end = performance.now() + ms; performance.now() < end; await new Promise((r) => setTimeout(r, 40))) top = Math.max(top, (window as unknown as { __audio: { peak: () => number } }).__audio.peak());
+    return top;
+  }, ms);
+const roomPhase = (host: Page) =>
+  host.evaluate(async () => {
+    const code = JSON.parse(sessionStorage.getItem('werewolf_active_gm_host')!).code;
+    const res = await fetch(`/api/gm-rooms/${code}/host`, { headers: { 'x-gm-host-secret': sessionStorage.getItem(`gm_host_secret_${code}`)! } });
+    return (await res.json()).room.phase as string;
+  });
+
+test('the gong and the phones wait for the quiet word to the bitten Cursed', async ({ page: host, browser }) => {
+  await openPanel(host);
+  const code = await codeOf(host);
+  await deal(host, ['cursed', 'werewolf', 'villager', 'villager', 'villager', 'villager', 'villager']);
+  const phone = await phoneAt(browser, code, 'Huy');
+  await expect(host.locator('[data-seat="1"]')).toContainText('Huy');
+  await start(host);
+  await expect.poll(() => roomPhase(host)).toBe('night');
+  await callTo(host, /Ma Sói/);
+  await seat(host, 1).click();
+  await loudest(host, 4000); // let the night's own sounds die away
+  const sent: string[] = [];
+  host.on('request', (r) => r.url().endsWith('/sync') && sent.push(r.postDataJSON().phase));
+  await finishNight(host);
+  await expect(host.getByTestId('gm-heir-note')).toBeVisible();
+  await expect(host.getByText('Đừng nói gì, cả làng vẫn nhắm mắt.')).toBeVisible();
+  expect(await loudest(host), 'no gong while eyes are shut').toBeLessThan(0.01);
+  expect(sent, 'nothing sent to the phones').toEqual([]);
+  expect(await roomPhase(host)).toBe('night');
+  await host.reload();
+  await expect(host.getByTestId('gm-heir-note')).toBeVisible();
+  await host.waitForTimeout(1500);
+  expect(sent).toEqual([]);
+  // taken back and made again: still nothing until told
+  await host.getByRole('button', { name: /^Hoàn tác/ }).click();
+  await finishNight(host);
+  await expect(host.getByTestId('gm-heir-note')).toBeVisible();
+  expect(await roomPhase(host)).toBe('night');
+  await tap(host, 'gm-heir-done');
+  expect(await loudest(host), 'the gong').toBeGreaterThan(0.01);
+  await expect.poll(() => roomPhase(host)).toBe('day');
+  await phone.close();
 });

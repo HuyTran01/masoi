@@ -91,6 +91,16 @@ function buildInitialSeats(count: number, mode: GMDeckMode): GMPlayerSeat[] {
   });
 }
 
+/** Living seats whose role changed in that night or hanging. */
+const newRolesIn = (story: MatchStory, k: 'night' | 'day', r: number, players: Player[]) =>
+  story.ch
+    .filter((c) => c.k === k && c.r === r)
+    .flatMap((c) => c.ev)
+    .flatMap((e) => {
+      const by = e.t === 'heir' ? e.by : e.t === 'bite' && e.out === 'turn' ? e.to : -1;
+      return players[by]?.isAlive ? [{ by, role: e.t === 'heir' ? e.role : null, key: `${r}${k}:${by};`, player: players[by] }] : [];
+    });
+
 export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   lang,
   hostId = 'gm_host',
@@ -389,6 +399,20 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   }, [roomId, hostSecret, applyIncomingHostRoom]);
 
   // Sync GM room state to server (cross-device live sync + strict per-player privacy + hostSecret auth)
+  // Somebody's role has changed (the Cursed bitten, the Doppelganger's model gone). Nothing the village hears says so:
+  // they are told while every eye is shut, on a screen of its own, so that nobody called later can read it. A night's
+  // changes at the end of that night, before the morning news; a hanging's as the next night starts.
+  const heirs = (
+    currentPhase === 'night'
+      ? newRolesIn(story, 'day', roundNumber - 1, players)
+      : dayStage === 'dawn'
+        ? newRolesIn(story, 'night', roundNumber, players)
+        : []
+  ).filter((h) => !heirTold.includes(h.key));
+  const heirPending = !lynchCascadeBanner && !gameResult?.isOver && heirs.length > 0;
+  // Still the night: no gong, taps stay silent and no phone hears of the day until the last quiet word is given.
+  const quietDawn = heirPending && currentPhase === 'day';
+
   useEffect(() => {
     if (skipNextSyncRef.current) {
       skipNextSyncRef.current = false;
@@ -396,6 +420,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     }
     const cleanCode = roomId.trim().toUpperCase();
     if (cleanCode.length < 3) return;
+    if (quietDawn) return; // the day is sent once, after the last quiet word
 
     const syncSeats = isGameStarted
       ? players.map((p, idx) => {
@@ -500,7 +525,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [roomId, hostId, deckMode, seats, discovering ? null : players, isGameStarted, currentPhase, roundNumber, gameResult, syncRetry]);
+  }, [roomId, hostId, deckMode, seats, discovering ? null : players, isGameStarted, currentPhase, roundNumber, gameResult, syncRetry, quietDawn]);
 
   const [nightActions, setNightActions] = useState<NightActions>(
     () =>
@@ -541,9 +566,9 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
   // The moderator sits with the players: taps at night must not be audible.
   useEffect(() => {
-    sound.setNight(currentPhase === 'night');
+    sound.setNight(currentPhase === 'night' || quietDawn);
     return () => sound.setNight(false);
-  }, [currentPhase]);
+  }, [currentPhase, quietDawn]);
 
   const triggerRoleVoice = (roleId: RoleId, line?: string) => {
     sound.playRoleCallout(roleId, lang, line);
@@ -891,22 +916,6 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
   const safeNightStepIndex = Math.min(nightStep, Math.max(0, nightSteps.length - 1));
   const activeNightStep = nightSteps[safeNightStepIndex];
-  // Somebody's role has changed (the Cursed bitten, the Doppelganger's model gone). Nothing the village hears says so:
-  // they are told while every eye is shut, on a screen of its own, so that nobody called later can read it. A night's
-  // changes at the end of that night, before the morning news; a hanging's as the next night starts.
-  const newRoles = story.ch
-    .filter((c) =>
-      c.r === roundNumber ? c.k === 'night' && currentPhase === 'day' && dayStage === 'dawn' : c.r === roundNumber - 1 && currentPhase === 'night'
-    )
-    .flatMap((c) =>
-      c.ev.flatMap((e) => {
-        const by = e.t === 'heir' ? e.by : e.t === 'bite' && e.out === 'turn' ? e.to : -1;
-        return players[by]?.isAlive ? [{ by, role: e.t === 'heir' ? e.role : null, key: `${c.r}${c.k}:${by};`, player: players[by] }] : [];
-      })
-    );
-  const heirs = newRoles.filter((h) => !heirTold.includes(h.key));
-  const heirPending = !lynchCascadeBanner && !gameResult?.isOver && heirs.length > 0;
-
   const captureUndoSnapshot = (label: string): GMUndoSnapshot => ({
     label,
     players: players.map((p) => ({ ...p })),
@@ -995,7 +1004,6 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
   const handleResolveNight = () => {
     pushUndoSnapshot(lang === 'vi' ? `Kết thúc Đêm ${roundNumber}` : `End of Night ${roundNumber}`);
-    sound.playDayGong();
     if (discovering)
       setSeats((prev) =>
         prev.map((s) => {
@@ -1028,6 +1036,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     setIsTimerRunning(false);
 
     const winCheck = checkWinCondition(updatedPlayers, undefined, { lang });
+    // The gong tells the table to open its eyes: not while somebody is still to be touched on the shoulder.
+    if (winCheck.isOver || !newRolesIn(told, 'night', roundNumber, updatedPlayers).length) sound.playDayGong();
     if (winCheck.isOver) {
       recordVictory(winCheck, updatedPlayers, lang === 'vi' ? 'Quản Trò Vận Hành' : 'Game Master');
     }
@@ -1146,7 +1156,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             ? ut.winTanner
             : ut.winVillagers;
   const over = isGameStarted && Boolean(gameResult?.isOver);
-  const phaseSkin = !isGameStarted ? 'night' : over ? 'gameover' : currentPhase === 'night' ? 'night' : dayStage === 'vote' ? 'voting' : dayStage === 'dawn' ? 'dawn' : 'day';
+  const stayQuiet = vi ? 'Đừng nói gì, cả làng vẫn nhắm mắt.' : 'Say nothing: every eye is still shut.';
+  const phaseSkin = !isGameStarted ? 'night' : over ? 'gameover' : currentPhase === 'night' || quietDawn ? 'night' : dayStage === 'vote' ? 'voting' : dayStage === 'dawn' ? 'dawn' : 'day';
   // The step the table is on, beside the night or day: public, the same for a live and a fake call.
   const stepName = lynchCascadeBanner
     ? vi ? 'Treo cổ' : 'Execution'
@@ -1176,7 +1187,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       : lynchCascadeBanner
         ? lynchCascadeBanner
         : heirPending
-          ? (vi ? 'Cả làng nhắm mắt.' : 'Everyone, eyes closed.')
+          ? quietDawn ? stayQuiet : (vi ? 'Cả làng nhắm mắt.' : 'Everyone, eyes closed.')
           : currentPhase === 'night'
           ? activeNightStep?.say
           : dayStage === 'dawn'
@@ -1427,7 +1438,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           state={(p) => ({ chosen: heirs.some((h) => h.player.id === p.id) })}
           read={
             <div data-phase="day" className="ui-panel !bg-none !bg-paper px-3 py-2 text-center space-y-1 shadow-[0_6px_0_rgb(0_0_0/.45)]">
-              <p className={READ_TEXT}>“{vi ? 'Cả làng nhắm mắt.' : 'Everyone, eyes closed.'}”</p>
+              {quietDawn ? <p className="font-bold">{stayQuiet}</p> : <p className={READ_TEXT}>“{vi ? 'Cả làng nhắm mắt.' : 'Everyone, eyes closed.'}”</p>}
               {heirs.map((h) => (
                 <p key={h.by} data-testid="gm-heir-note" className="font-bold text-accent text-balance">
                   {h.role === null
@@ -1444,7 +1455,10 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           footer={
             <>
               {undoButton}
-              <PrimaryCta data-testid="gm-heir-done" onClick={() => setHeirTold((t) => t + heirs.map((h) => h.key).join(''))}>
+              <PrimaryCta data-testid="gm-heir-done" onClick={() => {
+                if (quietDawn) sound.playDayGong();
+                setHeirTold((t) => t + heirs.map((h) => h.key).join(''));
+              }}>
                 {vi ? 'Đã báo' : 'Told'}
               </PrimaryCta>
             </>
