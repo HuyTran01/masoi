@@ -1021,3 +1021,18 @@ test('the "two Seers" reaction waits until both claims were really said', () => 
   assert.equal(seerClaimsHeard(brain, beat.needsSeerClaims!), true);
   assert.match(readFileSync(new URL('../App.tsx', import.meta.url), 'utf8'), /beat\.needsSeerClaims && .*!seerClaimsHeard\(/, 'the line is dropped at the moment it would be said');
 });
+
+test('[Privacy] a rule bot that is no wolf votes the same whatever side its lover is on', () => {
+  const table = (loverRole: RoleId, otherRole: RoleId): Player[] => {
+    const p = (id: string, roleId: RoleId, extra: Partial<Player> = {}): Player => ({ id, name: id, avatar: '', roleId, isAlive: true, isBot: id === 'a', ...extra });
+    return [p('a', 'villager', { loverId: 'b' }), p('b', loverRole, { loverId: 'a' }), p('c', 'villager'), p('d', 'villager'), p('e', 'villager'), p('w', otherRole)];
+  };
+  // 'a' is the only bot, with one memory for both tables: only the roles its own vote reads can differ
+  const brain = createAIMatchBrain(table('villager', 'werewolf'), 'random_dramatic', 'nobody', makeSeededRng(7));
+  const votes = (loverRole: RoleId, otherRole: RoleId) =>
+    Array.from({ length: 40 }, (_, seed) => {
+      const said = [{ voterId: 'c', targetId: 'b' }, { voterId: 'd', targetId: 'b' }];
+      return computeSmartBotVotes(structuredClone(brain), table(loverRole, otherRole), { currentVotes: said, mayorId: 'e', round: 2, rng: makeSeededRng(seed + 1) }).find((v) => v.voterId === 'a')?.targetId;
+    });
+  assert.deepEqual(votes('werewolf', 'villager'), votes('villager', 'werewolf')); // as many wolves in both
+});

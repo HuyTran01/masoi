@@ -1066,7 +1066,7 @@ export function computeSmartBotVotes(
     }
     const lover = bot.loverId ? alive.find((p) => p.id === bot.loverId) : null;
     const isCrossFactionLover = Boolean(
-      lover && ROLES[bot.roleId].faction !== ROLES[lover.roleId].faction
+      lover && isBitingWolf(bot.roleId) && !isBitingWolf(lover.roleId) // only a wolf knows its lover's side
     );
 
     // 1. Cross-Faction Lovers protect their pair (both Lover and self, since either death kills both!)
