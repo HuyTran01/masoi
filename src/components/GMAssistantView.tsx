@@ -403,7 +403,8 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   // changes at the end of that night, before the morning news; a hanging's as the next night starts.
   const heirs = (
     currentPhase === 'night'
-      ? newRolesIn(story, 'day', roundNumber - 1, players)
+      ? // last night's too: a table saved by an earlier build tells those here; the ones told at dawn are in heirTold
+        [...newRolesIn(story, 'night', roundNumber - 1, players), ...newRolesIn(story, 'day', roundNumber - 1, players)]
       : dayStage === 'dawn'
         ? newRolesIn(story, 'night', roundNumber, players)
         : []

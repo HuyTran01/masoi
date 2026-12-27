@@ -550,6 +550,16 @@ test('a bitten Cursed is told at the end of that night, on a private screen, bef
   await tap(host, 'gm-skip-lynch-btn');
   await expect(move(host)).toBeVisible();
   await expect(host.getByTestId('gm-heir-note')).toHaveCount(0);
+  // the live build told a night's change as the next night started: a table it saved right there still owes the word
+  await host.evaluate(() => {
+    const code = JSON.parse(sessionStorage.getItem('werewolf_active_gm_host')!).code;
+    const table = JSON.parse(sessionStorage.getItem(`gm_host_game_${code}`)!);
+    sessionStorage.setItem(`gm_host_game_${code}`, JSON.stringify({ ...table, heirTold: '' }));
+  });
+  await host.reload();
+  await expect(host.getByTestId('gm-heir-note')).toContainText(name);
+  await tap(host, 'gm-heir-done');
+  await expect(move(host)).toBeVisible();
 });
 
 test('a couple that keeps a lost match going: a line in the private log then, and one on the result', async ({ page: host }) => {
