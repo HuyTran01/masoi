@@ -398,7 +398,6 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     };
   }, [roomId, hostSecret, applyIncomingHostRoom]);
 
-  // Sync GM room state to server (cross-device live sync + strict per-player privacy + hostSecret auth)
   // Somebody's role has changed (the Cursed bitten, the Doppelganger's model gone). Nothing the village hears says so:
   // they are told while every eye is shut, on a screen of its own, so that nobody called later can read it. A night's
   // changes at the end of that night, before the morning news; a hanging's as the next night starts.
@@ -413,6 +412,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   // Still the night: no gong, taps stay silent and no phone hears of the day until the last quiet word is given.
   const quietDawn = heirPending && currentPhase === 'day';
 
+  // Sync GM room state to server (cross-device live sync + strict per-player privacy + hostSecret auth)
   useEffect(() => {
     if (skipNextSyncRef.current) {
       skipNextSyncRef.current = false;
