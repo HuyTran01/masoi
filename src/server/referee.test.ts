@@ -196,7 +196,7 @@ function duskOracle(before: any[], votes: any[], mayorId: string | null, sealed:
   return { ps, lynched };
 }
 
-const KEYS = ['isAlive', 'roleId', 'loverId', 'hasUsedHeal', 'hasUsedPoison', 'hasUsedPower', 'protectedLastNight', 'hunterMarkId', 'elderLives'];
+const KEYS = ['isAlive', 'roleId', 'loverId', 'hasUsedHeal', 'hasUsedPoison', 'hasUsedPower', 'protectedLastNight', 'hunterMarkId', 'elderLives', 'lynched'];
 const norm = (v: any) => (v === false || v === null ? undefined : v);
 function diff(expected: any[], got: any[]): string {
   const out: string[] = [];
@@ -205,6 +205,9 @@ function diff(expected: any[], got: any[]): string {
   return out.join('; ');
 }
 const roster = (ps: any[]) => ps.map((p) => `${p.roleId}${p.isAlive ? '' : 'x'}${p.loverId ? '♥' : ''}`).join(',');
+
+/** Did anybody of this role go from alive to dead. */
+const fellAs = (before: any[], after: any[], role: string) => before.some((p, i) => p.isAlive && !after[i].isAlive && after[i].roleId === role);
 
 /** Who the referee says belongs to the pack on day/night `round`: a Cursed bitten in night N only from night N+1. */
 const packAt = (ps: any[], turned: Map<string, number>, round: number) => ps.filter((p) => isWolf(p.roleId) && !((turned.get(p.id) ?? 0) >= round));
@@ -270,10 +273,25 @@ function runOnline(seed: number, fail: Report) {
   let lastDeathRound = 0;
   let ended = false;
   let judged = '';
+  let frenzy = false;
+  let sealed = false;
+  const heirSince = new Map<string, number>(); // a Seer's heir has seen nothing from before this night or day
   let firstHeld = ''; // the first night or day the couple kept a lost match going
 
-  const snap = () => ({ phase: m.phase, gate: m.gate?.kind ?? null, round: m.round, players: m.players.map((p: any) => ({ ...p })), frenzy: m.wolfPupFrenzy, sealed: m.elderSealActive });
+  const snap = () => ({ phase: m.phase, gate: m.gate?.kind ?? null, round: m.round, players: m.players.map((p: any) => ({ ...p })) });
   let prev = snap();
+
+  function judgeScreen(id: string, me: any, view: any) {
+    if (!me.isAlive || view.phase === 'game_over') return;
+    if (!packAt(m.players, turned, m.round).some((p: any) => p.id === id)) {
+      // a hidden role is sent as 'villager'
+      const roles = view.players.filter((p: any) => p.id !== id && p.roleId !== 'villager').map((p: any) => `${p.id}:${p.roleId}`);
+      if (roles.length) fail('screen-role', `${id}(${me.roleId}) is shown ${roles.join()} ${m.phase} r${m.round}`);
+      if (Object.keys(view.wolfPackPicks ?? {}).length) fail('screen-picks', `${id}(${me.roleId}) sees the pack aiming r${m.round}`);
+    }
+    const since = heirSince.get(id);
+    if (since !== undefined && view.mySeerInspection && view.mySeerInspection.round <= since) fail('heir-look', `${id} took the Seer over at ${since} and is shown the look of r${view.mySeerInspection.round}`);
+  }
 
   /** Chat channel, teammates on screen and bots' knowledge, checked whenever the table moves to a new point. */
   function judgeKnowledge() {
@@ -287,6 +305,7 @@ function runOnline(seed: number, fail: Report) {
       const me = m.players.find((p: any) => p.id === id);
       if (!me.isAlive) continue;
       const view: any = mgr.getMatchViewForUser(code, id, t)!;
+      judgeScreen(id, me, view);
       const shown = view.players.filter((p: any) => p.id !== id && isWolf(p.roleId)).map((p: any) => p.id);
       const expected = pack.includes(id) ? pack.filter((x: string) => x !== id) : [];
       if (set(shown) !== set(expected)) fail('screen-pack', `${id}(${me.roleId}) sees wolves ${set(shown)} referee=${set(expected)} ${m.phase} r${m.round}`);
@@ -319,7 +338,9 @@ function runOnline(seed: number, fail: Report) {
       if ((a.witchHealTargetId || a.witchPoisonTargetId) && !living((p) => p.roleId === 'witch' && !p.hasUsedPower)) fail('dead-act', 'potion with no living witch');
       for (const k of ['wolfTargetId', 'secondWolfTargetId', 'guardTargetId', 'seerTargetId', 'hunterTargetId', 'witchHealTargetId', 'witchPoisonTargetId'])
         if (a[k] && !before.find((p: any) => p.id === a[k])?.isAlive) fail('dead-target', `${k} -> not alive`);
-      const exp = nightOracle(before, a, m.round, prev.frenzy, prev.sealed);
+      const exp = nightOracle(before, a, m.round, frenzy, sealed);
+      frenzy = fellAs(before, exp, 'wolf_pup');
+      before.forEach((b: any, i: number) => { if (b.roleId === 'doppelganger' && exp[i].roleId === 'seer') heirSince.set(b.id, m.round); });
       const d = diff(exp, now);
       if (d) fail(`night:${d.match(/\((\w+)\)\.(\w+)/)?.slice(1).join('.')}`, d);
       judgeKillers(m.pendingDawnNightResult, before, fail);
@@ -331,7 +352,10 @@ function runOnline(seed: number, fail: Report) {
     }
     if (dusk) {
       const before = m.pendingDuskBeforePlayers;
-      const r = duskOracle(before, m.pendingDuskVotes, before.find((p: any) => p.isMayor)?.id ?? null, prev.sealed, fail);
+      const r = duskOracle(before, m.pendingDuskVotes, before.find((p: any) => p.isMayor)?.id ?? null, sealed, fail);
+      frenzy ||= fellAs(before, r.ps, 'wolf_pup');
+      sealed ||= before.some((p: any) => p.id === r.lynched && p.roleId === 'elder');
+      before.forEach((b: any, i: number) => { if (b.roleId === 'doppelganger' && r.ps[i].roleId === 'seer') heirSince.set(b.id, prev.round); });
       if (r.lynched !== (m.pendingLynchedVictimId ?? null)) fail('lynch', `referee ${r.lynched} game ${m.pendingLynchedVictimId}`);
       const d = diff(r.ps, now);
       if (d) fail(`dusk:${d.match(/\((\w+)\)\.(\w+)/)?.slice(1).join('.')}`, d);
@@ -345,6 +369,8 @@ function runOnline(seed: number, fail: Report) {
       if (!firstHeld && !got && packNow && packNow >= living.length - packNow) firstHeld = `${dawn ? 'night' : 'day'}${prev.round}`;
       if (due !== got) fail(`win-${dawn ? 'dawn' : 'dusk'}:${due}->${got}`, `r${m.round} ${roster(now)}`);
       if (got === null) {
+        if (Boolean(m.wolfPupFrenzy) !== frenzy) fail('frenzy', `engine ${m.wolfPupFrenzy} referee ${frenzy} r${m.round} ${roster(now)}`);
+        if (Boolean(m.elderSealActive) !== sealed) fail('seal', `engine ${m.elderSealActive} referee ${sealed} r${m.round} ${roster(now)}`);
         const mayor = now.find((p: any) => p.id === m.mayorId);
         if (!mayor?.isAlive) fail('mayor', `mayor ${m.mayorId} not alive`);
       }
@@ -412,6 +438,7 @@ function runOnline(seed: number, fail: Report) {
       if (m.phase === 'night' && rnd() < style.night) {
         const type = ({ doppelganger: 'doppelganger_pick', cupid: 'cupid_link', bodyguard: 'guard', hunter: 'hunter_mark', werewolf: 'wolf_bite', witch: 'witch_heal', seer: 'seer_inspect' } as Record<string, string>)[m.nightSchedule[m.nightStepIndex].key];
         const view: any = mgr.getMatchViewForUser(code, id, t)!;
+        judgeScreen(id, me, view); // after the pack has started aiming
         if (!view.isMyNightTurn) continue;
         let target: any = any();
         // a pack that hunts the Cursed and never itself, so turned wolves happen often
@@ -563,6 +590,7 @@ function runSolo(seed: number, fail: Report) {
     before.forEach((b, i) => { if (b.roleId === 'cursed' && exp[i].roleId === 'werewolf') { turned.set(b.id, round); bump('solo:cursed-turned'); } });
     if (look?.isWerewolf && !known.includes(look.playerId)) known = [...known, look.playerId];
     frenzy = Boolean(night.result.wolfPupTriggeredNextNight);
+    if (frenzy !== fellAs(before, exp, 'wolf_pup')) fail('solo-frenzy', `night r${round} ${roster(players)}`);
     if (before.some((p, i) => p.isAlive && !exp[i].isAlive)) lastDeathRound = round;
     mayorNext();
     let got = rules.checkWinCondition(players).winner;
@@ -583,9 +611,12 @@ function runSolo(seed: number, fail: Report) {
     const lynched = tally.isTie || !tally.targetId ? null : tally.targetId;
     if (lynched !== r.lynched) fail('solo-lynch', `referee ${r.lynched} game ${lynched}`);
     if (lynched) {
+      const beforeDay = players;
       const day = rules.applyDayLynch(players, lynched, { elderSealActive: sealed });
       players = day.updatedPlayers;
       if (day.elderLynchedPenalty) sealed = true;
+      if (Boolean(day.wolfPupTriggeredNextNight) !== fellAs(beforeDay, r.ps, 'wolf_pup')) fail('solo-frenzy', `hanging r${round}`);
+      if (Boolean(day.elderLynchedPenalty) !== (beforeDay.find((p) => p.id === lynched)!.roleId === 'elder')) fail('solo-seal', `hanging r${round}`);
       frenzy = Boolean(day.wolfPupTriggeredNextNight || frenzy);
       lastDeathRound = round;
       mayorNext();
