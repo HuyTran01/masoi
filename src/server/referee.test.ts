@@ -41,6 +41,17 @@ const stats: Record<string, number> = {};
 const bump = (k: string) => (stats[k] = (stats[k] ?? 0) + 1);
 
 // ---- the referee's own rules ----
+/**
+ * The owner's choice (28/12): a couple from both sides, one of them a Wolf, with anybody else left, plays on
+ * even when the wolves have the numbers. Returning false here drops the exception from the referee.
+ */
+function coupleHoldsTheWolves(alive: any[]): boolean {
+  return alive.length > 2 && alive.some((p) => {
+    const q = alive.find((o) => o.id === p.loverId);
+    return q && faction(p.roleId) !== faction(q.roleId) && (isWolf(p.roleId) || isWolf(q.roleId));
+  });
+}
+
 /** `quiet`: days-and-nights in a row with nobody dying; only a dusk passes it. */
 function winnerOracle(ps: any[], lynchedId: string | null, quiet = 0): string | null {
   if (lynchedId && ps.find((p) => p.id === lynchedId)?.roleId === 'tanner') return 'tanner';
@@ -49,14 +60,7 @@ function winnerOracle(ps: any[], lynchedId: string | null, quiet = 0): string | 
   if (alive.length === 2 && alive[0].loverId === alive[1].id && faction(alive[0].roleId) !== faction(alive[1].roleId)) return 'lovers';
   const w = alive.filter((p) => isWolf(p.roleId)).length;
   if (w === 0) return 'villagers';
-  if (w >= alive.length - w) {
-    // the Cupid card: a couple from both sides still has somebody to get rid of
-    const couple = alive.some((p) => {
-      const q = alive.find((o) => o.id === p.loverId);
-      return q && faction(p.roleId) !== faction(q.roleId) && (isWolf(p.roleId) || isWolf(q.roleId));
-    });
-    if (!(couple && alive.length > 2)) return 'werewolves';
-  }
+  if (w >= alive.length - w && !coupleHoldsTheWolves(alive)) return 'werewolves';
   return quiet >= 3 ? 'draw' : null;
 }
 
