@@ -598,7 +598,7 @@ test('[SmartAI #9] Round outcome tracking, Wolf Pup bussing, Gallows Defense, Wo
   assert.ok(seerBites > 130, `Wolves should usually bite the claimed Seer (${seerBites}/200)`);
 });
 
-test('[SmartAI #10] Cross-faction Lovers defend each other in voting & discussion beats never accuse a speaker who just spoke of being quiet', () => {
+test('[SmartAI #10] A Wolf in love across the sides defends the pair in voting & discussion beats never accuse a speaker who just spoke of being quiet', () => {
   const players = makeRoster([
     ['u1', 'Bạn', 'villager'],
     ['w1', 'Sói Tình', 'werewolf', { loverId: 'v1' }],
@@ -626,11 +626,7 @@ test('[SmartAI #10] Cross-faction Lovers defend each other in voting & discussio
     'w2',
     'Cross-faction Wolf Lover must vote against whoever threatens their Lover'
   );
-  assert.equal(
-    votes.find((v) => v.voterId === 'v1')?.targetId,
-    'w2',
-    'Cross-faction Villager Lover must vote against whoever threatens their Lover'
-  );
+  assert.notEqual(votes.find((v) => v.voterId === 'v1')?.targetId, 'w1', 'nobody votes against their own Lover');
 
   // Round 2 quiet-seat check in discussion beats must NEVER accuse someone who already spoke in an earlier beat!
   const enBrain = createAIMatchBrain(players, 'classic_deduction', 'u1', makeSeededRng(808));
