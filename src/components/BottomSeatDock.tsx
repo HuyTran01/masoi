@@ -5,7 +5,7 @@ import { AgrouEmoteWheel } from './AgrouEmoteWheel';
 import { AgrouEmoteEvent, AgrouEmoteId, AgrouNotebookState, CAMPFIRE_ABSTAIN_ID, doubleVoterId, isVoiceMicLockedAtNight, tallyVotesWithMayor, type VoicePlan } from '../game/agrouMechanics';
 import { AutoGMNightStep } from '../game/autoGM';
 import { ROLES } from '../game/roles';
-import { buildVoteTallyEntries, witchCanPoison } from '../game/rules';
+import { buildVoteTallyEntries, drewThePair, witchCanPoison } from '../game/rules';
 import { badgeLines } from '../game/chatChannels';
 import { ChatMessage, DrawerTool, GameMode, Language, Phase, Player, PropType, VoteRecord } from '../types/game';
 import { UITranslationSchema } from '../utils/i18n';
@@ -191,7 +191,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
     const away = out === 'offline' || out === 'away';
     const cover = out === 'left' || out === 'away';
     const mayor = mayorId === p.id && p.isAlive;
-    const lover = me.loverId === p.id || (me.roleId === 'cupid' && Boolean(cupidLovers?.[0] && cupidLovers?.[1] && cupidLovers.includes(p.id)));
+    const lover = me.loverId === p.id || (drewThePair(me) && Boolean(cupidLovers?.[0] && cupidLovers?.[1] && cupidLovers.includes(p.id)));
     const packmate = !isMe && isWolf(me) && isWolf(p);
     const model = me.roleId === 'doppelganger' && (doppelgangerTargetId === p.id || me.targetPlayerId === p.id);
     const trust = notebook.playerNotes[p.id]?.trust;

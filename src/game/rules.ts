@@ -88,6 +88,10 @@ export function rosterWolvesWinAfterCursedBite(deck: readonly RoleId[]): boolean
 const SMALL_TABLE = 6;
 
 /** Is this role dealt (or allowed as a preference) at this table size? */
+/** The Cupid who drew the pair knows it; a Doppelganger who took the role over later never saw it. */
+export const drewThePair = (p: Pick<Player, 'roleId' | 'targetPlayerId'> | null | undefined): boolean =>
+  p?.roleId === 'cupid' && !p.targetPlayerId;
+
 export const dealtAtSize = (tableSize: number, role: RoleId) => tableSize > SMALL_TABLE || (role !== 'cupid' && role !== 'hunter');
 
 /**

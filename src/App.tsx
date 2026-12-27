@@ -120,6 +120,7 @@ import {
   buildVoteTallyEntries,
   checkWinCondition,
   didPlayerWin,
+  drewThePair,
 } from './game/rules';
 import {
   ANNOUNCEMENT_GRACE_MS,
@@ -4056,9 +4057,7 @@ export default function App() {
       const afterMe = effectivePlayers.find((p) => p.id === humanId);
       if (!afterMe || !afterMe.isAlive) return announcement;
       const extraNotices: string[] = [];
-      // a Doppelganger who has just taken Cupid over drew no pair and is told none
-      const drewThePair = afterMe.roleId === 'cupid' && !afterMe.targetPlayerId;
-      if (drewThePair && resolvedLovers && resolvedLovers[0] && resolvedLovers[1]) {
+      if (drewThePair(afterMe) && resolvedLovers && resolvedLovers[0] && resolvedLovers[1]) {
         const idx1 = effectivePlayers.findIndex((p) => p.id === resolvedLovers[0]);
         const idx2 = effectivePlayers.findIndex((p) => p.id === resolvedLovers[1]);
         if (idx1 >= 0 && idx2 >= 0) {
@@ -4072,7 +4071,7 @@ export default function App() {
           );
         }
       } else if (
-        !drewThePair &&
+        !drewThePair(afterMe) &&
         afterMe.loverId &&
         !(announcement.privateNotice || '').includes('💘')
       ) {
@@ -6430,7 +6429,7 @@ export default function App() {
         ? savedMatchSnapshot.witchPoisonTargetId ?? restoredWitchHeal
         : resumedMe.roleId === 'doppelganger'
         ? savedMatchSnapshot.doppelgangerTargetId
-        : resumedMe.roleId === 'cupid'
+        : drewThePair(resumedMe)
         ? savedMatchSnapshot.cupidLovers?.[1] ?? savedMatchSnapshot.cupidLovers?.[0] ?? null
         : null;
     const restoredStoryline = savedMatchSnapshot.preferredStoryline || preferredStoryline;
@@ -7725,7 +7724,7 @@ export default function App() {
         }
         cupidLovers={
           shellState !== 'title' && !eyesShut &&
-          ((me.roleId === 'cupid' && !me.targetPlayerId) ||
+          (drewThePair(me) ||
           Boolean(me.loverId) ||
           !me.isAlive ||
           shellState === 'gameover')

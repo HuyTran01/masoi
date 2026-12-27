@@ -1,5 +1,6 @@
 import type { Frame, SeatSlot } from '../scene/types';
 import type { SeatMood } from './animateSeat';
+import { drewThePair } from '../../../game/rules.ts';
 
 const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 
@@ -59,7 +60,7 @@ export function updateSeatRings(frame: Frame, slot: SeatSlot) {
       p.id === me?.loverId ||
       st.revealAllRoles ||
       st.phase === 'game_over' ||
-      (me?.roleId === 'cupid' && !me.targetPlayerId));
+      drewThePair(me));
   seat.loverHeart.rotation.y += simDt * 2.2;
 
   const isSelected = st.selectedTargetId === p.id || st.secondaryTargetId === p.id;

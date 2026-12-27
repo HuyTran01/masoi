@@ -18,6 +18,7 @@ import { canSeeWolfChat, namedPrey } from '../game/chatChannels.ts';
 import { emptyStory, type MatchStory, recordDay, recordNight } from '../game/matchStory.ts';
 import type { MatchHistoryRecord } from './socialStore.ts';
 import {
+  drewThePair,
   applyDayLynch,
   buildVoteTallyEntries,
   castSingleDayVote,
@@ -2514,8 +2515,7 @@ export function buildPlayerMatchView(
   const viewer = match.players.find((p) => p.id === viewerId);
   const canSeeAll = match.phase === 'game_over' || Boolean(viewer && !viewer.isAlive);
   const viewerIsWolf = isInPack(match, viewer);
-  // the Cupid who drew the pair, not a Doppelganger who took the role over later
-  const viewerIsCupid = Boolean(viewer && viewer.roleId === 'cupid' && !viewer.targetPlayerId);
+  const viewerIsCupid = drewThePair(viewer);
   const viewerIsGuard = Boolean(viewer && viewer.isAlive && viewer.roleId === 'bodyguard');
 
   const sanitizedPlayers: Player[] = match.players.map((p) => {
