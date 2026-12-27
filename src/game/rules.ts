@@ -634,11 +634,13 @@ export function resolveNightActions(
 
   // 8. Apply deaths and process cascade effects (Wolf Pup frenzy, Doppelganger, Lovers, Hunter)
   const toProcess = Array.from(killedPlayerIds);
+  const fallen: Player[] = [];
   while (toProcess.length > 0) {
     const victimId = toProcess.shift()!;
     const victim = updated.find((p) => p.id === victimId);
     if (victim && victim.isAlive) {
       victim.isAlive = false;
+      fallen.push(victim);
 
       if (victim.roleId === 'wolf_pup') {
         wolfPupTriggeredNextNight = true;
@@ -677,25 +679,6 @@ export function resolveNightActions(
         }
       }
 
-      // Check if Doppelganger inherits from this specific victim
-      const doppel = updated.find(
-        (p) =>
-          p.roleId === 'doppelganger' &&
-          p.isAlive &&
-          !killedPlayerIds.has(p.id) &&
-          (p.targetPlayerId === victim.id || (!p.targetPlayerId && p.targetRoleId === victim.roleId))
-      );
-      if (doppel && victim.roleId !== 'doppelganger') {
-        applyDoppelgangerInheritance(doppel, victim.roleId, Boolean(options.elderSealActive));
-        summary.push(tr(`Nhân Bản ${doppel.name} đã kế thừa hoàn toàn thân phận ${ROLES[victim.roleId].name.vi}!`, `Doppelgänger ${doppel.name} has fully taken over the ${ROLES[victim.roleId].name.en} identity!`));
-        logicExplanations.push({
-          badge: tr('🪞 Kế Thừa Nhân Bản', '🪞 Doppelgänger Inherits'),
-          title: tr(`Nhân Bản ${doppel.name} hóa thành ${ROLES[victim.roleId].name.vi}`, `Doppelgänger ${doppel.name} becomes the ${ROLES[victim.roleId].name.en}`),
-          detail: tr(`Do hình mẫu ${victim.name} đã chết đêm qua, ${doppel.name} chính thức nhận vai ${ROLES[victim.roleId].name.vi} (với đầy đủ bình thuốc/quyền năng mới) từ vòng này.`, `Their model ${victim.name} died last night, so ${doppel.name} takes the ${ROLES[victim.roleId].name.en} role (with fresh potions and powers) from this round.`),
-          category: 'special',
-        });
-      }
-
       // Check Lover suicide chain
       if (victim.loverId) {
         const lover = updated.find((p) => p.id === victim.loverId);
@@ -720,6 +703,27 @@ export function resolveNightActions(
           });
         }
       }
+    }
+  }
+
+  // A Doppelganger takes a role only once the whole chain of deaths is over: one dragged down with its model (its
+  // Lover, or a later shot) is dead and inherits nothing.
+  for (const victim of fallen) {
+    const doppel = updated.find(
+      (p) =>
+        p.roleId === 'doppelganger' &&
+        p.isAlive &&
+        (p.targetPlayerId === victim.id || (!p.targetPlayerId && p.targetRoleId === victim.roleId))
+    );
+    if (doppel && victim.roleId !== 'doppelganger') {
+      applyDoppelgangerInheritance(doppel, victim.roleId, Boolean(options.elderSealActive));
+      summary.push(tr(`Nhân Bản ${doppel.name} đã kế thừa hoàn toàn thân phận ${ROLES[victim.roleId].name.vi}!`, `Doppelgänger ${doppel.name} has fully taken over the ${ROLES[victim.roleId].name.en} identity!`));
+      logicExplanations.push({
+        badge: tr('🪞 Kế Thừa Nhân Bản', '🪞 Doppelgänger Inherits'),
+        title: tr(`Nhân Bản ${doppel.name} hóa thành ${ROLES[victim.roleId].name.vi}`, `Doppelgänger ${doppel.name} becomes the ${ROLES[victim.roleId].name.en}`),
+        detail: tr(`Do hình mẫu ${victim.name} đã chết đêm qua, ${doppel.name} chính thức nhận vai ${ROLES[victim.roleId].name.vi} (với đầy đủ bình thuốc/quyền năng mới) từ vòng này.`, `Their model ${victim.name} died last night, so ${doppel.name} takes the ${ROLES[victim.roleId].name.en} role (with fresh potions and powers) from this round.`),
+        category: 'special',
+      });
     }
   }
 
@@ -797,6 +801,7 @@ export function applyDayLynch(
   const toKill = [lynchedId];
   const processed = new Set<string>();
 
+  const fallen: Player[] = [];
   while (toKill.length > 0) {
     const id = toKill.shift()!;
     if (processed.has(id)) continue;
@@ -806,6 +811,7 @@ export function applyDayLynch(
     if (!victim || !victim.isAlive) continue;
 
     victim.isAlive = false;
+    fallen.push(victim);
     if (id === lynchedId) victim.lynched = true;
 
     // If the village directly lynched the Elder, all Villager special powers are sealed!
@@ -834,6 +840,17 @@ export function applyDayLynch(
       victim.hunterMarkId = undefined;
     }
 
+    if (victim.loverId) {
+      const lover = updated.find((p) => p.id === victim.loverId);
+      if (lover && lover.isAlive && !processed.has(lover.id)) {
+        toKill.push(lover.id);
+        cascadeMessages.push(tr(`💔 Tình nhân ${lover.name} đã tự vẫn theo ${victim.name} tại pháp trường!`, `💔 ${lover.name} followed ${victim.name} to the grave at the gallows!`));
+      }
+    }
+  }
+
+  // As by night: only a Doppelganger still standing when the hanging is over takes the role.
+  for (const victim of fallen) {
     const doppel = updated.find(
       (p) =>
         p.roleId === 'doppelganger' &&
@@ -847,14 +864,6 @@ export function applyDayLynch(
         Boolean(options.elderSealActive || elderLynchedPenalty)
       );
       cascadeMessages.push(tr(`Nhân Bản ${doppel.name} đã thức tỉnh thành ${ROLES[victim.roleId].name.vi}!`, `Doppelgänger ${doppel.name} has awakened as the ${ROLES[victim.roleId].name.en}!`));
-    }
-
-    if (victim.loverId) {
-      const lover = updated.find((p) => p.id === victim.loverId);
-      if (lover && lover.isAlive && !processed.has(lover.id)) {
-        toKill.push(lover.id);
-        cascadeMessages.push(tr(`💔 Tình nhân ${lover.name} đã tự vẫn theo ${victim.name} tại pháp trường!`, `💔 ${lover.name} followed ${victim.name} to the grave at the gallows!`));
-      }
     }
   }
 
