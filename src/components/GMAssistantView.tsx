@@ -891,14 +891,21 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
 
   const safeNightStepIndex = Math.min(nightStep, Math.max(0, nightSteps.length - 1));
   const activeNightStep = nightSteps[safeNightStepIndex];
-  // Inherited last night or by yesterday's hanging. Nothing the village hears says so: they are told while every eye is
-  // shut, on a screen of its own, so that nobody called later can read it.
-  const heirs = story.ch
-    .filter((c) => c.r === roundNumber - 1)
-    .flatMap((c) => c.ev)
-    .flatMap((e) => (e.t === 'heir' && players[e.by]?.isAlive ? [{ ...e, player: players[e.by] }] : []));
-  const heirKey = heirs.map((h) => `${roundNumber}:${h.by}:${h.role}`).join();
-  const heirPending = currentPhase === 'night' && !lynchCascadeBanner && heirKey !== '' && heirTold !== heirKey;
+  // Somebody's role has changed (the Cursed bitten, the Doppelganger's model gone). Nothing the village hears says so:
+  // they are told while every eye is shut, on a screen of its own, so that nobody called later can read it. A night's
+  // changes at the end of that night, before the morning news; a hanging's as the next night starts.
+  const newRoles = story.ch
+    .filter((c) =>
+      c.r === roundNumber ? c.k === 'night' && currentPhase === 'day' && dayStage === 'dawn' : c.r === roundNumber - 1 && currentPhase === 'night'
+    )
+    .flatMap((c) =>
+      c.ev.flatMap((e) => {
+        const by = e.t === 'heir' ? e.by : e.t === 'bite' && e.out === 'turn' ? e.to : -1;
+        return players[by]?.isAlive ? [{ by, role: e.t === 'heir' ? e.role : null, key: `${c.r}${c.k}:${by};`, player: players[by] }] : [];
+      })
+    );
+  const heirs = newRoles.filter((h) => !heirTold.includes(h.key));
+  const heirPending = !lynchCascadeBanner && !gameResult?.isOver && heirs.length > 0;
 
   const captureUndoSnapshot = (label: string): GMUndoSnapshot => ({
     label,
@@ -1143,8 +1150,10 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   // The step the table is on, beside the night or day: public, the same for a live and a fake call.
   const stepName = lynchCascadeBanner
     ? vi ? 'Treo cổ' : 'Execution'
-    : currentPhase === 'night'
-      ? heirPending ? (hideRolesForPrivacy ? '' : vi ? 'Báo riêng' : 'Quietly') : activeNightStep && roleName(activeNightStep.roleId, lang)
+    : heirPending
+      ? (hideRolesForPrivacy ? '' : vi ? 'Báo riêng' : 'Quietly')
+      : currentPhase === 'night'
+      ? activeNightStep && roleName(activeNightStep.roleId, lang)
       : { dawn: vi ? 'Công bố' : 'Dawn', talk: vi ? 'Bàn luận' : 'Talk', vote: vi ? 'Bỏ phiếu' : 'Vote' }[dayStage];
   const title = rolesView
     ? vi ? 'Vai trong ván này' : 'Roles in this game'
@@ -1155,7 +1164,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       // The hanging is read out after the round has already turned: it still belongs to the day before.
       : lynchCascadeBanner
         ? `${vi ? 'Ngày' : 'Day'} ${roundNumber - 1} · ${stepName}`
-        : [`${currentPhase === 'night' ? (vi ? 'Đêm' : 'Night') : vi ? 'Ngày' : 'Day'} ${roundNumber}`, stepName].filter(Boolean).join(' · ');
+        : [`${currentPhase === 'night' || heirPending ? (vi ? 'Đêm' : 'Night') : vi ? 'Ngày' : 'Day'} ${roundNumber}`, stepName].filter(Boolean).join(' · ');
   const aliveCount = players.filter((p) => p.isAlive).length;
   // What may be shown to anyone leaning in while the screen is covered.
   const publicLine = rolesView
@@ -1166,8 +1175,10 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
       ? winTitle
       : lynchCascadeBanner
         ? lynchCascadeBanner
-        : currentPhase === 'night'
-          ? heirPending ? (vi ? 'Cả làng nhắm mắt.' : 'Everyone, eyes closed.') : activeNightStep?.say
+        : heirPending
+          ? (vi ? 'Cả làng nhắm mắt.' : 'Everyone, eyes closed.')
+          : currentPhase === 'night'
+          ? activeNightStep?.say
           : dayStage === 'dawn'
             ? dawnLine(lang, lastNightResult, players)
             : vi ? 'Cả làng đang bàn và bỏ phiếu.' : 'The village is talking and voting.';
@@ -1419,9 +1430,13 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
               <p className={READ_TEXT}>“{vi ? 'Cả làng nhắm mắt.' : 'Everyone, eyes closed.'}”</p>
               {heirs.map((h) => (
                 <p key={h.by} data-testid="gm-heir-note" className="font-bold text-accent text-balance">
-                  {vi
-                    ? `Chạm vai ghế ${h.by + 1}, báo riêng: Nhân Bản ${h.player.name} giờ là ${roleName(h.role, lang)}.`
-                    : `Tap seat ${h.by + 1} and tell them quietly: the Doppelgänger ${h.player.name} is now the ${roleName(h.role, lang)}.`}
+                  {h.role === null
+                    ? vi
+                      ? `Chạm vai ghế ${h.by + 1}, báo riêng: Bán Sói ${h.player.name} đã bị cắn, giờ là Ma Sói, đêm sau thức cùng bầy.`
+                      : `Tap seat ${h.by + 1} and tell them quietly: the Cursed ${h.player.name} was bitten, is now a Werewolf and wakes with the pack next night.`
+                    : vi
+                      ? `Chạm vai ghế ${h.by + 1}, báo riêng: Nhân Bản ${h.player.name} giờ là ${roleName(h.role, lang)}.`
+                      : `Tap seat ${h.by + 1} and tell them quietly: the Doppelgänger ${h.player.name} is now the ${roleName(h.role, lang)}.`}
                 </p>
               ))}
             </div>
@@ -1429,7 +1444,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
           footer={
             <>
               {undoButton}
-              <PrimaryCta data-testid="gm-heir-done" onClick={() => setHeirTold(heirKey)}>
+              <PrimaryCta data-testid="gm-heir-done" onClick={() => setHeirTold((t) => t + heirs.map((h) => h.key).join(''))}>
                 {vi ? 'Đã báo' : 'Told'}
               </PrimaryCta>
             </>
