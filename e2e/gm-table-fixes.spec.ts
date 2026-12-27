@@ -574,7 +574,7 @@ test('a couple that keeps a lost match going: a line in the private log then, an
   await hang(host, 6);
   await bite(7); // two Wolves and one Villager are left
   await tap(host, 'gm-toggle-secret-log-btn');
-  await expect(host.getByText(/đã đủ Sói, nhưng Nguyễn Thị Phương Thảo/)).toBeVisible();
+  await expect(host.getByText(/Sói đã chiếm nửa làng, nhưng Nguyễn Thị Phương Thảo/)).toBeVisible();
   await hang(host, 1);
   await expect(host.getByTestId('gameover-couple-held')).toContainText('Nguyễn Thị Phương Thảo và Trần Hoàng Bảo Khánh là Tình Nhân khác phe');
   await shots(host, 'gm-result');
@@ -616,7 +616,7 @@ test('the gong and the phones wait for the quiet word to the bitten Cursed', asy
   host.on('request', (r) => r.url().endsWith('/sync') && sent.push(r.postDataJSON().phase));
   await finishNight(host);
   await expect(host.getByTestId('gm-heir-note')).toBeVisible();
-  await expect(host.getByText('Đừng nói gì, cả làng vẫn nhắm mắt.')).toBeVisible();
+  await expect(host.getByText('Đừng đọc to: cả làng vẫn nhắm mắt.')).toBeVisible();
   await host.waitForTimeout(1500);
   expect(await started(host), 'no gong, no tap while eyes are shut').toBe(0);
   expect(sent, 'nothing sent to the phones').toEqual([]);

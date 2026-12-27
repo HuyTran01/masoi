@@ -212,7 +212,7 @@ test('a couple from both sides plays on, and the result says why the wolves had 
     )
     .toBe(true);
   await expect(page.getByTestId('gameover-couple-held')).toHaveText(
-    'Đêm 2 đã đủ Sói, nhưng Nguyễn Thị Phương Thảo và Trần Hoàng Bảo Khánh là Tình Nhân khác phe nên ván chơi tiếp.'
+    'Đêm 2 Sói đã chiếm nửa làng, nhưng Nguyễn Thị Phương Thảo và Trần Hoàng Bảo Khánh là Tình Nhân khác phe nên ván chơi tiếp.'
   );
   await shot(page, 'result-couple');
   await expect(page.getByTestId('gameover-couple-held')).toBeInViewport();

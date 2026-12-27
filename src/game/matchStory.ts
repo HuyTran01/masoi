@@ -83,8 +83,8 @@ export function coupleHeld(
 
 export const coupleHeldLine = (h: NonNullable<ReturnType<typeof coupleHeld>>, players: readonly { name: string }[], lang: Language): string =>
   lang === 'vi'
-    ? `${h.k === 'night' ? 'Đêm' : 'Ngày'} ${h.r} đã đủ Sói, nhưng ${players[h.a].name} và ${players[h.b].name} là Tình Nhân khác phe nên ván chơi tiếp.`
-    : `${h.k === 'night' ? 'Night' : 'Day'} ${h.r}: the wolves had the numbers, but ${players[h.a].name} and ${players[h.b].name} were lovers from opposite sides, so the match went on.`;
+    ? `${h.k === 'night' ? 'Đêm' : 'Ngày'} ${h.r} Sói đã chiếm nửa làng, nhưng ${players[h.a].name} và ${players[h.b].name} là Tình Nhân khác phe nên ván chơi tiếp.`
+    : `${h.k === 'night' ? 'Night' : 'Day'} ${h.r}: the wolves were half the village, but ${players[h.a].name} and ${players[h.b].name} were lovers from opposite sides, so the match went on.`;
 
 /** Replaces a chapter already written for the same night/day, so a re-run resolution never doubles a page. */
 const put = (story: MatchStory, ch: StoryChapter): MatchStory => ({

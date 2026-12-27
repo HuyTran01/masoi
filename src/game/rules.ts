@@ -87,11 +87,11 @@ export function rosterWolvesWinAfterCursedBite(deck: readonly RoleId[]): boolean
 // the Hunter in the deal, and without the Witch's poison on the first night: any of these could end them on night 1.
 const SMALL_TABLE = 6;
 
-/** Is this role dealt (or allowed as a preference) at this table size? */
 /** The Cupid who drew the pair knows it; a Doppelganger who took the role over later never saw it. */
 export const drewThePair = (p: Pick<Player, 'roleId' | 'targetPlayerId'> | null | undefined): boolean =>
   p?.roleId === 'cupid' && !p.targetPlayerId;
 
+/** Is this role dealt (or allowed as a preference) at this table size? */
 export const dealtAtSize = (tableSize: number, role: RoleId) => tableSize > SMALL_TABLE || (role !== 'cupid' && role !== 'hunter');
 
 /**

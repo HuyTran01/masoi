@@ -1153,7 +1153,7 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             ? ut.winTanner
             : ut.winVillagers;
   const over = isGameStarted && Boolean(gameResult?.isOver);
-  const stayQuiet = vi ? 'Đừng nói gì, cả làng vẫn nhắm mắt.' : 'Say nothing: every eye is still shut.';
+  const stayQuiet = vi ? 'Đừng đọc to: cả làng vẫn nhắm mắt.' : 'Do not read this aloud: every eye is still shut.';
   const phaseSkin = !isGameStarted ? 'night' : over ? 'gameover' : currentPhase === 'night' || quietDawn ? 'night' : dayStage === 'vote' ? 'voting' : dayStage === 'dawn' ? 'dawn' : 'day';
   // The step the table is on, beside the night or day: public, the same for a live and a fake call.
   const stepName = lynchCascadeBanner
