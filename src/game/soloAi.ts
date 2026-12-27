@@ -122,9 +122,10 @@ export function noteCursedBites(before: Player[], after: Player[], round: number
 export function buildSoloView(kind: BotAiView['kind'], i: SoloViewInput, step?: BotAiStep): BotAiView {
   const view = buildBaseView(kind, i.lang, i.round, i.bot, i.players, toViewChat(i.messages), i.mayorId);
   if (step) view.step = step;
-  view.deck = [...new Set(i.players.map((p) => p.roleId))];
+  // the roles as dealt: a turned Cursed or a Doppelganger's heir would name what happened in the night
+  view.deck = [...new Set(i.players.map((p) => (p.targetPlayerId && p.roleId !== 'doppelganger' ? 'doppelganger' : cursedWolfSince.has(p.id) ? 'cursed' : p.roleId)))];
   const wolfSince = i.wolfSince ?? cursedWolfSince.get(i.bot.id);
-  view.pack = packFor(i.bot, i.players, wolfSince, i.round);
+  view.pack = packFor(i.bot, botEyes(i.players, i.round), wolfSince, i.round);
   if (!view.pack && wolfSince !== undefined && (i.bot.roleId === 'werewolf' || i.bot.roleId === 'wolf_pup')) view.newWolf = true;
   if (i.bot.loverId) view.lover = i.bot.loverId;
   const checks = i.brain?.seerChecksByBot[i.bot.id];

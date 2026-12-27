@@ -3,7 +3,7 @@
 // overrides it. Any failure just leaves the rule-based decision in place (the game never waits on the LLM).
 // Each call carries one bot's perspective only (the wolf pack shares one call). See game/botAi.ts.
 import { getDyingWolfVictimsForWitch } from '../game/rules.ts';
-import { ABSTAIN, JOKE_RE, REVOTE_COOLDOWN_MS, followsPack, packVoteWish, voteSayFor, buildBaseView, buildPublicFacts, inferAct, mentionsName, packFor, plainName, pickGrillTarget, pickRevoters, replyFrom, temperOf, toGhostTalk, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
+import { ABSTAIN, JOKE_RE, REVOTE_COOLDOWN_MS, followsPack, packVoteWish, voteSayFor, buildBaseView, buildPublicFacts, hideNewWolves, inferAct, mentionsName, packFor, plainName, pickGrillTarget, pickRevoters, replyFrom, temperOf, toGhostTalk, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
 import { GHOST_REPLIERS, HOLD_MS, callsForBot, canSeeGhostChat, canSeeWolfChat, channelOfMessage, replyMayUseAi, scriptedAfterMatchReply, scriptedDefence, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedPackVoted, scriptedTableReply, scriptedWolfReply, type ChatChannel } from '../game/chatChannels.ts';
 import { createReplyLane, type ReplyLane } from '../game/replyLane.ts';
 import type { Player } from '../types/game.ts';
@@ -79,7 +79,9 @@ export function buildOnlineBotView(
   const view = buildBaseView(kind, 'both', match.round, table.find((p) => p.id === bot.id) ?? bot, table, chat, match.mayorId);
   if (step) view.step = step;
   const wolfSince = match.cursedWolfSince?.[bot.id];
-  view.pack = packFor(bot, match.players, wolfSince, match.round);
+  view.pack = packFor(bot, hideNewWolves(match.players, match.cursedWolfSince, match.round), wolfSince, match.round);
+  // the roles as dealt: a turned Cursed or a Doppelganger's heir would name what happened in the night
+  if (match.roleDeck?.length) view.deck = [...new Set(match.roleDeck)];
   if (!view.pack && wolfSince !== undefined && (bot.roleId === 'werewolf' || bot.roleId === 'wolf_pup')) view.newWolf = true;
   if (bot.loverId) view.lover = bot.loverId;
   if (kind !== 'night' && match.botNightMemory?.[bot.id]?.length) view.mem = match.botNightMemory[bot.id];
