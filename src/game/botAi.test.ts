@@ -1632,8 +1632,9 @@ test('Cursed bitten on night N: a bot knows it is a Wolf from dawn N, but meets 
   assert.deepEqual([...(night2.pack ?? [])].sort(), ['c', 'w1']);
   assert.equal(night2.newWolf, undefined);
   assert.doesNotMatch(buildBotAiPrompt(night2).user, /you are now a Werewolf/);
-  // the old wolf already sees the converted bot in its pack (it wakes with them)
-  assert.ok(buildSoloView('chat', { lang: 'vi', round: 1, bot: after[1], players: after, messages: [] }).pack?.includes('c'));
+  // the old wolf meets the converted bot when it wakes with them, not by day N (same as a human in that seat)
+  assert.deepEqual(buildSoloView('chat', { lang: 'vi', round: 1, bot: after[1], players: after, messages: [] }).pack, ['w1']);
+  assert.ok(buildSoloView('chat', { lang: 'vi', round: 2, bot: after[1], players: after, messages: [] }).pack?.includes('c'));
   // Online uses the same rule through match.cursedWolfSince
   const match = { round: 1, mayorId: null, players: after, wolfPupFrenzy: false, nightActions: {}, knownWolfIdsByBotSeer: [], dayVotes: [], cursedWolfSince: { c: 1 } } as unknown as OnlineMatchState;
   const room = { chatMessages: [] as never[] };
