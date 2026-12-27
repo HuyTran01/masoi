@@ -8,7 +8,7 @@ import {
   checkWinCondition,
   witchCanPoison,
 } from '../game/rules';
-import { emptyStory, recordDay, recordNight, type MatchStory } from '../game/matchStory';
+import { emptyStory, recordDay, coupleHeld, coupleHeldLine, recordNight, type MatchStory } from '../game/matchStory';
 import { StoryButton } from './story/StoryButton';
 import { sound } from '../utils/sound';
 import { TRANSLATIONS, UI_TEXT } from '../utils/i18n';
@@ -1006,8 +1006,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
     });
 
     setPlayers(asTyped(updatedPlayers));
-    setStory(recordNight(story, { round: roundNumber, before: players, after: updatedPlayers, actions: nightActions, result, frenzy: wolfPupFrenzy }));
-    setLastNightSummary(result.summary);
+    const told = recordNight(story, { round: roundNumber, before: players, after: updatedPlayers, actions: nightActions, result, frenzy: wolfPupFrenzy });
+    setStory(told);
+    // The moderator wonders why nobody has won: a line in the private log, the morning after it first happens.
+    const couple = coupleHeld(told, updatedPlayers);
+    const fresh = couple && (couple.k === 'night' ? couple.r === roundNumber : couple.r === roundNumber - 1);
+    setLastNightSummary(fresh ? [...result.summary, coupleHeldLine(couple, asCalled(players), lang)] : result.summary);
     setLastNightResult(result);
     setDayStage('dawn');
     setWolfPupFrenzy(Boolean(result.wolfPupTriggeredNextNight));
@@ -1376,6 +1380,10 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
             {/* Ended by the night: the village is only now opening its eyes and has not heard who died. */}
             {currentPhase === 'day' && dayStage === 'dawn' && lastNightResult && <p className="font-bold">{dawnLine(lang, lastNightResult, players)}</p>}
             {/* Full role reveal roster at match end (BUG-24) */}
+            {(() => {
+              const couple = coupleHeld(story, players);
+              return couple && <p data-testid="gameover-couple-held" className="font-bold text-balance">{coupleHeldLine(couple, asCalled(players), lang)}</p>;
+            })()}
             <RoleRevealRoster players={players} headerAction={<StoryButton story={story} players={asCalled(players)} winner={gameResult?.winner ?? 'draw'} lang={lang} />} turnedCursedIds={players.filter((p) => p.roleId === 'werewolf' && seats.some((s) => s.id === p.id && s.roleId === 'cursed')).map((p) => p.id)} lang={lang} scroll={false} compact copiedIds={players.filter((p) => p.roleId !== 'doppelganger' && seats.some((s) => s.id === p.id && s.roleId === 'doppelganger')).map((p) => p.id)} />
           </div>
         </Screen>

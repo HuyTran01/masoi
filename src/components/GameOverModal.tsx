@@ -3,7 +3,7 @@ import { RoleRevealRoster } from './RoleRevealRoster';
 import { RoleArt } from './art/RoleArt';
 import { CardBack } from './art/CardBack';
 import type { NotebookTimelineEvent } from '../game/agrouMechanics';
-import { heirIds, type MatchStory } from '../game/matchStory';
+import { coupleHeld, coupleHeldLine, heirIds, type MatchStory } from '../game/matchStory';
 import { getPersonalGameOverResult } from '../game/rules';
 import { LobbyParticipant } from './RoomLobbyModal';
 import { OnlinePlayerMatchView } from '../server/onlineMatchEngine';
@@ -99,6 +99,8 @@ export function GameOverModal({
   useFocusTrap(!held, dialogRef);
   // Only deaths: a quiet night or a seer check never decides a match.
   const keyMoments = moments.filter((m) => m.tone === 'death').slice(-3).reverse();
+  // why the wolves had the numbers and the match went on: said once, and only here, with everything revealed
+  const couple = coupleHeld(story, players);
   const personalResult = getPersonalGameOverResult(me, gameResult.winner, lang, gameResult.won);
   const tx = TEXT[lang] || TEXT.en;
   const winner = (gameResult.winner === 'draw' && gameResult.survivors > 0 ? 'quiet' : gameResult.winner in tx.title ? gameResult.winner : 'villagers') as keyof typeof tx.title;
@@ -164,18 +166,21 @@ export function GameOverModal({
               renderAction={gameMode === 'online' && renderQuickFriend ? (id) => renderQuickFriend(id, true) : undefined} />
           </div>
 
-          {keyMoments.length > 0 && (
+          {(keyMoments.length > 0 || couple) && (
             // Above the cards, newest first: the death that ended the match is the first line.
-            <section data-testid="gameover-moments" className="shrink-0 min-w-0 space-y-1 order-2 [@media(max-height:500px)]:hidden">
+            <section data-testid="gameover-moments" className={`shrink-0 min-w-0 space-y-1 order-2 ${couple ? '' : '[@media(max-height:500px)]:hidden'}`}>
               <h4 className="sr-only">{tx.moments}</h4>
               <ul className="space-y-1 text-[0.875rem] leading-snug">
                 {keyMoments.map((ev) => (
                   // Phone, either way up: only the deciding line, so the roles stay in view.
-                  <li key={ev.id} className="border-l-4 border-accent pl-2 portrait:[&:not(:first-child)]:hidden [@media(max-height:500px)]:[&:not(:first-child)]:hidden">
+                  <li key={ev.id} className={`border-l-4 border-accent pl-2 portrait:[&:not(:first-child)]:hidden [@media(max-height:500px)]:[&:not(:first-child)]:hidden ${couple ? '[@media(max-height:500px)]:hidden' : ''}`}>
                     <b>{ev.phaseLabel}</b> · {/* The label already says which night. */}
                     {tagMe(ev.text.replace(/^(\p{Extended_Pictographic}\uFE0F?\s*)+/u, '').replace(/^(Đêm qua|Last night):\s*/, ''), me.name, lang, players.map((p) => p.name))}
                   </li>
                 ))}
+                {couple && (
+                  <li data-testid="gameover-couple-held" className="border-l-4 border-accent pl-2">{coupleHeldLine(couple, players, lang)}</li>
+                )}
               </ul>
             </section>
           )}

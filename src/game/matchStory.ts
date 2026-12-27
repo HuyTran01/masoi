@@ -4,6 +4,7 @@
 import type { Language, NightActions, NightResult, Player, RoleId, VoteRecord } from '../types/game.ts';
 import { doubleVoterId } from './agrouMechanics.ts';
 import { ROLES } from './roles.ts';
+import { checkWinCondition } from './rules.ts';
 
 /** Seat = index in the players array, which never changes during a match. */
 type Seat = number;
@@ -50,6 +51,37 @@ export const heirIds = (story: MatchStory | null | undefined, players: readonly 
   story?.ch.flatMap((c) => c.ev.flatMap((e) => (e.t === 'heir' && players[e.by] ? [players[e.by].id] : []))) ?? [];
 
 const isWolf = (r: RoleId) => r === 'werewolf' || r === 'wolf_pup';
+
+/**
+ * The first night or day after which the wolves had the numbers and the match still went on: only a couple from both
+ * sides does that (checkWinCondition). Read from the story, so it can be told only once the story is, at game over.
+ */
+export function coupleHeld(
+  story: MatchStory | null | undefined,
+  players: readonly Pick<Player, 'id' | 'loverId'>[]
+): { k: 'night' | 'day'; r: number; a: Seat; b: Seat } | null {
+  const a = players.findIndex((p) => p.loverId);
+  const b = a < 0 ? -1 : players.findIndex((p) => p.id === players[a].loverId);
+  if (!story || b < 0) return null;
+  const dead = new Set<Seat>();
+  for (const c of story.ch) {
+    const roles = [...c.roles];
+    for (const e of c.ev) {
+      if (e.t === 'bite' && e.out === 'turn') roles[e.to] = 'werewolf';
+      if (e.t === 'heir') roles[e.by] = e.role;
+      if (e.t === 'poison' || e.t === 'shot' || e.t === 'grief' || e.t === 'lynch' || e.t === 'fell' || (e.t === 'bite' && e.out === 'dead')) dead.add(e.to);
+    }
+    const table = roles.map((roleId, i) => ({ id: String(i), name: '', avatar: '', roleId, isAlive: !dead.has(i), loverId: i === a ? String(b) : i === b ? String(a) : undefined }));
+    const wolves = table.filter((p) => p.isAlive && isWolf(p.roleId)).length;
+    if (wolves && wolves >= table.filter((p) => p.isAlive).length - wolves && !checkWinCondition(table).isOver) return { k: c.k, r: c.r, a, b };
+  }
+  return null;
+}
+
+export const coupleHeldLine = (h: NonNullable<ReturnType<typeof coupleHeld>>, players: readonly { name: string }[], lang: Language): string =>
+  lang === 'vi'
+    ? `${h.k === 'night' ? 'Đêm' : 'Ngày'} ${h.r} đã đủ Sói, nhưng ${players[h.a].name} và ${players[h.b].name} là Tình Nhân khác phe nên ván chơi tiếp.`
+    : `${h.k === 'night' ? 'Night' : 'Day'} ${h.r}: the wolves had the numbers, but ${players[h.a].name} and ${players[h.b].name} were lovers from opposite sides, so the match went on.`;
 
 /** Replaces a chapter already written for the same night/day, so a re-run resolution never doubles a page. */
 const put = (story: MatchStory, ch: StoryChapter): MatchStory => ({

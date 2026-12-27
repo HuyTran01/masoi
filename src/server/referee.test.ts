@@ -18,6 +18,7 @@ import { createAIMatchBrain } from '../game/smartAI.ts';
 import { electMayorForVillage, resolveNextMayorIfNeeded, tallyVotesWithMayor } from '../game/agrouMechanics.ts';
 import { botEyes, buildSoloView, cursedWolfSince, noteCursedBites } from '../game/soloAi.ts';
 import { dealSoloDeck } from '../game/soloDeal.ts';
+import { coupleHeld } from '../game/matchStory.ts';
 
 const ROLE_IDS = Object.keys(ROLES) as string[];
 const BLANK = '__CAMPFIRE_ABSTAIN__';
@@ -269,6 +270,7 @@ function runOnline(seed: number, fail: Report) {
   let lastDeathRound = 0;
   let ended = false;
   let judged = '';
+  let firstHeld = ''; // the first night or day the couple kept a lost match going
 
   const snap = () => ({ phase: m.phase, gate: m.gate?.kind ?? null, round: m.round, players: m.players.map((p: any) => ({ ...p })), frenzy: m.wolfPupFrenzy, sealed: m.elderSealActive });
   let prev = snap();
@@ -338,6 +340,9 @@ function runOnline(seed: number, fail: Report) {
     }
     if (dawn || dusk) {
       const got = m.phase === 'game_over' ? m.gameResult.winner : null;
+      const living = now.filter((p: any) => p.isAlive);
+      const packNow = living.filter((p: any) => isWolf(p.roleId)).length;
+      if (!firstHeld && !got && packNow && packNow >= living.length - packNow) firstHeld = `${dawn ? 'night' : 'day'}${prev.round}`;
       if (due !== got) fail(`win-${dawn ? 'dawn' : 'dusk'}:${due}->${got}`, `r${m.round} ${roster(now)}`);
       if (got === null) {
         const mayor = now.find((p: any) => p.id === m.mayorId);
@@ -356,6 +361,8 @@ function runOnline(seed: number, fail: Report) {
     const w = m.gameResult.winner;
     bump(`online:win:${w}`);
     if (set(m.gameResult.turnedCursedIds) !== set(turned.keys())) fail('board-turned', `${set(m.gameResult.turnedCursedIds)} vs ${set(turned.keys())}`);
+    const said = coupleHeld(m.story, m.players);
+    if ((said ? `${said.k}${said.r}` : '') !== firstHeld) fail('couple-line', `result says ${said ? said.k + said.r : 'nothing'}, the couple held at ${firstHeld || 'no time'}`);
     const people = m.players.filter((p: any) => !p.isBot);
     for (const p of people) {
       const counted = people.length >= 4;
