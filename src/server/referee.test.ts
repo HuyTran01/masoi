@@ -256,7 +256,7 @@ function runOnline(seed: number, fail: Report) {
       if (r !== 'werewolf' && r !== 'villager') { if (used.has(r)) r = 'villager'; used.add(r); }
       customRoles[p.id] = r;
     }
-    if (rnd() < 0.3) Object.assign(customRoles, { [all[0].id]: 'doppelganger', [all[1].id]: 'cupid', [all[2].id]: 'werewolf' });
+    if (rnd() < 0.3) Object.assign(customRoles, { [all[0].id]: 'doppelganger', [all[1].id]: rnd() < 0.5 ? 'cupid' : 'seer', [all[2].id]: 'werewolf' });
   } else if (mode < 0.7) mgr.updateConfig(code, 'h0', { rolePool: ROLE_IDS.filter(() => rnd() < 0.6) as never });
   let t = 1_700_000_000_000 + seed * 1000;
   const started = mgr.startMatch(code, 'h0', { now: t, customRoles: customRoles as never });
@@ -289,6 +289,8 @@ function runOnline(seed: number, fail: Report) {
       if (roles.length) fail('screen-role', `${id}(${me.roleId}) is shown ${roles.join()} ${m.phase} r${m.round}`);
       if (Object.keys(view.wolfPackPicks ?? {}).length) fail('screen-picks', `${id}(${me.roleId}) sees the pack aiming r${m.round}`);
     }
+    const look = view.mySeerInspection;
+    if (look && m.phase === 'night' && look.round === m.round && look.isWerewolf !== isWolf(m.players.find((p: any) => p.id === look.playerId).roleId)) fail('seer-told', `${id} told wolf=${look.isWerewolf} about ${look.playerId} r${m.round}`);
     const since = heirSince.get(id);
     if (since !== undefined && view.mySeerInspection && view.mySeerInspection.round <= since) fail('heir-look', `${id} took the Seer over at ${since} and is shown the look of r${view.mySeerInspection.round}`);
   }
@@ -311,6 +313,7 @@ function runOnline(seed: number, fail: Report) {
       if (set(shown) !== set(expected)) fail('screen-pack', `${id}(${me.roleId}) sees wolves ${set(shown)} referee=${set(expected)} ${m.phase} r${m.round}`);
       const step = night ? m.nightSchedule[m.nightStepIndex]?.key : null;
       if (step === 'werewolf' && view.isMyNightTurn !== isWolf(me.roleId)) fail('wolf-call', `${id}(${me.roleId}) called=${view.isMyNightTurn}`);
+      if (step === 'seer' && me.roleId === 'seer' && !me.hasUsedPower && !view.isMyNightTurn) fail('seer-call', `${id} is not woken r${m.round}`);
       const paired = view.players.filter((p: any) => p.loverId && p.id !== id && p.id !== me.loverId).map((p: any) => p.id);
       if (dealt[m.players.indexOf(me)] !== 'cupid' && paired.length) fail('screen-couple', `${id}(${me.roleId}, dealt ${dealt[m.players.indexOf(me)]}) is shown the couple ${set(paired)}`);
       const said = mgr.postChat(code, { id: `w${key}${id}`, senderId: id, senderName: id, text: 'x', timestamp: t, isWolf: true } as never);
@@ -443,8 +446,8 @@ function runOnline(seed: number, fail: Report) {
         let target: any = any();
         // a pack that hunts the Cursed and never itself, so turned wolves happen often
         if (type === 'wolf_bite' && style.pact) target = living.find((p: any) => p.roleId === 'cursed')?.id ?? living.find((p: any) => !isWolf(p.roleId))?.id ?? target;
-        const cupid = living.find((p: any) => p.roleId === 'cupid')?.id;
-        if (cupid && style.pact && (type === 'doppelganger_pick' || type === 'wolf_bite')) target = cupid;
+        const model = living.find((p: any) => p.roleId === 'cupid' || p.roleId === 'seer')?.id;
+        if (model && style.pact && (type === 'doppelganger_pick' || type === 'wolf_bite')) target = model;
         if (type === 'witch_heal') {
           if (view.dyingWolfVictimIds.length && rnd() < 0.6) took(mgr.submitNightAction(code, id, { actionType: 'witch_heal', targetId: pick<string>(view.dyingWolfVictimIds) }, t));
           if (rnd() < 0.5) took(mgr.submitNightAction(code, id, { actionType: 'witch_poison', targetId: any() }, t));
