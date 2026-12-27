@@ -298,8 +298,8 @@ export const ROLES: Record<RoleId, RoleDefinition> = {
     faction: 'werewolf',
     wakeOrder: 0,
     description: {
-      vi: 'Thuộc phe Ma Sói nhưng Tiên Tri soi ra là Dân Làng. Ban đêm không thức cùng bầy sói nhưng ban ngày tìm mọi cách bảo vệ sói.',
-      en: 'Allied with Werewolves, but appears as a Villager to the Seer. Does not wake at night with wolves.',
+      vi: 'Thuộc phe Ma Sói nhưng Tiên Tri soi ra là Dân Làng. Ban đêm không thức cùng bầy sói nhưng ban ngày tìm mọi cách bảo vệ sói. Khi đếm số Sói để phân thắng bại, không tính là Sói.',
+      en: 'Allied with Werewolves, but appears as a Villager to the Seer. Does not wake at night with wolves. Not counted as a Wolf when the game checks who has the numbers.',
     },
     instructions: {
       vi: 'Không thức dậy cùng sói. Quan sát ai là sói trong ban ngày và tạo luận điểm đánh lạc hướng dân làng.',
