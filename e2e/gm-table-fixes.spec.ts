@@ -503,3 +503,78 @@ test('a seat with a phone removed while offline stays removed, and a phone that 
   expect(await table()).toEqual(seats);
   await expect(late.getByTestId('gm-waiting-for-deal-card')).toBeVisible();
 });
+
+const shots = async (page: Page, name: string) => {
+  if (!process.env.SHOTS) return;
+  const back = page.viewportSize()!;
+  for (const [width, height] of [[390, 844], [844, 390]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${process.env.SHOTS}/${name}-${width}x${height}.png` });
+  }
+  await page.setViewportSize(back);
+};
+const nameSeat = async (host: Page, n: number, name: string) => {
+  await openSeats(host);
+  await host.getByTestId(`gm-seat-card-${n}`).locator('input').fill(name);
+  await closeMenu(host);
+};
+
+test('a bitten Cursed is told at the end of that night, on a private screen, before the morning news', async ({ page: host }) => {
+  const name = 'Nguyễn Thị Phương Thảo';
+  await openPanel(host);
+  await deal(host, ['cursed', 'werewolf', 'villager', 'villager', 'villager', 'villager', 'villager']);
+  await nameSeat(host, 1, name);
+  await start(host);
+  await callTo(host, /Ma Sói/);
+  await seat(host, 1).click();
+  await finishNight(host);
+  await expect(host.getByTestId('gm-heir-note')).toContainText(new RegExp(`ghế 1.*Bán Sói ${name}.*Ma Sói`));
+  await expect(host.getByTestId('gm-to-talk-btn')).toHaveCount(0);
+  expect(await title(host)).toBe('Đêm 1 · Báo riêng');
+  await shots(host, 'gm-told');
+  await tap(host, 'gm-privacy-shield-btn');
+  await expect(host.getByTestId('gm-cover')).toContainText('Cả làng nhắm mắt');
+  await expect(host.getByTestId('gm-cover')).not.toContainText(name);
+  await tap(host, 'gm-cover');
+  await host.reload();
+  await expect(host.getByTestId('gm-heir-note')).toBeVisible();
+  await tap(host, 'gm-heir-done');
+  const said = await host.evaluate(() => JSON.stringify((window as unknown as { __audio: { speech: unknown } }).__audio.speech));
+  expect(said).not.toContain('Bán Sói');
+  await tap(host, 'gm-to-talk-btn');
+  await host.reload();
+  await expect(host.getByTestId('gm-heir-note')).toHaveCount(0);
+  // the next night opens on the first call, not on the news again
+  await tap(host, 'gm-to-vote-btn');
+  await tap(host, 'gm-skip-lynch-btn');
+  await expect(move(host)).toBeVisible();
+  await expect(host.getByTestId('gm-heir-note')).toHaveCount(0);
+});
+
+test('a couple that keeps a lost match going: a line in the private log then, and one on the result', async ({ page: host }) => {
+  await openPanel(host);
+  await deal(host, ['cursed', 'werewolf', 'villager', 'cupid', 'villager', 'villager', 'villager']);
+  await nameSeat(host, 2, 'Nguyễn Thị Phương Thảo');
+  await nameSeat(host, 3, 'Trần Hoàng Bảo Khánh');
+  await start(host);
+  await callTo(host, /Cupid/);
+  for (const n of [2, 3]) await seat(host, n).click();
+  await callTo(host, /Ma Sói/);
+  await seat(host, 1).click();
+  await finishNight(host);
+  await tap(host, 'gm-heir-done');
+  const bite = async (n: number) => {
+    await callTo(host, /Ma Sói/);
+    await seat(host, n).click();
+    await finishNight(host);
+  };
+  await hang(host, 4);
+  await bite(5);
+  await hang(host, 6);
+  await bite(7); // two Wolves and one Villager are left
+  expect((await stored(host)).lastNightSummary.join(' ')).toContain('đã đủ Sói');
+  await hang(host, 1);
+  await expect(host.getByTestId('gameover-couple-held')).toContainText('Nguyễn Thị Phương Thảo và Trần Hoàng Bảo Khánh là Tình Nhân khác phe');
+  await shots(host, 'gm-result');
+});

@@ -30,6 +30,24 @@ async function table(page: Page, roles: string[], patch: Record<string, unknown>
     );
     Object.assign(s, { cupidLovers: null, aiBrain: null, story: null, tonightWolfVictimId: null, secondWolfTargetId: null }, patch);
     if (patch.lovesBot !== undefined) s.cupidLovers = [mine.id, s.players.filter((p: unknown) => p !== mine)[patch.lovesBot as number].id];
+    // a late table, by the order of `roles`: who is already dead, a couple, the Mayor, the names, the wolves' pick
+    const seats = [mine, ...s.players.filter((p: unknown) => p !== mine)];
+    for (const i of (patch.dead as number[]) ?? []) seats[i].isAlive = false;
+    for (const [i, name] of Object.entries((patch.names as Record<string, string>) ?? {})) seats[Number(i)].name = name;
+    if (patch.pair) {
+      const [a, b] = (patch.pair as number[]).map((i) => seats[i]);
+      Object.assign(a, { loverId: b.id });
+      Object.assign(b, { loverId: a.id });
+      s.cupidLovers = [a.id, b.id];
+    }
+    if (patch.mayor !== undefined) s.mayorId = seats[patch.mayor as number].id;
+    seats.forEach((p) => (p.isMayor = p.id === s.mayorId));
+    if (patch.biteMe) s.tonightWolfVictimId = mine.id;
+    if (patch.dead) {
+      // the night somebody fell, so the story knows who is gone
+      const gone = (patch.dead as number[]).map((i) => ({ t: 'fell', to: s.players.indexOf(seats[i]) }));
+      s.story = { v: 1, ch: [{ k: 'night', r: 1, ev: gone, roles: s.players.map((p: { roleId: string }) => p.roleId) }] };
+    }
     sessionStorage.setItem('werewolf_active_match_v1', JSON.stringify(s));
   });
   await page.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
@@ -139,4 +157,63 @@ test('the pair I was shown stays at dawn when the bot Cupid\'s AI answer names a
       return (await saved(page))?.players.find((p) => p.id === me.id)?.loverId ?? null;
     })
     .toBe(lover);
+});
+
+// The owner's table (27/12): me the Cursed, one Wolf, one Villager. The bite makes it two Wolves of three.
+const owners = { phase: 'night', round: 2, nightStepIndex: 0, dead: [3, 4, 5, 6, 7], biteMe: true };
+const sleepThrough = async (page: Page) => {
+  const skip = page.getByTestId('blindfold-skip-night-btn').first();
+  await skip.click();
+  await expect(page.getByTestId('gm-announcement-continue-btn')).toBeVisible({ timeout: 30_000 });
+};
+const shot = async (page: Page, name: string) => {
+  if (!process.env.SHOTS) return;
+  for (const [width, height] of [[390, 844], [844, 390]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: `${process.env.SHOTS}/${name}-${width}x${height}.png` });
+  }
+};
+
+test('the bite that makes me the second Wolf of three goes straight to the result: no talk, no vote', async ({ page }) => {
+  await table(page, ['cursed', 'werewolf', ...villagers(6)], owners);
+  await sleepThrough(page);
+  await expect(page.getByTestId('day-console-go-vote-btn')).toHaveCount(0);
+  await page.getByTestId('gm-announcement-continue-btn').click();
+  await expect(page.getByTestId('game-over-modal')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('day-console-go-vote-btn')).toHaveCount(0);
+  await expect(page.getByTestId('voting-console-confirm-btn')).toHaveCount(0);
+  await expect(page.getByTestId('gameover-couple-held')).toHaveCount(0);
+});
+
+test('a couple from both sides plays on, and the result says why the wolves had the numbers', async ({ page }) => {
+  // the Wolf and the Villager are Lovers; the Villager is Mayor, so the two can hang me
+  await table(page, ['cursed', 'werewolf', ...villagers(6)], {
+    ...owners,
+    pair: [1, 2],
+    mayor: 2,
+    names: { 1: 'Nguyễn Thị Phương Thảo', 2: 'Trần Hoàng Bảo Khánh' },
+  });
+  await sleepThrough(page);
+  await expect(page.getByTestId('gameover-couple-held')).toHaveCount(0); // nothing is said while the match runs
+  await page.getByTestId('gm-announcement-continue-btn').click();
+  await expect(page.getByTestId('game-over-modal')).toHaveCount(0);
+  await page.getByTestId('day-console-go-vote-btn').click();
+  await page.getByTestId('vote-campfire-abstain-btn').click();
+  const over = page.getByTestId('game-over-modal');
+  await expect
+    .poll(
+      async () => {
+        const next = page.getByTestId('gm-announcement-continue-btn');
+        if (await next.isVisible()) await next.click({ timeout: 800 }).catch(() => {});
+        return over.isVisible();
+      },
+      { timeout: 60_000 }
+    )
+    .toBe(true);
+  await expect(page.getByTestId('gameover-couple-held')).toHaveText(
+    'Đêm 2 đã đủ Sói, nhưng Nguyễn Thị Phương Thảo và Trần Hoàng Bảo Khánh là Tình Nhân khác phe nên ván chơi tiếp.'
+  );
+  await shot(page, 'result-couple');
+  await expect(page.getByTestId('gameover-couple-held')).toBeInViewport();
 });
