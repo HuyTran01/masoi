@@ -571,9 +571,10 @@ export function resolveNightActions(
     }
   }
 
+  // from the table as the night began: the Cursed it just turned has bitten nobody
   const alphaWolf =
-    updated.find((p) => p.isAlive && p.roleId === 'werewolf') ||
-    updated.find((p) => p.isAlive && p.roleId === 'wolf_pup') ||
+    players.find((p) => p.isAlive && p.roleId === 'werewolf') ||
+    players.find((p) => p.isAlive && p.roleId === 'wolf_pup') ||
     null;
 
   for (const vId of victimsOfWolves) {
@@ -585,7 +586,7 @@ export function resolveNightActions(
         ? tr(`Già Làng ${victimObj.name} đã mất mạng đầu tiên từ trước, đêm qua tiếp tục bị Đàn Ma Sói cắn lần thứ 2 mà không có Bảo Vệ che chở hay Bình Cứu của Phù Thủy → Tử vong.`, `Elder ${victimObj.name} had already lost one life and was bitten a second time last night, with no shield and no healing potion → dies.`)
         : tr(`${victimObj.name} (${ROLES[victimObj.roleId].name.vi}) bị Đàn Ma Sói chọn cắn đêm qua. Không được Bảo Vệ che chở và Phù Thủy không dùng Bình Cứu → Tử vong vì vết cắn Ma Sói.`, `${victimObj.name} (${ROLES[victimObj.roleId].name.en}) was chosen by the pack last night. No shield and no healing potion → dies of the wolf bite.`);
       const attacker =
-        updated.find((p) => p.isAlive && (p.roleId === 'werewolf' || p.roleId === 'wolf_pup') && p.id !== vId) ||
+        players.find((p) => p.isAlive && (p.roleId === 'werewolf' || p.roleId === 'wolf_pup') && p.id !== vId) ||
         alphaWolf;
       addVictimReason(vId, tr('🐺 Bị Ma Sói cắn', '🐺 Bitten by Werewolves'), detailText, {
         causeType: 'werewolf',
