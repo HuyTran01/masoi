@@ -1646,6 +1646,12 @@ export default function App() {
     };
   }, [clearScheduledBotChats]);
 
+  // The recorded narrator: every device at a table fetches the lines of every seat, the same files for all.
+  const tableNames = players.map((p) => p.name).join('\n');
+  useEffect(() => {
+    if (lang === 'vi' && (shellState === 'playing' || shellState === 'paused')) sound.setTable(tableNames.split('\n'));
+  }, [shellState, lang, tableNames]);
+
   // Sync Ambient BGM with current phase (strictly ONLY during 3D 'playing' mode)
   useEffect(() => {
     // GM views set their own night flag.
@@ -3770,7 +3776,7 @@ export default function App() {
           if (!lateDawn && !readAlready) {
             setPendingDawnAfterDeath(ann);
             if (!toldBefore) onBeat(() =>
-              sound.playGMAnnouncement(ann.kind, ann.victims.length > 0, ann.spokenNarration, curLang)
+              sound.playGMAnnouncement(ann.kind, ann.victims.length > 0, ann.spokenNarration, curLang, ann.victims)
             );
             if (view.deathCinematic.mode === 'victim_death' && !late && !toldBefore) sound.playGhostWail(7.6);
           }
@@ -3782,7 +3788,7 @@ export default function App() {
         if (!oldVerdict && !lateDawn && !readAlready) {
           setGmAnnouncement(ann);
           if (!toldBefore) onBeat(() =>
-            sound.playGMAnnouncement(ann.kind, ann.victims.length > 0, ann.spokenNarration, curLang)
+            sound.playGMAnnouncement(ann.kind, ann.victims.length > 0, ann.spokenNarration, curLang, ann.victims)
           );
         }
         appendAnnouncementToNotebook(ann);
@@ -4737,7 +4743,7 @@ export default function App() {
     }
 
     // Sound goes out now, not after the death film, and is the same whatever the cause.
-    sound.playGMAnnouncement('dawn', dawnAnnouncement.victims.length > 0, dawnAnnouncement.spokenNarration, lang);
+    sound.playGMAnnouncement('dawn', dawnAnnouncement.victims.length > 0, dawnAnnouncement.spokenNarration, lang, dawnAnnouncement.victims);
     if (humanDiedTonight) sound.playGhostWail(7.6);
 
     const winCheck = checkWinCondition(effectivePlayers, undefined, { lang });
@@ -5517,7 +5523,7 @@ export default function App() {
         // The lynch announcement (and who died) plays first, then the result screen.
         setEventBanner(duskAnnouncement.headline);
         setGmAnnouncement(duskAnnouncement);
-        sound.playGMAnnouncement('dusk', duskAnnouncement.victims.length > 0, duskAnnouncement.spokenNarration, lang);
+        sound.playGMAnnouncement('dusk', duskAnnouncement.victims.length > 0, duskAnnouncement.spokenNarration, lang, duskAnnouncement.victims);
         setPendingSoloFinish({
           winner: winCheck.winner || 'villagers',
           reason:
@@ -5539,7 +5545,8 @@ export default function App() {
           'dusk',
           duskAnnouncement.victims.length > 0,
           duskAnnouncement.spokenNarration,
-          lang
+          lang,
+          duskAnnouncement.victims
         );
       }
     },
@@ -8362,6 +8369,7 @@ export default function App() {
               pitch: gmAnnouncement.kind === 'dawn' ? 0.96 : 0.88,
               rate: 0.98,
               volume: 0.9,
+              victims: gmAnnouncement.victims,
             })
           }
           onContinue={handleDismissGMAnnouncement}

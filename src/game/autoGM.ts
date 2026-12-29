@@ -1,3 +1,4 @@
+import { NAME_LINES, NARRATION, survivorsLine } from './narration';
 import {
   HunterShotRecord,
   Language,
@@ -1741,7 +1742,7 @@ export function buildPrivateHumanNightNotice(params: {
 }
 
 /** The last sentence of a spoken board, which sends the village on: a board that ends the match drops it. */
-const NEXT_STEP_TAIL = / (?:Xin mời mọi người|Mời mọi người|Let the discussion|Begin your discussion|Màn đêm thứ|Close your eyes as)[^!]*\.$/;
+const NEXT_STEP_TAIL = / (?:Mời mọi người|Trời đã tối|Let the discussion|Begin your discussion|Close your eyes as)[^!]*\.$/;
 
 /**
  * Builds an authentic, real-life Werewolf Game Master Morning/Dawn Announcement.
@@ -1838,20 +1839,21 @@ export function buildDawnGMAnnouncement(params: {
       headline = 'Đêm qua là một đêm bình yên!';
       gmQuote =
         '“Trời đã sáng rồi! Mời cả làng mở mắt dậy. Tin vui cho ngôi làng: đêm qua là một đêm hoàn toàn bình yên, KHÔNG có ai thiệt mạng cả! Mời mọi người bắt đầu thảo luận.”';
-      spokenNarration = `Trời đã sáng rồi! Mời cả làng mở mắt dậy. Đêm qua là một đêm bình yên, không có ai thiệt mạng cả! Hiện tại vẫn còn ${aliveCount} người sống sót. Mời mọi người bắt đầu thảo luận.`;
+      spokenNarration = [NARRATION.dawn, NARRATION.peaceful, survivorsLine(aliveCount), NARRATION.discuss].join(' ');
       chatMessageText = `☀️ [Sáng Ngày ${round}] Trời đã sáng! Đêm qua là một đêm bình yên — KHÔNG có ai tử trận (${aliveCount}/${totalCount} còn sống).`;
       dayBarSummary = 'Đêm qua bình yên — không có ai chết';
     } else if (victims.length === 1) {
       const v = victims[0];
       headline = `Đêm qua, ${v.name} (#${v.seatNumber}) đã thiệt mạng!`;
       gmQuote = `“Trời đã sáng rồi! Mời cả làng mở mắt dậy. Đêm qua thật đáng buồn... ${v.name} (#${v.seatNumber}) đã không qua khỏi! Ngôi làng hiện còn ${aliveCount}/${totalCount} người sống sót. Hãy suy luận tìm ra Ma Sói!”`;
-      spokenNarration = `Trời đã sáng rồi! Mời cả làng mở mắt dậy. Đêm qua thật đáng buồn, ${v.name} đã không qua khỏi! Hiện tại ngôi làng còn ${aliveCount} người sống sót. Xin mời mọi người bắt đầu thảo luận.`;
+      spokenNarration = [NARRATION.dawn, NAME_LINES.death(v.name), survivorsLine(aliveCount), NARRATION.discuss].join(' ');
       chatMessageText = `☀️ [Sáng Ngày ${round}] Trời đã sáng! Đêm qua ${v.name} (#${v.seatNumber}) đã tử trận (${aliveCount}/${totalCount} còn sống).`;
       dayBarSummary = `💀 Đêm qua: #${v.seatNumber} ${v.name} đã chết`;
     } else {
       headline = `Đêm qua có ${victims.length} người đã ngã xuống!`;
       gmQuote = `“Trời đã sáng rồi! Mời cả làng mở mắt dậy. Một đêm đẫm máu vừa trôi qua... Có tới ${victims.length} người đã thiệt mạng gồm: ${victimLabelList}! Ngôi làng chỉ còn ${aliveCount}/${totalCount} người sống sót.”`;
-      spokenNarration = `Trời đã sáng rồi! Mời cả làng mở mắt dậy. Đêm qua là một đêm đẫm máu, có tới ${victims.length} người đã thiệt mạng gồm ${victimNameList}. Ngôi làng chỉ còn ${aliveCount} người sống sót. Xin mời mọi người bắt đầu thảo luận.`;
+      const named = victims.map((v, i) => (i ? NAME_LINES.also(v.name) : NAME_LINES.death(v.name)));
+      spokenNarration = [NARRATION.dawn, NARRATION.bloody, ...named, survivorsLine(aliveCount), NARRATION.discuss].join(' ');
       chatMessageText = `☀️ [Sáng Ngày ${round}] Trời đã sáng! Đêm qua có ${victims.length} người thiệt mạng: ${victimLabelList} (${aliveCount}/${totalCount} còn sống).`;
       dayBarSummary = `💀 Đêm qua (${victims.length} người chết): ${victimLabelList}`;
     }
@@ -1884,7 +1886,7 @@ export function buildDawnGMAnnouncement(params: {
 
   // Two quiet days behind and a quiet night: say what today decides (not on a dawn that already ends the match).
   if (params.lastDeathRound !== undefined && !victims.length && round - params.lastDeathRound >= QUIET_DRAW_ROUNDS && !checkWinCondition(afterPlayers).isOver) {
-    const warning = tr(lang, { vi: 'Hôm nay không ai chết thì ván hòa.', en: 'If nobody dies today, the match is a draw.' });
+    const warning = tr(lang, { vi: NARRATION.quietDawn, en: 'If nobody dies today, the match is a draw.' });
     publicEvents.push(warning);
     spokenNarration = `${spokenNarration} ${warning}`;
   }
@@ -2109,7 +2111,7 @@ export function buildDuskGMAnnouncement(params: {
       en: `“Voting is closed! The vote is tied, so nobody is sent to the gallows today. Dusk falls — everyone close your eyes for Night ${nextRound}!”`,
     });
     spokenNarration = tr(lang, {
-      vi: `Hết giờ bỏ phiếu! Số phiếu bị hòa nên hôm nay không có ai bị treo cổ. Trời đã tối, mời cả làng nhắm mắt đi ngủ, bước vào đêm thứ ${nextRound}.`,
+      vi: [NARRATION.voteOver, NARRATION.tie, NARRATION.sleep].join(' '),
       en: `Voting is closed! The vote is tied, so nobody is executed today. Close your eyes as Night ${nextRound} begins.`,
     });
     chatMessageText = tr(lang, {
@@ -2125,7 +2127,7 @@ export function buildDuskGMAnnouncement(params: {
       en: `“Voting is closed! The village could not agree on anyone, so nobody is sent to the gallows today. Dusk falls — everyone close your eyes for Night ${nextRound}!”`,
     });
     spokenNarration = tr(lang, {
-      vi: `Hết giờ bỏ phiếu! Hôm nay không có ai bị treo cổ. Trời đã tối, mời cả làng nhắm mắt đi ngủ, bước vào đêm thứ ${nextRound}.`,
+      vi: [NARRATION.voteOver, NARRATION.noHanging, NARRATION.sleep].join(' '),
       en: `Voting is closed! Nobody is executed today. Close your eyes as Night ${nextRound} begins.`,
     });
     chatMessageText = tr(lang, {
@@ -2145,7 +2147,7 @@ export function buildDuskGMAnnouncement(params: {
       en: `“Voting is closed! With ${votesEn(count)}, the village sends ${name} (#${seat}) to the gallows! ${aliveCount}/${totalCount} remain alive as Night ${nextRound} falls.”`,
     });
     spokenNarration = tr(lang, {
-      vi: `Hết giờ bỏ phiếu! Với ${count} phiếu bầu, ${name} đã bị cả làng đưa lên giá treo cổ. Hiện còn ${aliveCount} người sống sót. Màn đêm thứ ${nextRound} sắp buông xuống, mời cả làng đi ngủ.`,
+      vi: [NARRATION.voteOver, NAME_LINES.hanged(name), survivorsLine(aliveCount), NARRATION.sleep].join(' '),
       en: `Voting is closed! With ${votesEn(count)}, ${name} has been executed by the village. Close your eyes as Night ${nextRound} begins.`,
     });
     chatMessageText = tr(lang, {
@@ -2159,14 +2161,14 @@ export function buildDuskGMAnnouncement(params: {
   const quiet = params.lastDeathRound === undefined || victims.length ? 0 : round - params.lastDeathRound;
   if (quiet >= QUIET_DRAW_ROUNDS) {
     // No night follows: nothing may send the village to sleep.
-    const end = tr(lang, { vi: 'Ba ngày đêm liền không ai chết, ván đấu hòa.', en: 'Three days and nights in a row without a death: the match is a draw.' });
+    const end = tr(lang, { vi: NARRATION.draw, en: 'Three days and nights in a row without a death: the match is a draw.' });
     const nobody = tr(lang, { vi: 'Không ai bị treo cổ hôm nay.', en: 'Nobody was executed today.' });
-    spokenNarration = `${tr(lang, { vi: 'Hết giờ bỏ phiếu!', en: 'Voting is closed!' })} ${nobody} ${end}`;
+    spokenNarration = `${tr(lang, { vi: NARRATION.voteOver, en: 'Voting is closed!' })} ${tr(lang, { vi: NARRATION.noHanging, en: nobody })} ${end}`;
     gmQuote = `“${spokenNarration}”`;
     chatMessageText = `⚖️ [${tr(lang, { vi: 'Hoàng Hôn Ngày', en: 'Dusk, Day' })} ${round}] ${nobody} ${end}`;
   } else if (quiet === QUIET_DRAW_ROUNDS - 1) {
     const warning = tr(lang, {
-      vi: 'Hai ngày đêm liền chưa ai chết. Thêm một ngày đêm nữa là hòa.',
+      vi: NARRATION.quietDusk,
       en: 'Two days and nights in a row without a death. One more and the match is a draw.',
     });
     publicEvents.push(warning);

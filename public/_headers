@@ -8,3 +8,7 @@
 
 /admin
   X-Robots-Tag: noindex, nofollow
+
+# Recorded narrator lines: a re-recording gets a new folder (v2), never the same name.
+/voice/v1/*
+  Cache-Control: public, max-age=31536000, immutable

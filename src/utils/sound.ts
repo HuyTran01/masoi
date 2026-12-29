@@ -1,5 +1,7 @@
 import { Language, NightSkillCutsceneKind, PropType, RoleId } from '../types/game';
 import { deviceName } from './deviceName';
+import { NAME_LINES, NARRATION, clipUrl, fixedNarration, narrationClips, seatCall, survivorsLine } from '../game/narration';
+import { ROLES } from '../game/roles';
 
 export type AudioBiome =
   | 'san_dinh'
@@ -105,9 +107,9 @@ export function selectBestVoiceForLanguage<
  */
 export const ROLE_CALLOUT_LINES: Record<RoleId, RoleCalloutMeta> = {
   werewolf: {
-    quote: 'Auuuuuu... Trăng máu đã lên! Đàn Ma Sói thức dậy đi săn mồi nào!',
+    quote: 'Trăng máu đã lên! Đàn Ma Sói thức dậy đi săn mồi nào!',
     quotes: {
-      vi: 'Auuuuuu... Trăng máu đã lên! Đàn Ma Sói thức dậy đi săn mồi nào!',
+      vi: 'Trăng máu đã lên! Đàn Ma Sói thức dậy đi săn mồi nào!',
       en: 'Awooooo... The Blood Moon rises! Werewolves, awaken and hunt your prey!',
     },
     sfxLabel: '🐺 Tiếng Sói Hú Trăng Máu & Gió Rừng Đêm',
@@ -186,9 +188,9 @@ export const ROLE_CALLOUT_LINES: Record<RoleId, RoleCalloutMeta> = {
     musicTitle: '🎵 Hào Khí Trưởng Lão Ngàn Năm (Ancient Temple Gong)',
   },
   cursed: {
-    quote: 'Thịch... thịch... Dòng máu nguyền rủa đang sôi trào dưới ánh trăng đêm!',
+    quote: 'Thịch... thịch... Dòng máu mang lời nguyền đang sôi trào dưới ánh trăng đêm!',
     quotes: {
-      vi: 'Thịch... thịch... Dòng máu nguyền rủa đang sôi trào dưới ánh trăng đêm!',
+      vi: 'Thịch... thịch... Dòng máu mang lời nguyền đang sôi trào dưới ánh trăng đêm!',
       en: 'Thump... thump... The cursed blood simmers beneath the moonlight!',
     },
     sfxLabel: '🌓 Tiếng Tim Đập Huyết Nguyền & Tiếng Gầm Hóa Sói',
@@ -273,6 +275,19 @@ export const PROP_REACTION_META: Record<PropType, PropReactionMeta> = {
     },
   },
 };
+
+/** Pause between two recorded narrator lines, seconds. */
+const LINE_GAP = 0.3;
+const VOICE_GAIN = 1;
+/** A light touch of the village echo on the dry recordings. */
+const VOICE_REVERB = 0.12;
+
+let fixedLineSet: Set<string> | null = null;
+/** Built on first use: ROLES must be loaded by then. */
+const fixedLines = () =>
+  (fixedLineSet ??= new Set([...fixedNarration(Object.keys(ROLES) as RoleId[]), ...Object.values(ROLE_CALLOUT_LINES).map((r) => r.quotes.vi)]));
+
+type NarratorVictims = ReadonlyArray<{ name: string; seatNumber: number }>;
 
 type BgmMode = 'night' | 'day' | 'voting' | 'lobby';
 type AmbientLoopKey =
@@ -366,6 +381,18 @@ class SoundEngine {
   private ttsDuckFallbackTimer: number | null = null;
   private lastTtsAt: number = 0;
   private cachedVoices: SpeechSynthesisVoice[] = [];
+
+  // The recorded narrator (Vietnamese): the table's call names, the fetched files and what is being read now.
+  private table: readonly string[] = [];
+  private tableCalls: string[] = [];
+  private tableReady: Promise<unknown> = Promise.resolve();
+  private clipFiles: Map<string, Promise<ArrayBuffer | null>> = new Map();
+  private voiceRun = 0;
+  private voiceBusy = false;
+  private voiceOut: GainNode | null = null;
+  private voiceSources: AudioBufferSourceNode[] = [];
+  /** The line being read or about to be, for the subtitle if sound is turned off meanwhile. */
+  private currentLine = '';
 
   private nightQuiet: boolean = false;
   private calloutNotBefore: number = 0;
@@ -461,8 +488,9 @@ class SoundEngine {
   private captionsOnly = false;
 
   /**
-   * iOS 27 lets a spoken line kill an open microphone (WebKit bug 218815): in an Online room an iPhone or iPad shows
-   * the narrator's lines instead. The same for every role, mic open or not.
+   * iOS 27 lets a spoken line kill an open microphone (WebKit bug 218815): in an Online room an iPhone or iPad never
+   * uses the device's voice and shows those lines instead. The recorded narrator plays like any sound effect. The
+   * same for every role, mic open or not.
    */
   public setOnlineRoom(online: boolean): void {
     this.captionsOnly = online && typeof navigator !== 'undefined' && /^iP(hone|ad)/.test(deviceName(navigator.userAgent ?? '', navigator.maxTouchPoints));
@@ -767,6 +795,8 @@ class SoundEngine {
 
   private dropBookedSfx(): void {
     if (!this.ctx || !this.sfxBus || !this.masterGain) return;
+    // Not on the way back to 'running': a line may just have been booked on the woken clock.
+    if (this.ctx.state !== 'running') this.stopVoice();
     this.sfxBus.disconnect();
     this.sfxSend?.disconnect();
     this.buildSfxBus(this.ctx, this.masterGain);
@@ -821,15 +851,8 @@ class SoundEngine {
     const ctx = this.ctx;
     const url = SAMPLE_URL_BY_KEY[key];
 
-    const promise = fetch(url)
-      .then((res) => {
-        if (!res.ok) return null;
-        return res.arrayBuffer();
-      })
-      .then((arr) => {
-        if (!arr || arr.byteLength < 64) return null;
-        return ctx.decodeAudioData(arr.slice(0));
-      })
+    const promise = this.fetchAudio(url)
+      .then((arr) => (arr ? ctx.decodeAudioData(arr) : null))
       .then((decoded) => {
         if (decoded) {
           this.sampleBuffers.set(key, decoded);
@@ -844,6 +867,146 @@ class SoundEngine {
 
     this.sampleLoads.set(key, promise);
     return promise;
+  }
+
+  /** The bytes of an audio file, null when it cannot be had. */
+  private async fetchAudio(url: string): Promise<ArrayBuffer | null> {
+    const isAudio = (res: Response) => res.ok && Boolean(res.headers.get('content-type')?.startsWith('audio/'));
+    try {
+      let res = await fetch(url);
+      // Cloudflare answers a missing file with index.html and 200, which the year-long cache of /voice/ would keep.
+      if (!isAudio(res)) res = await fetch(url, { cache: 'reload' });
+      if (!isAudio(res)) return null;
+      const arr = await res.arrayBuffer();
+      return arr.byteLength >= 64 ? arr : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** A recorded line's file, fetched once; kept compressed until it is read out. A failed one is asked again. */
+  private loadClip(text: string): Promise<ArrayBuffer | null> {
+    const url = clipUrl(text);
+    let file = this.clipFiles.get(url);
+    if (!file) {
+      file = this.fetchAudio(url).then((arr) => {
+        if (!arr) this.clipFiles.delete(url);
+        return arr;
+      });
+      this.clipFiles.set(url, file);
+    }
+    return file;
+  }
+
+  /**
+   * The seats of this table, in order. Every device fetches the same files at the start: all three lines of every
+   * seat, never one picked by who was bitten or is about to be named.
+   */
+  public setTable(names: readonly string[]): void {
+    if (typeof window === 'undefined') return;
+    const table = (this.table = [...names]);
+    this.tableReady = Promise.all([import('../game/voiceBank'), import('../game/callNames')])
+      .then(([{ VOICE_BANK }, { callNames }]) => {
+        if (this.table !== table) return;
+        this.tableCalls = callNames(table, VOICE_BANK);
+        this.fetchTable();
+      })
+      .catch(() => {});
+  }
+
+  /**
+   * Every line this table may hear. Also run before a line is read, so a file that failed is asked for again along
+   * with all the others, never alone by the name in the news.
+   */
+  private fetchTable(): void {
+    const lines = [
+      ...Object.values(NARRATION).filter((l) => l !== NARRATION.roleList),
+      ...this.table.map((_, i) => survivorsLine(i + 1)),
+      ...Object.values(ROLE_CALLOUT_LINES).map((r) => r.quotes.vi),
+      ...this.tableCalls.flatMap((call) => Object.values(NAME_LINES).map((say) => say(call))),
+    ];
+    for (const line of lines) void this.loadClip(line);
+  }
+
+  /** The narrator is still at it, on file or with the device's voice. */
+  public isSpeaking(): boolean {
+    return this.voiceBusy || (typeof window !== 'undefined' && Boolean(window.speechSynthesis?.speaking));
+  }
+
+  private stopVoice(): void {
+    for (const src of this.voiceSources) {
+      try {
+        src.stop();
+      } catch {
+        // already over
+      }
+    }
+    this.voiceSources = [];
+    this.voiceOut?.disconnect();
+    this.voiceOut = null;
+    this.voiceBusy = false;
+  }
+
+  /** Reads the recorded lines one after the other; any of them missing and the subtitle shows them all instead. */
+  private narrate(lines: () => string[], delayMs: number): void {
+    const run = this.voiceRun;
+    this.voiceBusy = true;
+    this.ttsQueueTimer = window.setTimeout(async () => {
+      this.ttsQueueTimer = null;
+      await this.tableReady;
+      if (run !== this.voiceRun) return;
+      const texts = lines();
+      this.currentLine = texts.join(' ');
+      if (this.table.length) this.fetchTable();
+      let late: number | undefined;
+      const files = await Promise.race([
+        Promise.all(texts.map((t) => this.loadClip(t))),
+        new Promise<null>((done) => (late = window.setTimeout(done, 2500, null))),
+      ]);
+      window.clearTimeout(late);
+      const ctx = this.initCtx();
+      const buffers =
+        ctx && files
+          ? await Promise.all(files.map((f) => (f ? ctx.decodeAudioData(f.slice(0)).catch(() => null) : null)))
+          : [];
+      // A context that was never tapped, or one a call or a locked screen stopped, would read it out later or never.
+      if (ctx && ctx.state !== 'running') await Promise.race([ctx.resume?.()?.catch(() => {}), new Promise((done) => window.setTimeout(done, 300))]);
+      if (run !== this.voiceRun) return;
+      if (!ctx || !this.masterGain || ctx.state !== 'running' || buffers.length !== texts.length || buffers.some((b) => !b)) {
+        this.voiceBusy = false;
+        this.mutedLine?.(this.currentLine);
+        return;
+      }
+
+      const out = ctx.createGain();
+      out.gain.setValueAtTime(VOICE_GAIN, ctx.currentTime);
+      out.connect(this.masterGain);
+      if (this.reverbNode) {
+        const send = ctx.createGain();
+        send.gain.setValueAtTime(VOICE_REVERB, ctx.currentTime);
+        out.connect(send);
+        send.connect(this.reverbNode);
+      }
+      this.voiceOut = out;
+      let at = ctx.currentTime + 0.02;
+      this.voiceSources = buffers.map((buffer) => {
+        const src = ctx.createBufferSource();
+        src.buffer = buffer!;
+        src.connect(out);
+        src.start(at);
+        at += buffer!.duration + LINE_GAP;
+        return src;
+      });
+      this.setBgmDuck(true);
+      const done = () => {
+        if (run !== this.voiceRun) return;
+        this.voiceBusy = false;
+        this.setBgmDuck(false);
+      };
+      this.voiceSources.at(-1)!.onended = done;
+      // Safety restore in case `onended` is dropped, as for the device's voice.
+      this.ttsDuckFallbackTimer = window.setTimeout(done, (at - ctx.currentTime) * 1000 + 1000);
+    }, delayMs);
   }
 
   private preloadCoreSamples() {
@@ -945,6 +1108,8 @@ class SoundEngine {
 
   public cancelSpeech() {
     if (typeof window === 'undefined') return;
+    this.voiceRun++;
+    this.stopVoice();
     if (this.ttsQueueTimer !== null) {
       window.clearTimeout(this.ttsQueueTimer);
       this.ttsQueueTimer = null;
@@ -968,7 +1133,7 @@ class SoundEngine {
     this.writeStorageFlag('werewolf_muted', this.isMuted);
     this.syncBusGains();
     if (this.isMuted) {
-      this.cancelSpeech();
+      this.silenceNarrator();
     } else if (this.isBgmActive && !this.isBgmMuted) {
       this.ensureSoundscapeActive();
     }
@@ -998,7 +1163,7 @@ class SoundEngine {
     this.writeStorageFlag('werewolf_sfx_muted', this.isSfxMuted);
     this.syncBusGains();
     if (this.isSfxMuted) {
-      this.cancelSpeech();
+      this.silenceNarrator();
     }
     return this.isSfxMuted;
   }
@@ -1007,20 +1172,47 @@ class SoundEngine {
     return this.isSfxMuted;
   }
 
+  /** Sound turned off in the middle of a line: stop it and hand it to the subtitle. */
+  private silenceNarrator(): void {
+    const cut = this.isSpeaking() || this.ttsQueueTimer !== null ? this.currentLine : '';
+    this.cancelSpeech();
+    if (cut) this.mutedLine?.(cut);
+  }
+
   /**
-   * Speaks localized text ONLY if the user's browser/OS actually has a voice installed
-   * for `lang`. Smoothly ducks BGM by ~50% while speaking and restores afterward.
+   * Reads a line out, ducking the music. Vietnamese comes from the recorded files (`victims`: who the news names,
+   * by seat). Anything else uses the device's voice, only when one is installed for `lang`; with sound off, or no
+   * way to say it, the line goes to the subtitle.
    */
   public speakLocalized(
     text: string,
     lang: Language = 'vi',
-    options?: { pitch?: number; rate?: number; volume?: number; delayMs?: number }
+    options?: { pitch?: number; rate?: number; volume?: number; delayMs?: number; victims?: NarratorVictims }
   ): boolean {
-    if (!this.canPlaySfx() || this.captionsOnly) {
-      this.mutedLine?.(text);
+    const now = Date.now();
+    const delayMs = (now - this.lastTtsAt < 280 ? 180 : 60) + (options?.delayMs ?? 0);
+    const victims = options?.victims;
+    const cut = (call?: (seat: number) => string) => narrationClips(text, fixedLines(), victims, call);
+    const recorded = lang === 'vi' && typeof window !== 'undefined' ? cut() : null;
+    const called = () => cut((seat) => this.tableCalls[seat - 1] ?? seatCall(seat))!;
+
+    if (!this.canPlaySfx() || (this.captionsOnly && !recorded)) {
+      if (!recorded) this.mutedLine?.(text);
+      // Names wait for the table's call names; a line without one is shown at once.
+      else if (!victims?.length) this.mutedLine?.(recorded.join(' '));
+      else void this.tableReady.then(() => this.mutedLine?.(called().join(' ')));
       return false;
     }
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    if (recorded) {
+      this.cancelSpeech();
+      this.lastTtsAt = now;
+      this.currentLine = called().join(' ');
+      this.narrate(called, delayMs);
+      return true;
+    }
+    if (typeof window === 'undefined') return false;
+    if (!('speechSynthesis' in window)) {
+      this.mutedLine?.(text);
       return false;
     }
 
@@ -1029,16 +1221,14 @@ class SoundEngine {
       if (liveVoices.length > 0) this.cachedVoices = liveVoices;
       const voices = liveVoices.length > 0 ? liveVoices : this.cachedVoices;
       const matchedVoice = selectBestVoiceForLanguage(voices, lang);
-      if (!matchedVoice) return false;
-
-      if (this.ttsQueueTimer !== null) {
-        window.clearTimeout(this.ttsQueueTimer);
-        this.ttsQueueTimer = null;
+      if (!matchedVoice) {
+        this.mutedLine?.(text);
+        return false;
       }
 
-      const now = Date.now();
-      const delayMs = (now - this.lastTtsAt < 280 ? 180 : 60) + (options?.delayMs ?? 0);
+      this.cancelSpeech();
       this.lastTtsAt = now;
+      this.currentLine = text;
 
       this.ttsQueueTimer = window.setTimeout(() => {
         this.ttsQueueTimer = null;
@@ -3616,10 +3806,11 @@ class SoundEngine {
     kind: 'dawn' | 'dusk',
     hasDeaths: boolean,
     spokenText: string,
-    lang: Language = 'vi'
+    lang: Language = 'vi',
+    victims?: NarratorVictims
   ) {
     if (!this.canPlaySfx()) {
-      if (spokenText) this.speakLocalized(spokenText, lang);
+      if (spokenText) this.speakLocalized(spokenText, lang, { victims });
       return;
     }
 
@@ -3637,6 +3828,7 @@ class SoundEngine {
         rate: 0.98,
         volume: 0.9,
         delayMs: 320,
+        victims,
       });
     }
   }

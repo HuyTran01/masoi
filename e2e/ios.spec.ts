@@ -6,6 +6,7 @@ const PHONE = { viewport: { width: 390, height: 664 }, isMobile: true, hasTouch:
 async function open(browser: Browser, init?: string): Promise<{ page: Page; errors: string[] }> {
   const context = await browser.newContext(PHONE);
   await context.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+  await context.addInitScript({ path: 'e2e/clip-log.js' });
   if (init) await context.addInitScript(init);
   const page = await context.newPage();
   const errors: string[] = [];
@@ -120,9 +121,29 @@ const listen = (page: Page) =>
     const w = window as unknown as { __loud: number; __said: string[]; __audio: { peak(): number }; __ear?: number };
     w.__loud = 0;
     w.__said.length = 0;
+    (window as unknown as { __clips: unknown[] }).__clips.length = 0;
     w.__ear ??= window.setInterval(() => (w.__loud = Math.max(w.__loud, w.__audio.peak())), 30);
   });
-const heard = (page: Page) => page.evaluate(() => ({ said: (window as unknown as { __said: string[] }).__said, loud: (window as unknown as { __loud: number }).__loud > 0.01 }));
+// `said`: the device's voice and the recorded lines alike.
+const heard = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as { __said: string[]; __clips: { src: string }[]; __loud: number };
+    return { said: [...w.__said, ...w.__clips.map((c) => c.src)], loud: w.__loud > 0.01 };
+  });
+
+/** A recorded line is sound like any other: let it end before listening for silence. */
+const narratorDone = (page: Page) =>
+  expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const w = window as unknown as { __clips: { until: number; stopped: number | null }[]; __audioNow?: () => number };
+          const last = w.__clips.at(-1);
+          return !last || last.stopped !== null || last.until < w.__audioNow!();
+        }),
+      { timeout: 30_000 },
+    )
+    .toBe(true);
 
 test('a device back in the middle of the night says nothing, whatever its role', async ({ browser }) => {
   test.setTimeout(150_000);
@@ -206,6 +227,7 @@ async function onlineWithBots(browser: Browser, init: string) {
   await page.getByTestId('role-card-enter-match-btn').tap();
   await expect.poll(() => link.last.includes('"currentNightStep":{')).toBe(true);
   await page.waitForTimeout(6000); // the bell and the first call die out
+  await narratorDone(page);
   link.frozen = true;
   return { page, link, frame: JSON.parse(link.last) };
 }
@@ -283,12 +305,13 @@ for (const [title, nightStepIndex, knock, missedDay] of [
   await page.context().close();
 });
 
-test('in an Online room an iPhone speaks no line of the narrator', async ({ browser }) => {
+test('in an Online room an iPhone plays the recorded narrator and never the device voice', async ({ browser }) => {
   const { page } = await onlineWithBots(
     browser,
     `${RECORDING_NARRATOR} Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari' });`,
   );
-  expect((await heard(page)).said).toEqual([]);
+  await expect.poll(async () => (await heard(page)).said.length).toBeGreaterThan(0);
+  expect(await page.evaluate(() => (window as unknown as { __said: string[] }).__said)).toEqual([]);
   await page.context().close();
 });
 
@@ -396,6 +419,7 @@ test('a village rebuilt after a lost context throws nothing again', async ({ bro
   test.setTimeout(150_000);
   const { page } = await open(browser, `${RECORDING_NARRATOR} localStorage.setItem('werewolf_pref_role', 'villager');`);
   const props = await livingDay(page);
+  await narratorDone(page); // the morning news is sound too
   await listen(page);
   await props.tap();
   await page.getByTestId('prop-btn-tomato').tap();

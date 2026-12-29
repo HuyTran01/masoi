@@ -32,6 +32,7 @@ async function startSolo(page: Page, role = 'werewolf', size = 8) {
     localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 60, botStepSec: 3, dayDiscussSec: 90, dayVoteSec: 30 }));
   }, [role, String(size)]);
   await page.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+  await page.addInitScript({ path: 'e2e/clip-log.js' });
   await page.goto('/');
   await page.getByTestId('title-quick-play-ai-btn').click();
   await page.getByTestId('role-card').click();
@@ -203,7 +204,11 @@ test('pause stops the bots voting, resume lets them finish, leaving drops the ma
   await expect(page.getByTestId('resume-match-btn')).toHaveCount(0);
 });
 
-const spoken = (page: Page) => page.evaluate(() => (window as unknown as { __audio: { speech: unknown[] } }).__audio.speech.length);
+const spoken = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as { __audio: { speech: unknown[] }; __clips: unknown[] };
+    return w.__audio.speech.length + w.__clips.length;
+  });
 
 test('leaving while the vote is being locked: nothing of that match reaches the title or the next one', async ({ page }) => {
   await startSolo(page);

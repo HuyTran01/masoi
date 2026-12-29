@@ -26,6 +26,7 @@ import { GmNight, type NightStepDef } from './gm/GmNight';
 import { GmDay, dawnLine, leadingVote, type DayStage } from './gm/GmDay';
 import { Stage } from './gm/Table';
 import { RolesScreen, SeatRoles, useShowCalled, type SeatRole } from './gm/Roles';
+import { GM_CALLS, wakeCall } from '../game/narration';
 import { FIND_ONLY, calledSeats, claimClash, deckProblem, fitDeck, pointOut, rememberDeck, roleSentence, savedDeck, withoutSelfTarget } from '../utils/gmRoles';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useBack } from '../hooks/useBack';
@@ -884,20 +885,20 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
   // BUG-12: Canonical wake order: #5 Nhân Bản → #10 Cupid → #15 Bảo Vệ → #18 Thợ Săn → #20 Ma Sói & Sói Con → #30 Phù Thủy → #40 Tiên Tri
   const nightSteps = [
     hasDoppel &&
-      call('doppelganger', ['Nhân Bản thức dậy, chọn một người làm hình mẫu.', 'Doppelgänger, wake up and pick a role model.'], ['', '']),
+      call('doppelganger', [GM_CALLS.doppelganger, 'Doppelgänger, wake up and pick a role model.'], ['', '']),
     hasCupid &&
-      call('cupid', ['Cupid thức dậy, chọn hai người làm tình nhân.', 'Cupid, wake up and link two Lovers.'], ['Vỗ vai hai người được chọn.', 'Touch the two on the shoulder.']),
+      call('cupid', [GM_CALLS.cupid, 'Cupid, wake up and link two Lovers.'], ['Vỗ vai hai người được chọn.', 'Touch the two on the shoulder.']),
     has('bodyguard') &&
-      call('bodyguard', ['Bảo Vệ thức dậy, chọn một người để che chở đêm nay.', 'Bodyguard, wake up and pick someone to protect.'], ['', '']),
+      call('bodyguard', [GM_CALLS.bodyguard, 'Bodyguard, wake up and pick someone to protect.'], ['', '']),
     has('hunter') &&
-      call('hunter', ['Thợ Săn thức dậy, chỉ một người để ghim đạn, hoặc lắc đầu.', 'Hunter, wake up and mark a target, or shake your head.'], ['', '']),
+      call('hunter', [GM_CALLS.hunter, 'Hunter, wake up and mark a target, or shake your head.'], ['', '']),
     // Real cards, first night: a role with nothing to do still opens its eyes so the moderator knows the seat.
     ...FIND_ONLY.filter((id) => toFind(id)).map((id) =>
-      call(id, [`${roleName(id, 'vi')} thức dậy.`, `${roleName(id, 'en')}, wake up.`], ['', ''])
+      call(id, [wakeCall(roleName(id, 'vi')), `${roleName(id, 'en')}, wake up.`], ['', ''])
     ),
     call(
       'werewolf',
-      ['Ma Sói thức dậy, cùng chọn một người để cắn.', 'Werewolves, wake up and agree on a victim.'],
+      [GM_CALLS.werewolf, 'Werewolves, wake up and agree on a victim.'],
       wolfPupFrenzy
         ? ['Sói Con đã chết: được cắn 2 người. Đừng nói to.', 'The Wolf Pup fell: they may bite two. Do not say it aloud.']
         : ['', '']
@@ -907,12 +908,12 @@ export const GMAssistantView: React.FC<GMAssistantViewProps> = ({
         'witch',
         // A small table's first night keeps the poison locked, so the line read out loud does not offer it.
         witchCanPoison(roundNumber, players.length)
-          ? ['Phù Thủy thức dậy. Cứu người này không? Có đầu độc ai không?', 'Witch, wake up. Heal this one? Poison anyone?']
-          : ['Phù Thủy thức dậy. Cứu người này không?', 'Witch, wake up. Heal this one?'],
+          ? [GM_CALLS.witch, 'Witch, wake up. Heal this one? Poison anyone?']
+          : [GM_CALLS.witchNoPoison, 'Witch, wake up. Heal this one?'],
         ['', '']
       ),
     has('seer') &&
-      call('seer', ['Tiên Tri thức dậy, chọn một người để soi.', 'Seer, wake up and point at someone to inspect.'], ['', '']),
+      call('seer', [GM_CALLS.seer, 'Seer, wake up and point at someone to inspect.'], ['', '']),
   ].filter((s): s is NightStepDef => Boolean(s));
 
   const safeNightStepIndex = Math.min(nightStep, Math.max(0, nightSteps.length - 1));

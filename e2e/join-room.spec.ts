@@ -6,6 +6,7 @@ import { test, expect, type Browser, type Page, type APIRequestContext } from '@
 async function open(browser: Browser, account?: { token: string; user: object }): Promise<Page> {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await ctx.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+  await ctx.addInitScript({ path: 'e2e/clip-log.js' });
   if (account) {
     await ctx.addInitScript(({ token, user }) => {
       localStorage.setItem('werewolf_auth_token', token);
@@ -124,7 +125,11 @@ test('Invite in mid-match: joining leaves the match cleanly, a room that refuses
     await expect(guest.getByTestId('lobby-guest-readonly-badge')).toBeVisible({ timeout: 20_000 });
     await expect(inMatch).toBeHidden();
     // The old match says nothing more once left.
-    const spoken = () => guest.evaluate(() => (window as unknown as { __audio: { speech: unknown[] } }).__audio.speech.length);
+    const spoken = () =>
+      guest.evaluate(() => {
+        const w = window as unknown as { __audio: { speech: unknown[] }; __clips: unknown[] };
+        return w.__audio.speech.length + w.__clips.length;
+      });
     const atLeaving = await spoken();
     await guest.waitForTimeout(8000);
     expect(await spoken()).toBe(atLeaving);

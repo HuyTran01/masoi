@@ -1,4 +1,5 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
+import { GM_CALLS, clipUrl, wakeCall } from '../src/game/narration';
 
 // Game Master table slips found by reading the code and by playing whole tables: each one reproduced here.
 const tap = (page: Page, id: string) => page.getByTestId(id).click();
@@ -25,6 +26,7 @@ test.afterEach(async ({ browser }) => {
 
 async function openPanel(page: Page) {
   await page.addInitScript(quiet);
+  await page.addInitScript({ path: 'e2e/clip-log.js' });
   await page.goto('/');
   await tap(page, 'title-play-gm-btn');
   await tap(page, 'lobby-open-gm-panel-btn');
@@ -410,7 +412,9 @@ test('a small table\'s first night never voices the Witch\'s offer to poison', a
   await start(host);
   await callTo(host, /Phù Thủy/);
   await tap(host, 'gm-play-callout-btn');
-  await expect.poll(() => host.evaluate(() => (window as unknown as { __audio: { speech: { text: string }[] } }).__audio.speech.map((s) => s.text).join('|'))).toContain('Cứu người này không?');
+  const read = () => host.evaluate(() => (window as unknown as { __clips: { src: string }[] }).__clips.map((c) => c.src));
+  await expect.poll(read).toContain(clipUrl(GM_CALLS.witchNoPoison));
+  expect(await read()).not.toContain(clipUrl(GM_CALLS.witch));
   expect(await host.evaluate(() => JSON.stringify((window as unknown as { __audio: unknown }).__audio))).not.toMatch(/giết ai|taste poison|nếm độc|thuốc độc|cauldron/i);
 });
 
@@ -542,6 +546,7 @@ test('a bitten Cursed is told at the end of that night, on a private screen, bef
   await tap(host, 'gm-heir-done');
   const said = await host.evaluate(() => JSON.stringify((window as unknown as { __audio: { speech: unknown } }).__audio.speech));
   expect(said).not.toContain('Bán Sói');
+  expect(await host.evaluate(() => (window as unknown as { __clips: { src: string }[] }).__clips.map((c) => c.src))).not.toContain(clipUrl(wakeCall('Bán Sói')));
   await tap(host, 'gm-to-talk-btn');
   await host.reload();
   await expect(host.getByTestId('gm-heir-note')).toHaveCount(0);

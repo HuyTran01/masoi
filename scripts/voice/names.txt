@@ -1,0 +1,1049 @@
+# One name per line. Add one, then run scripts/voice/record.py (see its header).
+# village
+Cu Tèo
+Cu Tí
+Cu Tũn
+Cu Bin
+Cu Na
+Cu Nghé
+Cu Tôm
+Cu Nhím
+Cu Rơm
+Cái Bống
+Cái Mít
+Cái Tẹo
+Cái Tép
+Cái Nụ
+Cái Cún
+Cái Thóc
+Cái Nếp
+Cái Chanh
+Cái Khế
+Cái Sen
+Cái Cốm
+Cái Thắm
+Tí Sún
+Tí Nị
+Tí Chuột
+Tí Điệu
+Bờm
+Út Mén
+Út Cưng
+Út Ráng
+Út Thêm
+Hai Cày
+Hai Đò
+Hai Nổ
+Ba Gai
+Ba Khía
+Ba Hoa
+Ba Phải
+Tư Ếch
+Tư Mắm
+Tư Đờn
+Tư Mía
+Năm Xoài
+Năm Chèo
+Năm Lưới
+Sáu Bảnh
+Sáu Gáo
+Sáu Vẹt
+Bảy Chợ
+Bảy Lì
+Bảy Sậy
+Tám Khéo
+Tám Mận
+Chín Nhịn
+Chín Chum
+Mười Tỏi
+Mười Ớt
+Bà Tám
+Bà Cốm
+Bà Trầu
+Bà Chè
+Bà Bún
+Bà Đậu
+Ông Bụt
+Ông Ba Bị
+Ông Cả
+Ông Lái
+Bác Mõ
+Bác Xã
+Bác Cai
+Bác Nhiêu
+Chú Cuội
+Chú Tễu
+Chú Mèo
+Cô Tấm
+Cô Cám
+Cô Thơm
+Cậu Ấm
+Cậu Chiêu
+Thím Hai
+Thím Bảy
+Mợ Ba
+Dì Út
+Anh Khoai
+Anh Cuốc
+Chị Gạo
+Chị Cốc
+Tám Chuyện
+Chị Hằng
+Chú Dế
+Tí Toáy
+Út Lém
+Sáu Kèn
+Bảy Trống
+Tư Nhái
+Cái Lụa
+# bots
+Đức Huy
+Thảo My
+Minh Hoàng
+Tuấn Kiệt
+Bảo Châu
+Quỳnh Anh
+Hữu Phước
+Kim Ngân
+Gia Bảo
+Phương Linh
+Hải Đăng
+Thanh Trúc
+Khánh Duy
+Ngọc Ánh
+Hoàng Nam
+Trúc Lam
+Nhật Minh
+Thiên Kim
+Anh Tuấn
+Bích Ngọc
+Minh Khôi
+Thảo Vy
+Lan Anh
+Bảo Trâm
+Đức Anh
+Khánh Linh
+Ngọc Hân
+Quốc Huy
+Phương Thảo
+# foreign
+Tom
+John
+Jerry
+David
+Anna
+Alex
+Kevin
+Jack
+Lisa
+Jenny
+Tony
+Peter
+Mike
+Max
+Leo
+Mary
+Linda
+Lucy
+Emma
+Sam
+Ben
+Andy
+Henry
+James
+Daniel
+William
+Michael
+Julia
+Sarah
+Helen
+Rose
+Amy
+Bella
+Eric
+Harry
+Victor
+Julie
+Bob
+Alice
+Kate
+Jane
+# one syllable
+Anh
+Huy
+Tuấn
+Duy
+Hoàng
+Nam
+Minh
+Hiếu
+Dũng
+Đạt
+Cường
+Hùng
+Tùng
+Sơn
+Thành
+Trung
+Hải
+Long
+Vũ
+Linh
+Nguyên
+Đức
+Tâm
+Tiến
+Phúc
+Phương
+Thắng
+Thịnh
+Khoa
+Vinh
+Hưng
+Khánh
+Quân
+Tài
+Trí
+An
+Bảo
+Phong
+Toàn
+Nghĩa
+Nhân
+Quang
+Việt
+Thanh
+Bình
+Lâm
+Tú
+Dương
+Trường
+Lộc
+Tân
+Phú
+Thái
+Thảo
+Tín
+Phát
+Thiện
+Ngọc
+Sang
+Thông
+Hà
+Luân
+Phước
+Mạnh
+Thuận
+Vương
+Giang
+Danh
+Hiệp
+Ngân
+Công
+Đăng
+Đại
+Hòa
+Hiền
+Trang
+Hậu
+Nhật
+Quốc
+Thi
+Khang
+Dung
+Kiên
+Kha
+Quý
+Thương
+Châu
+Phi
+Lợi
+Ân
+Khải
+Kiệt
+Hiển
+Hạnh
+Thọ
+Văn
+Chương
+Khôi
+Nga
+Trọng
+Hương
+Định
+Huyền
+Loan
+Nhi
+Nhựt
+Yến
+Đông
+Chung
+Cảnh
+Hằng
+Mai
+Thiên
+Chiến
+Khương
+Triều
+Vân
+Hoài
+Hoàn
+Quyền
+Tấn
+Chinh
+Khiêm
+Mẫn
+Quyết
+Quỳnh
+Tiên
+Bằng
+Khanh
+Lập
+Thư
+Thủy
+Xuân
+Ánh
+Hào
+Hân
+Liêm
+Luận
+Mỹ
+Như
+Thức
+Trâm
+Trực
+Tuân
+Tính
+Tường
+Chính
+Duyên
+Lực
+My
+Nhã
+Phụng
+Thúy
+Thạch
+Vượng
+Cương
+Hữu
+Lân
+Lý
+Sinh
+Trình
+Vĩ
+Chi
+Hoa
+Huân
+Ly
+Lưu
+Sỹ
+Thùy
+Trinh
+Trúc
+Tuyên
+Chánh
+Duyệt
+Huấn
+Hảo
+Hồng
+Kim
+Nhung
+Ninh
+Thu
+Toản
+Triết
+Tuyền
+Uyên
+Viễn
+Điền
+Điệp
+Đồng
+Du
+Giáp
+Hoà
+Hường
+Luật
+Lê
+Nhơn
+Oanh
+Quyên
+Sĩ
+Thưởng
+Tiệp
+Tịnh
+Viên
+Vy
+Vĩnh
+Ái
+Đoàn
+Diệp
+Diệu
+Em
+Hiến
+Hiệu
+Hoan
+Huỳnh
+Khuê
+Kiều
+Kỳ
+Lan
+Nghi
+Nghị
+Nhàn
+Nhất
+Sáng
+Thoa
+Thuần
+Thân
+Thống
+Trân
+Tuyến
+Tuyết
+Tuyển
+Uy
+Ý
+Bắc
+Huệ
+Hóa
+Hưởng
+Nghiệp
+Nhẫn
+Phượng
+Quí
+Thoại
+Thơ
+Trà
+Tưởng
+Tự
+Đạo
+Biển
+Bách
+Bích
+Chí
+Diễm
+Doanh
+Dự
+Hướng
+Hổ
+Hội
+Hợp
+Lai
+Lanh
+Liên
+Lương
+Lượng
+Lệ
+Ngoan
+Nguyện
+Nguyệt
+Nhuận
+Nương
+Pháp
+Phục
+San
+Sương
+Thao
+Thiệu
+Thuý
+Thuỷ
+Thìn
+Thăng
+Thường
+Thạnh
+Thắm
+Thế
+Tình
+Tỉnh
+Vi
+Âu
+Độ
+Ba
+Biên
+Bé
+Bông
+Chuẩn
+Cúc
+Cầu
+Dân
+Giàu
+Huynh
+Học
+Khuyên
+Đình
+Hồ
+Đinh
+Đào
+Gia
+Triệu
+Từ
+Cẩm
+Bạch
+Song
+Khả
+Mậu
+Mộng
+Tiểu
+Cát
+Hạ
+Nhan
+Tố
+Đan
+Khiết
+Lam
+Lăng
+Nữ
+Thiều
+Thụy
+Vỹ
+Đường
+Lục
+Quế
+Thy
+Xuyến
+Yên
+Đoan
+Ban
+Chiêu
+Giao
+Khai
+Khúc
+Liễu
+Lễ
+Mi
+Mộc
+Ngôn
+Nhiên
+Sa
+Trầm
+Vàng
+Vọng
+Ca
+Di
+Diên
+Hàm
+Hạc
+Kê
+Miên
+Ngà
+Nhạn
+Thục
+Tuệ
+Ty
+Băng
+Bội
+Cam
+Cầm
+Dao
+Dã
+Dạ
+Giáng
+Hiểu
+Hoạ
+Họa
+Khê
+Kiết
+Nguyết
+Sao
+Sông
+Thiếu
+Thêu
+Tinh
+Tranh
+Tùy
+Túy
+Uyển
+Vành
+Xanh
+Đài
+Đàn
+Đơn
+Ấu
+Lay
+Lịch
+Mến
+Nguyễn
+Quy
+Sâm
+Thuấn
+Thuật
+Thể
+Tiền
+Toán
+# two syllables
+Tuấn Anh
+Minh Trí
+Thanh Tùng
+Trung Hiếu
+Đăng Khoa
+Minh Tuấn
+Hoàng Long
+Quang Huy
+Minh Quân
+Quốc Cường
+Tiến Đạt
+Hoàng Anh
+Hoàng Vũ
+Minh Hiếu
+Minh Tâm
+Hoài Nam
+Minh Nhật
+Minh Đức
+Thanh Phong
+Thành Trung
+Trọng Nghĩa
+Việt Anh
+Quang Minh
+Thanh Hải
+Thanh Tâm
+Thành Luân
+Thành Đạt
+Trung Tín
+Anh Khoa
+Anh Tú
+Công Danh
+Huy Hoàng
+Quang Vinh
+Thanh Huy
+Quốc Bảo
+Quốc Việt
+Thanh Tuấn
+Trung Kiên
+Hoàng Dũng
+Mạnh Cường
+Thanh Bình
+Tấn Phát
+Tấn Đạt
+Hoàng Duy
+Hoàng Phúc
+Hoàng Sơn
+Minh Thiện
+Minh Tiến
+Ngọc Huy
+Ngọc Sơn
+Phương Nam
+Quốc Dũng
+Quốc Thắng
+Thành Nhân
+Thế Anh
+Tiến Dũng
+Trường Giang
+Anh Vũ
+Duy Khánh
+Hoàng Linh
+Nhật Trường
+Quốc Thái
+Thanh Sơn
+Thành Nam
+Trung Đức
+Đức Thịnh
+Anh Minh
+Duy Tân
+Hoàng Minh
+Hoàng Tuấn
+Minh Nhựt
+Minh Tân
+Ngọc Tuấn
+Quốc Anh
+Quốc Tuấn
+Thanh Hùng
+Thanh Sang
+Trường An
+Tấn Tài
+Anh Đức
+Công Thành
+Duy Linh
+Duy Phương
+Hoàng Hiệp
+Hoàng Hải
+Hoàng Việt
+Hữu Tài
+Minh Hải
+Minh Phương
+Mạnh Hùng
+Ngọc Anh
+Ngọc Hoàng
+Quang Trung
+Quốc Thịnh
+Quốc Vương
+Thanh Toàn
+Thu Thảo
+Thành Công
+Thành Tâm
+Thái Sơn
+Thế Vinh
+Vĩnh Phúc
+Đình Huy
+Đức Duy
+Đức Hùng
+Anh Duy
+Anh Dũng
+Anh Thư
+Bảo Duy
+Bảo Trung
+Gia Huy
+Hoàng Huy
+Hồng Phúc
+Hồng Quân
+Hữu Đức
+Minh Châu
+Minh Duy
+Minh Trung
+Ngọc Hải
+Ngọc Minh
+Ngọc Thạch
+Ngọc Tú
+Nhật Quang
+Quang Khánh
+Quang Vũ
+Quốc Khánh
+Quốc Trung
+Sơn Tùng
+Thanh Tú
+Thu Hà
+Thái Bình
+Trung Nguyên
+Trung Thành
+Trọng Nhân
+Tấn Lộc
+Tấn Thành
+Xuân Trường
+Xuân Vinh
+Đức Thiện
+Đức Trung
+Bảo Long
+Công Lý
+Duy Khang
+Duy Tùng
+Hoàng Quân
+Hải Yến
+Hữu Nghĩa
+Hữu Phúc
+Hữu Thọ
+Hữu Vinh
+Minh Huy
+Minh Hùng
+Minh Luân
+Minh Thuận
+Minh Thành
+Minh Toàn
+Minh Đạt
+Mạnh Tuấn
+Ngọc Hưng
+Ngọc Khánh
+Ngọc Nam
+Ngọc Thịnh
+Ngọc Tiến
+Ngọc Tùng
+Nhật Hoàng
+Phúc Thịnh
+Phước Thành
+Quang Duy
+Quốc Hùng
+Quốc Đạt
+Thanh Liêm
+Thanh Nam
+Thu Trang
+Thành Tài
+Trung Nghĩa
+Trường Sơn
+Tuấn Vũ
+Tuấn Đạt
+Xuân Huy
+Đức Tài
+Anh Huy
+Anh Quân
+Bảo Huy
+Cao Cường
+Chí Thanh
+Công Minh
+Duy Anh
+Duy Khương
+Hoài Phương
+Hoàng Dương
+Hoàng Giang
+Hoàng Nguyên
+Hoàng Phi
+Hoàng Phương
+Hoàng Thiện
+Hoàng Tâm
+Hoàng Tùng
+Hải Nam
+Hải Sơn
+Hồng Hải
+Hồng Sơn
+Hữu Lộc
+Minh Chiến
+Minh Dũng
+Minh Nghĩa
+Minh Ngọc
+Minh Sang
+Minh Thái
+Minh Thắng
+Minh Triết
+Minh Trường
+Minh Vũ
+Minh Vương
+Minh Đăng
+Ngọc Bảo
+Ngọc Hà
+Ngọc Phúc
+Ngọc Thắng
+Quang Tiến
+Quang Tuấn
+Quang Tín
+Quang Đại
+Quốc Phong
+Thanh An
+Thanh Duy
+Thanh Dũng
+Thanh Huyền
+Thanh Long
+Thanh Lâm
+Thanh Thảo
+Thanh Trung
+Thanh Tân
+Thiên Phú
+Thành Long
+Thái Hòa
+Thùy Trang
+Thế Bảo
+Thế Sơn
+Tiến Thịnh
+Trung Tiến
+Trí Dũng
+Trọng Hiếu
+Việt Dũng
+Việt Hùng
+Đình Long
+Đình Nguyên
+Đức Hoàng
+Đức Lâm
+Đức Mạnh
+Đức Thắng
+Bảo Ngọc
+Cao Minh
+Cao Nguyên
+Chí Công
+Chí Linh
+Công Hậu
+Duy Hải
+Duy Khoa
+Duy Thành
+Duy Tiến
+Hoài Giang
+Hoài Nhân
+Hoài Thương
+Hoàng Thành
+Hoàng Thái
+Hoàng Thịnh
+Hải Long
+Hải Âu
+Hồng Hạnh
+Hồng Phi
+Hồng Phong
+Hồng Thái
+Hữu Duy
+Hữu Nhân
+Hữu Thịnh
+Hữu Tâm
+Hữu Tín
+Hữu Đạt
+Khánh Hưng
+Khôi Nguyên
+Khương Duy
+Kim Dung
+Lê Hưng
+Lê Minh
+Minh An
+Minh Hưng
+Minh Khánh
+Minh Lộc
+Minh Nguyên
+Minh Nhân
+Minh Phát
+Minh Sơn
+Minh Thi
+Minh Thông
+Minh Trực
+Minh Tài
+Minh Tấn
+Mạnh Hiếu
+Mỹ Dung
+Ngọc Bích
+Ngọc Duy
+Ngọc Dũng
+Ngọc Hiếu
+Ngọc Hùng
+Ngọc Quang
+Ngọc Sang
+Ngọc Trung
+Như Ngọc
+Như Quỳnh
+Như Ý
+Nhật Huy
+Nhật Tân
+Nhật Đăng
+Phi Hùng
+Phú Cường
+Phương Thanh
+Phước Lộc
+Quang Hiếu
+Quang Hải
+Quang Khải
+Quang Thái
+Quốc Hưng
+Quốc Tiến
+Thanh Phương
+Tùng Lâm
+Thanh Mai
+Thanh Hiền
+Thanh Nga
+Thanh Nhàn
+Thanh Xuân
+Xuân Ngọc
+Hải Dương
+Phương Anh
+Hồng Ngọc
+Thanh Nguyên
+Ngọc Lâm
+Thanh Hà
+Hồng Hà
+Việt Hà
+Ngọc Linh
+Nhật Linh
+Ngọc Mai
+Thu Hồng
+Hồng Châu
+Minh Trang
+Thanh Ngân
+Hồng Ngân
+Anh Thi
+Ngọc Yến
+Thúy Ngân
+Bích Thảo
+Thảo Nhi
+Thu Hằng
+Yến Nhi
+Hằng Nga
+Diệu Linh
+Lan Phương
+Thủy Tiên
+Ngọc Trâm
+Tuyết Trinh
+Kim Thoa
+Thanh Thanh
+Xuân Thanh
+Xuân Lâm
+Hoàng Hà
+Kim Thành
+Thái Hà
+Xuân Linh
+Ngọc Tâm
+Hồng Tâm
+Hoài An
+Bình Minh
+An Bình
+Xuân Thảo
+Thảo Nguyên
+Thảo Linh
+Xuân Thu
+Thu Giang
+Mỹ Linh
+Thu Hiền
+Thanh Kiều
+Ngọc Dung
+Ngọc Hạnh
+Đức Hạnh
+Thùy Dương
+Thùy Linh
+Thùy Dung
+Ánh Dương
+Ánh Hồng
+Thạch Thảo
+Thanh Hương
+Khánh Huyền
+Huyền Trang
+Ngọc Diệp
+Vân Anh
+Hải Vân
+Bích Như
+Thanh Hằng
+Thúy Nga
+Kỳ Anh
+Thanh Thủy
+Ngọc Loan
+Phương Loan
+Kim Loan
+Thu Thủy
+Kiều Loan
+Bích Thủy
+Thanh Mẫn
+Diễm Kiều
+Diễm Hương
+Diễm Hằng
+Mai Khanh
+Thanh Nhã
+Cẩm Tú
+Hà My
+Lệ Huyền
+Ngọc Ly
+Kim Cương
+Kim Chi
+Thanh Tuyền
+Kim Oanh
+Ngọc Quyên
+Lệ Quyên
+Hải Đường
+Hồng Thắm
+Thanh Ngọc
+Trung Anh
+Thái Thanh
+Xuân Phương
+Phương Phương
+Thanh Hồng
+Hồng Anh
+Bảo Anh
+Hiếu Minh
+Khánh Ngọc
+Nhật Phương
+Hoàng Kim
+Hà Thanh
+Kim Ngọc
+Kim Anh
+Hà Phương
+Linh Phương
+Hồng Linh
+Hoàng Mai
+Mai Thanh
+Xuân Mai
+Phương Mai
+Xuân Tâm
+Phương Tâm
+Phương An
+Anh Đào
+Thanh Thiên
+Thiên Thanh
+Minh Thảo
+Anh Thảo
+Mai Thảo
+Hải Châu
+Thanh Giang
+Hà Giang
+Như Phương
+Hồng Như
+Như Thảo
+Phương Trang
+Thiên Trang
+Mỹ Phương
+Thiện Mỹ
+Minh Hiền
+Ngọc Hiền
+Gia Linh
+Kiều Anh
+Kiều Trang
+Hoàng Yến
+Yến Anh
+Thu Hậu
+Thu Yến
+Phương Dung
+Thương Thương

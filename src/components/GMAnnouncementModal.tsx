@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { sound } from '../utils/sound';
 import { ChevronsDown, Crown, Moon, Sun, Volume2 } from 'lucide-react';
 import { GMAnnouncementData } from '../game/autoGM';
 import { CAMPFIRE_ABSTAIN_ID } from '../game/agrouMechanics';
@@ -135,7 +136,7 @@ export const GMAnnouncementModal: React.FC<GMAnnouncementModalProps> = ({
     let open = 0;
     const id = setInterval(() => {
       open += 500;
-      const speaking = typeof window.speechSynthesis !== 'undefined' && window.speechSynthesis.speaking;
+      const speaking = sound.isSpeaking();
       // A key pressed in it, or a tab nobody is looking at, still holds it.
       const waiting = busy.current.focus || document.hidden || (open < HOLD_MAX_MS && (busy.current.hover || speaking));
       idle = waiting ? Math.min(idle, AUTO_COLLAPSE_MS / 2) : idle + 500;
