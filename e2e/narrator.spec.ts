@@ -154,6 +154,58 @@ test('Online, two devices: a death at dawn and a hanging at dusk are read by nam
   for (const page of [host, guest]) expect(await page.evaluate(() => (window as unknown as { __audio: { speech: { text: string }[] } }).__audio.speech.filter((s) => s.text).length)).toBe(0);
 });
 
+test('Online: a match that ends on the vote keeps the verdict up until it has been read', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const host = await open(browser, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  // names no take recorded: called by seat, the longest way
+  await host.evaluate(() => sessionStorage.setItem('werewolf_guest_name', 'Vợ Minh'));
+  await host.reload();
+  await host.getByTestId('title-play-online-btn').click();
+  const code = (await host.getByTestId('lobby-room-code').first().innerText()).trim();
+  await expect.poll(() => server.roomManager.getRoom(code)?.participants.length).toBe(1);
+  await host.getByTestId('lobby-fill-bots-btn').first().click();
+  await expect.poll(() => server.roomManager.getRoom(code)!.participants.length).toBeGreaterThan(3);
+  await host.getByTestId('lobby-start-online-btn').click();
+  await host.getByTestId('role-card').click();
+  await host.getByTestId('role-card-enter-match-btn').click();
+  const match = server.roomManager.getMatchState(code)!;
+  const me = match.players.find((p) => !p.isBot)!;
+  const [wolf, villager] = match.players.filter((p) => p.isBot);
+  for (const p of match.players) {
+    p.roleId = p === wolf ? 'werewolf' : 'villager';
+    p.isAlive = p === wolf || p === villager || p === me;
+  }
+  match.mayorId = null;
+  match.roleDeck = match.players.map((p) => p.roleId);
+  const due = () => Object.assign(match, { dayBotVotesComputed: true, botVotePlan: [], phaseEndsAt: Date.now() });
+  Object.assign(match, { nightSchedule: [], nightActions: {}, wolfPackPicks: {} }); // a quiet first night
+  due();
+  await expect.poll(() => match.phase).toBe('day_discussion');
+  await host.getByTestId('gm-announcement-continue-btn').click();
+  match.gate!.hushUntil = Date.now();
+  await expect.poll(() => match.gate).toBeFalsy();
+  due();
+  await expect.poll(() => match.phase).toBe('day_voting');
+  await reset(host);
+  // the two bots turn on me: a Wolf and one other are left, the match is over
+  const out = match.players.find((p) => p.id === me.id)!;
+  match.dayVotes = [wolf, villager].map((p) => ({ voterId: p.id, targetId: out.id }));
+  due();
+
+  // Nobody touches anything: the sheet folds by itself, then the result.
+  await expect(host.getByTestId('gm-announcement-overlay')).toHaveAttribute('data-kind', 'dusk', { timeout: 20_000 });
+  const up = Date.now();
+  await expect(host.getByTestId('gm-announcement-overlay')).toBeHidden({ timeout: 20_000 });
+  const stayed = (Date.now() - up) / 1000;
+  const stillReading = await left(host);
+  console.log(`the last verdict stayed ${stayed.toFixed(1)} s: ${(await read(host)).join(' | ')}`);
+  expect(stillReading, 'seconds still to be read when the verdict folded').toBeLessThanOrEqual(0.3);
+  expect(await read(host)).toContain(NAME_LINES.hanged(seatCall(match.players.findIndex((p) => p.id === out.id) + 1)));
+  expect(stayed).toBeGreaterThanOrEqual(7.5);
+  expect(stayed).toBeLessThanOrEqual(13);
+  await expect(host.getByTestId('game-over-modal')).toBeVisible({ timeout: 20_000 });
+});
+
 test('Solo: a death at dawn and a hanging at dusk are read by name', async ({ browser }) => {
   test.setTimeout(400_000);
   const page = await open(browser, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });

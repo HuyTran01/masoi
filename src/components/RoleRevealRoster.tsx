@@ -90,8 +90,30 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
           const isMe = meId ? player.id === meId : Boolean(player.isHuman);
           const roleName = role.name[lang] || role.name.vi;
           const roleLine = shortRoleName(roleName).replace('Doppelgänger', 'Doppel\u00adgänger');
+          // Two rows of cards have to fit a sideways phone, so a name takes one line there; a larger table scrolls anyway
+          // and keeps the second line rather than smaller letters.
+          const oneLine = entries.length <= 8;
           const isWolfSide = role.faction === 'werewolf';
           const addable = Boolean(renderAction && player.id && !isMe && !player.isBot);
+          const deadWinner = won && !player.isAlive;
+          // A thin picture (29px, see `thin`) holds the seat number, the friend disc and one full-size mark: a dead
+          // winner's cup and stele shrink and stand side by side. The moderator's small cards go down to 22px there.
+          // On the other sideways heights the picture is 45px: the two shrink to 20px and stack (the moderator's, only
+          // 34px on a large table, stay side by side). The ranges do not meet, so no two rules fight over one size.
+          const mark = compact
+            ? {
+                seal: '[@media(max-height:400px)]:origin-top-left [@media(max-height:400px)]:scale-75',
+                cup: `[@media(max-height:400px)]:!w-4 [@media(max-height:400px)]:!h-4 [@media(max-height:400px)]:!right-px ${deadWinner ? '[@media(min-height:401px)_and_(max-height:500px)]:!w-4 [@media(min-height:401px)_and_(max-height:500px)]:!h-4 [@media(min-height:401px)_and_(max-height:500px)]:!right-px' : ''}`,
+                stele: `[@media(max-height:400px)]:!w-3 [@media(max-height:400px)]:!h-3.5 ${deadWinner ? '[@media(max-height:400px)]:!right-[17px] [@media(min-height:401px)_and_(max-height:500px)]:!w-3 [@media(min-height:401px)_and_(max-height:500px)]:!h-3.5 [@media(min-height:401px)_and_(max-height:500px)]:!right-[17px]' : ''}`,
+                friend: '',
+              }
+            : {
+                seal: '',
+                cup: short && deadWinner ? '[@media(max-height:360px)]:!w-4 [@media(max-height:360px)]:!h-4 [@media(max-height:360px)]:!right-px [@media(min-height:361px)_and_(max-height:500px)]:!w-5 [@media(min-height:361px)_and_(max-height:500px)]:!h-5' : '',
+                stele: short && deadWinner ? '[@media(max-height:360px)]:!w-3 [@media(max-height:360px)]:!h-3.5 [@media(max-height:360px)]:!right-[17px] [@media(min-height:361px)_and_(max-height:500px)]:!w-[17px] [@media(min-height:361px)_and_(max-height:500px)]:!h-5' : '',
+                // beside the seat number; on a tall picture it stays in the corner, below it
+                friend: short ? (deadWinner ? '[@media(max-height:500px)]:left-[25px]' : '[@media(max-height:500px)]:left-7') : '',
+              };
           // what this card was before the role it shows
           const was = !player.id ? null
             : copiedIds?.includes(player.id) ? (vi ? 'từng là Nhân\u00a0Bản' : 'was Doppelgänger')
@@ -112,28 +134,28 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
                   otherwise grows to the whole picture and the aspect ratio stops cropping it. */}
               <span className={`relative block min-h-0 overflow-clip ${entries.length <= 8 ? 'aspect-[300/250]' : 'aspect-[300/280]'} ${short ? `[@media(max-height:700px)_and_(min-height:501px)]:aspect-[300/200] [@media(max-height:500px)]:aspect-[300/170] ${thin.box}` : ''}`}>
                 <RoleArt role={player.roleId} className={`block w-full aspect-[300/380] ${short ? thin.art : ''} ${player.isAlive ? '' : 'grayscale brightness-75'}`} />
-                <Seal size={24} label={`#${idx + 1}`} className="!absolute left-0.5 top-0.5">
+                <Seal size={24} label={`#${idx + 1}`} className={`!absolute left-0.5 top-0.5 ${mark.seal}`}>
                   <span className="text-[12px]">{idx + 1}</span>
                 </Seal>
                 {!player.isAlive && (
                   // Stele: the dead are marked by shape, not only by the grey.
-                  <svg viewBox="0 0 24 28" role="img" aria-label={vi ? 'Đã chết' : 'Dead'} className="pointer-events-none absolute right-0.5 bottom-0.5 w-5 h-6">
+                  <svg viewBox="0 0 24 28" role="img" aria-label={vi ? 'Đã chết' : 'Dead'} className={`pointer-events-none absolute right-0.5 bottom-0.5 w-5 h-6 ${mark.stele}`}>
                     <path d="M4 25V10a8 8 0 0 1 16 0v15ZM1 25h22v2H1Z" className="fill-paper stroke-ink" strokeWidth="1.6" />
                     <path d="M12 8v10M8 12h8" className="stroke-ink" strokeWidth="2" />
                   </svg>
                 )}
                 {won && (
-                  <span className="pointer-events-none absolute right-0.5 top-0.5 grid place-items-center w-6 h-6 rounded-full bg-calm text-bg" role="img" aria-label={vi ? 'Phe thắng' : 'Winning side'}>
-                    <Trophy className="w-3.5 h-3.5" aria-hidden />
+                  <span className={`pointer-events-none absolute right-0.5 top-0.5 grid place-items-center w-6 h-6 rounded-full bg-calm text-bg ${mark.cup}`} role="img" aria-label={vi ? 'Phe thắng' : 'Winning side'}>
+                    <Trophy className="w-3.5 h-3.5 max-w-[75%] max-h-[75%]" aria-hidden />
                   </span>
                 )}
               </span>
               <span className="@container relative block py-0.5 [@media(max-height:400px)]:py-0 border-t-2 border-ink text-center leading-tight">
                 {/* On the picture's bottom corner at every size: beside the name it cut ten-letter names on a sideways
-                    phone, where the "was" line lies on it and lets the tap through. The shortest screens' picture is so
-                    low that the disc would reach the seat number: it steps aside there. */}
+                    phone, where the "was" line lies on it and lets the tap through. A sideways picture is so low that
+                    the disc would reach the seat number: it steps aside there. */}
                 {addable && (
-                  <span className="absolute left-0 bottom-full flex [@media(max-height:360px)]:left-7">{renderAction!(player.id!)}</span>
+                  <span className={`absolute left-0 bottom-full flex ${mark.friend}`}>{renderAction!(player.id!)}</span>
                 )}
                 {/* The moderator's cards are never truncated: a long name takes a second line. A word is never broken in
                     two: the letters shrink until the longest one fits (the whole name on a sideways phone's one line).
@@ -141,8 +163,15 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
                 <span data-card-name className={`block [font-size:var(--word)] leading-tight font-bold break-words line-clamp-2 [@media(max-height:500px)]:![font-size:var(--fit)] [@media(max-height:500px)]:tracking-[-0.04em] [@media(max-height:500px)]:!leading-4 ${compact ? '' : '[@media(max-height:500px)]:truncate'} ${isMe ? 'text-accent' : ''}`} style={{ '--fit': fitName(player.name.length, 13, 0.7), '--word': fitName(longestWord(player.name)) } as React.CSSProperties} title={player.name}>{player.name}</span>
                 {/* My card is framed; the word stays for screen readers only. */}
                 {isMe && <span className="sr-only">{vi ? '(bạn)' : '(you)'}</span>}
-                {/* A long role word shrinks to the card; "Doppelgänger" would get too small, so it breaks at its syllable. */}
-                <span data-card-role style={{ fontSize: fitName(longestWord(roleLine.replace('\u00ad', ' ')), 13, 0.6) }} className={`block leading-tight font-semibold tracking-tight ${FACTION_TONE[role.faction]}`}>{roleLine}</span>
+                {/* A long role word shrinks to the card; "Doppelgänger" would get too small, so it breaks at its syllable
+                    (but not on a table of eight on a sideways phone, see `oneLine`). */}
+                <span
+                  data-card-role
+                  style={{ '--word': fitName(longestWord(roleLine.replace('\u00ad', ' ')), 13, 0.6), '--fit': fitName(roleLine.replace('\u00ad', '').length, 13, 0.6) } as React.CSSProperties}
+                  className={`block [font-size:var(--word)] ${oneLine ? '[@media(max-height:500px)]:![font-size:var(--fit)] [@media(max-height:500px)]:whitespace-nowrap' : ''} leading-tight font-semibold tracking-tight ${FACTION_TONE[role.faction]}`}
+                >
+                  {roleLine}
+                </span>
                 {was && (
                   /* a third line would push the second row off a sideways phone: one small line over the picture's foot, under the seat number */
                   <span style={{ fontSize: fitName(longestWord(was), 13, 0.56) }} className="pointer-events-none block leading-tight tracking-tight text-fg-muted text-balance [@media(max-height:500px)]:absolute [@media(max-height:500px)]:inset-x-0 [@media(max-height:500px)]:bottom-full [@media(max-height:500px)]:bg-surface/90 [@media(max-height:500px)]:text-fg [@media(max-height:500px)]:!text-[length:min(10px,11.5cqw)] [@media(max-height:500px)]:!leading-[10px]">{was}</span>

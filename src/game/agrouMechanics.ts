@@ -61,6 +61,21 @@ export const CAMPFIRE_ABSTAIN_ID = '__CAMPFIRE_ABSTAIN__';
 /** Online: how long the dusk poster has, counted by the server before the first night role's time and by the client before it closes. */
 export const ANNOUNCEMENT_GRACE_MS = 8000;
 
+/** The longest a verdict waits for the narrator: the hanged called by seat reads for about 10 s. */
+const VERDICT_MAX_MS = 12_000;
+
+/** Folds a verdict nothing holds: after the grace time, later while it is still being read out. Returns the cancel. */
+export function foldVerdict(speaking: () => boolean, fold: () => void): () => void {
+  let waited = ANNOUNCEMENT_GRACE_MS;
+  const check = () => {
+    if (!speaking() || waited >= VERDICT_MAX_MS) return fold();
+    waited += 250;
+    id = setTimeout(check, 250);
+  };
+  let id = setTimeout(check, ANNOUNCEMENT_GRACE_MS);
+  return () => clearTimeout(id);
+}
+
 /** Reading time the day is given for the dawn poster (and, with a death, the film before it). */
 export const dawnGraceMs = (deaths: number) => ANNOUNCEMENT_GRACE_MS + (deaths > 0 ? 5000 : 0);
 

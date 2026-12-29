@@ -1,6 +1,7 @@
 // The recorded narrator in the sound engine. The engine reads `window` when it is built, so fake one first.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { foldVerdict } from '../game/agrouMechanics';
 import { NAME_LINES, NARRATION, clipUrl, seatCall, survivorsLine } from '../game/narration';
 
 const fetched: string[] = [];
@@ -150,4 +151,25 @@ test('English with no English voice on the device shows the subtitle', () => {
   captions.length = 0;
   assert.equal(sound.speakLocalized('Dawn has broken!', 'en'), false);
   assert.deepEqual(captions, ['Dawn has broken!']);
+});
+
+test('a verdict that ends the match folds after 8 s, later while the narrator still reads it, 12 s at most', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  // reading ends at 6, 9 and 15 s; a muted device is never reading
+  for (const [readsFor, folds] of [[0, 8000], [6000, 8000], [9000, 9000], [15_000, 12_000]]) {
+    let now = 0;
+    let folded = 0;
+    foldVerdict(() => now < readsFor, () => (folded = now));
+    while (!folded && now < 20_000) {
+      now += 250;
+      t.mock.timers.tick(250);
+    }
+    assert.equal(folded, folds, `read for ${readsFor} ms`);
+  }
+  let folded = false;
+  const cancel = foldVerdict(() => true, () => (folded = true));
+  t.mock.timers.tick(9000);
+  cancel();
+  t.mock.timers.tick(9000);
+  assert.equal(folded, false);
 });

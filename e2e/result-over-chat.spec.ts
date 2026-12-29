@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { createRealtimeAppServer } from '../src/server/realtimeServer.ts';
+import { cardMarks } from './marks';
 
 // A match that ends while the phone has a drawer open: the news and the result must still come up.
 // The spec runs its own server, so it can put the match one tick from its end instead of playing for it.
@@ -81,6 +82,76 @@ const resultSeen = (page: Page) =>
     const r = el.getBoundingClientRect();
     return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
   });
+
+test('a dead winner who is a real player: seat, friend disc, cup and stele all read on a sideways card', async ({ browser }) => {
+  const open = async () => {
+    const ctx = await browser.newContext({ ...PHONE, baseURL: server.baseUrl });
+    await ctx.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+    await ctx.addInitScript(() => {
+      localStorage.setItem('werewolf_graphics_quality', 'low');
+      localStorage.setItem('werewolf_3d_tour_done', '1');
+    });
+    const page = await ctx.newPage();
+    await page.goto('/');
+    return page;
+  };
+  const host = await open();
+  const guest = await open();
+  await host.getByTestId('title-play-online-btn').click();
+  const code = (await host.getByTestId('lobby-room-code').first().innerText()).trim();
+  await expect.poll(() => server.roomManager.getRoom(code)?.participants.length).toBe(1);
+  await guest.getByTestId('title-play-online-btn').click();
+  await guest.getByTestId('lobby-subtab-join').click();
+  await guest.getByTestId('lobby-join-code-input').fill(code);
+  await guest.getByTestId('lobby-join-submit-btn').click();
+  await expect.poll(() => server.roomManager.getRoom(code)?.participants.length).toBe(2);
+  await host.getByTestId('lobby-fill-bots-btn').first().click();
+  await expect.poll(() => server.roomManager.getRoom(code)!.participants.length).toBeGreaterThan(5);
+  await host.getByTestId('lobby-start-online-btn').click();
+  for (const page of [host, guest]) {
+    await page.getByTestId('role-card').click();
+    await page.getByTestId('role-card-enter-match-btn').click();
+  }
+  const match = server.roomManager.getMatchState(code)!;
+  const [mine, theirs] = ['', ''].map((_, i) => match.players.filter((p) => !p.isBot)[i]);
+  const hostId = server.roomManager.getRoom(code)!.hostId;
+  const me = mine.id === hostId ? mine : theirs;
+  const friend = me === mine ? theirs : mine;
+  const [wolf, villager] = match.players.filter((p) => p.isBot);
+  for (const p of match.players) {
+    p.roleId = p === wolf || p === friend ? 'werewolf' : 'villager';
+    p.isAlive = p === wolf || p === villager || p === me;
+  }
+  match.mayorId = null;
+  match.roleDeck = match.players.map((p) => p.roleId);
+  const due = () => Object.assign(match, { dayBotVotesComputed: true, botVotePlan: [], phaseEndsAt: Date.now() });
+  Object.assign(match, { nightSchedule: [], nightActions: {}, wolfPackPicks: {} }); // a quiet first night
+  due();
+  await expect.poll(() => match.phase).toBe('day_discussion');
+  for (const page of [host, guest]) await page.getByTestId('gm-announcement-continue-btn').click();
+  match.gate!.hushUntil = Date.now();
+  await expect.poll(() => match.gate).toBeFalsy();
+  due();
+  await expect.poll(() => match.phase).toBe('day_voting');
+  const out = match.players.find((p) => p.id === villager.id)!;
+  match.dayVotes = match.players.filter((p) => p.isAlive && p.id !== out.id).map((p) => ({ voterId: p.id, targetId: out.id }));
+  due();
+  await expect(host.getByTestId('game-over-modal')).toBeVisible({ timeout: 30_000 });
+  await expect(host.locator('[data-testid^="quick-friend-"]')).toHaveCount(1);
+  for (const lang of ['vi', 'en']) {
+    if (lang === 'en') {
+      await host.setViewportSize(PHONE.viewport);
+      await host.evaluate(() => localStorage.setItem('werewolf_lang', 'en'));
+      await host.reload();
+      await expect(host.getByTestId('game-over-modal')).toBeVisible({ timeout: 20_000 });
+    }
+    for (const [width, height] of [[640, 342], [667, 331], [844, 340], [932, 360], [667, 375], [844, 390], [932, 430]]) {
+      await host.setViewportSize({ width, height });
+      await expect.poll(async () => (await cardMarks(host)).bad, { message: `${lang} ${width}x${height}` }).toEqual([]);
+      expect((await cardMarks(host)).allFour).toBe(1);
+    }
+  }
+});
 
 test('bitten on the last night while reading the chat', async ({ browser }) => {
   const { page, match, me, wolf, due, verdict } = await table(browser);

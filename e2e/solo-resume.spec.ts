@@ -1,4 +1,5 @@
 import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
+import { cardMarks } from './marks';
 
 // Solo: what a reload, the pause sheet and leaving do to a running match (QA 1 #1, #2, #5, #6).
 const CLICK_THROUGH = [
@@ -586,11 +587,17 @@ const cutNames = (page: Page) =>
     })
   );
 
+/** Role names that take a second line, or are cut, on a sideways phone's card. */
+const tallRoles = (page: Page) =>
+  page.getByTestId('role-reveal-roster').locator('[data-card-role]').evaluateAll((roles) =>
+    roles.flatMap((el) => (el.getClientRects()[0].height > parseFloat(getComputedStyle(el).lineHeight) * 1.5 || el.scrollWidth > el.clientWidth ? [el.textContent] : []))
+  );
+
 const NAMES = ['Khách 807', 'Đức Huy', 'Thảo My', 'Minh Hoàng', 'Tuấn Kiệt', 'Bảo Châu', 'Quỳnh Anh', 'Phương Linh'];
 for (const [lang, winner] of [['vi', 'tanner'], ['en', 'werewolves']]) {
   // the longest verdict line of each language
   test(`result on a sideways phone shows all 8 role cards at every size (Solo, ${lang})`, async ({ page }) => {
-    const players = NAMES.map((name, i) => ({ id: i ? `bot_${i}` : 'me', name, avatar: '🦊', roleId: i === 7 ? 'tanner' : i ? 'villager' : 'werewolf', isAlive: i < 4, isBot: i > 0, isHost: !i }));
+    const players = NAMES.map((name, i) => ({ id: i ? `bot_${i}` : 'me', name, avatar: '🦊', roleId: i === 7 ? 'tanner' : i === 6 ? 'doppelganger' : i === 5 ? 'werewolf' : i ? 'villager' : 'werewolf', isAlive: i < 4, isBot: i > 0, isHost: !i }));
     // The vi one carries the ELO line of an Online result (the longer of the two) and four alive: a taller header shows.
     const gameResult = { winner, reason: 'x', rounds: 3, eloDelta: null, eloNote: lang === 'vi' ? 'online' : 'solo', won: false, survivors: 4 };
     await page.addInitScript(
@@ -604,6 +611,17 @@ for (const [lang, winner] of [['vi', 'tanner'], ['en', 'werewolves']]) {
     await page.goto('/');
     await expect(page.getByTestId('role-reveal-roster').locator('li').filter({ hasText: lang === 'vi' ? 'từng là Nhân Bản' : 'was Doppelgänger' })).toHaveCount(1);
     await sweepSidewaysResult(page, `Solo ${lang}`);
+    // the longest role names on one line, on the narrowest sideways phone
+    await page.setViewportSize({ width: 640, height: 342 });
+    await expect.poll(() => tallRoles(page)).toEqual([]);
+    // every sideways height, the thin pictures and the 45px ones: a dead winner's cup leaves the stele to be seen
+    // (the friend disc needs a second real player: result-over-chat.spec.ts)
+    for (const [width, height] of [[640, 342], [667, 331], [667, 375], [844, 390], [932, 430]]) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(async () => (await cardMarks(page)).bad, { message: `${width}x${height}` }).toEqual([]);
+      // the Tanner's card gets no cup from a saved match; the wolves' dead packmate does
+      expect((await cardMarks(page)).cupAndStele).toBe(winner === 'werewolves' ? 1 : 0);
+    }
     // held upright on a short phone: the lower row's roles read without scrolling, clear of the fade
     for (const [width, height] of [[390, 664], [375, 667]]) {
       await page.setViewportSize({ width, height });

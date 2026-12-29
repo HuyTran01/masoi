@@ -48,6 +48,13 @@
         mute.gain.value = 0;
         connect.call(meter, mute);
         connect.call(mute, speakers);
+        // Chrome swaps the speakers for a makeshift clock after 30 s of pure zeros, and on a busy Mac sound time then ran
+        // at a third of real time: sheets "closed while being read" that no player ever sees. A constant at -140 dBFS
+        // (0 Hz, far below hearing) keeps the real clock.
+        const awake = ctx.createConstantSource();
+        awake.offset.value = 1e-7;
+        connect.call(awake, speakers);
+        awake.start();
         taps.set(ctx, meter);
         meters.push(meter);
       }
