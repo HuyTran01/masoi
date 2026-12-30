@@ -48,14 +48,14 @@ const CAST: Array<[string, RoleId]> = [
 ];
 
 /** An Online day with one person ("Cyan") and nine bots carrying the cast's names, already at day talk. */
-function day(answer: Answer = () => null, on = true) {
+function day(answer: Answer = () => null, on = true, allowed: (share: number) => boolean = () => true) {
   const views: BotAiView[] = [];
   const ai = {
     invalidate() {},
     noteFallback() {},
     peek: () => on,
     warm: () => Promise.resolve(),
-    chatAllowed: () => true,
+    chatAllowed: (_match: unknown, _answered: number, share = 0.6) => allowed(share),
     decide(view: BotAiView) {
       views.push(view);
       return Promise.resolve(answer(view));
@@ -335,4 +335,11 @@ test('a bot that never looked at anybody cannot talk itself into being the Seer'
   const truth = { names: ['Gia Bảo', 'Lan Anh'], self: 'Gia Bảo', voted: [], claimed: [], seer: false };
   assert.equal(lineFault('em soi thiệt mà chị Lan Anh, sao đổi vậy', { recent: [], self: 'Gia Bảo', spoke: [], truth }), 'false');
   assert.equal(lineFault('em soi thiệt mà chị Lan Anh, sao đổi vậy', { recent: [], self: 'Gia Bảo', spoke: [], truth: { ...truth, seer: true } }), null);
+});
+
+withClock('Online: with chatter out of calls a day still gets a few AI lines, not silence', async () => {
+  const asked: string[] = [];
+  const t = day((v) => (v.kind === 'chat' ? { kind: 'chat', vi: `câu số ${asked.push('x')} nè` } : null), true, (share) => share > 0.8);
+  await run(70_000);
+  assert.ok(asked.length >= 1 && asked.length <= 3, `${asked.length}`);
 });
