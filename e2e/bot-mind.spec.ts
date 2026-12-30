@@ -226,6 +226,9 @@ test('Online: typing marks, then host and guest read the heads only after the ma
       const real = ws.connectToServer();
       sockets.set(page, ws);
       real.onMessage((m) => {
+        // the server's own bots type and talk now: only this test's events may reach a page before the result
+        const t = String(m);
+        if (!over && (t.includes('"type":"room:typing"') || (t.includes('"type":"room:chat"') && t.includes('"senderId":"bot_')))) return;
         if (!over && String(m).includes('SECRET-THOUGHT') && !String(m).includes('"game_over"')) leaked.push(String(m).slice(0, 200));
         ws.send(m);
       });
@@ -378,22 +381,33 @@ test('Solo from the first night to the result, the bots answered by a stand-in m
   await page.addInitScript(() => {
     localStorage.setItem('werewolf_pref_village_size', '8');
     localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 30, botStepSec: 3, dayDiscussSec: 60, dayVoteSec: 40 }));
-    // one Wolf, me a villager: written as the next page loads
+    // one Wolf, me the Elder (the first night's bite does not end my match): written as the next page loads
     if (!sessionStorage.getItem('e2e_forge')) return;
     sessionStorage.removeItem('e2e_forge');
     const s = JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!);
     const mine = s.players.find((p: any) => !p.id.startsWith('bot_'));
-    [mine, ...s.players.filter((p: any) => p !== mine)].forEach((p: any, i: number) => Object.assign(p, { roleId: i === 1 ? 'werewolf' : 'villager', isAlive: true, loverId: undefined, elderLives: undefined }));
+    const others = s.players.filter((p: any) => p !== mine);
+    // the Wolf the model was asked about stays the one Wolf, so its night thought is its own
+    others.sort((a: any, b: any) => Number(b.id === sessionStorage.getItem('e2e_pick')) - Number(a.id === sessionStorage.getItem('e2e_pick')));
+    [mine, ...others].forEach((p: any, i: number) => Object.assign(p, { roleId: i === 1 ? 'werewolf' : i === 0 ? 'elder' : 'villager', isAlive: true, loverId: undefined, elderLives: undefined }));
     Object.assign(s, { cupidLovers: null, aiBrain: null, story: null, phase: 'night', round: 1, nightStepIndex: 0, tonightWolfVictimId: null, secondWolfTargetId: null, roleDeck: s.players.map((p: any) => p.roleId) });
     sessionStorage.setItem('werewolf_active_match_v1', JSON.stringify(s));
-    sessionStorage.setItem('e2e_wolf', s.players.filter((p: any) => p !== mine)[0].id);
+    sessionStorage.setItem('e2e_wolf', others[0].id);
   });
   await page.goto('/');
   await page.getByTestId('title-quick-play-ai-btn').tap();
   await page.getByTestId('role-card').tap();
   await page.getByTestId('role-card-enter-match-btn').tap();
   await expect.poll(() => page.evaluate((k) => Boolean(sessionStorage.getItem(k)), KEY)).toBe(true);
-  await page.evaluate(() => sessionStorage.setItem('e2e_forge', '1'));
+  // no Wolf is asked about when the deal made me the Wolf: then there is no night thought to look for
+  await expect.poll(() => model.asked.filter((v) => v.kind === 'night').length).toBeGreaterThan(0);
+  await page.waitForTimeout(3000);
+  const pick = model.asked.find((v) => v.kind === 'night' && v.step === 'werewolf')?.self.id;
+  if (pick) await expect.poll(() => page.evaluate(([k, id]) => Boolean(JSON.parse(sessionStorage.getItem(k)!).botMinds?.thoughts.some((t: any) => t.playerId === id)), [KEY, pick])).toBe(true);
+  await page.evaluate((id) => {
+    sessionStorage.setItem('e2e_pick', id ?? '');
+    sessionStorage.setItem('e2e_forge', '1');
+  }, pick);
   await page.reload();
   const wolf = (await page.evaluate(() => sessionStorage.getItem('e2e_wolf')))!;
   model.setWolf(wolf);
@@ -420,7 +434,7 @@ test('Solo from the first night to the result, the bots answered by a stand-in m
   // and the heads hold what the game's own code filed
   await page.locator(`[data-testid="mind-card-${wolf}"]`).tap();
   const person = page.getByTestId('mind-person');
-  await expect(person).toContainText('NGHĨ-ĐÊM');
+  if (pick) await expect(person).toContainText('NGHĨ-ĐÊM');
   await expect(person).toContainText('NGHĨ-LÉN');
   await expect(person).toContainText('CÂU-NÓI', { ignoreCase: true });
   await expect(person).not.toContainText('để ý'); // nothing of its made-up head
