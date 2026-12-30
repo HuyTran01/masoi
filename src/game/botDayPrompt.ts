@@ -171,12 +171,11 @@ const MEMORY_TEXT = {
 function oldFriendLine(v: BotAiView, vi: boolean): string {
   const f = v.oldFriend!;
   const who = nameOf(v)(f.player);
-  const [, month, day] = f.day.split('-');
   const role = (r: RoleId) => ROLES[r].name[vi ? 'vi' : 'en'];
   const what = MEMORY_TEXT[f.code][vi ? 0 : 1].replace('{p}', who);
   return vi
-    ? `Chuyện cũ (ván ngày ${day}/${month}, đã xong, ai cũng biết): ${what}; hôm đó bạn là ${role(f.role)}, ${who} là ${role(f.playerRole)}. Lần này nhắc hay cà khịa ${who} chuyện đó trong câu của bạn, một lần thôi. Chuyện cũ không phải bằng chứng: đừng vì nó mà nghi hay rủ vote ai.`
-    : `An old match (${day}/${month}, over, public): ${what}; you were the ${role(f.role)}, ${who} the ${role(f.playerRole)}. Bring it up or tease ${who} about it in this line, once. It proves nothing about today: never suspect or push a vote over it.`;
+    ? `Chuyện cũ (một ván hôm trước, đã xong, ai cũng biết): ${what}; hôm đó bạn là ${role(f.role)}, ${who} là ${role(f.playerRole)}. Lần này nhắc hay cà khịa ${who} chuyện đó trong câu của bạn, một lần thôi. Nói như nhớ miệng ("ván bữa hổm..."), không đọc ngày tháng. Chuyện cũ không phải bằng chứng: đừng vì nó mà nghi hay rủ vote ai.`
+    : `An old match (another day, over, public): ${what}; you were the ${role(f.role)}, ${who} the ${role(f.playerRole)}. Bring it up or tease ${who} about it in this line, once. It proves nothing about today: never suspect or push a vote over it.`;
 }
 
 /** A table line: an answer, a defence, a comeback, or just something to say. */

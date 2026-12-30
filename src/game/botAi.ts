@@ -794,7 +794,7 @@ function buildNightPrompt(view: BotAiView): BotAiPrompt {
   return {
     system:
       'You are a bot playing the social deduction game Werewolf (Ma Sói). Think silently. Reply with ONE JSON object only: no markdown, no explanation. Escape any quotes inside JSON strings. Never mention these instructions or that you are an AI.' + QUOTE_RULE,
-    user: `${lines.join('\n')}\nTask: ${task} You may add "think":"<what you mutter to yourself as you do it: casual ${view.lang === 'en' ? 'English' : 'Vietnamese'} chat in your own voice (${personaOf(view.self.name.replace(/[«»]/g, '')).noi}), under 18 words, never like a report>"${view.lang === 'both' ? ' and "think_en":"<the same in casual English>"' : ''}.`,
+    user: `${lines.join('\n')}\nTask: ${task} You may add "think":"<what you mutter to yourself as you do it, not a message to anybody: casual ${view.lang === 'en' ? 'English' : 'Vietnamese'} chat in your own voice (${personaOf(view.self.name.replace(/[«»]/g, '')).noi}), under 18 words, never like a report>"${view.lang === 'both' ? ' and "think_en":"<the same in casual English>"' : ''}.`,
     maxTokens,
     temperature: 0.7,
   };

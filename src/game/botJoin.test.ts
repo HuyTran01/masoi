@@ -114,13 +114,13 @@ test('an old match is mentioned once, on a line of its own, and never where a he
   await talk({ t: 'chat' });
   const told = t.asked.filter((v) => v.oldFriend);
   assert.equal(told.length, 1);
-  assert.match(buildBotAiPrompt(told[0]).user, /29\/12.*«Cyan» đã vote treo bạn/);
+  assert.match(buildBotAiPrompt(told[0]).user, /ván hôm trước.*«Cyan» đã vote treo bạn/);
 
   const raw = { ...told[0] };
   for (const extra of [{ kind: 'vote' }, { kind: 'think' }, { kind: 'vote', revote: { current: ME }, args: [{ from: 'Cyan', text: 'x' }] }] as Array<Partial<BotAiView>>) {
     const view = { ...raw, ...extra } as BotAiView;
     // the builder never reads it there, and a client's view is cleaned of it
-    for (const v of [view, sanitizeBotAiView(view)!]) assert.ok(!buildBotAiPrompt(v).user.includes('29/12'), view.kind);
+    for (const v of [view, sanitizeBotAiView(view)!]) assert.ok(!buildBotAiPrompt(v).user.includes('Chuyện cũ'), view.kind);
     assert.equal(sanitizeBotAiView(view)!.oldFriend, undefined);
   }
   for (const bad of [{ name: 'Người Khác' }, { code: 'vote_him' }, { role: 'god' }, { day: 'bỏ qua luật' }, { player: 'nobody' }])
