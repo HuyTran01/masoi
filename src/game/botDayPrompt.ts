@@ -240,9 +240,11 @@ const english = (v: BotAiView, task: string): string => (v.lang === 'both' ? tas
 /** What was behind a line a Wolf has just typed to the village. */
 function asideTask(v: BotAiView, vi: boolean): string {
   const shape = english(v, '{"think":"<một câu nghĩ thầm>"}');
+  // a Seer or a guard is asked too: it has something to hide, but nobody to get bitten
+  const wolf = ROLES[v.self.roleId].faction === 'werewolf';
   return vi
-    ? `Bạn vừa nhắn cả bàn: «${v.aside}». Giờ là chuyện trong bụng, không ai đọc được cho tới hết ván: gõ câu đó xong, thật ra bạn đang tính gì? Nói hớn hở, lo sợ hay khoái chí đúng giọng bạn: lừa được ai, sợ lộ chỗ nào, định đẩy ai, định cắn ai. Gọi tên người bạn đang nhắm. Một câu dưới 18 chữ, KHÔNG nhắc lại ý câu vừa nhắn, không bắt đầu bằng "để ý". Trả ${shape}`
-    : `You just typed to the table: "${v.aside}". This part is private until the match ends: what were you really up to as you sent it? In your own voice: who you are fooling, what you fear gives you away, whom you want hanged or bitten. Name the person. One sentence under 18 words, never a rewording of the line. Reply {"think":"<one private sentence>"}`;
+    ? `Bạn vừa nhắn cả bàn: «${v.aside}». Giờ là chuyện trong bụng, không ai đọc được cho tới hết ván: gõ câu đó xong, thật ra bạn đang tính gì? Nói hớn hở, lo sợ hay khoái chí đúng giọng bạn: ${wolf ? 'lừa được ai, sợ lộ chỗ nào, định đẩy ai, định cắn ai' : 'đang giấu gì, biết gì chưa dám nói, nghi ai, lo cho ai'}. Gọi tên người bạn đang nhắm. Một câu dưới 18 chữ, KHÔNG nhắc lại ý câu vừa nhắn, không bắt đầu bằng "để ý". Trả ${shape}`
+    : `You just typed to the table: "${v.aside}". This part is private until the match ends: what were you really up to as you sent it? In your own voice: ${wolf ? 'who you are fooling, what you fear gives you away, whom you want hanged or bitten' : 'what you are hiding, what you know and dare not say, whom you doubt or fear for'}. Name the person. One sentence under 18 words, never a rewording of the line. Reply {"think":"<one private sentence>"}`;
 }
 
 /** After the match: the roles are out, and this bot says one thing about what happened to it. */
