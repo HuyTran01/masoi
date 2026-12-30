@@ -8,7 +8,7 @@ import { ROLES } from '../game/roles.ts';
 import { buildBaseView, buildPublicFacts, followsPack, hideNewWolves, inferAct, mentionsName, packFor, packVoteWish, plainName, replyFrom, toGhostTalk, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
 import { emptyMinds, mindOf, nightThought, type BotTyping } from '../game/botMind.ts';
 import { pickReactors, runAfterTalk } from '../game/afterMatch.ts';
-import { blindBallot, dressView, lateLine, recordVote, runTableJob, shoutsVote, type BotRoom, type LiveTable } from '../game/botRun.ts';
+import { blindBallot, dressView, lateLine, recordVote, runTableJob, shoutsVote, type AskFor, type BotRoom, type LiveTable } from '../game/botRun.ts';
 import { CAMPFIRE_ABSTAIN_ID } from '../game/agrouMechanics.ts';
 import { newTable, tableAsk, tableDue, tableNextAt, tableNote, tablePending, tableSync, type TableJob } from '../game/botTable.ts';
 import { personaOf } from '../game/botPersona.ts';
@@ -32,6 +32,7 @@ import type { AiService } from './aiService.ts';
 
 /** Past this part of the match's call limit, that kind of asking stops (ballots and night moves run to the limit). */
 // the morning's private turn is the one nobody hears: it gives way first, the code writes that head instead
+const CALLS_A_DAY = 12;
 const BUDGET_SHARE = { owed: 0.92, rethink: 0.85, think: 0.55, chatter: 0.7 } as const;
 
 export interface OnlineBotAiOptions {
@@ -77,6 +78,14 @@ const REPLY_DEADLINE_MS = 20_000;
 export const humanNightThinkMs = (stepRemainingMs: number): number => Math.floor(stepRemainingMs * (0.25 + 0.35 * Math.random()));
 
 
+/** What this bot Seer has really seen. */
+function seerChecks(match: OnlineMatchState, botId: string): Array<{ id: string; wolf: boolean }> {
+  const memory = botSeerMemory(match, botId);
+  const seen = new Map<string, boolean>(memory.checked.map((id) => [id, memory.wolves.includes(id)]));
+  for (const id of memory.wolves) seen.set(id, true);
+  return [...seen].map(([id, wolf]) => ({ id, wolf }));
+}
+
 /** Everything a night/vote/chat view may carry for ONE bot: own role + what that role legitimately knows. */
 export function buildOnlineBotView(
   kind: BotAiView['kind'],
@@ -99,14 +108,7 @@ export function buildOnlineBotView(
   if (!view.pack && wolfSince !== undefined && (bot.roleId === 'werewolf' || bot.roleId === 'wolf_pup')) view.newWolf = true;
   if (bot.loverId) view.lover = bot.loverId;
   if (kind !== 'night' && match.botNightMemory?.[bot.id]?.length) view.mem = match.botNightMemory[bot.id];
-  if (bot.roleId === 'seer') {
-    const memory = botSeerMemory(match, bot.id);
-    const wolves = new Set(memory.wolves);
-    const seen = new Map<string, boolean>();
-    for (const id of memory.checked) seen.set(id, wolves.has(id));
-    for (const id of wolves) seen.set(id, true);
-    view.seen = [...seen].map(([id, wolf]) => ({ id, wolf }));
-  }
+  if (bot.roleId === 'seer') view.seen = seerChecks(match, bot.id);
   if (step === 'witch') {
     view.witch = {
       healLeft: !bot.hasUsedHeal,
@@ -343,6 +345,13 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     if (posted) o.onChange(code, { chat: posted });
   }
 
+  /** Calls kept for the days to come: idle talk and private turns do not spend the last day's share on the first. */
+  function reserve(code: string, what: AskFor): number {
+    if (what !== 'chatter' && what !== 'think') return 0;
+    const alive = rooms.getMatchState(code)?.players.filter((p) => p.isAlive).length ?? 0;
+    return CALLS_A_DAY * Math.max(0, Math.ceil((alive - 2) / 2) - 1);
+  }
+
   /** The room as one job of one match and day sees it. */
   function botRoom(code: string, expect: { matchId: number; round: number }): BotRoom {
     return {
@@ -368,7 +377,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       },
       act: (botId, act, text) => doAct(code, expect, botId, act, text),
       late: () => answerLate(code, expect.matchId),
-      dry: (what) => ai.peek('online') === true && ai.chatAllowed?.(budgetOf(code, expect.matchId), 0, BUDGET_SHARE[what]) === false,
+      dry: (what) => ai.peek('online') === true && ai.chatAllowed?.(budgetOf(code, expect.matchId), 0, BUDGET_SHARE[what], reserve(code, what)) === false,
       ask: async (view, what) => {
         // a cold start (DO wake-up): read the settings rather than answer with a canned line
         if (ai.peek('online') === undefined) await ai.warm();
@@ -376,7 +385,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         // one budget for the whole match: idle talk gives way first, so votes and night moves still have a model
         const m = rooms.getMatchState(code);
         const n = what === 'owed' && m?.botReply?.round === expect.round ? m.botReply.n : 0;
-        if (ai.chatAllowed?.(budgetOf(code, expect.matchId), n, BUDGET_SHARE[what]) === false) return null;
+        if (ai.chatAllowed?.(budgetOf(code, expect.matchId), n, BUDGET_SHARE[what], reserve(code, what)) === false) return null;
         if (m && what === 'owed') m.botReply = { round: expect.round, n: n + 1, lastId: m.botReply?.lastId };
         return decide(code, view, expect.matchId);
       },
@@ -498,12 +507,15 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         dayStartedAt: match.dayStartedAt ?? 0,
         votes: match.dayVotes,
         minds,
+        checks: (id) => (match.players.find((p) => p.id === id)?.roleId === 'seer' ? seerChecks(match, id) : undefined),
         rng: () => rooms.rng(),
         pace: (ms) => o.paceMs?.(ms) ?? 0,
       });
       if (!dayPhase(match)) return false;
       // what the rule-based bots prepared this morning (a Seer's claim): said at the table's pace, in the bot's own words
-      match.botDayLines?.forEach((l, i) => tableAsk(table, l.senderId, { t: 'seed', vi: l.text, en: l.textEn }, now + 3000 + i * 4000));
+      // not the same moment every dawn
+      const spread = Math.max(0, Math.min(22_000, (match.phaseEndsAt - now) * 0.45));
+      match.botDayLines?.forEach((l, i) => tableAsk(table, l.senderId, { t: 'seed', vi: l.text, en: l.textEn }, now + 3000 + rooms.rng() * spread + i * 4000));
       match.botDayLines = undefined;
       jobs = tableDue(table, now);
       nextAt = tableNextAt(table, now, match.phaseEndsAt);

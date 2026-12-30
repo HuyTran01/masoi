@@ -145,6 +145,10 @@ export function createSoloTable(h: SoloHost) {
       dayStartedAt: s.dayStartedAt,
       votes: s.votes,
       minds: s.minds,
+      checks: (id) => {
+        const seen = h.players().find((p) => p.id === id)?.roleId === 'seer' ? h.brain()?.seerChecksByBot[id] : undefined;
+        return seen ? Object.entries(seen).map(([target, v]) => ({ id: target, wolf: v === 'wolf' })) : undefined;
+      },
       rng: Math.random,
     });
     for (const w of waiting) if (w.matchId === h.matchId() && w.round === h.round()) tableAsk(s.table, w.botId, w.why, w.at);
