@@ -107,7 +107,9 @@ function head(v: BotAiView, vi: boolean): string[] {
   const m = v.mind ?? { suspects: [], hunches: [], trusts: [], memo: [], vote: null, mood: undefined, plan: undefined };
   const out: string[] = [];
   const live = (id: string) => v.players.some((p) => p.id === id && p.alive);
-  const sus = m.suspects.filter((s) => live(s.id)).map((s) => `${nm(s.id)} (${s.level}/5: ${s.why})`);
+  // how sure in words: given a number the model says it out loud ("chắc 2/5")
+  const how = (n: number) => (vi ? (n >= 5 ? 'chắc chắn' : n >= 4 ? 'nghi nặng' : n >= 3 ? 'khá nghi' : 'ngờ ngợ') : n >= 5 ? 'certain' : n >= 4 ? 'strongly' : n >= 3 ? 'fairly' : 'a little');
+  const sus = m.suspects.filter((s) => live(s.id)).map((s) => `${nm(s.id)} (${how(s.level)}: ${s.why})`);
   if (sus.length) out.push(`${vi ? 'Đang nghi' : 'Suspects'}: ${sus.join('; ')}.`);
   else {
     const h = m.hunches.filter((x) => live(x.id)).map((x) => `${nm(x.id)} (${x.why})`);
@@ -123,7 +125,7 @@ function head(v: BotAiView, vi: boolean): string[] {
       t === null
         ? vi ? 'Bạn chưa bỏ phiếu.' : 'You have not voted yet.'
         : vi
-          ? `Bạn đang vote ${t}${why ? ` vì: ${why}` : ' (vote bừa)'}${m.vote?.target === myVote ? `, chắc ${Math.max(1, m.vote.sure)}/5` : ''}. Ai hỏi thì nói đúng vậy, không chối phiếu.`
+          ? `Bạn đang vote ${t}${why ? ` vì: ${why}` : ' (vote bừa)'}${m.vote?.target === myVote ? (m.vote.sure >= 4 ? ', chắc chắn' : m.vote.sure >= 3 ? ', khá chắc' : ', chưa chắc lắm') : ''}. Ai hỏi thì nói đúng vậy, không chối phiếu.`
           : `You are voting ${t}${why ? ` because: ${why}` : ' (a blind pick)'}. If asked, say exactly that; never deny your vote.`
     );
   }

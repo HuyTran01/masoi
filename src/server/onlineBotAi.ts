@@ -29,7 +29,8 @@ import type { BotAiHooks, RealtimeChatMessage, RealtimeEmoteEvent, RealtimePropE
 import type { AiService } from './aiService.ts';
 
 /** Past this part of the match's call limit, that kind of asking stops (ballots and night moves run to the limit). */
-const BUDGET_SHARE = { owed: 0.92, rethink: 0.85, think: 0.8, chatter: 0.7 } as const;
+// the morning's private turn is the one nobody hears: it gives way first, the code writes that head instead
+const BUDGET_SHARE = { owed: 0.92, rethink: 0.85, think: 0.55, chatter: 0.7 } as const;
 
 export interface OnlineBotAiOptions {
   ai: AiService;
@@ -349,6 +350,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       typing: (typing) => o.onChange(code, { typing }),
       act: (botId, act, text) => doAct(code, expect, botId, act, text),
       late: () => answerLate(code, expect.matchId),
+      dry: (what) => ai.peek('online') === true && ai.chatAllowed?.(budgetOf(code, expect.matchId), 0, BUDGET_SHARE[what]) === false,
       ask: async (view, what) => {
         // a cold start (DO wake-up): read the settings rather than answer with a canned line
         if (ai.peek('online') === undefined) await ai.warm();

@@ -50,7 +50,7 @@ export interface LineRules {
   /** The speaker's own lines so far: a reason is not given a third time. */
   said?: string[];
   /** What really happened, to hold a line's account of it against. */
-  truth?: { names: string[]; self: string; voted: Array<[string, string]>; claimed: string[] };
+  truth?: { names: string[]; self: string; voted: Array<[string, string]>; claimed: string[]; dead?: string[] };
   /** The Tanner never asks to be hanged. */
   noBegging?: boolean;
 }
@@ -72,6 +72,11 @@ export function falseAccount(line: string, truth: NonNullable<LineRules['truth']
   const any = [...who.keys()].sort((a, b) => b.length - a.length).map(esc).join('|');
   if (!any) return false;
   const low = line.toLowerCase();
+  // nobody piles onto, or pleads for, somebody already dead
+  for (const d of truth.dead ?? []) {
+    const names = [d, short.get(d) ?? d].map((n) => esc(n)).join('|');
+    if (new RegExp(`(?:dồn|chốt|đừng (?:dồn|treo|vote))\\s+(?:(?:hết|vô|vào)\\s+)*(?:${names})(?![\\p{L}\\p{N}])`, 'u').test(low)) return true;
+  }
   // "Khôi vote t", "Trâm đã vote Khôi": only a named voter can be checked. A question or an order states nothing.
   if (!/\?|đi\b|nha\b|coi\b|thử\b/.test(low)) {
     for (const m of low.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])(${any})\\s+(?:(?:đã|mới|vừa|cũng|cứ|lại|từng)\\s+)*vote\\s+(${any}|${ME})(?![\\p{L}\\p{N}])`, 'gu'))) {
@@ -354,6 +359,8 @@ export interface ScriptContext {
   why?: { vi: string; en: string };
   recent?: string[];
   rng?: () => number;
+  /** Lines about "the first day" are not said on a later one. */
+  day?: number;
 }
 
 /** One canned line in this bot's voice, not one the table has just heard when there is any other. */
@@ -365,7 +372,8 @@ export function scriptedLine(intent: Intent, c: ScriptContext): Line {
       .replace(/\{m\}/g, c.persona.goi)
       .replace(/\{n\}/g, c.name ?? '?')
       .replace(/\{w\}/g, c.why?.[lang] ?? (lang === 'vi' ? 'linh cảm thôi' : 'just a feeling'));
-  const all = POOLS[intent].map(([vi, en]) => ({ vi: styleLine(fill(vi, 'vi'), c.persona, c.name ? [c.name] : []), en: fill(en, 'en') }));
+  const pool = (c.day ?? 1) > 1 ? POOLS[intent].filter(([vi]) => !vi.includes('ngày đầu')) : POOLS[intent];
+  const all = pool.map(([vi, en]) => ({ vi: styleLine(fill(vi, 'vi'), c.persona, c.name ? [c.name] : []), en: fill(en, 'en') }));
   const recent = c.recent ?? [];
   const unsaid = (lines: string[]) => all.filter((l) => !lines.some((r) => r === l.vi || r === l.en));
   const fresh = unsaid(recent);

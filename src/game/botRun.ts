@@ -35,6 +35,8 @@ export interface BotRoom {
   live<T>(fn: (s: LiveTable) => T): T | undefined;
   /** null: AI off, over its limit, failed or nothing usable. `what` = what may be given up first near a limit. */
   ask(view: BotAiView, what: AskFor): Promise<BotAiDecision | null>;
+  /** AI is on but this kind of asking has used up its share of the match's calls. */
+  dry?(what: AskFor): boolean;
   typing(e: BotTyping): void;
   /** How long a pause for typing or hesitating really lasts (tests shorten it). */
   pace?(ms: number): number;
@@ -185,6 +187,7 @@ function ready(s: LiveTable, botId: string, now: number): Ready {
           ([a, b]) => [plainName(s.seats.find((p) => p.id === a)?.name ?? ''), plainName(s.seats.find((p) => p.id === b)?.name ?? '')] as [string, string]
         ),
         claimed: s.table.claims.filter((c) => c.role === 'seer').map((c) => plainName(s.seats.find((p) => p.id === c.by)?.name ?? '')),
+        dead: s.seats.filter((p) => !p.alive).map((p) => plainName(p.name)),
       },
     },
   };
@@ -197,7 +200,7 @@ const ASKS_WHY = /sao|vì|why|how come|lý do/i;
 function fallbackLine(s: LiveTable, botId: string, why: Why, r: Ready, rng: () => number, victim?: string): BotSay | null {
   const mind = mindOf(s.minds, botId);
   const say = (intent: Intent, about?: string, reason?: string) =>
-    scriptedLine(intent, { persona: r.persona, name: about, why: reason ? { vi: reason, en: reason } : undefined, recent: r.rules.recent, rng });
+    scriptedLine(intent, { persona: r.persona, name: about, why: reason ? { vi: reason, en: reason } : undefined, recent: r.rules.recent, rng, day: s.day });
   const vote = s.votes.find((v) => v.voterId === botId)?.targetId;
   const top = mind.suspects.find((x) => s.seats.some((p) => p.id === x.id && p.alive));
   switch (why.t) {
@@ -286,6 +289,7 @@ async function think(room: BotRoom, job: TableJob): Promise<void> {
     const v = s.view('think', job.botId);
     const mind = mindOf(s.minds, job.botId);
     mind.vote = null;
+    mind.eased = undefined; // a new day, a clean look
     return v ? dressView(v, s, job.botId) : null;
   });
   if (!view) return;
@@ -341,17 +345,21 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   }
   const what: AskFor = owed || why.t === 'defend' || why.t === 'accused' || why.t === 'hit' ? 'owed' : 'chatter';
   if (prep.view.self.roleId === 'tanner') prep.ready.rules.noBegging = true;
+  // small talk is the first to go when the match runs short of calls: quiet, not a flood of canned lines
+  const idle = why.t === 'open' || why.t === 'chat' || (why.t === 'answer' && !owed);
+  if (idle && room.dry?.(what)) return;
   let d = await askSoon(room, prep.view, what);
   const spoken = (x: BotAiDecision | null) => (x?.kind === 'chat' && said(x) ? { ...said(x)!, act: x.act } : null);
   let own = spoken(d);
   if (own) {
     const rules = { ...(room.live((s) => ready(s, job.botId, room.now()).rules) ?? prep.ready.rules), noBegging: prep.ready.rules.noBegging };
     if (lineFault(own.vi, rules)) {
+      // a second call only for words somebody is waiting for
+      if (what !== 'owed') return;
       d = await askSoon(room, { ...prep.view, redo: own.vi }, what);
       own = spoken(d);
       if (own && lineFault(own.vi, rules)) own = null;
-      // twice the same thing: better nothing, unless a person is waiting
-      if (!own && !owed && why.t !== 'defend') return;
+      // twice the same thing: a short word instead
       if (!own) {
         const short = room.live((s) => scriptedLine(why.t === 'defend' ? 'defend' : 'ack', { persona: prep.ready.persona, recent: ready(s, job.botId, room.now()).rules.recent, rng: () => room.rng() }));
         if (short) await send(room, job.botId, short, owed ? 'bot_reply' : 'bot_ack', { when: 'dawn' });
@@ -362,6 +370,8 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   const night = prep.view.facts?.deaths.find((x) => x.how === 'night' && x.round === prep.view.round)?.id;
   const victim = prep.view.players.find((p) => p.id === night)?.name;
   const line = own ? { vi: own.vi, en: own.en } : room.live((s) => fallbackLine(s, job.botId, why, ready(s, job.botId, room.now()), () => room.rng(), victim));
+  // the canned lines pass the same checks: no third time for a reason, no second remark about silence
+  if (!own && !owed && line && why.t !== 'rally' && why.t !== 'accused' && room.live((s) => lineFault(line.vi, ready(s, job.botId, room.now()).rules))) return;
   const when = room.live((s) => (s.phase === 'day_voting' ? ('vote' as const) : ('dawn' as const))) ?? 'dawn';
   // "_can": a line of its own argues nothing, so nobody spends a call weighing it
   if (line && (await send(room, job.botId, line, `bot_${owed ? 'reply' : why.t}${own ? '' : '_can'}`, { when }))) {
@@ -410,7 +420,7 @@ async function pile(room: BotRoom, job: TableJob): Promise<void> {
       const targets = job.targets ?? [];
       // already on a front runner, or holding a check of its own: it stays
       if (targets.includes(current) || (mind.vote?.sure ?? 2) > 3) return null;
-      const options = targets.filter((id) => may(id) && !mind.trusts.includes(id));
+      const options = targets.filter((id) => may(id) && !mind.trusts.includes(id) && !mind.eased?.includes(id));
       // day one has little to go on: fewer close ranks
       if (!options.length || room.rng() >= (persona.herd ? 0.95 : FOLLOW[persona.lay]) * (s.day === 1 ? 0.6 : 1)) return null;
       const weight = (id: string) => s.votes.filter((v) => v.targetId === id).length + (mind.suspects.some((x) => x.id === id) ? 1.5 : 0);
@@ -466,6 +476,8 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     const worn = top < 4 && (vote.pushes ?? 0) >= 3;
     let target = current;
     if (d && heard > 0 && (worn || vote.sure + BONUS[persona.lay] <= 0)) target = d.target === current && worn ? ABSTAIN : d.target;
+    // no going back to somebody already dropped today: flip-flopping reads as broken
+    if (target !== current && mind.eased?.includes(target)) target = ABSTAIN;
     if (current === ABSTAIN && (heard < 2 || !d || d.target === ABSTAIN)) target = current;
     if (target !== ABSTAIN && !s.seats.some((p) => p.id === target && p.alive && p.id !== job.botId)) target = ABSTAIN;
     const canned = (intent: Intent, about?: string) => scriptedLine(intent, { persona, name: about, recent: r.rules.recent, rng: () => room.rng() });

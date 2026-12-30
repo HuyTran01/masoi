@@ -6,7 +6,8 @@ import { createOnlineBotAi, buildOnlineBotView } from './onlineBotAi.ts';
 import { startPast } from './testGate.ts';
 import { buildBotAiPrompt, ABSTAIN, type BotAiView } from '../game/botAi.ts';
 import { mindOf, type BotMinds } from '../game/botMind.ts';
-import { lineFault } from '../game/botVoice.ts';
+import { lineFault, scriptedLine } from '../game/botVoice.ts';
+import { personaOf } from '../game/botPersona.ts';
 import { createSoloTable } from '../game/soloTable.ts';
 import type { ChatMessage, Player, RoleId } from '../types/game.ts';
 
@@ -224,6 +225,16 @@ withClock('each bot reads the seats in its own order, and the person is not alwa
 
 test('somebody who spoke yesterday cannot be told they never said a word', () => {
   assert.equal(lineFault('Cyan chưa nói câu nào luôn', { recent: [], self: 'Lan', spoke: ['Cyan'] }), 'silence');
+});
+
+test('no piling onto the dead, no "day one" lines later, no voted-for claim nobody voted', () => {
+  const truth = { names: ['Thảo Vy', 'Tuấn Kiệt', 'Lan Anh'], self: 'Lan Anh', voted: [['Tuấn Kiệt', 'Lan Anh']] as Array<[string, string]>, claimed: [], dead: ['Thảo Vy'] };
+  const rules = { recent: [], self: 'Lan Anh', spoke: [], truth };
+  assert.equal(lineFault('đừng dồn Vy nữa, tội', rules), 'false');
+  assert.equal(lineFault('hôm qua treo Vy phí ghê', rules), null);
+  assert.equal(lineFault('Kiệt vote t mà', rules), null);
+  assert.equal(lineFault('Vy vote t mà', rules), 'false');
+  for (let i = 0; i < 60; i++) assert.doesNotMatch(scriptedLine('smalltalk', { persona: personaOf('Lan Anh'), day: 3, rng: () => i / 60 }).vi, /ngày đầu/i);
 });
 
 withClock('Solo: the same claim scene: the village moves onto the Wolf a dead Seer named', async () => {

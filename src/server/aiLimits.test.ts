@@ -225,18 +225,16 @@ test('Online: the match keeps a hash of its starter\'s network, and every call i
   const random = Math.random;
   let seed = 7;
   Math.random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
-  try {
-    await send({ type: 'room:start' });
-  } finally {
-    Math.random = random;
-  }
+  await send({ type: 'room:start' });
   await send({ type: 'room:gate_ready', gate: 'start', round: 1 });
   const match = core.roomManager.getMatchState('NET1')!;
   assert.ok(match.aiRef?.net);
   assert.doesNotMatch(JSON.stringify(core.roomManager.exportAllSnapshots()), /198\.51\.100/);
   assert.notEqual(match.aiRef!.net, aiNetHash('198.51.100.9', 'another secret'));
   assert.doesNotMatch(JSON.stringify(core.roomManager.getMatchViewForUser('NET1', 'usr_host')), new RegExp(match.aiRef!.net!));
-  for (let i = 0; i < 120; i++) {
+  for (let i = 0; i < 160; i++) {
+    // the only person stays alive whatever the night rolls: their lines are what certainly costs calls
+    core.roomManager.getMatchState('NET1')!.players.find((p) => p.id === 'usr_host')!.isAlive = true;
     for (let j = 0; j < 4; j++) await flush();
     mock.timers.tick(500);
     if (i % 10 === 5) await send({ type: 'room:chat', message: { id: `c${i}`, text: `ai là sói vậy ${i}?` } });
@@ -247,6 +245,7 @@ test('Online: the match keeps a hash of its starter\'s network, and every call i
     }
   }
   mock.timers.reset();
+  Math.random = random; // seeded to the end: who talks and when is random too
   const u = await core.aiSource.getUsage();
   assert.equal(u.nets?.[match.aiRef!.net!], 1);
   assert.ok((u.log ?? []).some((r) => r.cap === 'net'), JSON.stringify(u.log));
