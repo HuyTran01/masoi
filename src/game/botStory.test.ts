@@ -46,6 +46,8 @@ test('a ballot thought again says whether it moved', () => {
   const v = (when: 'dawn' | 'vote' | 'revote', aboutId?: string) => ({ playerId: 'bot_1', day: 1, when, think: 'x', at: 1, ...(aboutId ? { aboutId } : {}) });
   const day = [v('dawn', ME), v('vote', ME), v('revote', ME), v('revote', 'bot_2'), v('revote')];
   assert.deepEqual(day.map((_, i) => ballot(day, i)), [null, 'vote', 'still', 'switch', null]);
+  const blank = [v('vote', ME), v('revote'), v('revote', ME)];
+  assert.equal(ballot(blank, 2), 'switch', 'back from a blank ballot');
 });
 
 test('missing or broken data shows nothing, never an error', () => {

@@ -111,7 +111,8 @@ export function ballot(items: readonly BotThought[], i: number): 'vote' | 'still
   const t = items[i];
   if ((t.when !== 'vote' && t.when !== 'revote') || !t.aboutId) return null;
   if (t.when === 'vote') return 'vote';
-  const before = items.slice(0, i).reverse().find((x) => (x.when === 'vote' || x.when === 'revote') && x.aboutId);
+  // a blank ballot names nobody, and coming back from it is a switch too
+  const before = items.slice(0, i).reverse().find((x) => x.when === 'vote' || x.when === 'revote');
   return before?.aboutId === t.aboutId ? 'still' : 'switch';
 }
 

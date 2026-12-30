@@ -89,7 +89,7 @@ export function BotMindSheet({ table, order, lang, startId, startAt, onClose }: 
     const name = plainName(players.find((p) => p.id === order[(index + by + count) % count])?.name ?? '');
     const label = `${by < 0 ? tx.prev : tx.next}: ${name}`;
     return (
-      <IconButton label={label} data-testid={by < 0 ? 'mind-prev-btn' : 'mind-next-btn'} onClick={() => go(by)} className={`!inline-flex !justify-start gap-1 !px-2 min-w-0 w-[42%] ${by < 0 ? '' : 'flex-row-reverse'}`}>
+      <IconButton label={label} data-testid={by < 0 ? 'mind-prev-btn' : 'mind-next-btn'} onClick={() => go(by)} className={`!inline-flex !justify-start gap-0.5 !px-1 min-w-0 w-[44%] ${by < 0 ? '' : 'flex-row-reverse'}`}>
         {by < 0 ? <ChevronLeft className="shrink-0 w-5 h-5" strokeWidth={2.5} aria-hidden /> : <ChevronRight className="shrink-0 w-5 h-5" strokeWidth={2.5} aria-hidden />}
         <span className="min-w-0 truncate text-caption font-bold">{name}</span>
       </IconButton>
