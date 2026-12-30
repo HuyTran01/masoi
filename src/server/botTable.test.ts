@@ -8,6 +8,7 @@ import { buildBotAiPrompt, ABSTAIN, type BotAiView } from '../game/botAi.ts';
 import { mindOf, type BotMinds } from '../game/botMind.ts';
 import { lineFault, scriptedLine } from '../game/botVoice.ts';
 import { personaOf } from '../game/botPersona.ts';
+import { personaIn } from '../game/botRun.ts';
 import { parseClaim } from '../game/claims.ts';
 import { newTable, tableAsk, tableSync } from '../game/botTable.ts';
 import { emptyMinds } from '../game/botMind.ts';
@@ -457,4 +458,10 @@ test('a ballot resting on the only Seer claim is let go for nothing short of a 3
   assert.equal(nailedBy([claim('s')], mind(['w'], ['w']), 'b', 'w'), undefined);
   assert.equal(nailedBy([claim('s')], mind(['w', 's']), 'b', 'w'), undefined);
   assert.equal(nailedBy([claim('s')], mind(['w']), 'b', 'x'), undefined);
+});
+
+test('a bot keeps its own temper and voice at a table that calls it by its short name', () => {
+  const seats = [{ id: 'a', name: 'Tuấn Kiệt (Bot)' }, { id: 'b', name: 'Kim Ngân' }, { id: 'c', name: 'Thảo My' }];
+  const table = { seats: seats.map((s) => ({ ...s, alive: true, bot: true })) };
+  for (const s of seats) assert.equal(personaIn(table, s.id), personaOf(s.name), s.name);
 });

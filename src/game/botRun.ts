@@ -97,6 +97,9 @@ const nameIn = (s: Pick<LiveTable, 'seats'>, id: string) => {
   return shortNames(s.seats.map((p) => plainName(p.name))).get(full) ?? full;
 };
 
+/** Who is in that seat. Personas go by the full name: "Kiệt" would silently draw somebody else's temper and voice. */
+export const personaIn = (s: Pick<LiveTable, 'seats'>, id: string): Persona => personaOf(plainName(s.seats.find((p) => p.id === id)?.name ?? '?'));
+
 /** Adds the bot's own head and the table's memory to a view. */
 export function dressView(view: BotAiView, s: Pick<LiveTable, 'minds' | 'table' | 'seats' | 'votes' | 'matchKey'>, botId: string): BotAiView {
   if (s.table.claims.length) holdClaims(s, botId, view);
@@ -181,7 +184,7 @@ function intentFor(view: BotAiView, s: LiveTable, botId: string, rng: () => numb
       seerInDeck: view.deck?.includes('seer') ?? false,
       ...(claim ? { claim: { by: claim.by, today: claim.day === s.day, ...(claim.wolves[0] ? { at: claim.wolves[0] } : {}) } } : {}),
       nightDone: (s.table.night ?? 0) >= NIGHT_LINES,
-      likes: personaOf(nameIn(s, botId)).likes,
+      likes: personaIn(s, botId).likes,
     },
     rng
   );
@@ -234,12 +237,13 @@ interface Ready {
 
 function ready(s: LiveTable, botId: string, now: number): Ready {
   const self = nameIn(s, botId);
+  const persona = personaIn(s, botId);
   return {
-    persona: personaOf(self),
+    persona,
     names: s.seats.map((p) => plainName(p.name)),
     rules: {
       recent: s.chat.slice(-10).map((c) => c.text),
-      own: [...s.chat.filter((c) => c.senderId === botId).map((c) => c.text), ...personaOf(self).mau],
+      own: [...s.chat.filter((c) => c.senderId === botId).map((c) => c.text), ...persona.mau],
       said: s.chat.filter((c) => c.senderId === botId).map((c) => c.text),
       self,
       spoke: s.seats.filter((p) => (s.table.total[p.id] ?? 0) > 0).map((p) => plainName(p.name)),
@@ -313,7 +317,7 @@ const OWED_LINE = /^bot_(reply|claim|seed|defend|accused|rv_said)/;
 async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, opts: { when: 'dawn' | 'vote' | 'revote' }): Promise<boolean> {
   const plan = room.live((s) => {
     if (!s.seats.some((p) => p.id === botId && p.alive && p.bot)) return null;
-    const persona = personaOf(nameIn(s, botId));
+    const persona = personaIn(s, botId);
     const names = s.seats.map((p) => plainName(p.name));
     const said = [...names, ...shortNames(names).values()];
     const own = s.chat.filter((c) => c.senderId === botId).map((c) => c.text);
@@ -364,7 +368,7 @@ function holdClaims(s: Pick<LiveTable, 'minds' | 'table' | 'seats'>, botId: stri
   claimHead(mindOf(s.minds, botId), botId, s.table.claims, {
     living: s.seats.filter((p) => p.alive).map((p) => p.id),
     deaths: view.facts?.deaths ?? [],
-    stubborn: personaOf(nameIn(s, botId)).lay === 'stubborn',
+    stubborn: personaIn(s, botId).lay === 'stubborn',
     name: (id) => nameIn(s, id),
   });
 }
@@ -550,7 +554,7 @@ async function pile(room: BotRoom, job: TableJob): Promise<void> {
     if (!view || !current) return null;
     holdClaims(s, job.botId, view);
     const mind = mindOf(s.minds, job.botId);
-    const persona = personaOf(nameIn(s, job.botId));
+    const persona = personaIn(s, job.botId);
     // never itself, a packmate, its lover, or somebody it checked and found clean
     const may = (id: string) =>
       id !== job.botId &&
@@ -621,7 +625,7 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
   const plan = room.live((s) => {
     const mind = mindOf(s.minds, job.botId);
     const vote = mind.vote!;
-    const persona = personaOf(nameIn(s, job.botId));
+    const persona = personaIn(s, job.botId);
     const r = ready(s, job.botId, room.now());
     const top = mind.suspects.find((x) => x.id === current)?.level ?? 0;
     // its own check, or a claim proven by a death, is proof: no plea moves it
