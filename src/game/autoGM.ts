@@ -1,3 +1,4 @@
+import { aboutOnly, parseClaim } from './claims.ts';
 import { NAME_LINES, NARRATION, survivorsLine } from './narration';
 import {
   HunterShotRecord,
@@ -770,8 +771,6 @@ export interface BotChatVoteSignals {
 }
 
 /** A first-person Seer claim, matched on text with Vietnamese tones removed. */
-const SEER_CLAIM = /\b(toi|minh|tui|em|anh|chi)\s+(chinh\s+)?la\s+tien tri\b|\b(i am|i['’]?m)\s+(the\s+|a\s+)?seer\b/;
-const plainText = (t: string) => t.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
 
 /** Whole-word name match so short names ("An") do not hit inside other names ("Thanh"). */
 export function mentionsPlayer(text: string, name: string): boolean {
@@ -863,13 +862,14 @@ export function extractChatVoteSignals(
 
   const alivePlayers = players.filter((p) => p.isAlive);
   // over everybody, so a dead player's full name still claims its words
-  const namedIn = (line: string) => namedSeats(line, players.map((p) => p.name ?? ''), false).seats.map((i) => players[i]).filter((p) => p.isAlive);
+  const namedIn = (line: string) => namedSeats(aboutOnly(line, players), players.map((p) => p.name ?? '')).seats.map((i) => players[i]).filter((p) => p.isAlive);
+  // people type without tones and in shorthand too ("khoi gian", "Kiệt dân mà", "đừng vote Kiệt")
   const accusePattern =
-    /(nghi|sói|treo cổ|chất vấn|đáng ngờ|suspect|wolf|vote|lynch|loup|sospech|怪し)/i;
+    /(nghi|sói|(?<!\p{L})gian|treo|chốt|chất vấn|đáng ngờ|(?<!\p{L})(?:la soi|ra soi|chot|dang ngo)(?!\p{L})|suspect|wolf|vote|lynch|loup|sospech|怪し)/iu;
   const explicitAccusePattern =
-    /(treo cổ|vote|lynch|chắc chắn là sói|chắc chắn.*sói|là ma sói|is a werewolf|is a wolf|definitely.*wolf)/i;
+    /(treo|chốt|vote|lynch|chắc chắn là sói|chắc chắn.*sói|là ma sói|là sói|la soi|is a werewolf|is a wolf|definitely.*wolf)/i;
   const defendPattern =
-    /(tin tưởng|bênh|đáng tin|không phải sói|người tốt|phe dân|trust|innocent|defend|vouch|clean|味方)/i;
+    /(tin tưởng|bênh|đáng tin|(?:không|k|ko|hông|chẳng) phải (?:ma )?sói|người tốt|phe dân|(?<!\p{L})(?:dân|dan) (?:mà|ma|nha|đó|do|thiệt|thật)(?!\p{L})|(?:đừng|dung|k|ko|khỏi) (?:treo|vote)|(?<!\p{L})(?:t|tui|tao|mình|tớ) tin(?!\p{L})|trust|innocent|defend|vouch|clean|味方)/iu;
   const silentAccusePattern = /(im lặng|ít nói|không nói|silent|quiet|n'a rien dit|callado|黙って)/i;
 
   for (const msg of scopedMessages) {
@@ -880,7 +880,7 @@ export function extractChatVoteSignals(
     const isSilentAccuse = silentAccusePattern.test(text);
     const questionOnly = /[?？]$/.test(text) && !explicitAccusePattern.test(text);
     // "X không phải sói" contains the accuse keyword "sói" but is a defense, so strip negations first.
-    const accuseText = text.replace(/(không phải|chẳng phải|not a|isn't a|is not a)\s+(ma\s+)?(sói|wolf|werewolf)/gi, '');
+    const accuseText = text.replace(/(không phải|chẳng phải|k phải|ko phải|not a|isn't a|is not a)\s+(ma\s+)?(sói|soi|wolf|werewolf)|(đừng|dung|k|ko|khỏi)\s+(có\s+)?(treo|vote)/gi, '');
     const isDefend = defendPattern.test(text) && !questionOnly;
     const isAccuse = accusePattern.test(accuseText) && !questionOnly;
     if (isSilentAccuse) {
@@ -919,16 +919,15 @@ export function extractChatVoteSignals(
   };
 
   // The claim counts for the rest of the match; only accusations are scoped to today.
-  const claimers = messages.filter((m) => m && !m.isSystem && !m.isGhost && !m.isWolf && SEER_CLAIM.test(plainText(m.text || '')));
-  const living = claimers.filter((m) => alivePlayers.some((p) => p.id === m.senderId));
-  const seerClaims: SeerClaim[] = [
-    // each claim as it was said (who it names, unless it only vouches), then what each claimer accuses today
-    ...living.map((m) => ({
-      by: m.senderId!,
-      wolves: defendPattern.test(m.text) && !accusePattern.test(m.text) ? [] : namedIn(m.text).filter((t) => t.id !== m.senderId).map((t) => t.id),
-    })),
-    ...living.map((m) => ({ by: m.senderId!, wolves: Array.from(suspectsByVoter[m.senderId!] ?? []) })),
-  ];
+  const claimed = new Set<string>();
+  const said = messages.flatMap((m) => {
+    if (!m || m.isSystem || m.isGhost || m.isWolf || !alivePlayers.some((p) => p.id === m.senderId)) return [];
+    const c = parseClaim(m.text || '', m.senderId!, players, claimed.has(m.senderId!) ? 'seer' : undefined);
+    if (c.role === 'seer') claimed.add(m.senderId!);
+    // the claim itself, then what the claimer says about wolves later
+    return c.role === 'seer' || (c.wolves.length && claimed.has(m.senderId!)) ? [{ by: m.senderId!, wolves: c.wolves.filter((id) => alivePlayers.some((p) => p.id === id)) }] : [];
+  });
+  const seerClaims: SeerClaim[] = [...said, ...[...claimed].map((by) => ({ by, wolves: Array.from(suspectsByVoter[by] ?? []) }))];
 
   return {
     seerClaims,
@@ -1142,7 +1141,7 @@ export function buildBotDayDiscussionLines(
 
   // Living bot Seer shares clue without dead-giveaway emoji: strong callout on Wolf or Round 2+, subtle vouching on Day 1 safe
   const botSeer = aliveBots.find((p) => p.roleId === 'seer' && !p.hasUsedPower);
-  // A Seer holding a living Wolf says who it is (worded so that SEER_CLAIM hears it), again each day while he stands.
+  // A Seer holding a living Wolf says who it is (worded so that parseClaim hears it), again each day while he stands.
   const caught = botSeer && players.find((p) => p.isAlive && seerWolfIds.includes(p.id));
   if (botSeer && caught) {
     const n = caught.name;

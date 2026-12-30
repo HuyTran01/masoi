@@ -4,6 +4,8 @@
 // its own knowledge allows (wolf pack mates, its own seer results, its own lover).
 import { ROLES } from './roles.ts';
 import { aimedSeats, namedSeats } from './autoGM.ts';
+import { roleClaims } from './claims.ts';
+export { parseClaim, roleClaims } from './claims.ts';
 import { witchCanPoison } from './rules.ts';
 import { claimsAbsentRole, givesSelfAway, steerOffMates } from './wolfTell.ts';
 import { buildGhostPrompt, buildPackPrompt, buildTalkPrompt, buildThinkPrompt, buildVotePrompt, seatOrder } from './botDayPrompt.ts';
@@ -444,10 +446,10 @@ export interface PackWish {
   spare: string[];
 }
 
-const SPARE_RE = /(^|\s)(tha|đừng|dung|chớ|không nên|khong nen|khoan|don'?t|do not|never|spare)(\s|$)/i;
-const HANG_RE = /(^|\s)(treo|vote|bỏ phiếu|bo phieu|dồn|don|loại|loai|bầu|bau|lynch|hang)(\s|$)/i;
+const SPARE_RE = /(^|\s)(tha|đừng|dung|chớ|không nên|khong nen|k nên|ko nên|khoan|don'?t|do not|never|spare)(\s|$)|(^|\s)(k|ko|hông|hong|khỏi)\s+(treo|vote|dồn|chốt|chot)(\s|$)/i;
+const HANG_RE = /(^|\s)(treo|vote|bỏ phiếu|bo phieu|dồn|don|chốt|chot|loại|loai|bầu|bau|lynch|hang)(\s|$)/i;
 
-const WISH_VERBS = /(?<!\S)(?:tha|đừng|dung|chớ|không nên|khong nen|khoan|don'?t|do not|never|spare|treo|vote|bỏ phiếu|bo phieu|dồn|don|loại|loai|bầu|bau|lynch|hang)(?!\S)/giu;
+const WISH_VERBS = /(?<!\S)(?:tha|đừng|dung|chớ|không nên|khong nen|khoan|don'?t|do not|never|spare|treo|vote|bỏ phiếu|bo phieu|dồn|don|chốt|chot|loại|loai|bầu|bau|lynch|hang)(?!\S)/giu;
 
 /**
  * Who the human wolves asked to hang and to leave alone, latest word winning. A name or a seat number counts.
@@ -533,60 +535,6 @@ export function planBotVoteSlots(n: number, voteSec: number, aiOn: boolean, rng:
 }
 
 /** Counts public table talk (never ghost/wolf/system lines) since `since`, for the facts block. */
-/** A first-person role claim, matched with Vietnamese tones removed. */
-const CLAIM_RE = /(?:\b(?:toi|minh|tui|em|anh|chi)\s+(?:(?:moi|chinh|len|xin)\s+)*(?:la|nhan(?:\s+vai)?)|\b(?:i am|i'm|im|claiming|stepping up as))\s+(?:the\s+|a\s+)?(?:real\s+)?(tien tri|seer|phu thuy|witch|bao ve|bodyguard|tho san|hunter|gia lang|elder|than tinh yeu|cupid)\b/;
-const CLAIM_ROLE: Record<string, RoleId> = {
-  'tien tri': 'seer', seer: 'seer', 'phu thuy': 'witch', witch: 'witch', 'bao ve': 'bodyguard', bodyguard: 'bodyguard',
-  'tho san': 'hunter', hunter: 'hunter', 'gia lang': 'elder', elder: 'elder', 'than tinh yeu': 'cupid', cupid: 'cupid',
-};
-const WOLF_WORD = /(?<!\p{L})(sói|wolf|werewolf|ma soi|la soi)(?!\p{L})/u;
-const NOT_WOLF = /(không phải|chẳng phải|not a|isn't a|is not a)\s+(ma\s+)?(sói|wolf|werewolf)/g;
-const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').replace(/’/g, "'");
-
-const GOOD_WORD = /(?<!\p{L})(dan|dan lang|nguoi tot|sach|good|villager|clean)(?!\p{L})/u;
-
-/** What one village line claims: a role of the speaker's own, and (a Seer's) whom it checked and what it says they are. */
-export function parseClaim(
-  text: string,
-  senderId: string,
-  players: Array<{ id: string; name?: string }>,
-  held?: RoleId
-): { role?: RoleId; wolves: string[]; goods: string[] } {
-  const out: { role?: RoleId; wolves: string[]; goods: string[] } = { wolves: [], goods: [] };
-  const said = (text.match(/[^.!?;\n]+[.!?;]*/g) ?? []).filter((x) => !x.trim().endsWith('?'));
-  // ponytail: keyword parsing; a claim phrased some other way is missed, the chat window still shows it for a while.
-  const word = said.map((x) => CLAIM_RE.exec(fold(x))?.[1]).find(Boolean);
-  if (word) out.role = CLAIM_ROLE[word];
-  if ((out.role ?? held) !== 'seer') return out;
-  const names = players.map((p) => plainName(p.name ?? ''));
-  for (const x of said) {
-    // "Khôi" for "Minh Khôi", the way people write it
-    const hit = namedSeats(x, names).seats.map((i) => players[i].id).filter((id) => id !== senderId);
-    if (!hit.length) continue;
-    if (WOLF_WORD.test(x.toLowerCase().replace(NOT_WOLF, ''))) out.wolves.push(...hit);
-    else if (/soi|check|inspect|vouch/.test(fold(x)) && GOOD_WORD.test(fold(x))) out.goods.push(...hit);
-  }
-  return out;
-}
-
-/**
- * Who has claimed which role, from everything ever said in the VILLAGE channel (pack and ghost chat are skipped here,
- * whatever the caller passes). The prompt's chat window is short, so a claim from yesterday would otherwise be lost.
- */
-export function roleClaims(
-  players: Array<{ id: string; name?: string }>,
-  chat: Array<{ senderId: string; text?: string; isSystem?: boolean; isGhost?: boolean; isWolf?: boolean }>
-): NonNullable<PublicFacts['claims']> {
-  const claims = new Map<string, { role: RoleId; wolves: Set<string> }>();
-  for (const m of chat) {
-    if (m.isSystem || m.isGhost || m.isWolf || !m.text || !players.some((p) => p.id === m.senderId)) continue;
-    const c = parseClaim(m.text, m.senderId, players, claims.get(m.senderId)?.role);
-    if (c.role && claims.get(m.senderId)?.role !== c.role) claims.set(m.senderId, { role: c.role, wolves: new Set() });
-    for (const id of c.wolves) claims.get(m.senderId)?.wolves.add(id);
-  }
-  return [...claims].map(([by, c]) => ({ by, role: c.role, wolves: [...c.wolves] }));
-}
-
 export function buildPublicFacts(i: {
   players: Array<{ id: string; isAlive: boolean; name?: string }>;
   phase?: PublicFacts['phase'];

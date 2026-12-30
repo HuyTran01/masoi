@@ -194,7 +194,7 @@ function ready(s: LiveTable, botId: string, now: number): Ready {
 }
 
 /** Why somebody asks about a vote or a suspicion. */
-const ASKS_WHY = /sao|vì|why|how come|lý do/i;
+const ASKS_WHY = /sao|vì|vi sao|why|how come|lý do|ly do/i;
 
 /** The canned line for a reason to speak, from this bot's own head. */
 function fallbackLine(s: LiveTable, botId: string, why: Why, r: Ready, rng: () => number, victim?: string): BotSay | null {

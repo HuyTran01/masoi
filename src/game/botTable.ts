@@ -145,8 +145,8 @@ const BUSY_MS = 30_000;
 /** Lines of a rethink: the ids tell the table not to set everybody thinking again over them. */
 export const RETHINK_LINE = 'bot_rv_';
 
-const ACCUSES = /nghi|sói|treo|vote|gian|đáng ngờ|khả nghi|lạ|\?|sus|wolf|lynch|suspect/i;
-const SKIP_RALLY = /bỏ (?:phiếu )?trắng|đừng treo|khỏi treo|không treo|\bskip\b|\babstain\b|no lynch/i;
+const ACCUSES = /nghi|sói|soi|treo|vote|chốt|chot|gian|đáng ngờ|dang ngo|khả nghi|lạ|\?|sus|wolf|lynch|suspect/i;
+const SKIP_RALLY = /bỏ (?:phiếu )?trắng|bo (?:phieu )?trang|(?:đừng|dung|khỏi|khoi|không|khong|ko|k|hông|hong) treo(?![\p{L}\p{N}])(?=\s*(?:ai|nữa|nua|đi|di|nha|mn|$))|\bskip\b|\babstain\b|no lynch/iu;
 
 const isDay = (phase: string) => phase === 'day_discussion' || phase === 'day_voting';
 
@@ -187,7 +187,7 @@ const free = (t: TableState, ctx: TableCtx) =>
 const humanAnswer = (j: TableJob) => j.kind === 'talk' && j.why?.t === 'answer' && Boolean(j.why.human);
 
 /** \"sao vote t\", \"ai vote tui\": the one to answer is one that did. */
-const ASKS_VOTERS = /(?:sao|vì sao|tại sao|why)[^?.!]{0,30}(?:vote|phiếu|nghi)|(?:ai|đứa nào|who)[^?.!]{0,15}(?:vote|voted)|vote (?:t|tui|tôi|mình|tao|em|anh|me)\b/i;
+const ASKS_VOTERS = /(?:sao|vì sao|vi sao|tại sao|tai sao|why)[^?.!]{0,30}(?:vote|phiếu|phieu|nghi|treo)|(?:ai|đứa nào|dua nao|who)[^?.!]{0,15}(?:vote|voted|phiếu|phieu)|(?:vote|bỏ phiếu|bo phieu) (?:t|tui|tôi|toi|mình|minh|tao|em|anh|me)\b/i;
 
 function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: number): void {
   let named = namedIn(text, ctx.seats).filter((s) => s.bot && s.alive && s.id !== from.id).slice(0, 3);

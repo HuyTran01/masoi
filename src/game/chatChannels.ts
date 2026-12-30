@@ -7,7 +7,8 @@ import type { Phase, Player, RoleId } from '../types/game.ts';
 /** With two or more people in a channel, a line not meant for a bot waits this long for one of them to speak first. */
 export const HOLD_MS = 8000;
 
-const CALLS_BOT = /[?？]|\b(sói|ai|vote|bỏ phiếu|nghi)\b/i;
+// typed with or without tones
+const CALLS_BOT = /[?？]|\b(sói|soi|ai|vote|bỏ phiếu|bo phieu|nghi|sao)\b/i;
 
 /** Whether a line asks for a bot: it names one, or puts a question to the table. */
 export const callsForBot = (text: string, botNames: string[]): boolean =>
