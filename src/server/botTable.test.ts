@@ -130,7 +130,8 @@ withClock('Online: a Seer names a Wolf and dies that night: the claim stays in e
 withClock('Online: "sao vote t" is answered by one who did, with the reason it really holds', async () => {
   const t = day();
   t.toVote();
-  await t.wait(50_000);
+  // late voters take until a little past half of the 90 s vote
+  await t.wait(60_000);
   const m = t.m();
   // one bot holds a vote on Cyan for a reason of its own; the rest are elsewhere
   assert.ok(m.dayVotes.length >= 9, 'every bot has voted');

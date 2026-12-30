@@ -347,7 +347,8 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
   // A bot's line may get one back from whoever it went at; two bots do not ping-pong for long.
   if (t.chain >= 2 || line.id.startsWith(RETHINK_LINE)) return;
   const back = named.filter((s) => s.bot && s.alive);
-  const pool = back.length ? back : free(t, ctx).filter((s) => s.id !== from.id);
+  // a canned grunt that names nobody is left alone: "ừ" answered with "hmm" is two machines talking
+  const pool = back.length ? back : line.id.includes('_can_') ? [] : free(t, ctx).filter((s) => s.id !== from.id);
   if (!pool.length || ctx.rng() >= (back.length ? (ACCUSES.test(line.text) ? 0.75 : 0.45) : 0.12)) return;
   const s = weighted(pool, (x) => weight(t, ctx, x), ctx.rng)!;
   t.chain++;

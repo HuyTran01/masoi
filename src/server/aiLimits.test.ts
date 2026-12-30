@@ -240,7 +240,11 @@ test('Online: the match keeps a hash of its starter\'s network, and every call i
     for (let j = 0; j < 4; j++) await flush();
     mock.timers.tick(500);
     if (i % 10 === 5) await send({ type: 'room:chat', message: { id: `c${i}`, text: `ai là sói vậy ${i}?` } });
-    if (i % 20 === 19) await core.tick(core.roomManager.getMatchState('NET1')!.phaseEndsAt + 1);
+    // the phase is over now, not at a future time: chat lines and the day they belong to share one clock
+    if (i % 20 === 19) {
+      core.roomManager.getMatchState('NET1')!.phaseEndsAt = Date.now();
+      await core.tick(Date.now());
+    }
   }
   mock.timers.reset();
   const u = await core.aiSource.getUsage();
