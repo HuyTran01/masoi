@@ -30,7 +30,8 @@ import { checkGuestKey, guestCookies, holdsGuestKey } from './guestKey.ts';
 import { parseClientJson } from './names.ts';
 import type { AdminEnv } from './adminApi.ts';
 import { aiNetHash, createAiService, createLocalAiSource, type AiBudgetSource, type LocalAiSource, type WorkersAiRun } from './aiService.ts';
-import { createOnlineBotAi, humanNightThinkMs, humanPaceMs } from './onlineBotAi.ts';
+import type { BotTyping } from '../game/botMind.ts';
+import { createOnlineBotAi, humanNightThinkMs } from './onlineBotAi.ts';
 import { REPLY_QUIET_MS } from '../game/replyLane.ts';
 import { areFriends, isValidSocialUserId, PresenceTracker, publicRoomCodes } from './socialStore.ts';
 import { buildOnlineMatchRecords, isInPack, OUT_SHOWN_MS, type EloUpdateEntry, type OnlineNightActionType, type OwedRating } from './onlineMatchEngine.ts';
@@ -395,9 +396,10 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     ai: aiService,
     rooms: roomManager,
     nightThinkMs: humanNightThinkMs,
-    paceMs: humanPaceMs,
     replyQuietMs: REPLY_QUIET_MS,
+    paceMs: (ms) => ms,
     onChange(code, what) {
+      if (what.typing) return broadcastTyping(code, what.typing);
       scheduleSnapshotSave(true);
       // A hibernating room flushes after socket events and alarms; a bot speaks from its own timer, after which
       // there may be neither. This pending timer keeps the object awake until the write, one for lines close together.
@@ -968,6 +970,25 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     }
   }
 
+  /** Ghost: dead players only, also after game_over (a room with no match has no ghosts). Wolf: living wolves of an active match. */
+  function hearsLine(match: ReturnType<typeof roomManager.getMatchState>, uid: string | null, channel: 'main' | 'wolf' | 'ghost'): boolean {
+    if (channel === 'main') return true;
+    const viewer = uid && match ? match.players.find((p) => p.id === uid) : undefined;
+    if (channel === 'ghost') return Boolean(viewer && !viewer.isAlive);
+    return Boolean(match && match.phase !== 'game_over' && canSeeWolfChat(viewer) && isInPack(match, viewer));
+  }
+
+  /** A bot's line is about to appear: told to exactly those who will read it. Nothing is stored. */
+  function broadcastTyping(code: string, typing: BotTyping) {
+    const members = roomSockets.get(code);
+    if (!members) return;
+    const match = roomManager.getMatchState(code);
+    const serialized = JSON.stringify({ type: 'room:typing', code, ...typing });
+    for (const sock of members) {
+      if (sock.readyState === WS_OPEN && hearsLine(match, socketMeta.get(sock)?.userId ?? null, typing.channel)) sock.send(serialized);
+    }
+  }
+
   function broadcastChatToRoom(code: string, message: RealtimeChatMessage) {
     const members = roomSockets.get(code);
     if (!members) return;
@@ -977,16 +998,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
     for (const sock of members) {
       if (sock.readyState !== WS_OPEN) continue;
       const uid = socketMeta.get(sock)?.userId ?? null;
-      if (message.isGhost) {
-        // Dead players only, also after game_over (a lobby/no-match room has no ghosts).
-        const viewer = uid && match ? match.players.find((p) => p.id === uid) : undefined;
-        if (!viewer || viewer.isAlive) continue;
-      }
-      // Wolf pack channel: fan-out only to living wolves of an active match.
-      if (message.isWolf) {
-        const viewer = uid && match && match.phase !== 'game_over' ? match.players.find((p) => p.id === uid) : undefined;
-        if (!match || !canSeeWolfChat(viewer) || !isInPack(match, viewer)) continue;
-      }
+      if (!hearsLine(match, uid, message.isGhost ? 'ghost' : message.isWolf ? 'wolf' : 'main')) continue;
       const lang: Language = room?.participants.find((p) => p.id === uid)?.lang === 'en' ? 'en' : 'vi';
       cache[lang] ??= JSON.stringify({ type: 'room:chat', code, message: localizeChatMessage(message, lang) });
       sock.send(cache[lang]!);

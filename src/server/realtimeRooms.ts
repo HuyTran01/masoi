@@ -549,6 +549,7 @@ export class RealtimeRoomManager {
       isPlayerPresent: (uid: string) => room.participants.some((p) => p.id === uid),
       rng: () => this.rng(),
       deferBotDayLines: () => Boolean(this.botAi?.wantsChat()),
+      tableSpeaks: () => Boolean(this.botAi),
       aiBusy: () => Boolean(this.botAi?.busy(room.code)),
       clearLivingPoses: () => {
         const poseMap = this.playerPoses.get(room.code);

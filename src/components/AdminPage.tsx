@@ -85,7 +85,7 @@ const ADMIN_TEXT = {
     recentLogTitle: (n: number) => `Nhật ký ${n} dòng gần nhất`,
     refreshAria: 'Làm mới',
     fallbackAria: 'Rơi về logic cũ',
-    kindLabel: { night: 'Đêm', vote: 'Vote', chat: 'Chat' } as const,
+    kindLabel: { night: 'Đêm', vote: 'Vote', chat: 'Chat', think: 'Nghĩ' } as const,
     accountsSectionAria: 'Tài khoản',
     accountsSearchPlaceholder: 'Tìm tài khoản…',
     accountsSearchAria: 'Tìm tài khoản',
@@ -203,7 +203,7 @@ const ADMIN_TEXT = {
     recentLogTitle: (n: number) => `Last ${n} entries`,
     refreshAria: 'Refresh',
     fallbackAria: 'Fell back to scripted logic',
-    kindLabel: { night: 'Night', vote: 'Vote', chat: 'Chat' } as const,
+    kindLabel: { night: 'Night', vote: 'Vote', chat: 'Chat', think: 'Think' } as const,
     accountsSectionAria: 'Accounts',
     accountsSearchPlaceholder: 'Search accounts…',
     accountsSearchAria: 'Search accounts',
@@ -276,7 +276,7 @@ interface PublicSettings {
 interface CallLog {
   at: number;
   mode: 'solo' | 'online';
-  kind?: 'night' | 'vote' | 'chat';
+  kind?: 'night' | 'vote' | 'chat' | 'think';
   cap?: 'daily' | 'match' | 'share' | 'chat' | 'ip';
   n?: number;
   ok: boolean;

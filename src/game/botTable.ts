@@ -1,0 +1,541 @@
+// The table's turn-taking, the same for Solo and Online: who speaks, when, and who thinks again. Pure: it takes what
+// happened and hands back the jobs that are due (botRun.ts carries them out). Its state is plain data kept with the
+// match, so a room that slept picks up where it was.
+import { namedSeats } from './autoGM.ts';
+import { claimHead, mindOf, type BotMinds, type Claim } from './botMind.ts';
+import { callsForBot, HOLD_MS } from './chatChannels.ts';
+import { ABSTAIN, packVoteWish, parseClaim, type PublicFacts } from './botAi.ts';
+import { personaOf } from './botPersona.ts';
+import type { RoleId } from '../types/game.ts';
+
+export type Why =
+  | { t: 'open' }
+  | { t: 'chat' }
+  | { t: 'answer'; from: string; text: string; toMe: boolean; human?: boolean }
+  | { t: 'nudge' }
+  | { t: 'defend'; by: string[]; votes: number }
+  | { t: 'hit'; from: string; prop: 'tomato' | 'egg' | 'rose' | 'water' }
+  /** Somebody claimed a role: the accused answers, others react. */
+  | { t: 'accused'; by: string; at: string }
+  | { t: 'claim'; by: string; at: string }
+  /** Said along with a ballot. */
+  | { t: 'voted'; at: string; id: string }
+  /** The vote is closing: somebody calls the table onto one name. */
+  | { t: 'rally'; at: string }
+  /** A line the rule-based bots prepared (a Seer's claim): the model writes its own, this one stands in. */
+  | { t: 'seed'; vi: string; en?: string; claim?: RoleId; needs?: string[] };
+
+export interface TableJob {
+  at: number;
+  botId: string;
+  kind: 'think' | 'talk' | 'rethink' | 'pile';
+  /** Pile: the names the vote is closing on. */
+  targets?: string[];
+  why?: Why;
+  /** The one voter that answers the person at once; the others think it over at their own pace. */
+  lead?: boolean;
+  /** An answer that waits for people to stop talking among themselves. */
+  held?: boolean;
+  /** Re-think: what was said, filled in when the job is handed out. */
+  args?: Array<{ from: string; text: string }>;
+}
+
+export interface TableState {
+  key: string;
+  day: number;
+  voting: boolean;
+  /** Public lines already taken in (ids), newest last. */
+  seen: string[];
+  jobs: TableJob[];
+  busy: Record<string, number>;
+  /** Busy seats that owe an argument or a person an answer. */
+  owed: Record<string, 'talk' | 'rethink'>;
+  /** When people last talked among themselves (two or more of them at the table). */
+  crosstalk: number;
+  spoke: Record<string, number>;
+  rethought: Record<string, number>;
+  pend: Record<string, Array<{ from: string; text: string }>>;
+  dayAt: number;
+  lineAt: number;
+  nextTalk: number;
+  /** Unprompted bot lines, and nudges, so far today. */
+  own: number;
+  nudges: number;
+  /** Bot-to-bot replies since a person last spoke. */
+  chain: number;
+  /** Lines per player: whole match, and today. */
+  total: Record<string, number>;
+  today: Record<string, number>;
+  /** A remark about somebody being quiet, or a demand for reasons, has been made today. */
+  quiet: boolean;
+  demanded: boolean;
+  /** Body language seen lately ("Huy ném trứng Vy") and topics already handed out today. */
+  acts: string[];
+  topics: string[];
+  defended: string[];
+  argued: Array<{ day: number; by: string; at: string }>;
+  /** Role claims, pinned for the whole match. */
+  claims: Claim[];
+  /** Bots that have already wavered out loud today. */
+  wobbled: string[];
+  /** When the vote opened, whether its last call has been made, and the names people pushed for. */
+  voteAt: number;
+  piled: boolean;
+  /** Everybody has voted / the player wants it over: the last call comes early. */
+  allIn: boolean;
+  hurried: boolean;
+  shout: Record<string, number>;
+  /** Every (voter, target) seen on the board this match, to check what bots say happened. */
+  cast: Array<[string, string]>;
+  switched: Array<{ day: number; by: string; from: string; to: string }>;
+}
+
+export const newTable = (): TableState => ({
+  key: '', day: 0, voting: false, seen: [], jobs: [], busy: {}, owed: {}, crosstalk: -1e15, spoke: {}, rethought: {}, pend: {},
+  dayAt: 0, lineAt: 0, nextTalk: 0, own: 0, nudges: 0, chain: 0, total: {}, today: {}, quiet: false, demanded: false, acts: [], topics: [], defended: [], argued: [], switched: [],
+  claims: [], wobbled: [], voteAt: 0, piled: false, allIn: false, hurried: false, shout: {}, cast: [],
+});
+
+export interface Seat {
+  id: string;
+  name: string;
+  alive: boolean;
+  /** The server (or the tab) speaks for this seat. */
+  bot: boolean;
+}
+
+export interface TableLine {
+  id: string;
+  senderId: string;
+  text: string;
+  at: number;
+}
+
+export interface TableCtx {
+  now: number;
+  matchKey: string;
+  day: number;
+  phase: string;
+  /** When the running phase ends (0 = it has no clock). */
+  endsAt: number;
+  seats: Seat[];
+  /** Village channel only, no system lines, oldest first. */
+  chat: TableLine[];
+  /** Lines older than this belong to earlier days. */
+  dayStartedAt: number;
+  votes: Array<{ voterId: string; targetId: string }>;
+  /** The bots' heads: a claim is written into them the moment it is heard. */
+  minds: BotMinds;
+  rng(): number;
+  /** A person-like delay before reacting, given how long it would be (tests shorten it). */
+  pace?(ms: number): number;
+}
+
+const pause = (ctx: TableCtx, ms: number) => ctx.pace?.(ms) ?? ms;
+
+/** A voter thinks again at most this often; the one answering a person may come back sooner. */
+export const RETHINK_GAP_MS = 22_000;
+const LEAD_GAP_MS = 8_000;
+/** The voter answering a person is not the one to answer them again this soon: somebody else chips in. */
+const LEAD_REST_MS = 14_000;
+/** Nobody has typed for this long: somebody gets impatient (the answer itself takes a few seconds more). */
+export const SILENCE_MS = 12_000;
+/** A job whose answer never came does not hold the seat for ever. */
+const BUSY_MS = 30_000;
+/** Lines of a rethink: the ids tell the table not to set everybody thinking again over them. */
+export const RETHINK_LINE = 'bot_rv_';
+
+const ACCUSES = /nghi|sói|treo|vote|gian|đáng ngờ|khả nghi|lạ|\?|sus|wolf|lynch|suspect/i;
+const SKIP_RALLY = /bỏ (?:phiếu )?trắng|đừng treo|khỏi treo|không treo|\bskip\b|\babstain\b|no lynch/i;
+
+const isDay = (phase: string) => phase === 'day_discussion' || phase === 'day_voting';
+
+const busy = (t: TableState, id: string, now: number) => now - (t.busy[id] ?? -Infinity) < BUSY_MS;
+
+/** A bot holds one talk job at a time; a newer reason to speak replaces the older one. */
+function queue(t: TableState, job: TableJob): void {
+  const i = t.jobs.findIndex((j) => j.botId === job.botId && j.kind === job.kind);
+  if (i < 0) return void t.jobs.push(job);
+  const old = t.jobs[i];
+  // words owed to a person are not overwritten by small talk
+  if (old.why?.t === 'answer' && old.why.human && !(job.why?.t === 'answer' && job.why.human)) return;
+  if (old.why?.t === 'accused' && job.why?.t !== 'accused') return;
+  t.jobs[i] = { ...job, at: Math.min(old.at, job.at), lead: old.lead || job.lead };
+}
+
+function namedIn(text: string, seats: Seat[]): Seat[] {
+  return namedSeats(text, seats.map((s) => s.name)).seats.map((i) => seats[i]);
+}
+
+function weight(t: TableState, ctx: TableCtx, s: Seat): number {
+  const last = ctx.chat.slice(-3);
+  const named = last.some((l) => l.senderId !== s.id && l.at > (t.spoke[s.id] ?? 0) && namedIn(l.text, ctx.seats).some((x) => x.id === s.id));
+  return Math.max(0.05, personaOf(s.name).chat + 0.2 + (named ? 1.5 : 0) - 0.3 * (t.today[s.id] ?? 0));
+}
+
+function weighted<T>(list: T[], w: (x: T) => number, rng: () => number): T | undefined {
+  const total = list.reduce((n, x) => n + w(x), 0);
+  let at = rng() * total;
+  for (const x of list) if ((at -= w(x)) <= 0) return x;
+  return list[list.length - 1];
+}
+
+/** Bots that may be asked to speak now: alive, not mid-job, not just heard. */
+const free = (t: TableState, ctx: TableCtx) =>
+  ctx.seats.filter((s) => s.bot && s.alive && !busy(t, s.id, ctx.now) && ctx.now - (t.spoke[s.id] ?? 0) > 8000 && !t.jobs.some((j) => j.botId === s.id && j.kind === 'talk'));
+
+const humanAnswer = (j: TableJob) => j.kind === 'talk' && j.why?.t === 'answer' && Boolean(j.why.human);
+
+/** \"sao vote t\", \"ai vote tui\": the one to answer is one that did. */
+const ASKS_VOTERS = /(?:sao|vì sao|tại sao|why)[^?.!]{0,30}(?:vote|phiếu|nghi)|(?:ai|đứa nào|who)[^?.!]{0,15}(?:vote|voted)|vote (?:t|tui|tôi|mình|tao|em|anh|me)\b/i;
+
+function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: number): void {
+  let named = namedIn(text, ctx.seats).filter((s) => s.bot && s.alive && s.id !== from.id).slice(0, 3);
+  if (ASKS_VOTERS.test(text)) {
+    const voters = ctx.seats.filter((s) => s.bot && s.alive && ctx.votes.some((v) => v.voterId === s.id && v.targetId === from.id));
+    if (voters.length) {
+      const asked = named.filter((s) => voters.includes(s));
+      named = asked.length ? asked : [voters[Math.floor(ctx.rng() * voters.length) % voters.length]];
+      count = 1;
+    }
+  }
+  // People talking to each other are left alone until they fall silent, unless the line asks for a bot.
+  const many = ctx.seats.filter((s) => !s.bot && s.alive).length > 1;
+  const called = callsForBot(text, ctx.seats.filter((s) => s.bot && s.alive).map((s) => s.name));
+  const held = many && !called;
+  if (many) {
+    t.crosstalk = ctx.now;
+    count = 1;
+    if (held && t.jobs.some((j) => humanAnswer(j) && !j.held)) return;
+  }
+  // one answer is owed per burst: the newest line wins over an answer not yet started
+  t.jobs = t.jobs.filter((j) => !humanAnswer(j));
+  const picked = many ? named.slice(0, 1) : [...named];
+  let pool = ctx.seats.filter((s) => s.bot && s.alive && s.id !== from.id && !picked.includes(s));
+  while (picked.length < Math.max(count, named.length ? 0 : 1) && pool.length) {
+    const s = weighted(pool, (x) => weight(t, ctx, x) * (busy(t, x.id, ctx.now) || ctx.now - (t.spoke[x.id] ?? -Infinity) < 12_000 ? 0.1 : 1), ctx.rng)!;
+    picked.push(s);
+    pool = pool.filter((x) => x !== s);
+  }
+  picked.forEach((s, i) =>
+    queue(t, {
+      at: ctx.now + (held ? HOLD_MS : pause(ctx, 900 + ctx.rng() * 800)) + pause(ctx, i * (1800 + ctx.rng() * 2000)),
+      botId: s.id,
+      kind: 'talk',
+      why: { t: 'answer', from: from.name, text, toMe: named.includes(s), human: true },
+      ...(held ? { held } : {}),
+    })
+  );
+}
+
+function rethinkSoon(t: TableState, ctx: TableCtx, botId: string, lead: boolean): void {
+  const gap = lead ? LEAD_GAP_MS : RETHINK_GAP_MS;
+  const wait = pause(ctx, lead ? 900 + ctx.rng() * 700 : 2500 + ctx.rng() * 5000);
+  let at = Math.max(ctx.now + wait, (t.rethought[botId] ?? -Infinity) + gap);
+  // every argument is weighed before the vote closes
+  if (ctx.endsAt) at = Math.max(ctx.now + pause(ctx, 800), Math.min(at, ctx.endsAt - (lead ? 4000 : 6000)));
+  const job = t.jobs.find((j) => j.botId === botId && j.kind === 'rethink');
+  if (job) {
+    job.at = Math.min(job.at, at);
+    job.lead ||= lead;
+  } else t.jobs.push({ at, botId, kind: 'rethink', ...(lead ? { lead } : {}) });
+}
+
+const nameAt = (ctx: TableCtx, id: string) => ctx.seats.find((s) => s.id === id)?.name ?? '?';
+
+function headClaims(t: TableState, ctx: TableCtx): void {
+  const living = ctx.seats.filter((s) => s.alive).map((s) => s.id);
+  for (const s of ctx.seats) {
+    if (s.bot && s.alive) claimHead(mindOf(ctx.minds, s.id), s.id, t.claims, { living, deaths: [], stubborn: personaOf(s.name).lay === 'stubborn', name: (id) => nameAt(ctx, id) });
+  }
+}
+
+/** Bots whose head now holds a solid reason move their ballot without waiting for the last call. */
+function moveOnEvent(t: TableState, ctx: TableCtx): void {
+  for (const s of ctx.seats) {
+    if (!s.bot || !s.alive) continue;
+    const top = mindOf(ctx.minds, s.id).suspects[0];
+    if (top && top.level >= 4 && ctx.votes.find((v) => v.voterId === s.id)?.targetId !== top.id && !t.jobs.some((j) => j.botId === s.id && j.kind === 'pile'))
+      t.jobs.push({ at: ctx.now + pause(ctx, 3000 + ctx.rng() * 6000), botId: s.id, kind: 'pile', targets: [top.id] });
+  }
+}
+
+/** Pins what a line claims. True when it is news the whole table has to react to. */
+function claimed(t: TableState, ctx: TableCtx, from: Seat, line: TableLine): boolean {
+  const had = t.claims.find((c) => c.by === from.id);
+  const said = parseClaim(line.text, from.id, ctx.seats, had?.role);
+  // the accused's own words go next to the accusation
+  for (const c of t.claims) {
+    if (c.wolves.includes(from.id) && c.replies.length < 2 && line.text.trim().split(/\s+/).length >= 3) c.replies.push({ id: from.id, text: line.text.slice(0, 100) });
+  }
+  const newRole = said.role && had?.role !== said.role ? said.role : undefined;
+  const c: Claim | undefined = newRole ? { by: from.id, role: newRole, day: t.day, wolves: [], goods: [], replies: [] } : had;
+  if (!c) return false;
+  const fresh = said.wolves.filter((id) => !c.wolves.includes(id));
+  c.wolves.push(...fresh);
+  c.goods.push(...said.goods.filter((id) => !c.goods.includes(id)));
+  if (newRole) t.claims = [...t.claims.filter((x) => x.by !== from.id), c].slice(-4);
+  const counter = Boolean(newRole && t.claims.some((x) => x.by !== from.id && x.role === newRole));
+  if (!fresh.length && !counter) return false;
+
+  headClaims(t, ctx);
+  const by = from.name;
+  const at = fresh.length ? nameAt(ctx, fresh[0]) : by;
+  const accused = ctx.seats.filter((s) => fresh.includes(s.id) && s.bot && s.alive);
+  accused.forEach((s, i) => queue(t, { at: ctx.now + pause(ctx, 1200 + i * 1500), botId: s.id, kind: 'talk', why: { t: 'accused', by, at: s.name } }));
+  let pool = ctx.seats.filter((s) => s.bot && s.alive && s.id !== from.id && !fresh.includes(s.id));
+  for (let n = 0; n < 2 && pool.length; n++) {
+    const s = weighted(pool, (x) => weight(t, ctx, x), ctx.rng)!;
+    pool = pool.filter((x) => x !== s);
+    queue(t, { at: ctx.now + pause(ctx, 3000 + n * 2500 + ctx.rng() * 2000), botId: s.id, kind: 'talk', why: { t: 'claim', by, at } });
+  }
+  if (t.voting) moveOnEvent(t, ctx);
+  return true;
+}
+
+function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
+  const from = ctx.seats.find((s) => s.id === line.senderId);
+  if (!from) return;
+  t.total[from.id] = (t.total[from.id] ?? 0) + 1;
+  t.today[from.id] = (t.today[from.id] ?? 0) + 1;
+  t.lineAt = Math.max(t.lineAt, line.at);
+  t.spoke[from.id] = line.at;
+  const named = namedIn(line.text, ctx.seats).filter((s) => s.id !== from.id);
+  if (ACCUSES.test(line.text)) {
+    for (const s of named) t.argued.push({ day: t.day, by: from.id, at: s.id });
+    t.argued = t.argued.slice(-30);
+  }
+  const human = !from.bot;
+  if (human) t.chain = 0;
+  const news = !line.id.startsWith(RETHINK_LINE) && claimed(t, ctx, from, line);
+  const words = line.text.trim().split(/\s+/).length;
+
+  // Voting: whoever is voting the speaker weighs what they said, a person's words or a bot's.
+  // (a bot's grunt is not an argument)
+  if (t.voting && !line.id.startsWith(RETHINK_LINE) && (human || (words >= 3 && !line.id.includes('_can_')))) {
+    const voting = (id: string) => ctx.votes.find((v) => v.voterId === id)?.targetId;
+    const bots = ctx.seats.filter((s) => s.bot && s.alive && s.id !== from.id && voting(s.id));
+    const voters = bots.filter((s) => voting(s.id) === from.id);
+    // "vote Huy đi" / "bỏ trắng đi": whoever is half-hearted may come along
+    const wish = packVoteWish([line.text], ctx.seats.map((s) => ({ id: s.id, name: s.name, isAlive: s.alive }))).target;
+    if (wish && wish !== from.id) t.shout[wish] = (t.shout[wish] ?? 0) + 1;
+    const rally = wish || SKIP_RALLY.test(line.text) ? bots.filter((s) => !voters.includes(s) && s.id !== wish && voting(s.id) !== (wish ?? ABSTAIN) && (mindOf(ctx.minds, s.id).vote?.sure ?? 2) <= 2).slice(0, 2) : [];
+    const rested = voters.filter((s) => line.at - (t.spoke[s.id] ?? -Infinity) > LEAD_REST_MS);
+    const lead = human ? (rested.find((s) => named.includes(s)) ?? [...rested].sort((a, b) => (t.rethought[a.id] ?? 0) - (t.rethought[b.id] ?? 0) || ctx.rng() - 0.5)[0]) : undefined;
+    for (const s of [...voters, ...rally]) {
+      (t.pend[s.id] ??= []).push({ from: from.name, text: line.text });
+      t.pend[s.id] = t.pend[s.id].slice(-6);
+      rethinkSoon(t, ctx, s.id, s === lead);
+    }
+    if (human) {
+      // whoever answers for the vote has answered; a second voice only now and then
+      if (!news && (!lead || (!ASKS_VOTERS.test(line.text) && ctx.rng() < 0.3))) replies(t, ctx, from, line.text, 1);
+      return;
+    }
+  }
+  if (news) {
+    t.nextTalk = Math.max(t.nextTalk, ctx.now + 8000);
+    return;
+  }
+
+  if (human) {
+    const r = ctx.rng();
+    replies(t, ctx, from, line.text, r < 0.6 ? 1 : r < 0.88 ? 2 : 3);
+    t.nextTalk = Math.max(t.nextTalk, ctx.now + 8000);
+    return;
+  }
+  // A bot's line may get one back from whoever it went at; two bots do not ping-pong for long.
+  if (t.chain >= 2 || line.id.startsWith(RETHINK_LINE)) return;
+  const back = named.filter((s) => s.bot && s.alive);
+  const pool = back.length ? back : free(t, ctx).filter((s) => s.id !== from.id);
+  if (!pool.length || ctx.rng() >= (back.length ? (ACCUSES.test(line.text) ? 0.75 : 0.45) : 0.12)) return;
+  const s = weighted(pool, (x) => weight(t, ctx, x), ctx.rng)!;
+  t.chain++;
+  queue(t, { at: ctx.now + pause(ctx, 2200 + ctx.rng() * 3000), botId: s.id, kind: 'talk', why: { t: 'answer', from: from.name, text: line.text, toMe: back.includes(s) } });
+}
+
+/**
+ * Takes in what has happened since the last look and plans what follows. True when the day ended with a person still
+ * waiting for an answer: somebody has to say something anyway.
+ */
+export function tableSync(t: TableState, ctx: TableCtx): boolean {
+  if (!isDay(ctx.phase)) {
+    const unanswered = t.jobs.some(humanAnswer);
+    t.jobs = [];
+    t.pend = {};
+    t.voting = false;
+    return unanswered;
+  }
+  const key = `${ctx.matchKey}:${ctx.day}`;
+  if (t.key !== key) {
+    const newMatch = t.key.split(':')[0] !== ctx.matchKey;
+    Object.assign(t, newTable(), newMatch ? {} : { total: t.total, argued: t.argued, switched: t.switched, seen: t.seen, claims: t.claims, cast: t.cast }, { key, day: ctx.day, dayAt: ctx.now, lineAt: ctx.now });
+    ctx.seats.filter((s) => s.bot && s.alive).forEach((s, i) => t.jobs.push({ at: ctx.now + i * 120, botId: s.id, kind: 'think' }));
+    t.nextTalk = ctx.now + 2500 + ctx.rng() * 2000;
+  }
+  if (ctx.phase === 'day_voting' && !t.voting) {
+    t.voting = true;
+    t.voteAt = ctx.now;
+    t.piled = t.hurried = false;
+    t.shout = {};
+    t.pend = {};
+    t.rethought = {};
+    t.nextTalk = Math.max(t.nextTalk, ctx.now + 7000 + ctx.rng() * 4000);
+    t.lineAt = ctx.now;
+  }
+
+  for (const v of ctx.votes) if (v.targetId && !t.cast.some(([a, b]) => a === v.voterId && b === v.targetId)) t.cast.push([v.voterId, v.targetId]);
+  t.cast = t.cast.slice(-120);
+
+  const known = new Set(t.seen);
+  for (const line of ctx.chat) {
+    if (known.has(line.id) || line.at < ctx.dayStartedAt) continue;
+    t.seen.push(line.id);
+    heard(t, ctx, line);
+  }
+  t.seen = t.seen.slice(-200);
+
+  if (t.voting) {
+    const tally = new Map<string, string[]>();
+    for (const v of ctx.votes) if (v.targetId !== ABSTAIN) tally.set(v.targetId, [...(tally.get(v.targetId) ?? []), v.voterId]);
+    for (const [id, by] of tally) {
+      const s = ctx.seats.find((x) => x.id === id && x.bot && x.alive);
+      if (!s || by.length < 2 || t.defended.includes(id) || t.defended.length >= 2) continue;
+      t.defended.push(id);
+      queue(t, { at: ctx.now + pause(ctx, 1200 + ctx.rng() * 1500), botId: id, kind: 'talk', why: { t: 'defend', by: by.filter((x) => x !== id), votes: by.length } });
+    }
+  }
+
+  t.allIn = t.voting && ctx.seats.every((s) => !s.alive || ctx.votes.some((v) => v.voterId === s.id && v.targetId));
+  if (t.voting && !t.piled && (t.hurried || (t.allIn && ctx.now >= t.voteAt + pause(ctx, ALL_IN_MS)) || (ctx.endsAt && ctx.now >= lastCallAt(t, ctx.endsAt)))) lastCall(t, ctx);
+
+  // The talk clock: lines of their own, spread over the whole phase.
+  const bots = ctx.seats.filter((s) => s.bot && s.alive);
+  const cap = Math.round(bots.length * 0.8) + 2;
+  if (ctx.now - t.crosstalk < 2.5 * HOLD_MS) return false;
+  const silent = ctx.now - t.lineAt > SILENCE_MS && !t.jobs.some((j) => j.kind === 'talk' && j.at - ctx.now < 3000) && !bots.some((s) => busy(t, s.id, ctx.now));
+  if (ctx.now >= t.nextTalk || silent) {
+    const pool = free(t, ctx);
+    const nudge = ctx.now - t.lineAt > SILENCE_MS && ctx.now - t.dayAt > 20_000;
+    if (pool.length && (nudge ? t.nudges < 4 : t.own < cap)) {
+      const s = weighted(pool, (x) => weight(t, ctx, x), ctx.rng)!;
+      if (nudge) t.nudges++;
+      else t.own++;
+      queue(t, { at: ctx.now, botId: s.id, kind: 'talk', why: nudge ? { t: 'nudge' } : t.own <= 2 && !t.voting ? { t: 'open' } : { t: 'chat' } });
+      t.lineAt = nudge ? ctx.now : t.lineAt;
+    }
+    // quicker while the day is young, never a burst
+    t.nextTalk = ctx.now + (t.voting ? 8000 : 3500) + ctx.rng() * (t.voting ? 6000 : 4500);
+  }
+  return false;
+}
+
+const LAST_CALL_MS = 40_000;
+/** With every ballot in, the table still takes this long to close ranks before the vote may close early. */
+const ALL_IN_MS = 6000;
+const lastCallAt = (t: TableState, endsAt: number) => endsAt - Math.min(LAST_CALL_MS, (endsAt - t.voteAt) * 0.6);
+
+/** The names the vote is closing on: votes on them, shouts for them, a claimed Seer's finger. Most first. */
+function frontRunners(t: TableState, ctx: TableCtx): string[] {
+  const score = new Map<string, number>();
+  const add = (id: string, n: number) => {
+    if (id !== ABSTAIN && ctx.seats.some((s) => s.id === id && s.alive)) score.set(id, (score.get(id) ?? 0) + n);
+  };
+  for (const v of ctx.votes) add(v.targetId, 1);
+  for (const [id, n] of Object.entries(t.shout)) add(id, Math.min(2, n) * 0.5);
+  for (const c of t.claims) if (c.role === 'seer') c.wolves.forEach((id) => add(id, 2));
+  return [...score].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 2).map(([id]) => id);
+}
+
+/** People close ranks before a vote ends: somebody calls a name, and each bot decides for itself (botRun's pile). */
+function lastCall(t: TableState, ctx: TableCtx): void {
+  t.piled = true;
+  const targets = frontRunners(t, ctx);
+  if (!targets.length) return;
+  const bots = ctx.seats.filter((s) => s.bot && s.alive);
+  // with every ballot in (or the player done waiting) they make up their minds in seconds: the vote may close
+  const span = t.allIn || t.hurried ? 5000 : Math.max(1000, (ctx.endsAt || ctx.now + 12_000) - ctx.now - 6000);
+  const callers = bots.filter((s) => s.id !== targets[0]);
+  const caller = weighted(callers, (s) => personaOf(s.name).chat, ctx.rng);
+  if (caller) queue(t, { at: ctx.now + pause(ctx, 500 + ctx.rng() * 1500), botId: caller.id, kind: 'talk', why: { t: 'rally', at: nameAt(ctx, targets[0]) } });
+  for (const s of bots) {
+    if (!t.jobs.some((j) => j.botId === s.id && j.kind === 'pile')) t.jobs.push({ at: ctx.now + pause(ctx, 2000 + ctx.rng() * span * 0.7), botId: s.id, kind: 'pile', targets });
+  }
+}
+
+const owes = (j: TableJob) => j.kind === 'pile' || j.kind === 'rethink' || (j.kind === 'talk' && j.why?.t === 'answer' && Boolean(j.why.human));
+
+/** The jobs whose time has come, each bot holding at most one. */
+export function tableDue(t: TableState, now: number): TableJob[] {
+  const out: TableJob[] = [];
+  t.jobs.sort((a, b) => a.at - b.at);
+  t.jobs = t.jobs.filter((j) => {
+    if (j.at > now || busy(t, j.botId, now)) return true;
+    // one answer to a person at a time: what they type meanwhile joins the next one
+    if (humanAnswer(j) && !j.lead && Object.entries(t.owed).some(([id, k]) => k === 'talk' && busy(t, id, now)) && !out.some(humanAnswer)) return true;
+    t.busy[j.botId] = now;
+    if (owes(j)) t.owed[j.botId] = j.kind === 'talk' ? 'talk' : 'rethink';
+    if (j.kind === 'rethink') {
+      j.args = t.pend[j.botId] ?? [];
+      delete t.pend[j.botId];
+      t.rethought[j.botId] = now;
+    }
+    out.push(j);
+    return false;
+  });
+  return out;
+}
+
+export function tableDone(t: TableState, botId: string): void {
+  delete t.busy[botId];
+  delete t.owed[botId];
+}
+
+/** When the table next has something to do, or null outside the day. */
+export function tableNextAt(t: TableState, now: number, endsAt = 0): number | null {
+  if (!t.key) return null;
+  let at = Math.min(t.nextTalk, t.lineAt + SILENCE_MS + 1);
+  for (const j of t.jobs) at = Math.min(at, busy(t, j.botId, now) ? now + 1000 : j.at);
+  if (t.voting && !t.piled && endsAt) at = Math.min(at, lastCallAt(t, endsAt));
+  if (t.voting && !t.piled && t.allIn) at = Math.min(at, t.voteAt + ALL_IN_MS);
+  return Math.max(at, now + 1);
+}
+
+/** Somebody still has an argument to weigh: the vote does not close early on them. */
+export const tablePending = (t: TableState): boolean => t.jobs.some(owes) || Object.keys(t.owed).length > 0;
+
+/** The player ends the vote: the last call now (on the next tableSync), and whatever waits is weighed now. */
+export function tableHurry(t: TableState, now: number): void {
+  t.jobs.filter(owes).forEach((j, i) => (j.at = Math.min(j.at, now + i * 500)));
+}
+
+/** Something the whole yard saw. */
+export function tableNote(t: TableState, what: string): void {
+  t.acts = [...t.acts, what].slice(-4);
+}
+
+export function tableAsk(t: TableState, botId: string, why: Why, at: number): void {
+  queue(t, { at, botId, kind: 'talk', why });
+}
+
+/** Earlier days in a line each, from public record only. */
+export function dayHistory(t: TableState, facts: PublicFacts | undefined, day: number, name: (id: string) => string, lang: 'vi' | 'en'): string[] {
+  const vi = lang === 'vi';
+  const out: string[] = [];
+  for (let d = Math.max(1, day - 3); d < day; d++) {
+    const parts: string[] = [];
+    const night = (facts?.deaths ?? []).filter((x) => x.round === d && x.how === 'night').map((x) => name(x.id));
+    if (night.length) parts.push(`${night.join(', ')} ${vi ? 'chết đêm' : 'died in the night'}`);
+    const r = facts?.rounds.find((x) => x.round === d);
+    if (r) {
+      parts.push(`${vi ? 'phiếu' : 'votes'}: ${r.votes.map((v) => `${name(v.voter)}→${v.target === ABSTAIN ? (vi ? 'trắng' : 'skip') : name(v.target)}`).join(', ') || '-'}`);
+      parts.push(r.lynched ? `${vi ? 'treo' : 'lynched'} ${name(r.lynched)}` : vi ? 'không treo ai' : 'nobody lynched');
+    }
+    const moved = t.switched.filter((x) => x.day === d).map((x) => `${name(x.by)} ${x.from === ABSTAIN ? (vi ? 'trắng' : 'skip') : name(x.from)}→${x.to === ABSTAIN ? (vi ? 'trắng' : 'skip') : name(x.to)}`);
+    if (moved.length) parts.push(`${vi ? 'đổi phiếu' : 'changed vote'}: ${moved.join(', ')}`);
+    const fought = [...new Set(t.argued.filter((x) => x.day === d).map((x) => `${name(x.by)}→${name(x.at)}`))].slice(-6);
+    if (fought.length) parts.push(`${vi ? 'ai cà ai' : 'who went at whom'}: ${fought.join(', ')}`);
+    if (parts.length) out.push(`${vi ? 'Ngày' : 'Day'} ${d}: ${parts.join('; ')}.`);
+  }
+  return out;
+}

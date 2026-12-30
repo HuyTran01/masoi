@@ -214,6 +214,9 @@ export function createAdminApi(o: {
       }
       const view = body ? sanitizeBotAiView(body.view) : null;
       if (!view) return json({ ok: false, code: 'BAD_INPUT' }, 400);
+      // Near the day's ceiling idle talk gives way first: ballots, night moves and answers to the player go on.
+      const idle = view.kind === 'think' || (view.kind === 'chat' && typeof body?.replyN !== 'number');
+      if (on && idle && s.soloIpDailyLimit > 0 && seen > s.soloIpDailyLimit * 0.8) return json({ ok: false, code: 'CHAT_LIMIT' });
       const decision = await o.ai.decide(view, 'solo');
       return decision ? json({ ok: true, decision }) : json({ ok: false, code: 'AI_UNAVAILABLE' });
     }

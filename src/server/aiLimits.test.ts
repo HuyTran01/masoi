@@ -220,7 +220,7 @@ test('Online: the match keeps a hash of its starter\'s network, and every call i
   const send = (o: Record<string, unknown>) => h.onMessage(JSON.stringify({ code: 'NET1', ...o }));
   await send({ type: 'room:join', user: { id: 'usr_host', name: 'Host' } });
   await send({ type: 'room:fill_bots' });
-  mock.timers.enable({ apis: ['setTimeout'] }); // the bots think for seconds before they ask
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() }); // the bots think for seconds before they ask
   // A fixed deal: some random ones make a single AI call in the ticks below, and the cap is never reached.
   const random = Math.random;
   let seed = 7;

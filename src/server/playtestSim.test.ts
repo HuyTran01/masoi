@@ -226,7 +226,8 @@ function getCurrentHost(clients: SimWsClient[]): SimWsClient | undefined {
 async function waitForViewCondition(
   clients: SimWsClient[],
   pred: (view: OnlinePlayerMatchView) => boolean,
-  timeoutMs = 3000
+  // over the longest a gate holds for a player who dropped (the old host here)
+  timeoutMs = 30_000
 ): Promise<OnlinePlayerMatchView> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {

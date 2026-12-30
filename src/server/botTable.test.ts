@@ -1,0 +1,282 @@
+// The bots' heads and turn-taking through the real code of both modes (Online room, Solo table), no browser.
+import test, { mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { RealtimeRoomManager, type RealtimeChatMessage } from './realtimeRooms.ts';
+import { createOnlineBotAi, buildOnlineBotView } from './onlineBotAi.ts';
+import { startPast } from './testGate.ts';
+import { buildBotAiPrompt, ABSTAIN, type BotAiView } from '../game/botAi.ts';
+import { mindOf, type BotMinds } from '../game/botMind.ts';
+import { lineFault } from '../game/botVoice.ts';
+import { createSoloTable } from '../game/soloTable.ts';
+import type { ChatMessage, Player, RoleId } from '../types/game.ts';
+
+const flush = async () => {
+  for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r));
+};
+const run = async (ms: number) => {
+  for (let t = 0; t < ms; t += 500) {
+    await flush();
+    mock.timers.tick(500);
+  }
+  await flush();
+};
+const withClock = (name: string, fn: () => Promise<void>) =>
+  test(name, async () => {
+    mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
+    try {
+      await fn();
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+type Answer = (view: BotAiView) => unknown;
+
+const CAST: Array<[string, RoleId]> = [
+  ['Cyan', 'villager'],
+  ['Bảo Trâm', 'seer'],
+  ['Minh Khôi', 'werewolf'],
+  ['Lan Anh', 'villager'],
+  ['Hoàng Nam', 'villager'],
+  ['Tuấn Kiệt', 'villager'],
+  ['Đức Anh', 'werewolf'],
+  ['Gia Bảo', 'villager'],
+  ['Thảo Vy', 'bodyguard'],
+  ['Quỳnh Anh', 'villager'],
+];
+
+/** An Online day with one person ("Cyan") and nine bots carrying the cast's names, already at day talk. */
+function day(answer: Answer = () => null, on = true) {
+  const views: BotAiView[] = [];
+  const ai = {
+    invalidate() {},
+    noteFallback() {},
+    peek: () => on,
+    warm: () => Promise.resolve(),
+    chatAllowed: () => true,
+    decide(view: BotAiView) {
+      views.push(view);
+      return Promise.resolve(answer(view));
+    },
+  };
+  const mgr = new RealtimeRoomManager();
+  const code = 'TABLE';
+  mgr.createOrJoinRoom(code, { id: 'u_c', name: 'Cyan', avatar: '🙂', elo: 1500 }, { villageSize: CAST.length, timerConfig: { nightActionSec: 10, dayDiscussSec: 90, dayVoteSec: 90 } });
+  mgr.fillBots(code, 'u_c');
+  const room = (mgr as unknown as { rooms: Map<string, { participants: Array<{ id: string; name: string }> }> }).rooms.get(code)!;
+  room.participants.forEach((p, i) => (p.name = CAST[i][0]));
+  const id = Object.fromEntries(room.participants.map((p) => [p.name, p.id]));
+  mgr.botAi = createOnlineBotAi({ ai: ai as never, rooms: mgr, onChange() {} });
+  assert.ok(startPast(mgr, code, 'u_c', { customRoles: Object.fromEntries(CAST.map(([n, r]) => [id[n], r])) }).ok);
+  const m = () => mgr.getMatchState(code)!;
+  Object.assign(m(), { phase: 'day_discussion', gate: undefined, dayStartedAt: Date.now(), phaseEndsAt: Date.now() + 90_000, botDayLines: undefined });
+  let n = 0;
+  const say = (who: string, text: string) => {
+    const msg: RealtimeChatMessage = { id: `${who === 'Cyan' ? 'h' : 'x'}${++n}`, senderId: id[who], senderName: who, text, timestamp: Date.now(), isSystem: false, isGhost: false };
+    if (who === 'Cyan') assert.ok(mgr.postChat(code, msg).ok);
+    else {
+      mgr.withLive(code, (_r, _m, bridge) => (bridge.appendChat(msg), true));
+      mgr.botAi!.poke(code);
+    }
+  };
+  const toVote = (voteMs = 90_000) => {
+    m().phaseEndsAt = Date.now();
+    mgr.tickRoom(code, Date.now());
+    assert.equal(m().phase, 'day_voting');
+    m().phaseEndsAt = m().dayVotingBaseEndsAt = Date.now() + voteMs;
+    mgr.botAi!.poke(code);
+  };
+  /** Time passes and the room is ticked, as the server's own timer would. */
+  const wait = async (ms: number) => {
+    for (let t = 0; t < ms; t += 500) {
+      await run(500);
+      if (m().phase === 'day_voting' && Date.now() < m().phaseEndsAt) mgr.tickRoom(code, Date.now());
+    }
+  };
+  const votes = () => new Map(m().dayVotes.map((v) => [v.voterId, v.targetId]));
+  const chat = () => mgr.getRoom(code)!.chatMessages.filter((c) => !c.isSystem);
+  return { mgr, ai, code, id, m, say, toVote, votes, chat, views, wait };
+}
+
+const VILLAGE = ['Lan Anh', 'Hoàng Nam', 'Tuấn Kiệt', 'Gia Bảo', 'Thảo Vy', 'Quỳnh Anh'];
+const promptOf = (v: BotAiView) => buildBotAiPrompt(v).user;
+
+withClock('Online: a Seer names a Wolf and dies that night: the claim stays in every prompt and the village goes for the Wolf', async () => {
+  const t = day();
+  await run(2000);
+  t.say('Bảo Trâm', 'mọi người nghe này, mình là Tiên Tri. Khôi soi ra Sói, đừng để nó thoát hôm nay');
+  await run(20_000);
+  const minds = t.m().botMinds!;
+  for (const name of VILLAGE) assert.equal(mindOf(minds, t.id[name]).suspects[0]?.id, t.id['Minh Khôi'], `${name} heard the claim at once`);
+  // thirty lines of other talk, then the night takes the Seer
+  for (let i = 0; i < 30; i++) t.say('Cyan', `chuyện phiếm số ${i}`);
+  await run(5000);
+  const m = t.m();
+  m.players.find((p) => p.id === t.id['Bảo Trâm'])!.isAlive = false;
+  (m.publicLog ??= { deaths: [], rounds: [] }).deaths.push({ id: t.id['Bảo Trâm'], round: m.round + 1, how: 'night' });
+  Object.assign(m, { round: m.round + 1, phase: 'day_discussion', dayStartedAt: Date.now(), phaseEndsAt: Date.now() + 90_000, dayVotes: [], botDayLines: undefined, botVotePlan: undefined });
+  t.views.length = 0;
+  t.mgr.botAi!.poke(t.code);
+  await run(30_000);
+  const prompt = promptOf(t.views.find((v) => v.self.id === t.id['Lan Anh'] || v.self.id === t.id['Hoàng Nam'])!);
+  assert.match(prompt, /Trâm» nhận là Tiên Tri, bảo soi ra «?Khôi»? là SÓI/);
+  assert.match(prompt, /bị cắn chết ngay đêm đó/);
+  t.toVote();
+  await t.wait(70_000);
+  const on = VILLAGE.filter((name) => t.votes().get(t.id[name]) === t.id['Minh Khôi']);
+  assert.ok(on.length >= 5, `only ${on.join(', ')} went for the Wolf the dead Seer named`);
+});
+
+withClock('Online: "sao vote t" is answered by one who did, with the reason it really holds', async () => {
+  const t = day();
+  t.toVote();
+  await t.wait(50_000);
+  const m = t.m();
+  // one bot holds a vote on Cyan for a reason of its own; the rest are elsewhere
+  assert.ok(m.dayVotes.length >= 9, 'every bot has voted');
+  for (const v of m.dayVotes) v.targetId = v.voterId === t.id['Lan Anh'] ? t.id.Cyan : ABSTAIN;
+  mindOf(m.botMinds!, t.id['Lan Anh']).vote = { target: t.id.Cyan, why: 'cười đểu từ đầu ván', sure: 2 };
+  m.botMinds!.table!.jobs = [];
+  m.botMinds!.table!.piled = true;
+  t.views.length = 0;
+  t.say('Cyan', 'ủa sao vote t v');
+  await t.wait(8000);
+  const asked = t.views.filter((v) => v.replyTo?.text.includes('sao vote') || v.args?.some((a) => a.text.includes('sao vote')));
+  assert.ok(asked.length >= 1);
+  assert.deepEqual([...new Set(asked.map((v) => v.self.id))], [t.id['Lan Anh']], 'the one who voted answers');
+  assert.match(promptOf(asked[0]), /cười đểu từ đầu ván/);
+});
+
+withClock('Online: the 1st, 5th and 10th argument each reach every bot voting the person, asked before or not, and after the room sleeps', async () => {
+  const stay: Answer = (v) => (v.revote ? { kind: 'vote', target: v.revote.current, heard: 0 } : null);
+  const t = day(stay);
+  t.toVote(3_600_000);
+  await t.wait(60_000);
+  const m = () => t.m();
+  const mine = ['Lan Anh', 'Hoàng Nam', 'Tuấn Kiệt', 'Gia Bảo', 'Đức Anh'].map((n) => t.id[n]);
+  const late = t.id['Thảo Vy'];
+  for (const v of m().dayVotes) v.targetId = mine.includes(v.voterId) ? t.id.Cyan : ABSTAIN;
+  for (let k = 1; k <= 10; k++) {
+    if (k === 5) {
+      // the Durable Object slept: a new bot service reads the same match
+      t.mgr.botAi = createOnlineBotAi({ ai: t.ai as never, rooms: t.mgr, onChange() {} });
+    }
+    // a bot that was never asked joins the voters late
+    if (k === 10) m().dayVotes.find((v) => v.voterId === late)!.targetId = t.id.Cyan;
+    t.views.length = 0;
+    t.say('Cyan', `tin t đi mà, lần ${k}`);
+    await t.wait(30_000);
+    if (![1, 5, 10].includes(k)) continue;
+    const reached = new Set(t.views.filter((v) => v.revote && v.args?.some((a) => a.text.includes(`lần ${k}`))).map((v) => v.self.id));
+    for (const voter of [...mine, ...(k === 10 ? [late] : [])]) assert.ok(reached.has(voter), `argument ${k} never reached ${voter}`);
+  }
+});
+
+withClock('Online: a bot never runs two turns at once, however slow the model and however much is said', async () => {
+  const open = new Map<string, number>();
+  let worst = 0;
+  const release: Array<() => void> = [];
+  const t = day((v) => {
+    if (v.kind === 'vote' && !v.revote) return null;
+    const n = (open.get(v.self.id) ?? 0) + 1;
+    open.set(v.self.id, n);
+    worst = Math.max(worst, n);
+    return new Promise((r) =>
+      release.push(() => {
+        open.set(v.self.id, open.get(v.self.id)! - 1);
+        r(null);
+      })
+    );
+  });
+  // inside the answer deadline: past it the turn is over and a late model is ignored
+  for (let i = 0; i < 12; i++) {
+    t.say('Cyan', `Lan Anh ơi nghe nè ${i}`);
+    await run(1000);
+  }
+  assert.equal(worst, 1);
+  release.splice(0).forEach((f) => f());
+});
+
+for (const mode of ['off', 'fail', 'hang', 'partial'] as const) {
+  withClock(`Online, AI ${mode}: a whole match plays to the end and no bot line is empty`, async () => {
+    const t = day((v) => (mode === 'hang' ? new Promise(() => {}) : mode === 'partial' ? { kind: v.kind === 'vote' ? 'vote' : v.kind } : null), mode !== 'off');
+    for (let i = 0; i < 3000 && t.m().phase !== 'game_over'; i++) {
+      if (t.m().gate) t.mgr.tickRoom(t.code, Date.now() + 120_000);
+      mock.timers.tick(2000);
+      await flush();
+      t.mgr.tickRoom(t.code, Date.now());
+    }
+    assert.equal(t.m().phase, 'game_over');
+    assert.ok(t.chat().every((c) => c.text.trim() && c.textEn !== ''));
+  });
+}
+
+withClock('each bot reads the seats in its own order, and the person is not always first', async () => {
+  const t = day();
+  const match = t.m();
+  const firsts = match.players
+    .filter((p) => p.id !== t.id.Cyan)
+    .map((p) => /Còn sống: «?([^,»(]+)/.exec(promptOf(buildOnlineBotView('chat', { chatMessages: [] }, match, p)))![1].trim());
+  assert.ok(new Set(firsts).size >= 3, firsts.join(' | '));
+  assert.ok(firsts.filter((n) => n === 'Cyan').length < firsts.length / 2, firsts.join(' | '));
+});
+
+test('somebody who spoke yesterday cannot be told they never said a word', () => {
+  assert.equal(lineFault('Cyan chưa nói câu nào luôn', { recent: [], self: 'Lan', spoke: ['Cyan'] }), 'silence');
+});
+
+withClock('Solo: the same claim scene: the village moves onto the Wolf a dead Seer named', async () => {
+  const players = CAST.map(([name, roleId], i) => ({ id: `p${i}`, name, roleId, isAlive: true, isBot: i > 0, avatar: '' })) as Player[];
+  const id = Object.fromEntries(players.map((p) => [p.name, p.id]));
+  const messages: ChatMessage[] = [];
+  let votes: Array<{ voterId: string; targetId: string }> = [];
+  let phase: 'day_discussion' | 'day_voting' = 'day_discussion';
+  let round = 1;
+  let minds: BotMinds = { seq: 0, minds: {}, thoughts: [] };
+  const brain = { dawnDeathHistory: [] as Array<{ round: number; victimIds: string[] }>, voteHistory: [], seerChecksByBot: {} };
+  let dayAt = Date.now();
+  let voteEnds = 0;
+  const table = createSoloTable({
+    matchId: () => 1,
+    round: () => round,
+    lang: () => 'vi',
+    phase: () => phase,
+    players: () => players,
+    messages: () => messages,
+    votes: () => votes,
+    brain: () => brain as never,
+    mayorId: () => null,
+    mem: () => undefined,
+    dayStartedAt: () => dayAt,
+    endsAt: () => voteEnds,
+    minds: () => minds,
+    post: (msg) => messages.push(msg),
+    vote: (voterId, targetId) => ((votes = [...votes.filter((v) => v.voterId !== voterId), { voterId, targetId }]), true),
+    ask: () => Promise.resolve(null),
+    replyNth: () => 0,
+    act: () => {},
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  });
+  const ticks = async (ms: number) => {
+    for (let at = 0; at < ms; at += 500) {
+      table.tick();
+      await flush();
+      mock.timers.tick(500);
+    }
+    await flush();
+  };
+  await ticks(2000);
+  messages.push({ id: 'c1', senderId: id['Bảo Trâm'], senderName: 'Bảo Trâm', text: 'mình là Tiên Tri, Khôi soi ra Sói đó', timestamp: Date.now() });
+  await ticks(3000);
+  players[1].isAlive = false;
+  round = 2;
+  brain.dawnDeathHistory.push({ round: 2, victimIds: [id['Bảo Trâm']] });
+  dayAt = Date.now();
+  await ticks(5000);
+  phase = 'day_voting';
+  voteEnds = Date.now() + 40_000;
+  votes = players.filter((p) => p.isBot && p.isAlive).map((p) => ({ voterId: p.id, targetId: ABSTAIN }));
+  await ticks(40_000);
+  const on = VILLAGE.filter((name) => votes.find((v) => v.voterId === id[name])?.targetId === id['Minh Khôi']);
+  assert.ok(on.length >= 5, `only ${on.join(', ')} went for the Wolf`);
+});

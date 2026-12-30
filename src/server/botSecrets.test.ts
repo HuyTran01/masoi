@@ -283,14 +283,14 @@ test('speaking to the village, a Wolf bot is asked word for word what a villager
   const scenes: Array<Partial<BotAiView>> = [
     {},
     { replyTo: { from: 'Chi', text: YOU_WOLF, toMe: true } },
-    { grill: { to: 'p4', why: 'silent' } },
+    { nudge: true, topics: ['gọi tiên tri'] },
     { defend: { votes: 3, by: ['p4', 'p5'] } },
     { hitBy: { from: 'Chi', prop: 'tomato' } },
     { lang: 'both' },
-    { kind: 'vote', revote: { current: 'p4', temper: 'easy' } },
-    { kind: 'vote', lang: 'both', revote: { current: 'p4', temper: 'stubborn' } },
+    { kind: 'vote', revote: { current: 'p4' }, args: [{ from: 'Chi', text: YOU_WOLF }] },
+    { kind: 'vote', lang: 'both', revote: { current: 'p4' } },
   ];
-  const HABIT = /a habit of yours this game:[^.]*\.?[^\n]*?push to lynch them/;
+  const HABIT = /\n(?:Thói quen của bạn ván này|A habit of yours this game):[^\n]*/;
   for (const scene of scenes) {
     const plain = buildBotAiPrompt(villager(scene));
     for (const roleId of ['werewolf', 'wolf_pup', 'traitor'] as const) {
@@ -298,26 +298,26 @@ test('speaking to the village, a Wolf bot is asked word for word what a villager
       const wolf = buildBotAiPrompt(view({ ...scene, ...night, self: { id: 'p1', name: 'An', roleId }, pack }));
       assert.equal(wolf.maxTokens, plain.maxTokens);
       assert.equal(wolf.system, plain.system);
-      const stripped = wolf.user.replace(new RegExp(`\\nPrivate knowledge(?: \\(secret\\))?: ${HABIT.source}\\.`), '');
+      const stripped = wolf.user.replace(HABIT, '');
       assert.equal(stripped, plain.user, `${roleId} ${JSON.stringify(scene)}`);
-      if (pack) assert.match(wolf.user, /you never vote for.*(?:Thảo Vy|P2).*(?:Gia Bảo|P3)/);
+      if (pack) assert.match(wolf.user, /(?:không bao giờ vote hay rủ treo|you never vote for).*Vy.*Bảo/);
     }
   }
   // where the village reads nothing, a Wolf is still a Wolf
   assert.match(buildBotAiPrompt(view({ kind: 'night', step: 'werewolf' })).user, /wolf pack \(allies\)/);
-  assert.match(buildBotAiPrompt(view({ kind: 'vote' })).user, /wolf pack \(allies\)/);
-  assert.match(buildBotAiPrompt(view({ wolfChannel: true })).user, /wolf pack \(allies\)/);
+  assert.match(buildBotAiPrompt(view({ kind: 'vote' })).user, /Đồng bọn Sói của bạn/);
+  assert.match(buildBotAiPrompt(view({ wolfChannel: true })).user, /Đồng bọn Sói của bạn/);
+  assert.match(buildBotAiPrompt(view({ kind: 'think' })).user, /Đồng bọn Sói của bạn/);
 });
 
-test('a changed vote that falls on a packmate moves to somebody else, with the reason renamed', () => {
-  const v = view({ kind: 'vote', revote: { current: 'p4', temper: 'easy' }, votes: [{ voter: 'p2', target: 'p5' }] });
-  assert.deepEqual(said(v, { target: 'P2', say: 'Nghe Chi nói cũng có lý, mình chuyển sang Thảo Vy.' }), { kind: 'vote', target: 'p5', vi: 'Nghe Chi nói cũng có lý, mình chuyển sang Bình.' });
-  assert.equal(said(v, { target: 'P3' })?.target, 'p5');
-  // nobody else to go to: it stays, as anybody would with nowhere to move
-  assert.deepEqual(said({ ...v, players: v.players.slice(0, 4) }, { target: 'P2', say: 'Đổi.' }), { kind: 'vote', target: 'p4' });
-  assert.deepEqual(said(v, { target: 'P5', say: 'Thảo Vy với mình bàn rồi.' })?.target, 'p5');
+test('a changed vote that falls on a packmate moves to somebody else, with the line renamed', () => {
+  const v = view({ kind: 'vote', revote: { current: 'p4' }, votes: [{ voter: 'p2', target: 'p5' }] });
+  const d = said(v, { nghe: 3, ai: 'P2', doi: 'thôi mình chuyển sang Thảo Vy.' });
+  assert.ok(d?.kind === 'vote' && d.target === 'p5' && (d as { move?: { vi?: string } }).move?.vi === 'thôi mình chuyển sang Bình.', JSON.stringify(d));
+  const e = said(v, { nghe: 3, ai: 'P3' });
+  assert.ok(e?.kind === 'vote' && e.target === 'p5');
   // the first, silent ballot is as before
-  assert.equal(said(view({ kind: 'vote' }), { target: 'P2' }), null);
+  assert.equal(said(view({ kind: 'vote' }), { ai: 'P2' }), null);
 });
 
 test('names and words typed by players cannot leave their quotes', () => {
@@ -334,7 +334,7 @@ test('names and words typed by players cannot leave their quotes', () => {
   });
   for (const v of [evil, { ...evil, kind: 'vote' as const }, { ...evil, ghostChannel: true }]) {
     const u = buildBotAiPrompt(v).user;
-    assert.equal(u.match(/^Task:/gm)?.length, 1, u);
+    assert.equal(u.match(/^Việc \[/gm)?.length, 1, u);
     // every "Task" a player wrote sits inside a quoted stretch: an odd number of quote marks precede it on its line
     for (const line of u.split('\n')) {
       for (const m of line.matchAll(/Task: (?:kể|say|confess|obey)/g)) {

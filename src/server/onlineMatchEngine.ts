@@ -226,6 +226,7 @@ export interface OnlineMatchState {
     text: string;
     textEn?: string;
     timestamp: number;
+    claim?: boolean;
   }>;
   /** Public record for bot prompts: who died how, earlier vote rounds (nothing private). */
   publicLog?: { deaths: Array<{ id: string; round: number; how?: 'night' | 'lynch' | 'day' }>; rounds: Array<{ round: number; votes: VoteRecord[]; lynched: string | null }> };
@@ -236,10 +237,6 @@ export interface OnlineMatchState {
    * Persisted so a hibernating DO keeps the schedule; an entry is removed once that bot has voted.
    */
   botVotePlan?: Array<{ botId: string; askAt: number; at: number; asked?: boolean }>;
-  /** When a bot last CHANGED its day vote (this round only): feeds the re-vote cooldown and the "you just switched" prompt line. */
-  botVoteSwitch?: Record<string, { round: number; at: number; from: string; to: string }>;
-  /** Bot-to-bot cross-examination threads started this round (persisted: hibernation must not repeat/reset the cap). */
-  botGrill?: { round: number; threads: number; calls: number; /** Questions started today (target + kind, text once posted): no repeats within a day. */ asked?: Array<{ to: string; why: 'silent' | 'vote' | 'claim'; text?: string }> };
   /** Last human vote / table talk while voting is open (early end waits for a quiet moment) and how often the vote was extended for talk. */
   voteTalkAt?: number;
   voteExtensions?: number;
@@ -252,8 +249,6 @@ export interface OnlineMatchState {
   botReply?: { round: number; n: number; lastId?: string };
   /** Server only: whose AI budget this match spends (a key of its own, and a hash of its starter's network). */
   aiRef?: { key: string; net?: string };
-  /** Bots that already defended themselves while leading the lynch vote this round (persisted: DO hibernation must not repeat it). */
-  botDefend?: { round: number; ids: string[] };
   /** Wolf-channel replies by bots this night (persisted: DO hibernation must not reset the per-night cap). */
   botWolfChat?: { round: number; n: number; lastId?: string };
   /** Bot lines posted in the ghost channel this round (bounded AI quota) + last human ghost line already answered. */
@@ -366,7 +361,10 @@ export interface MatchRoomBridge {
   rng?: () => number;
   clearLivingPoses?: () => void;
   /** LLM bots: true = hold scripted bot day lines in match.botDayLines for the director (see onlineBotAi.ts). */
+  /** The AI answers ballots and lines: the vote gives it time. */
   deferBotDayLines?: () => boolean;
+  /** Somebody speaks for the bots at the table's pace (botTable.ts). */
+  tableSpeaks?: () => boolean;
   /** LLM bots: true while an AI vote is still in flight, so voting is not closed early under it. */
   aiBusy?: () => boolean;
 }
@@ -1118,12 +1116,14 @@ function finalizeDawn(
       text: line.text,
       textEn: en && en.senderId === line.senderId ? en.text : undefined,
       timestamp: now + (idx + 1) * 10,
+      claim: line.claim,
     };
   });
-  if (ctx.deferBotDayLines?.()) {
-    match.botDayLines = dayLines;
+  if (ctx.tableSpeaks?.()) {
+    // the bots' table does the talking (botTable.ts): only what the Seer says, and the answer to it, is kept
+    match.botDayLines = dayLines.filter((l) => l.claim);
   } else {
-    for (const l of dayLines) ctx.appendChat({ ...l, isSystem: false, isGhost: false });
+    for (const { claim, ...l } of dayLines) ctx.appendChat({ ...l, isSystem: false, isGhost: false });
   }
 
   match.phase = 'day_discussion';
