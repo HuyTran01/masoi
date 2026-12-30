@@ -660,6 +660,7 @@ export const WerewolfVillage3D: React.FC<WerewolfVillage3DProps> = ({
         emoteEvents={emoteEvents}
         labelContainerRef={labelContainerRef}
         labelElsRef={labelElsRef}
+        awake={isPlayerAwakeAtNight}
       />
     </div>
   );

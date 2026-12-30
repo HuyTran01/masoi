@@ -6,6 +6,8 @@ import { ROLES } from '../../../game/roles';
 import type { PropType } from '../../../types/game';
 import { UI_TEXT } from '../../../utils/i18n';
 import { PROP_REACTION_META } from '../../../utils/sound';
+import { useTyping } from '../../../utils/botTyping';
+import { TypingDots } from '../../bots/ThoughtMark';
 import { MAX_SEATS } from '../scene/types';
 import type { WerewolfVillage3DProps } from '../scene/types';
 
@@ -19,6 +21,8 @@ type NameplatesProps = Pick<
   emoteEvents: AgrouEmoteEvent[];
   labelContainerRef: RefObject<HTMLDivElement | null>;
   labelElsRef: RefObject<(HTMLDivElement | null)[]>;
+  /** False while eyes are shut at night: a mark over a head would tell the neighbour. */
+  awake: boolean;
 };
 
 /** Floating HTML nameplates and emote / prop bubbles. */
@@ -37,11 +41,21 @@ export function Nameplates({
   emoteEvents,
   labelContainerRef,
   labelElsRef,
+  awake,
 }: NameplatesProps) {
   const me = players.find((p) => p.id === userPlayerId);
   const nowRender = Date.now();
   const t = UI_TEXT[lang];
   let bubbles = 0;
+  // Bots typing, or just done: only channels this viewer reads. The result screen has its own bubbles.
+  const talks = useTyping().filter(
+    (x) =>
+      phase !== 'game_over' &&
+      (phase !== 'night' || awake) &&
+      (x.channel === 'main' || (x.channel === 'wolf' ? Boolean(me?.isAlive && (me.roleId === 'werewolf' || me.roleId === 'wolf_pup')) : me?.isAlive === false))
+  );
+  // two sentences at once at most: more than that covers the table
+  const sentences = new Set(talks.filter((x) => x.said).slice(-2));
 
   return (
     <div
@@ -86,8 +100,12 @@ export function Nameplates({
           ? AGROU_EMOTES.find((e) => e.id === recentEmote.emote)
           : null;
 
+        const talk = talks.find((x) => x.playerId === p.id);
+        const said = talk && sentences.has(talk) ? talk.said : undefined;
+        const typing = Boolean(talk && !talk.said);
+
         // At most four bubbles at once, one per seat.
-        const bubble = (propIcon || emoteMeta) && bubbles++ < 4;
+        const bubble = (propIcon || emoteMeta || typing || said) && bubbles++ < 4;
         const ink = !p.isAlive ? 'text-[#8FBFAE]' : 'text-[#F2E6C9]';
         const tone = !p.isAlive
           ? 'bg-[#16211f]/85 border-[#8FBFAE]/50'
@@ -119,7 +137,23 @@ export function Nameplates({
             {/* Icon only, right above its sender: a sentence covered the neighbour and it was unclear whose it was. */}
             {bubble && (
               <div data-bubble className="absolute bottom-full flex flex-col items-center">
-                {emoteMeta && !propIcon && (
+                {!propIcon && (typing || said) && (
+                  // Speech: shell paper with an ink line. The seat number keeps a moved bubble with its owner.
+                  <div
+                    data-testid={typing ? 'character-typing-bubble' : 'character-speech-bubble'}
+                    className={`rounded-[12px] border-2 border-ink bg-ivory text-ink shadow-lg ${typing ? 'px-2 py-1' : 'w-max max-w-[10rem] sm:max-w-[13rem] px-2 py-0.5 text-[12px] font-bold leading-snug motion-safe:animate-toast-in'}`}
+                  >
+                    {typing ? (
+                      <TypingDots />
+                    ) : (
+                      <span className="line-clamp-2 [overflow-wrap:anywhere]">
+                        <span className="mr-1 text-son">{idx + 1}</span>
+                        {said}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {emoteMeta && !propIcon && !typing && !said && (
                   <div
                     data-testid="character-emote-bubble"
                     role="img"

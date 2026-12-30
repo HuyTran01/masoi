@@ -32,6 +32,8 @@ import { useWakeLock } from './hooks/useWakeLock';
 import { midTyping } from './utils/midTyping';
 import { emptyStory, type MatchStory, recordDay, recordNight } from './game/matchStory';
 import { emptyMinds, thoughtsForResult, type BotMinds } from './game/botMind';
+import { matchMemory, saveOldFriends } from './game/oldFriends';
+import { useTypingFeed } from './utils/botTyping';
 import { readFinishedSolo, writeFinishedSolo } from './components/story/finishedSolo';
 
 // Only Game Masters open these screens (GMAssistantView, gm/*, the player card).
@@ -1076,6 +1078,8 @@ export default function App() {
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
+  // Bots' "typing" marks (chat list and puppets): Online from the server, Solo through showTyping.
+  useTypingFeed(messages, phase, `${roomId}:${matchInstanceId}:${shellState === 'title'}`, shellState === 'paused');
 
   const enqueueSkillCutscenes = useCallback((events: NightSkillCutsceneEvent[]) => {
     if (!Array.isArray(events) || events.length === 0) return;
@@ -1385,6 +1389,7 @@ export default function App() {
     if (shellState === 'title' || shellState === 'playing') writeFinishedSolo(null);
     else if (shellState === 'gameover' && gameMode === 'ai_practice' && gameResult) {
       writeFinishedSolo({ players, gameResult, story: storyRef.current, botMinds: botMindsRef.current, cursed: serializeCursedWolfSince(), timeline: notebook.timeline });
+      saveOldFriends(matchMemory({ players, meId: me.id, winner: gameResult.winner, won: gameResult.won, story: storyRef.current, rounds: gameResult.rounds, day: new Date().toLocaleDateString('sv-SE') }));
     }
   }, [shellState, gameMode, gameResult, players, notebook.timeline]);
 
@@ -8176,6 +8181,7 @@ export default function App() {
           players={players}
           story={gameMode === 'online' ? onlineMatchView?.story : storyRef.current}
           thoughts={gameMode === 'online' ? onlineMatchView?.thoughts : thoughtsForResult(botMindsRef.current, phase)}
+          messages={messages}
           renderQuickFriend={renderQuickFriend}
           turnedCursedIds={gameMode === 'online' ? onlineMatchView?.gameResult?.turnedCursedIds : [...cursedWolfSince.keys()]}
           roomId={roomId}

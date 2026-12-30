@@ -6,6 +6,7 @@ import { didPlayerWin } from '../game/rules';
 import { UI_TEXT } from '../utils/i18n';
 import { RoleArt } from './art/RoleArt';
 import { Seal } from './ui/Seal';
+import { ThoughtMark } from './bots/ThoughtMark';
 
 interface RoleRevealRosterEntry {
   id?: string;
@@ -39,6 +40,9 @@ interface RoleRevealRosterProps {
   compact?: boolean;
   /** Corner control on another real player's card (add friend). */
   renderAction?: (playerId: string) => React.ReactNode;
+  /** Bots whose thoughts can be read: their whole card opens them. */
+  mindIds?: ReadonlySet<string>;
+  onOpenMind?: (playerId: string) => void;
 }
 
 export const VICTORY_CONFETTI = { disableForReducedMotion: true, particleCount: 100, spread: 75, zIndex: 40, colors: ['#b3261a', '#e9ae2b', '#34498a', '#e0759a'] };
@@ -53,7 +57,7 @@ const FACTION_TONE = { villager: 'text-calm', werewolf: 'text-danger', neutral: 
 const shortRoleName = (name: string) => name.replace(/\s*\(.*\)$/, '');
 
 /** Everyone's role as small cards, the wolf side first, then seat order. Only mount it when all roles are public to the viewer. */
-export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, players, meId, noWinId, lang, winner, scroll = true, turnedCursedIds, copiedIds, headerAction, renderAction, compact }) => {
+export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, players, meId, noWinId, lang, winner, scroll = true, turnedCursedIds, copiedIds, headerAction, renderAction, compact, mindIds, onOpenMind }) => {
   const entries: RoleRevealRosterEntry[] =
     roster || (players || []).map((p) => ({ ...p, isHuman: p.id === meId }));
   const hasWinner = Boolean(winner && winner !== 'draw');
@@ -96,6 +100,7 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
           const isWolfSide = role.faction === 'werewolf';
           const addable = Boolean(renderAction && player.id && !isMe && !player.isBot);
           const deadWinner = won && !player.isAlive;
+          const mind = Boolean(player.isBot && player.id && onOpenMind && mindIds?.has(player.id));
           // A thin picture (29px, see `thin`) holds the seat number, the friend disc and one full-size mark: a dead
           // winner's cup and stele shrink and stand side by side. The moderator's small cards go down to 22px there.
           // On the other sideways heights the picture is 45px: the two shrink to 20px and stack (the moderator's, only
@@ -123,6 +128,7 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
             <li
               key={player.id || `${player.name}_${idx}`}
               data-player-won={hasWinner ? String(won) : undefined}
+              data-seat-card={player.id}
               data-phase="day"
               title={`#${idx + 1} ${player.name}: ${roleName}${player.isAlive ? '' : vi ? ' (đã chết)' : ' (dead)'}`}
               className={`relative w-full max-w-[5.5rem] min-w-0 flex flex-col overflow-hidden rounded-cut bg-surface text-fg border-4 ${
@@ -137,6 +143,12 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
                 <Seal size={24} label={`#${idx + 1}`} className={`!absolute left-0.5 top-0.5 ${mark.seal}`}>
                   <span className="text-[12px]">{idx + 1}</span>
                 </Seal>
+                {mind && (
+                  // Bottom left, where a person's card carries the friend disc; on a low picture it steps beside the seat.
+                  <span data-mind-mark className={`pointer-events-none absolute left-0.5 bottom-0.5 grid ${short ? '[@media(max-height:500px)]:bottom-auto [@media(max-height:500px)]:top-0.5 [@media(max-height:500px)]:left-7' : ''}`}>
+                    <ThoughtMark className="w-6 h-6 [@media(max-height:500px)]:w-5 [@media(max-height:500px)]:h-5" />
+                  </span>
+                )}
                 {!player.isAlive && (
                   // Stele: the dead are marked by shape, not only by the grey.
                   <svg viewBox="0 0 24 28" role="img" aria-label={vi ? 'Đã chết' : 'Dead'} className={`pointer-events-none absolute right-0.5 bottom-0.5 w-5 h-6 ${mark.stele}`}>
@@ -177,6 +189,17 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
                   <span style={{ fontSize: fitName(longestWord(was), 13, 0.56) }} className="pointer-events-none block leading-tight tracking-tight text-fg-muted text-balance [@media(max-height:500px)]:absolute [@media(max-height:500px)]:inset-x-0 [@media(max-height:500px)]:bottom-full [@media(max-height:500px)]:bg-surface/90 [@media(max-height:500px)]:text-fg [@media(max-height:500px)]:!text-[length:min(10px,11.5cqw)] [@media(max-height:500px)]:!leading-[10px]">{was}</span>
                 )}
               </span>
+              {mind && (
+                <button
+                  type="button"
+                  data-testid={`mind-card-${player.id}`}
+                  data-compact-touch
+                  aria-haspopup="dialog"
+                  aria-label={`${vi ? 'Trong đầu' : 'Inside the head of'} ${player.name}`}
+                  onClick={() => onOpenMind!(player.id!)}
+                  className="absolute inset-0 cursor-pointer focus-visible:!outline-offset-[-3px]"
+                />
+              )}
             </li>
           );
         })}

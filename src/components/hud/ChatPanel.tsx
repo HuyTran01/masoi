@@ -11,6 +11,9 @@ import { VoiceChatBar } from '../VoiceChatBar';
 import { IconButton } from '../ui/Button';
 import { PlayerPortrait } from '../PlayerPortrait';
 import { tagMe } from '../../utils/tagMe';
+import { plainName } from '../../game/botAi';
+import { useTyping } from '../../utils/botTyping';
+import { TypingDots } from '../bots/ThoughtMark';
 
 type ChatTab = 'ghost' | 'main' | 'wolf';
 
@@ -28,6 +31,7 @@ const TEXT = {
     newer: 'Tin mới',
     unsent: 'Chưa gửi. Bấm để gửi lại',
     unsentClosed: 'Chưa gửi',
+    typing: 'đang gõ',
     empty: 'Chưa có tin nào.',
     voiced: 'nói',
     period: (p: ChatPeriod) => (p.kind === 'over' ? 'Tàn ván' : p.kind === 'night' ? `Đêm ${p.n}` : `Ngày ${p.n}`),
@@ -47,6 +51,7 @@ const TEXT = {
     newer: 'New messages',
     unsent: 'Not sent. Tap to send again',
     unsentClosed: 'Not sent',
+    typing: 'typing',
     empty: 'No messages yet.',
     voiced: 'spoke',
     period: (p: ChatPeriod) => (p.kind === 'over' ? 'After the match' : p.kind === 'night' ? `Night ${p.n}` : `Day ${p.n}`),
@@ -152,6 +157,13 @@ export function ChatPanel({
         : !m.isGhost && !m.isWolf
   );
 
+  // Bots whose line is on its way in this channel, two names at most.
+  const typing = useTyping()
+    .filter((x) => !x.said && x.channel === chatTab)
+    .flatMap((x) => players.filter((p) => p.id === x.playerId).map((p) => plainName(p.name)))
+    .slice(0, 2)
+    .join(', ');
+
   // Newest at the bottom. Follow it unless the reader scrolled up to older lines: then offer a jump button.
   const listRef = React.useRef<HTMLDivElement>(null);
   const atBottom = React.useRef(true);
@@ -168,6 +180,9 @@ export function ChatPanel({
     if (atBottom.current || last?.senderId === me.id) toBottom();
     else setHasNewer(true);
   }, [last?.id]);
+  React.useLayoutEffect(() => {
+    if (typing && atBottom.current) toBottom();
+  }, [typing]);
   // A "not sent" line grows a bubble without adding one.
   const unsentCount = visible.filter((m) => m.unsent).length;
   React.useLayoutEffect(() => {
@@ -298,6 +313,13 @@ export function ChatPanel({
               </React.Fragment>
             );
           })}
+          {typing && (
+            // not read aloud: the line itself is, when it comes
+            <p data-testid="chat-typing" aria-hidden title={tx.typing} className={`flex items-center gap-2 text-caption font-bold ${CHANNEL[chatTab].text}`}>
+              <span className="min-w-0 truncate">{typing}</span>
+              <TypingDots />
+            </p>
+          )}
           <div ref={chatBottomRef} />
         </div>
         {hasNewer && (

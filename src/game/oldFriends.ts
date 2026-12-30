@@ -1,0 +1,131 @@
+// "Người quen" (Solo only): what a bot may tease the player about next match. Kept on the player's device: the last
+// five matches, only what was public once they ended, as codes and bot names. Never a reason to vote.
+import type { Player, RoleId } from '../types/game.ts';
+import { plainName } from './botAi.ts';
+import type { MatchStory } from './matchStory.ts';
+import { ROLES } from './roles.ts';
+import { didPlayerWin } from './rules.ts';
+
+/** From the bot's side: "you hanged me", "I voted you out", ... Most memorable first. */
+export const MEMORY_CODES = ['player_lynched_me', 'i_lynched_player', 'player_won_as_wolf', 'won_together', 'lost_together'] as const;
+export type MemoryCode = (typeof MEMORY_CODES)[number];
+
+export interface PastBot {
+  name: string;
+  role: RoleId;
+  code: MemoryCode;
+}
+export interface PastMatch {
+  /** Stamp of the match, so a reload never writes it twice. */
+  id: string;
+  /** YYYY-MM-DD on the player's device. */
+  day: string;
+  role: RoleId;
+  won: boolean;
+  bots: PastBot[];
+}
+export type OldFriend = PastBot & { day: string; playerRole: RoleId; playerWon: boolean };
+
+const KEY = 'werewolf_old_friends';
+const KEPT = 5;
+
+const isRole = (r: unknown): r is RoleId => typeof r === 'string' && Object.prototype.hasOwnProperty.call(ROLES, r);
+// a name is a short single line with nothing that could pose as an instruction to the model
+const isName = (n: unknown): n is string => typeof n === 'string' && n.length > 0 && n.length <= 30 && /^[\p{L}\p{M}\p{N} ._#-]+$/u.test(n);
+
+/** Storage is the player's to edit: whatever does not have the exact shape is left out, without an error. */
+export function readOldFriends(raw: string | null | undefined): PastMatch[] {
+  let list: unknown;
+  try {
+    list = JSON.parse(raw ?? 'null');
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(list)) return [];
+  return list
+    .flatMap((m: any): PastMatch[] => {
+      if (!m || typeof m.id !== 'string' || m.id.length > 400 || !/^\d{4}-\d{2}-\d{2}$/.test(m.day) || !isRole(m.role) || typeof m.won !== 'boolean' || !Array.isArray(m.bots)) return [];
+      const bots = m.bots
+        .slice(0, 20)
+        .flatMap((b: any): PastBot[] => (b && isName(b.name) && isRole(b.role) && MEMORY_CODES.includes(b.code) ? [{ name: b.name, role: b.role, code: b.code }] : []));
+      return [{ id: m.id, day: m.day, role: m.role, won: m.won, bots }];
+    })
+    .slice(0, KEPT);
+}
+
+/** The match just ended, seen by the player. Null when there is nothing to tell. */
+export function matchMemory(m: { players: readonly Player[]; meId: string; winner: string; won: boolean; story?: MatchStory | null; rounds: number; day: string }): PastMatch | null {
+  const me = m.players.findIndex((p) => p.id === m.meId);
+  if (me < 0) return null;
+  const hangings = m.story?.ch?.flatMap((c) => c.ev.flatMap((e) => (e.t === 'lynch' ? [{ to: e.to, votes: c.votes ?? [] }] : []))) ?? [];
+  const voted = (by: number, out: number) => hangings.some((h) => h.to === out && h.votes.some(([from, to]) => from === by && to === out));
+  const mine = m.players[me];
+  const myWolf = ROLES[mine.roleId].faction === 'werewolf';
+  const bots = m.players.flatMap((p, seat): PastBot[] => {
+    const name = plainName(p.name);
+    if (!p.isBot || !isName(name)) return [];
+    const together = (ROLES[p.roleId].faction === 'werewolf') === myWolf && didPlayerWin(p, m.winner) === m.won;
+    const code: MemoryCode | null = voted(me, seat)
+      ? 'player_lynched_me'
+      : voted(seat, me)
+        ? 'i_lynched_player'
+        : m.won && myWolf
+          ? 'player_won_as_wolf'
+          : together && m.winner !== 'draw'
+            ? m.won
+              ? 'won_together'
+              : 'lost_together'
+            : null;
+    return code ? [{ name, role: p.roleId, code }] : [];
+  });
+  if (!bots.length) return null;
+  const id = `${m.winner}:${m.rounds}:${m.players.map((p) => `${plainName(p.name)}=${p.roleId}`).join(',')}`.slice(0, 400);
+  return { id, day: m.day, role: mine.roleId, won: m.won, bots };
+}
+
+export const rememberMatch = (list: PastMatch[], m: PastMatch): PastMatch[] =>
+  list.some((x) => x.id === m.id) ? list : [m, ...list].slice(0, KEPT);
+
+/** At most two bots of the new table who have something to say about an old match, one memory each. */
+export function pickOldFriends(list: readonly PastMatch[], botNames: readonly string[], rng: () => number = Math.random): OldFriend[] {
+  const here = new Set(botNames.map(plainName));
+  const best = new Map<string, { score: number; memory: OldFriend }>();
+  list.forEach((m, age) => {
+    for (const b of m.bots) {
+      if (!here.has(b.name)) continue;
+      // the memory itself first, a newer match on a tie
+      const score = (MEMORY_CODES.length - MEMORY_CODES.indexOf(b.code)) * 10 - age;
+      if ((best.get(b.name)?.score ?? -Infinity) < score) best.set(b.name, { score, memory: { ...b, day: m.day, playerRole: m.role, playerWon: m.won } });
+    }
+  });
+  return [...best.values()]
+    .map((v) => ({ ...v, roll: v.score + rng() * 10 }))
+    .sort((a, b) => b.roll - a.roll)
+    .slice(0, 2)
+    .map((v) => v.memory);
+}
+
+export function loadOldFriends(): PastMatch[] {
+  try {
+    return readOldFriends(localStorage.getItem(KEY));
+  } catch {
+    return []; // storage blocked
+  }
+}
+
+export function saveOldFriends(m: PastMatch | null): void {
+  if (!m) return;
+  try {
+    localStorage.setItem(KEY, JSON.stringify(rememberMatch(loadOldFriends(), m)));
+  } catch {
+    // full or blocked: only the teasing is lost
+  }
+}
+
+export function forgetOldFriends(): void {
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    // storage blocked: nothing was kept either
+  }
+}

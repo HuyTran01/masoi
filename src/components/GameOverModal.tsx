@@ -5,16 +5,21 @@ import { CardBack } from './art/CardBack';
 import type { NotebookTimelineEvent } from '../game/agrouMechanics';
 import { coupleHeld, coupleHeldLine, heirIds, type MatchStory } from '../game/matchStory';
 import type { BotThought } from '../game/botMind';
+import { cleanThoughts, readingOrder, teaserThought } from '../game/botStory';
+import { plainName } from '../game/botAi';
+import { AfterTalk } from './bots/AfterTalk';
+import { BotMindSheet } from './bots/BotMindSheet';
+import { ThoughtMark } from './bots/ThoughtMark';
 import { getPersonalGameOverResult } from '../game/rules';
 import { LobbyParticipant } from './RoomLobbyModal';
 import { OnlinePlayerMatchView } from '../server/onlineMatchEngine';
 import { RealtimeChatMessage, RealtimeTimerConfig } from '../server/realtimeRooms';
-import { GameMode, Language, Player, RoleId } from '../types/game';
+import { ChatMessage, GameMode, Language, Player, RoleId } from '../types/game';
 import { UITranslationSchema } from '../utils/i18n';
 import { realtimeClient } from '../utils/realtimeClient';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { tagMe } from '../utils/tagMe';
-import { BookOpen, Check, MessageSquare, Minus, Play, X } from 'lucide-react';
+import { BookOpen, Check, ChevronRight, MessageSquare, Minus, Play, X } from 'lucide-react';
 import { Button } from './ui/Button';
 import { Seal } from './ui/Seal';
 import { ScrollCue } from './ui/ScrollCue';
@@ -29,6 +34,7 @@ const TEXT = {
     chat: 'Chat',
     notes: 'Nhật ký',
     covered: 'Máy chơi hộ tới hết ván: không tính thắng',
+    thought: 'nghĩ',
   },
   en: {
     title: { werewolves: 'The wolves win: they are half the village', villagers: 'The village wins: no wolves left', lovers: 'The lovers win: only the two remain', tanner: 'The Tanner wins: hanged by the village', draw: 'Draw: nobody survived', quiet: 'Draw: three days and nights in a row without a death' },
@@ -38,6 +44,7 @@ const TEXT = {
     chat: 'Chat',
     notes: 'Log',
     covered: 'A bot played to the end: not your win',
+    thought: 'thought',
   },
 } as const;
 
@@ -74,6 +81,8 @@ export interface GameOverModalProps {
   story?: MatchStory | null;
   /** What the bots said and really thought, day by day (both modes); shown by the result screen's own panel. */
   thoughts?: BotThought[];
+  /** The chat: a bot's line said on this screen also pops over its card. */
+  messages?: ChatMessage[];
   leaveMatch: () => void;
   roomId: string;
   t: UITranslationSchema;
@@ -94,6 +103,8 @@ export function GameOverModal({
   story,
   renderQuickFriend,
   turnedCursedIds,
+  thoughts,
+  messages = [],
   leaveMatch,
   roomId,
   t,
@@ -114,6 +125,13 @@ export function GameOverModal({
   const verdict = gameResult.covered ? 'none' : personalResult.isDraw ? 'draw' : personalResult.won ? 'won' : 'lost';
   const [side, how = ''] = tx.title[winner].split(': ');
   const waitingHost = gameMode === 'online' && !me.isHost && !onBackToRoom;
+  // "Inside their heads": nothing at all without data (AI off, an older match or server).
+  const table = React.useMemo(() => ({ thoughts: cleanThoughts(thoughts, players), players, story, meId: me.id }), [thoughts, players, story, me.id]);
+  const order = React.useMemo(() => readingOrder(table), [table]);
+  const teaser = React.useMemo(() => teaserThought(table), [table]);
+  const mindIds = React.useMemo(() => new Set(order), [order]);
+  const [mind, setMind] = React.useState<{ id: string; at?: number } | null>(null);
+  const teaserName = plainName(players.find((p) => p.id === teaser?.playerId)?.name ?? '');
 
   return (
     <div
@@ -166,8 +184,26 @@ export function GameOverModal({
                   {!coveredId && <GiftButton story={story} players={players} winner={gameResult.winner} seat={players.findIndex((p) => p.id === me.id)} lang={lang} />}
                 </span>
               }
-              renderAction={gameMode === 'online' && renderQuickFriend ? (id) => renderQuickFriend(id, true) : undefined} />
+              renderAction={gameMode === 'online' && renderQuickFriend ? (id) => renderQuickFriend(id, true) : undefined}
+              mindIds={mindIds} onOpenMind={(id) => setMind({ id })} />
           </div>
+
+          {teaser && (
+            // One line to make the cards worth tapping. A screen too short for it keeps the marks on the cards only.
+            <button
+              type="button"
+              data-testid="mind-teaser"
+              aria-haspopup="dialog"
+              onClick={() => setMind({ id: teaser.playerId, at: teaser.at })}
+              className="shrink-0 order-2 flex min-w-0 items-center gap-2 min-h-11 rounded-cut border-2 border-ink bg-indigo-900 px-2.5 py-1 text-left text-ivory cursor-pointer [@media(max-height:500px)]:hidden"
+            >
+              <ThoughtMark className="shrink-0 w-6 h-6" />
+              <span className="min-w-0 flex-1 text-caption leading-snug line-clamp-2 [overflow-wrap:anywhere]">
+                <b>{teaserName}</b> {tx.thought}: <i>“{teaser.think}”</i>
+              </span>
+              <ChevronRight className="shrink-0 w-4 h-4 text-hoe" aria-hidden />
+            </button>
+          )}
 
           {(keyMoments.length > 0 || couple) && (
             // Above the cards, newest first: the death that ended the match is the first line.
@@ -233,6 +269,8 @@ export function GameOverModal({
           </div>
         </div>
       </div>
+      <AfterTalk messages={messages} players={players} held={held || Boolean(mind)} />
+      {mind && <BotMindSheet table={table} order={order} lang={lang} startId={mind.id} startAt={mind.at} onClose={() => setMind(null)} />}
     </div>
   );
 }
