@@ -38,6 +38,12 @@ const isDay = (p: Phase) => p === 'day_discussion' || p === 'day_voting';
 
 export function createSoloTable(h: SoloHost) {
   /** The day now running, or null outside it. */
+  /** A bot Seer's real checks; undefined for every other role. */
+  const checks = (id: string) => {
+    const seen = h.players().find((p) => p.id === id)?.roleId === 'seer' ? h.brain()?.seerChecksByBot[id] ?? {} : undefined;
+    return seen && Object.entries(seen).map(([target, v]) => ({ id: target, wolf: v === 'wolf' }));
+  };
+
   const live = (): LiveTable | null => {
     const phase = h.phase();
     if (!isDay(phase)) return null;
@@ -55,6 +61,7 @@ export function createSoloTable(h: SoloHost) {
       table,
       seats: players.map((p) => ({ id: p.id, name: plainName(p.name), alive: p.isAlive, bot: Boolean(p.isBot) })),
       votes: h.votes(),
+      checks,
       chat: h
         .messages()
         .filter((m) => !m.isSystem && !m.isGhost && !m.isWolf)
@@ -140,10 +147,7 @@ export function createSoloTable(h: SoloHost) {
       dayStartedAt: s.dayStartedAt,
       votes: s.votes,
       minds: s.minds,
-      checks: (id) => {
-        const seen = h.players().find((p) => p.id === id)?.roleId === 'seer' ? h.brain()?.seerChecksByBot[id] : undefined;
-        return seen ? Object.entries(seen).map(([target, v]) => ({ id: target, wolf: v === 'wolf' })) : undefined;
-      },
+      checks,
       rng: Math.random,
     });
     for (const w of waiting) if (w.matchId === h.matchId() && w.round === h.round()) tableAsk(s.table, w.botId, w.why, w.at);

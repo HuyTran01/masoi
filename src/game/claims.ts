@@ -30,8 +30,8 @@ const ROLE_ID: Record<string, RoleId> = {
   'tien tri': 'seer', tt: 'seer', seer: 'seer', 'phu thuy': 'witch', witch: 'witch', 'bao ve': 'bodyguard', bodyguard: 'bodyguard',
   'tho san': 'hunter', hunter: 'hunter', 'gia lang': 'elder', elder: 'elder', 'than tinh yeu': 'cupid', cupid: 'cupid',
 };
-/** "t soi ..." said by somebody who never named a role is still a Seer speaking. */
-const I_CHECKED = new RegExp(`\\b(?:${ME}\\s+(?:(?:vua|moi|da|cung)\\s+)*(?:soi|checked)|i (?:checked|inspected))\\b`);
+/** "t soi ..." said by somebody who never named a role is still a Seer speaking. Not "anh soi", "chị soi": those are "you". */
+const I_CHECKED = /\b(?:(?:t|toi|tui|tao|tau|to|minh|mk|mik|em)\s+(?:(?:vua|moi|da|cung)\s+)*(?:soi|checked)|i (?:checked|inspected))\b/;
 
 // ---------- clauses ----------
 
@@ -39,7 +39,14 @@ const CHECKS = /\b(?:soi|checked|check|inspected|vouch)\b/;
 /** A clause that asks or supposes states nothing. */
 const SUPPOSES = /^\s*(?:ai|neu|lo|gia su|if|who)\b/;
 const ASKS = WORD('à|hả|hông|ko|không|k|chăng|ha');
-const asks = (sentence: string) => sentence.trim().endsWith('?') || new RegExp(`${ASKS.source}\\s*$`, 'u').test(sentence.replace(/[.!\s]+$/, ''));
+/** Particles that may trail a question ("thiệt hả ạ", "sói hả anh"). */
+const TAIL = /[\s,]+(?:ạ|á|a|vậy|vay|v|nhỉ|thế|anh|chị|em|ông|bà|mn)$/u;
+function asks(sentence: string): boolean {
+  if (sentence.trim().endsWith('?')) return true;
+  let s = sentence.replace(/[.!…\s]+$/u, '');
+  while (TAIL.test(s)) s = s.replace(TAIL, '');
+  return new RegExp(`${ASKS.source}$`, 'u').test(s);
+}
 
 const WOLF = WORD('sói|wolf|werewolf');
 /** Typed without tones, "soi" is the Seer's verb too: only "ra soi", "la soi", or a name then "soi" call a wolf. */
@@ -95,6 +102,9 @@ export function aboutOnly(text: string, players: Array<{ name?: string }>): stri
   return new RegExp(`(?<![\\p{L}\\p{N}])(?:${names})(?![\\p{L}\\p{N}])`, 'u').test(cut) ? cut : line;
 }
 
+/** "I looked": a check reported in the first person, whether or not it names a result. */
+export const saysItChecked = (line: string) => !asks(line) && I_CHECKED.test(fold(line.normalize('NFC').toLowerCase()));
+
 export function parseClaim(text: string, senderId: string, players: Array<{ id: string; name?: string }>, held?: RoleId): ClaimRead {
   const out: ClaimRead = { wolves: [], goods: [] };
   const r = reader(players);
@@ -112,7 +122,7 @@ export function parseClaim(text: string, senderId: string, players: Array<{ id: 
   const clauses = stated.flatMap((s) => s.split(but)).map((c) => c.trim()).filter(Boolean);
   for (const clause of clauses) {
     const said = fold(blanked(clause));
-    if (SUPPOSES.test(said)) continue;
+    if (SUPPOSES.test(said) || asks(clause)) continue;
     const word = CLAIMS.map((re) => re.exec(said)?.[1]).find(Boolean);
     if (word) {
       out.role = ROLE_ID[word];
@@ -128,7 +138,7 @@ export function parseClaim(text: string, senderId: string, players: Array<{ id: 
     for (const i of seats) if (players[i].id !== senderId && !list.includes(players[i].id)) list.push(players[i].id);
   };
   for (const raw of clauses) {
-    if (SUPPOSES.test(fold(raw)) || reported.test(raw)) continue;
+    if (SUPPOSES.test(fold(raw)) || reported.test(raw) || asks(raw)) continue;
     const bare = raw.replace(vocative, ' ').trim();
     const clause = r.seats(bare).length ? bare : raw;
     const not = NOT_WOLF.exec(clause);

@@ -57,6 +57,10 @@ const cases: Record<string, Case[]> = {
     ['t là dân, k phải sói', undefined, [], []],
     ['t bảo vệ Kiệt đó', undefined, [], []],
     ['chị Lan Anh là sói á?', undefined, [], [], true],
+    ['anh Kiệt là tiên tri hả, vậy anh soi Lan Anh là sói thiệt hả ạ', undefined, [], []],
+    ['vậy anh soi Khôi ra sói thiệt hả ạ', undefined, [], []],
+    ['anh soi Khôi đi, sói đó', undefined, [], []],
+    ['Khôi là sói hả anh', undefined, [], [], true],
   ],
 };
 

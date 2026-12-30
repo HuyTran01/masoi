@@ -389,6 +389,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
             seats: seatsOf(m),
             votes: m.dayVotes,
             chat: publicLines(room),
+            checks: (id) => (m.players.find((p) => p.id === id)?.roleId === 'seer' ? seerChecks(m, id) : undefined),
             view: (kind, botId) => {
               const bot = m.players.find((p) => p.id === botId && speaksFor(m, p) && p.isAlive);
               return bot ? buildOnlineBotView(kind, room, m, bot) : null;

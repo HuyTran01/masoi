@@ -330,3 +330,9 @@ withClock('Solo: the same claim scene: the village moves onto the Wolf a dead Se
   const on = VILLAGE.filter((name) => votes.find((v) => v.voterId === id[name])?.targetId === id['Minh Khôi']);
   assert.ok(on.length >= 5, `only ${on.join(', ')} went for the Wolf`);
 });
+
+test('a bot that never looked at anybody cannot talk itself into being the Seer', () => {
+  const truth = { names: ['Gia Bảo', 'Lan Anh'], self: 'Gia Bảo', voted: [], claimed: [], seer: false };
+  assert.equal(lineFault('em soi thiệt mà chị Lan Anh, sao đổi vậy', { recent: [], self: 'Gia Bảo', spoke: [], truth }), 'false');
+  assert.equal(lineFault('em soi thiệt mà chị Lan Anh, sao đổi vậy', { recent: [], self: 'Gia Bảo', spoke: [], truth: { ...truth, seer: true } }), null);
+});

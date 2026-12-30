@@ -25,6 +25,7 @@ export interface LiveTable {
   chat: Array<{ id: string; senderId: string; text: string; at: number }>;
   /** This bot's own view of the match (role knowledge, public facts, chat, board). */
   view(kind: 'chat' | 'vote' | 'think', botId: string): BotAiView | null;
+  checks?(botId: string): Array<{ id: string; wolf: boolean }> | undefined;
   post(botId: string, line: BotSay, id: string): void;
   vote(botId: string, target: string): boolean;
 }
@@ -185,6 +186,7 @@ function ready(s: LiveTable, botId: string, now: number): Ready {
       truth: {
         names: s.seats.map((p) => plainName(p.name)),
         self: plainName(s.seats.find((p) => p.id === botId)?.name ?? ''),
+        seer: s.checks?.(botId) !== undefined,
         voted: [...s.votes.map((v) => [v.voterId, v.targetId] as const), ...s.table.switched.map((x) => [x.by, x.from] as const), ...(s.table.cast ?? [])].map(
           ([a, b]) => [plainName(s.seats.find((p) => p.id === a)?.name ?? ''), plainName(s.seats.find((p) => p.id === b)?.name ?? '')] as [string, string]
         ),
@@ -419,7 +421,7 @@ async function claimLine(room: BotRoom, job: TableJob, prep: { view: BotAiView; 
   const d = await askSoon(room, prep.view, 'owed');
   let line = d?.kind === 'chat' ? said(d) : null;
   // it has to name the one it caught
-  if (line && (!namedSeats(line.vi, [to.full]).seats.length || lineFault(line.vi, { ...prep.ready.rules, said: undefined }))) line = null;
+  if (line && (!namedSeats(line.vi, [to.full]).seats.length || lineFault(line.vi, { ...prep.ready.rules, said: undefined, truth: { ...prep.ready.rules.truth!, seer: true } }))) line = null;
   const own = line;
   const final = room.live((s) => {
     s.table.claimAt = { ...s.table.claimAt, [job.botId]: target };
@@ -474,11 +476,15 @@ async function pile(room: BotRoom, job: TableJob): Promise<void> {
   if (moved) await send(room, job.botId, moved, `${RETHINK_LINE}pile`, { when: 'revote' });
 }
 
+const RETHINK_MIN_MS = 6000;
+
 async function rethink(room: BotRoom, job: TableJob): Promise<void> {
   const args = job.args ?? [];
   if (!args.length) return;
   const prep = room.live((s) => {
-    if (s.phase !== 'day_voting') return null;
+    // it takes some seconds: on a short clock, one asked at the very end is only a call thrown away
+    const left = s.endsAt - room.now();
+    if (s.phase !== 'day_voting' || (left > 0 && left < RETHINK_MIN_MS)) return null;
     const current = s.votes.find((v) => v.voterId === job.botId)?.targetId;
     const v = current ? s.view('vote', job.botId) : null;
     if (!v || !current) return null;
