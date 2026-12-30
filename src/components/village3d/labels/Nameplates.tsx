@@ -136,21 +136,15 @@ export function Nameplates({
             <span data-leader className="absolute left-1/2 top-full hidden h-px origin-left bg-[#1E1A17]" />
             {/* Icon only, right above its sender: a sentence covered the neighbour and it was unclear whose it was. */}
             {bubble && (
-              <div data-bubble className="absolute bottom-full flex flex-col items-center">
+              <div data-bubble data-talk={(!propIcon && (typing || said)) || undefined} className="absolute bottom-full flex flex-col items-center">
                 {!propIcon && (typing || said) && (
-                  // Speech: shell paper with an ink line. The seat number keeps a moved bubble with its owner.
+                  // Speech: shell paper with an ink line, its tail down to its owner's plate.
                   <div
                     data-testid={typing ? 'character-typing-bubble' : 'character-speech-bubble'}
-                    className={`rounded-[12px] border-2 border-ink bg-ivory text-ink shadow-lg ${typing ? 'px-2 py-1' : 'w-max max-w-[10rem] sm:max-w-[13rem] px-2 py-0.5 text-[12px] font-bold leading-snug motion-safe:animate-toast-in'}`}
+                    className={`relative rounded-[12px] border-2 border-ink bg-ivory text-ink shadow-lg ${typing ? 'px-2 py-1' : 'w-max max-w-[10rem] sm:max-w-[13rem] px-2 py-0.5 text-[12px] font-bold leading-snug motion-safe:animate-toast-in'}`}
                   >
-                    {typing ? (
-                      <TypingDots />
-                    ) : (
-                      <span className="line-clamp-2 [overflow-wrap:anywhere]">
-                        <span className="mr-1 text-son">{idx + 1}</span>
-                        {said}
-                      </span>
-                    )}
+                    {typing ? <TypingDots /> : <span className="line-clamp-2 [overflow-wrap:anywhere]">{said}</span>}
+                    <span aria-hidden className="absolute -bottom-[6px] left-[calc(var(--tail,50%)-2px)] w-2.5 h-2.5 -translate-x-1/2 rotate-45 border-b-2 border-r-2 border-ink bg-ivory" />
                   </div>
                 )}
                 {emoteMeta && !propIcon && !typing && !said && (

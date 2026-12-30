@@ -121,11 +121,3 @@ export function saveOldFriends(m: PastMatch | null): void {
     // full or blocked: only the teasing is lost
   }
 }
-
-export function forgetOldFriends(): void {
-  try {
-    localStorage.removeItem(KEY);
-  } catch {
-    // storage blocked: nothing was kept either
-  }
-}

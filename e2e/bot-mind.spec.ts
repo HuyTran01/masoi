@@ -60,8 +60,12 @@ async function readHeads(page: Page, touch: boolean, first: string) {
   await page.getByTestId('mind-teaser').click();
   await expect(sheet).toBeVisible();
   expect(await idNow()).toBe(first);
+  // turning the page moves neither the sheet's top nor, so, its X
+  const height = async () => Math.round((await sheet.boundingBox())!.height);
+  const tall = await height();
   await page.getByTestId('mind-next-btn').click();
   await expect.poll(idNow).not.toBe(first);
+  if (touch) expect(await height()).toBe(tall);
   await page.keyboard.press('ArrowLeft');
   await expect.poll(idNow).toBe(first);
   if (touch) {
@@ -139,6 +143,67 @@ test('a sideways phone keeps the marks, drops the teaser, and every card stays w
   }
 });
 
+/** Where a bubble sits against its owner's plate: centre offset and the gap above. */
+const anchor = (page: Page, testid: string) =>
+  page.getByTestId(testid).evaluate((bubble) => {
+    const b = bubble.getBoundingClientRect();
+    const p = bubble.closest('[data-testid="player-nameplate"]')!.getBoundingClientRect();
+    return { off: Math.abs(b.left + b.width / 2 - (p.left + p.width / 2)), gap: p.top - b.bottom, edge: b.left <= 7 || b.right >= innerWidth - 7 };
+  });
+const above = async (page: Page, testid: string) =>
+  expect
+    .poll(async () => {
+      const a = await anchor(page, testid);
+      return (a.off <= 3 || a.edge) && a.gap >= 2 && a.gap <= 12;
+    }, { message: testid })
+    .toBe(true);
+
+/** Inside the width of its speaker's card. */
+const inCard = async (page: Page, testid: string, playerId: string) => {
+  const bubble = (await page.getByTestId(testid).boundingBox())!;
+  const card = (await page.locator(`[data-seat-card="${playerId}"]`).boundingBox())!;
+  expect(bubble.x).toBeGreaterThanOrEqual(card.x - 1);
+  expect(bubble.x + bubble.width).toBeLessThanOrEqual(card.x + card.width + 1);
+};
+
+test('no teaser line (12 seats on a phone): the card grows the thought for a while, and a tap opens it', async ({ browser }) => {
+  const page = await open(browser, PHONE, fixtureFinishedSolo(12));
+  await page.goto('/');
+  await expect(page.getByTestId('game-over-modal')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('mind-teaser')).toBeHidden();
+  const peek = page.getByTestId('mind-peek');
+  await expect(peek).toBeVisible();
+  // at twelve seats the choicest thought is the second Wolf's about me (Lan Anh)
+  await shot(page, 'solo-phone-12-no'); // 0.7 s: it has grown to full size
+  await inCard(page, 'mind-peek', 'bot_10');
+  await expect(peek).toHaveCount(0, { timeout: 7_000 });
+  await page.reload();
+  await page.getByTestId('mind-peek').click();
+  await expect(page.getByTestId('mind-person')).toHaveAttribute('data-player-id', 'bot_10');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('mind-sheet')).toBeHidden();
+  await page.waitForTimeout(1500);
+  await expect(peek).toHaveCount(0); // read once, not offered again
+});
+
+test('reduced motion: the thought just appears and goes', async ({ browser }) => {
+  const page = await open(browser, PHONE, fixtureFinishedSolo(12));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const peek = page.getByTestId('mind-peek');
+  await expect(peek).toBeVisible({ timeout: 30_000 });
+  expect(await peek.evaluate((el) => [getComputedStyle(el).animationName, getComputedStyle(el).opacity])).toEqual(['none', '1']);
+  await expect(peek).toHaveCount(0, { timeout: 7_000 });
+});
+
+test('the teaser line on screen: nothing grows out of the cards', async ({ browser }) => {
+  const page = await open(browser, PHONE, fixtureFinishedSolo(8));
+  await page.goto('/');
+  await expect(page.getByTestId('mind-teaser')).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(2000);
+  await expect(page.getByTestId('mind-peek')).toHaveCount(0);
+});
+
 test('no data, no mark', async ({ browser }) => {
   const data = fixtureFinishedSolo(8);
   delete (data as { botMinds?: unknown }).botMinds;
@@ -212,19 +277,29 @@ test('Online: typing marks, then host and guest read the heads only after the ma
   push({ type: 'room:typing', playerId: wolf.id, channel: 'nonsense', ms: 15_000 });
   await expect(guest.getByTestId('chat-typing')).toContainText(chatty.name.replace(/\s*\(bot\)$/i, ''));
   await expect(host.getByTestId('character-typing-bubble')).toHaveCount(1);
+  await above(host, 'character-typing-bubble');
   await shot(guest, 'online-phone-dang-go');
   await shot(host, 'online-desktop-dang-go');
   const said = (page: Page, id: string, playerId: string, text: string) =>
     sockets.get(page)!.send(JSON.stringify({ type: 'room:chat', code, message: { id, senderId: playerId, senderName: match.players.find((p) => p.id === playerId)!.name, text, timestamp: Date.now() } }));
   for (const page of [host, guest]) said(page, 'm1', chatty.id, 'ơ t làm gì mà vote t');
   await expect(guest.getByTestId('chat-typing')).toHaveCount(0);
-  await expect(host.getByTestId('character-speech-bubble')).toContainText('ơ t làm gì');
+  await expect(host.getByTestId('character-speech-bubble')).toHaveText('ơ t làm gì mà vote t');
+  await above(host, 'character-speech-bubble');
   await shot(host, 'online-desktop-noi');
   await expect(host.getByTestId('character-speech-bubble')).toHaveCount(0, { timeout: 10_000 });
   // a new phase wipes what is still typing
   push({ type: 'room:typing', playerId: chatty.id, channel: 'main', ms: 20_000 });
   await expect(guest.getByTestId('chat-typing')).toBeVisible();
   await guest.keyboard.press('Escape');
+  // the phone, chat closed: dots, then the line, in the same place over the head
+  await expect(guest.getByTestId('chat-drawer')).toBeHidden();
+  await above(guest, 'character-typing-bubble');
+  await shot(guest, 'online-phone-dau-go');
+  said(guest, 'm2', chatty.id, 'ơ t làm gì mà vote t');
+  await expect(guest.getByTestId('character-speech-bubble')).toBeVisible();
+  await above(guest, 'character-speech-bubble');
+  await shot(guest, 'online-phone-noi');
 
   match.botMinds = {
     seq: 3,
@@ -257,6 +332,7 @@ test('Online: typing marks, then host and guest read the heads only after the ma
   const bubble = host.getByTestId('after-talk-bubble');
   await expect(bubble).toBeVisible();
   await shot(host, 'online-host-tan-van');
+  await inCard(host, 'after-talk-bubble', chatty.id);
   const box = (await bubble.boundingBox())!;
   expect(await bubble.evaluate((el, [x, y]) => el.contains(document.elementFromPoint(x, y)), [box.x + box.width / 2, box.y + box.height / 2])).toBe(false);
   await expect(bubble).toHaveCount(0, { timeout: 8_000 });

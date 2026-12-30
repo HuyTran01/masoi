@@ -1,6 +1,6 @@
 // What the result screen shows of the bots' heads: which line leads, who is read first, night by night.
 // Pure. The thoughts are model-written text that crossed the network: everything is checked before it is drawn.
-import type { Player, RoleId } from '../types/game.ts';
+import type { Language, Player, RoleId } from '../types/game.ts';
 import { mentionsName, plainName } from './botAi.ts';
 import type { BotThought } from './botMind.ts';
 import type { MatchStory } from './matchStory.ts';
@@ -23,8 +23,11 @@ const line = (v: unknown): string =>
       v.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, TEXT_MAX)
     : '';
 
-/** Only whole entries about people at this table, oldest first. Anything else is dropped, never repaired into a story. */
-export function cleanThoughts(raw: unknown, players: readonly Seated[]): BotThought[] {
+/**
+ * Only whole entries about people at this table, oldest first. Anything else is dropped, never repaired into a story.
+ * An English screen reads `thinkEn` / `saidEn` where the entry has them.
+ */
+export function cleanThoughts(raw: unknown, players: readonly Seated[], lang: Language = 'vi'): BotThought[] {
   if (!Array.isArray(raw)) return [];
   const seats = new Set(players.map((p) => p.id));
   const out: BotThought[] = [];
@@ -33,8 +36,8 @@ export function cleanThoughts(raw: unknown, players: readonly Seated[]): BotThou
     const { playerId, day, when, at } = t as unknown as BotThought;
     if (typeof playerId !== 'string' || !seats.has(playerId) || !WHEN.has(when)) continue;
     if (!Number.isInteger(day) || day < 1 || day > 99 || !Number.isFinite(at)) continue;
-    const think = line(t.think);
-    const said = line(t.said);
+    const think = (lang === 'en' && line(t.thinkEn)) || line(t.think);
+    const said = (lang === 'en' && line(t.saidEn)) || line(t.said);
     if (!think && !said) continue;
     const about = typeof t.aboutId === 'string' && seats.has(t.aboutId) ? t.aboutId : undefined;
     out.push({ playerId, day, when, think, at, ...(about ? { aboutId: about } : {}), ...(said ? { said } : {}) });

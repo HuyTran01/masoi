@@ -97,8 +97,8 @@ export function BotMindSheet({ table, order, lang, startId, startAt, onClose }: 
   };
 
   return (
-    // above the result panel, like the chat drawer
-    <div className="relative z-[55]">
+    // Above the result panel, like the chat drawer. On a phone every head has one height, so the X and the pager stay put.
+    <div className="relative z-[55] max-sm:[&_[role=dialog]]:!h-[88dvh]">
       <Sheet
         title={
           // whose head this is stays on top however far the reader scrolls
@@ -132,8 +132,7 @@ export function BotMindSheet({ table, order, lang, startId, startAt, onClose }: 
           key={id}
           data-testid="mind-person"
           data-player-id={id}
-          // on a phone every head opens a sheet of one height, so the pager stays under the thumb
-          className="max-sm:portrait:min-h-[calc(88dvh-10.5rem)] space-y-3 motion-safe:animate-toast-in"
+          className="space-y-3 motion-safe:animate-toast-in"
           onTouchStart={(e) => (touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
           onTouchEnd={(e) => {
             const from = touch.current;

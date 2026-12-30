@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { commonPlateMode, layoutNameplates, overlaps, PILL, placeBubble, type PlateItem, type Rect } from './layoutNameplates';
+import { commonPlateMode, layoutNameplates, overlaps, PILL, placeBubble, type PlateItem, type Rect, placeTalk, TALK_TAIL } from './layoutNameplates';
 
 /** Head positions of a 20-seat circle roughly as the camera fit of the art bible puts them. */
 function ring(n: number, w: number, h: number, top: number, bottom: number): PlateItem[] {
@@ -241,3 +241,23 @@ for (const [where, x, y] of [['top', 640, 20], ['left', 4, 400], ['right', 1276,
     assert.equal(seen.size, 1, [...seen].join(' | '));
   });
 }
+
+test('a line and its dots sit centred above the plate, whatever stands around', () => {
+  const view = { w: 390, h: 844 };
+  const plate = { x: 150, y: 300, w: 80, h: 24 };
+  for (const size of [{ w: 40, h: 24 }, { w: 160, h: 40 }]) {
+    const r = placeTalk(plate, size, view, []);
+    assert.equal(r.x + r.w / 2, 190);
+    assert.equal(r.y + r.h, 300 - TALK_TAIL);
+    assert.equal(r.x + r.tail, 190);
+  }
+  // at the edge it slides back on screen, and the tail still points at the plate
+  const edge = placeTalk({ x: 340, y: 300, w: 48, h: 24 }, { w: 160, h: 40 }, view, []);
+  assert.ok(edge.x + edge.w <= view.w);
+  assert.equal(edge.x + edge.tail, 364);
+  // another line lifts it, never sideways
+  const first = placeTalk(plate, { w: 160, h: 40 }, view, []);
+  const second = placeTalk({ ...plate, x: 200 }, { w: 160, h: 40 }, view, [first]);
+  assert.ok(second.y + second.h < first.y);
+  assert.equal(second.x + second.w / 2, 240);
+});

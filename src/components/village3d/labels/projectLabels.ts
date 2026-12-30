@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { RefObject } from 'react';
 import { MAX_SEATS } from '../scene/types';
 import type { Frame, SeatRig } from '../scene/types';
-import { commonPlateMode, layoutNameplates, placeBubble, type LayoutMemory, type PlateItem, type PlateMode, type Rect } from './layoutNameplates';
+import { commonPlateMode, layoutNameplates, placeBubble, placeTalk, type LayoutMemory, type PlateItem, type PlateMode, type Rect } from './layoutNameplates';
 
 const _projVec = new THREE.Vector3();
 
@@ -192,14 +192,27 @@ export function projectLabels(
 
   // Bubbles last: kept on screen and off other players' plates and faces.
   const taken: Rect[] = [...hudRects(cW, cH, st.phase), ...faces, ...res.placed];
+  // offset from the CSS default: centred on the plate, sitting on its top edge
+  const move = (bubble: HTMLElement, plate: Rect, r: Rect) =>
+    (bubble.style.transform = `translate(${Math.round(r.x - (plate.x + plate.w / 2 - r.w / 2))}px, ${Math.round(r.y - (plate.y - r.h))}px)`);
+  // Lines first: they never leave their owner's head, so everything else moves round them.
+  const lines: Rect[] = [];
+  for (const p of res.placed) {
+    const bubble = shown.get(p.id)!.querySelector<HTMLElement>('[data-bubble][data-talk]');
+    if (!bubble) continue;
+    const r = placeTalk(p, { w: bubble.offsetWidth, h: bubble.offsetHeight }, { w: cW, h: cH }, lines);
+    lines.push(r);
+    taken.push(r);
+    bubble.style.setProperty('--tail', `${Math.round(r.tail)}px`);
+    move(bubble, p, r);
+  }
   const yieldBubble = (el: HTMLElement, plate: Rect) => {
-    const bubble = el.querySelector<HTMLElement>('[data-bubble]');
+    const bubble = el.querySelector<HTMLElement>('[data-bubble]:not([data-talk])');
     if (!bubble) return;
     const size = { w: bubble.offsetWidth, h: bubble.offsetHeight };
     const r = placeBubble(plate, size, { w: cW, h: cH }, taken);
     taken.push(r);
-    // offset from the CSS default: centred, 2px above the plate
-    bubble.style.transform = `translate(${Math.round(r.x - (plate.x + plate.w / 2 - size.w / 2))}px, ${Math.round(r.y - (plate.y - size.h - 2))}px)`;
+    move(bubble, plate, r);
   };
   for (const p of res.placed) yieldBubble(shown.get(p.id)!, p);
   // cast: TypeScript does not see the assignment made inside the seat loop's branch

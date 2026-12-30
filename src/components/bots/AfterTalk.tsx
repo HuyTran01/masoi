@@ -1,66 +1,112 @@
-// After the match the bots still talk: a new line pops over its speaker's result card for a few seconds. The chat keeps
-// it either way, so a card that is out of view or too low simply shows nothing.
+// A small bubble over a bot's result card, never wider than that card: what a bot says after the match, and (where the
+// teaser line has no room) the one thought worth reading, grown out of the card's cloud. The chat keeps the spoken
+// lines either way, so a card that is out of view simply shows nothing.
 import React from 'react';
 import type { ChatMessage, Player } from '../../types/game';
 
 const SHOWN_MS = 4000;
+const PEEK_MS = 5000;
+/** The result panel is in and the seal has stamped. */
+const PEEK_AFTER_MS = 900;
 
-export function AfterTalk({ messages, players, held }: { messages: ChatMessage[]; players: readonly Player[]; held: boolean }) {
-  const dialog = React.useRef<HTMLSpanElement>(null);
+export interface Peek {
+  playerId: string;
+  text: string;
+  label: string;
+  /** Asked when the time comes: false where the teaser line is on screen. */
+  needed: () => boolean;
+  open: () => void;
+}
+
+interface Line {
+  id: string;
+  playerId: string;
+  text: string;
+  /** Only the thought: a tap opens its bot. */
+  open?: () => void;
+  label?: string;
+}
+
+export function AfterTalk({ messages, players, held, reading, peek }: { messages: ChatMessage[]; players: readonly Player[]; held: boolean; reading: boolean; peek?: Peek | null }) {
+  const anchor = React.useRef<HTMLSpanElement>(null);
   // what was said before the result came up is old news
   const seen = React.useRef<Set<string>>(null);
   seen.current ??= new Set(messages.map((m) => m.id));
-  const [queue, setQueue] = React.useState<ChatMessage[]>([]);
-  const [at, setAt] = React.useState<{ id: string; text: string; seat: number; side: 'left' | 'right'; edge: number; bottom: number } | null>(null);
+  const [queue, setQueue] = React.useState<Line[]>([]);
+  const [at, setAt] = React.useState<(Line & { left: number; width: number; bottom: number; rows: number }) | null>(null);
 
   React.useEffect(() => {
     const fresh = messages.filter((m) => !seen.current!.has(m.id));
     fresh.forEach((m) => seen.current!.add(m.id));
     const said = fresh.filter((m) => !m.isSystem && !m.isGhost && !m.isWolf && players.some((p) => p.id === m.senderId && p.isBot));
-    if (said.length) setQueue((q) => [...q, ...said].slice(-4));
+    if (said.length) setQueue((q) => [...q, ...said.map((m) => ({ id: m.id, playerId: m.senderId, text: m.text }))].slice(-4));
   }, [messages]);
+
+  // once per result, and not after they have opened a head
+  const peeked = React.useRef(false);
+  React.useEffect(() => {
+    if (reading) {
+      peeked.current = true;
+      setQueue((q) => q.filter((x) => !x.open));
+      setAt(null);
+    }
+    if (held || reading || peeked.current || !peek) return;
+    const timer = window.setTimeout(() => {
+      peeked.current = true;
+      if (peek.needed()) setQueue((q) => [{ id: 'peek', playerId: peek.playerId, text: peek.text, label: peek.label, open: peek.open }, ...q]);
+    }, PEEK_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, [held, reading, Boolean(peek)]);
 
   const next = queue[0];
   React.useEffect(() => {
-    if (!next || held) return;
-    const card = dialog.current?.parentElement?.querySelector<HTMLElement>(`[data-seat-card="${CSS.escape(next.senderId)}"]`);
+    if (!next || held || reading) return;
+    const card = anchor.current?.parentElement?.querySelector<HTMLElement>(`[data-seat-card="${CSS.escape(next.playerId)}"]`);
     const picture = card?.firstElementChild?.getBoundingClientRect();
-    const box = card?.closest('.overflow-y-auto')?.getBoundingClientRect();
+    const scroller = card?.closest('.overflow-y-auto');
+    const box = scroller?.getBoundingClientRect();
     const visible = picture && picture.height >= 36 && (!box || (picture.top >= box.top - 1 && picture.bottom <= box.bottom + 1));
-    // it starts at the card's own edge and grows toward the middle of the panel, so it never hangs outside it
-    const panel = card?.closest('ul')?.getBoundingClientRect();
-    const side = visible && panel && picture.left + picture.width / 2 > panel.left + panel.width / 2 ? 'right' : 'left';
-    setAt(
-      visible
-        ? { id: next.id, text: next.text, seat: players.findIndex((p) => p.id === next.senderId) + 1, side, edge: side === 'left' ? picture.left : window.innerWidth - picture.right, bottom: window.innerHeight - picture.bottom + 4 }
-        : null
-    );
-    const timer = window.setTimeout(() => {
+    const done = () => {
       setAt(null);
-      setQueue((q) => q.slice(1));
-    }, visible ? SHOWN_MS : 0);
-    return () => window.clearTimeout(timer);
-  }, [next?.id, held]);
+      setQueue((q) => q.filter((x) => x.id !== next.id));
+    };
+    if (visible) {
+      const { left, width } = card!.getBoundingClientRect();
+      // a thought may take what the picture can hold; talk takes two lines at most
+      const rows = next.open ? Math.max(2, Math.min(4, Math.floor((picture.height - 12) / 14))) : 2;
+      setAt({ ...next, left, width, bottom: window.innerHeight - picture.bottom + 4, rows });
+    }
+    const timer = window.setTimeout(done, visible ? (next.open ? PEEK_MS : SHOWN_MS) : 0);
+    // it is pinned to where the card was
+    scroller?.addEventListener('scroll', done, { once: true });
+    window.addEventListener('resize', done, { once: true });
+    return () => {
+      window.clearTimeout(timer);
+      scroller?.removeEventListener('scroll', done);
+      window.removeEventListener('resize', done);
+    };
+  }, [next?.id, held, reading]);
 
+  const Bubble = at?.open ? 'button' : 'p';
   return (
     <>
-      <span ref={dialog} hidden />
-      {at && (
-        <p
+      <span ref={anchor} hidden />
+      {at && !reading && (
+        <Bubble
           key={at.id}
-          data-testid="after-talk-bubble"
-          aria-hidden
-          // never takes a tap
-          style={{ [at.side]: at.edge, bottom: at.bottom }}
-          className={`pointer-events-none fixed z-10 w-max max-w-[11rem] rounded-[14px] border-2 border-ink bg-ivory px-2.5 py-1 text-[12px] font-bold leading-snug text-ink shadow-[0_3px_0_var(--color-ink)] motion-safe:animate-toast-in`}
+          {...(at.open
+            ? { type: 'button' as const, 'data-testid': 'mind-peek', 'data-compact-touch': true, 'aria-haspopup': 'dialog' as const, 'aria-label': `${at.label}: ${at.text}`, onClick: at.open }
+            : // talk never takes a tap
+              { 'data-testid': 'after-talk-bubble', 'aria-hidden': true })}
+          style={{ left: at.left, width: at.width, bottom: at.bottom }}
+          className={`fixed z-10 rounded-[12px] border-2 border-ink px-1 py-0.5 text-center text-[12px] leading-[14px] tracking-tight shadow-[0_3px_0_var(--color-ink)] ${
+            at.open ? 'cursor-pointer bg-indigo-900 text-ivory italic origin-bottom-left motion-safe:animate-peek' : 'pointer-events-none bg-ivory text-ink font-semibold motion-safe:animate-toast-in'
+          }`}
         >
-          <span className="line-clamp-2 [overflow-wrap:anywhere]">
-            <span className="mr-1 text-son">{at.seat}</span>
-            {at.text}
-          </span>
+          <span className="line-clamp-2 [overflow-wrap:anywhere]" style={{ WebkitLineClamp: at.rows }}>{at.text}</span>
           {/* the tail, down to the speaker's name */}
-          <span className={`absolute -bottom-[7px] w-3 h-3 rotate-45 border-b-2 border-r-2 border-ink bg-ivory ${at.side === 'left' ? 'left-5' : 'right-5'}`} />
-        </p>
+          <span aria-hidden className={`absolute -bottom-[6px] left-1/2 -ml-[5px] w-2.5 h-2.5 rotate-45 border-b-2 border-r-2 border-ink ${at.open ? 'bg-indigo-900' : 'bg-ivory'}`} />
+        </Bubble>
       )}
     </>
   );

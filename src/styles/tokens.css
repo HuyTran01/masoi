@@ -61,9 +61,17 @@
   --animate-toast-in: toast-in .18s var(--ease-carve) both;
   --animate-toast-out: toast-out .18s var(--ease-carve) both;
   --animate-drumbeat: drumbeat 1s var(--ease-carve) infinite;
+  /* a thought grows out of its card's cloud, stays, folds back: 5 s, the time it is mounted */
+  --animate-peek: peek 5s var(--ease-carve) both;
   --animate-sheet-up: sheet-up .26s var(--ease-carve) both;
   --animate-sheet-left: sheet-left .26s var(--ease-carve) both;
 
+  @keyframes peek {
+    0% { opacity: 0; transform: scale(.2); }
+    6% { opacity: 1; transform: scale(1.06); }
+    9%, 93% { opacity: 1; transform: none; }
+    100% { opacity: 0; transform: scale(.2); }
+  }
   @keyframes stamp {
     0% { opacity: 0; transform: scale(2.8) rotate(-22deg); }
     55% { opacity: 1; transform: scale(.9) rotate(var(--stamp-rot, -6deg)); }

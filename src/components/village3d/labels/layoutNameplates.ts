@@ -76,6 +76,21 @@ export function placeBubble(plate: Rect, size: { w: number; h: number }, viewpor
   return options.reduce((best, o) => (hidden(o) < hidden(best) ? o : best));
 }
 
+/** Room under a spoken line's bubble for its tail. */
+export const TALK_TAIL = 7;
+
+/**
+ * A spoken line, and the dots before it, stay centred above their owner's plate so both show in one place: only the
+ * screen's edge moves it sideways, and only another line lifts it. `tail` = where the pointer sits under the bubble.
+ */
+export function placeTalk(plate: Rect, size: { w: number; h: number }, viewport: { w: number; h: number }, lines: readonly Rect[]): Rect & { tail: number } {
+  const centre = plate.x + plate.w / 2;
+  const x = Math.max(MARGIN, Math.min(viewport.w - MARGIN - size.w, centre - size.w / 2));
+  let y = plate.y - size.h - TALK_TAIL;
+  for (let hit; (hit = lines.find((l) => overlaps({ x, y, ...size }, l))); ) y = hit.y - size.h - TALK_TAIL;
+  return { x, y: Math.max(MARGIN, y), ...size, tail: Math.max(10, Math.min(size.w - 10, centre - x)) };
+}
+
 export function layoutNameplates(
   items: readonly PlateItem[],
   viewport: { w: number; h: number },

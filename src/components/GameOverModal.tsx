@@ -126,7 +126,7 @@ export function GameOverModal({
   const [side, how = ''] = tx.title[winner].split(': ');
   const waitingHost = gameMode === 'online' && !me.isHost && !onBackToRoom;
   // "Inside their heads": nothing at all without data (AI off, an older match or server).
-  const table = React.useMemo(() => ({ thoughts: cleanThoughts(thoughts, players), players, story, meId: me.id }), [thoughts, players, story, me.id]);
+  const table = React.useMemo(() => ({ thoughts: cleanThoughts(thoughts, players, lang), players, story, meId: me.id }), [thoughts, players, story, me.id, lang]);
   const order = React.useMemo(() => readingOrder(table), [table]);
   const teaser = React.useMemo(() => teaserThought(table), [table]);
   const mindIds = React.useMemo(() => new Set(order), [order]);
@@ -285,7 +285,9 @@ export function GameOverModal({
           </div>
         </div>
       </div>
-      <AfterTalk messages={messages} players={players} held={held || Boolean(mind)} />
+      <AfterTalk messages={messages} players={players} held={held} reading={Boolean(mind)}
+        // a screen with no room for the teaser line: its thought grows out of the card for a moment instead
+        peek={teaser && { playerId: teaser.playerId, text: teaser.think, label: `${teaserName} ${tx.thought}`, needed: () => !teaserRef.current?.offsetParent, open: () => setMind({ id: teaser.playerId, at: teaser.at }) }} />
       {mind && <BotMindSheet table={table} order={order} lang={lang} startId={mind.id} startAt={mind.at} onClose={() => setMind(null)} />}
     </div>
   );

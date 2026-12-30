@@ -42,6 +42,13 @@ test('a bot reads night by night', () => {
   assert.deepEqual(chaptersOf(table.thoughts, 'bot_7').map((c) => `${c.k}${c.day}:${c.items.length}`), ['night1:1', 'day1:2', 'night2:1', 'day2:1']);
 });
 
+test('an English screen reads the English words where there are any', () => {
+  const t = { playerId: 'bot_1', day: 1, when: 'vote', at: 1, think: 'nghĩ', said: 'nói', thinkEn: 'thought' };
+  const read = (lang: 'vi' | 'en') => cleanThoughts([t], players, lang).map((x) => [x.think, x.said])[0];
+  assert.deepEqual(read('en'), ['thought', 'nói']);
+  assert.deepEqual(read('vi'), ['nghĩ', 'nói']);
+});
+
 test('a ballot thought again says whether it moved', () => {
   const v = (when: 'dawn' | 'vote' | 'revote', aboutId?: string) => ({ playerId: 'bot_1', day: 1, when, think: 'x', at: 1, ...(aboutId ? { aboutId } : {}) });
   const day = [v('dawn', ME), v('vote', ME), v('revote', ME), v('revote', 'bot_2'), v('revote')];
