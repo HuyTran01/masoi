@@ -11,7 +11,7 @@ export function AfterTalk({ messages, players, held }: { messages: ChatMessage[]
   const seen = React.useRef<Set<string>>(null);
   seen.current ??= new Set(messages.map((m) => m.id));
   const [queue, setQueue] = React.useState<ChatMessage[]>([]);
-  const [at, setAt] = React.useState<{ id: string; text: string; x: number; bottom: number } | null>(null);
+  const [at, setAt] = React.useState<{ id: string; text: string; seat: number; side: 'left' | 'right'; edge: number; bottom: number } | null>(null);
 
   React.useEffect(() => {
     const fresh = messages.filter((m) => !seen.current!.has(m.id));
@@ -27,7 +27,14 @@ export function AfterTalk({ messages, players, held }: { messages: ChatMessage[]
     const picture = card?.firstElementChild?.getBoundingClientRect();
     const box = card?.closest('.overflow-y-auto')?.getBoundingClientRect();
     const visible = picture && picture.height >= 36 && (!box || (picture.top >= box.top - 1 && picture.bottom <= box.bottom + 1));
-    setAt(visible ? { id: next.id, text: next.text, x: picture.left + picture.width / 2, bottom: window.innerHeight - picture.bottom + 2 } : null);
+    // it starts at the card's own edge and grows toward the middle of the panel, so it never hangs outside it
+    const panel = card?.closest('ul')?.getBoundingClientRect();
+    const side = visible && panel && picture.left + picture.width / 2 > panel.left + panel.width / 2 ? 'right' : 'left';
+    setAt(
+      visible
+        ? { id: next.id, text: next.text, seat: players.findIndex((p) => p.id === next.senderId) + 1, side, edge: side === 'left' ? picture.left : window.innerWidth - picture.right, bottom: window.innerHeight - picture.bottom + 4 }
+        : null
+    );
     const timer = window.setTimeout(() => {
       setAt(null);
       setQueue((q) => q.slice(1));
@@ -43,11 +50,16 @@ export function AfterTalk({ messages, players, held }: { messages: ChatMessage[]
           key={at.id}
           data-testid="after-talk-bubble"
           aria-hidden
-          // never takes a tap; the clamp keeps a 12rem bubble on screen
-          style={{ left: `clamp(6.25rem, ${at.x}px, calc(100vw - 6.25rem))`, bottom: at.bottom }}
-          className="pointer-events-none fixed z-10 w-max max-w-[12rem] -translate-x-1/2 rounded-[14px] border-2 border-ink bg-ivory px-2.5 py-1 text-center text-[12px] font-bold leading-snug text-ink shadow-[0_3px_0_var(--color-ink)] motion-safe:animate-toast-in"
+          // never takes a tap
+          style={{ [at.side]: at.edge, bottom: at.bottom }}
+          className={`pointer-events-none fixed z-10 w-max max-w-[11rem] rounded-[14px] border-2 border-ink bg-ivory px-2.5 py-1 text-[12px] font-bold leading-snug text-ink shadow-[0_3px_0_var(--color-ink)] motion-safe:animate-toast-in`}
         >
-          <span className="line-clamp-2 [overflow-wrap:anywhere]">{at.text}</span>
+          <span className="line-clamp-2 [overflow-wrap:anywhere]">
+            <span className="mr-1 text-son">{at.seat}</span>
+            {at.text}
+          </span>
+          {/* the tail, down to the speaker's name */}
+          <span className={`absolute -bottom-[7px] w-3 h-3 rotate-45 border-b-2 border-r-2 border-ink bg-ivory ${at.side === 'left' ? 'left-5' : 'right-5'}`} />
         </p>
       )}
     </>

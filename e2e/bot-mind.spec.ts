@@ -1,0 +1,267 @@
+// "Trong đầu họ" on the result screen (Solo, Online host and guest), the typing marks, the after-match bubble.
+// The bots' thoughts and typing events are test data: the server side of them is written elsewhere.
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, test, type Browser, type Page, type WebSocketRoute } from '@playwright/test';
+import { createRealtimeAppServer } from '../src/server/realtimeServer.ts';
+import { fixtureFinishedSolo } from './botFixture.ts';
+import { cardMarks } from './marks';
+
+const PORT = Number(process.env.E2E_PORT || 3000) + 1;
+const SHOTS = process.env.SHOTS;
+let server: Awaited<ReturnType<typeof createRealtimeAppServer>>;
+
+test.beforeAll(async () => {
+  process.env.npm_lifecycle_event = 'dev'; // serve the source, never a leftover dist/
+  process.env.PORT = String(PORT); // Vite's socket port follows it
+  const data = mkdtempSync(join(tmpdir(), 'masoi-e2e-'));
+  server = await createRealtimeAppServer({
+    port: PORT, host: '127.0.0.1', attachVite: true, quiet: true, disableRateLimits: true, tickIntervalMs: 200,
+    accountsDbPath: join(data, 'accounts.json'), snapshotPath: join(data, 'rooms.json'),
+  });
+});
+test.afterAll(async () => server.close());
+// A page left open keeps drawing its 3D table and starves every later test in the same run.
+test.afterEach(async ({ browser }) => { await Promise.all(browser.contexts().map((c) => c.close())); });
+
+const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
+const DESKTOP = { viewport: { width: 1280, height: 800 } };
+const shot = async (page: Page, name: string) => {
+  if (!SHOTS) return;
+  await page.waitForTimeout(700); // let a sheet finish sliding
+  await page.screenshot({ path: `${SHOTS}/${name}.png` });
+};
+
+async function open(browser: Browser, device: typeof PHONE | typeof DESKTOP, data?: unknown) {
+  const ctx = await browser.newContext({ ...device, baseURL: server.baseUrl });
+  await ctx.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+  await ctx.addInitScript((solo) => {
+    localStorage.setItem('werewolf_graphics_quality', 'low');
+    localStorage.setItem('werewolf_3d_tour_done', '1');
+    if (solo && !sessionStorage.getItem('seeded')) {
+      sessionStorage.setItem('seeded', '1');
+      sessionStorage.setItem('werewolf_finished_solo', solo);
+    }
+  }, data ? JSON.stringify(data) : '');
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  return Object.assign(page, { errors });
+}
+
+/** Teaser, next and back, swipe, Escape, the card, the Back button; the screen underneath stays as it was. */
+async function readHeads(page: Page, touch: boolean, first: string) {
+  const sheet = page.getByTestId('mind-sheet');
+  const person = page.getByTestId('mind-person');
+  const idNow = () => person.getAttribute('data-player-id');
+  const url = page.url();
+
+  await page.getByTestId('mind-teaser').click();
+  await expect(sheet).toBeVisible();
+  expect(await idNow()).toBe(first);
+  await page.getByTestId('mind-next-btn').click();
+  await expect.poll(idNow).not.toBe(first);
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(idNow).toBe(first);
+  if (touch) {
+    const swipe = (from: number, to: number) =>
+      person.evaluate((el, [a, b]) => {
+        const at = (x: number) => new Touch({ identifier: 1, target: el, clientX: x, clientY: 300 });
+        el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [at(a)], changedTouches: [at(a)] }));
+        el.dispatchEvent(new TouchEvent('touchend', { bubbles: true, touches: [], changedTouches: [at(b)] }));
+      }, [from, to]);
+    await swipe(300, 80);
+    await expect.poll(idNow).not.toBe(first);
+    await swipe(80, 300);
+    await expect.poll(idNow).toBe(first);
+  }
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+  await expect(page.getByTestId('game-over-modal')).toBeVisible();
+
+  const card = page.locator('[data-testid^="mind-card-"]').last();
+  const id = (await card.getAttribute('data-testid'))!.replace('mind-card-', '');
+  await card.click();
+  await expect(sheet).toBeVisible();
+  expect(await idNow()).toBe(id);
+  await page.goBack();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByTestId('game-over-modal')).toBeVisible();
+  expect(page.url()).toBe(url);
+}
+
+for (const [name, device] of [['phone', PHONE], ['desktop', DESKTOP]] as const) {
+  test(`Solo result on a ${name}: read the heads, then play again`, async ({ browser }) => {
+    const page = await open(browser, device, fixtureFinishedSolo(8));
+    await page.goto('/');
+    await expect(page.getByTestId('game-over-modal')).toBeVisible({ timeout: 30_000 });
+    // only bots with something to read carry the mark
+    await expect(page.locator('[data-testid^="mind-card-"]')).toHaveCount(5);
+    await shot(page, `solo-${name}-ketqua`);
+    // "Người quen": the finished match is kept on this device, codes and names only
+    const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('werewolf_old_friends') ?? 'null'));
+    expect(kept).toHaveLength(1);
+    expect(kept[0].bots).toContainEqual({ name: 'Kim Ngân', role: 'werewolf', code: 'player_lynched_me' });
+    expect(JSON.stringify(kept)).not.toContain('thêm đêm');
+    await readHeads(page, name === 'phone', 'bot_7');
+    await page.getByTestId('gameover-rematch-btn').click();
+    await expect(page.getByTestId('role-card')).toBeVisible();
+    await expect(page.getByTestId('mind-sheet')).toHaveCount(0);
+    expect(page.errors).toEqual([]);
+  });
+}
+
+test('a sideways phone keeps the marks, drops the teaser, and every card stays whole', async ({ browser }) => {
+  const page = await open(browser, { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true }, fixtureFinishedSolo(8));
+  await page.goto('/');
+  await expect(page.getByTestId('game-over-modal')).toBeVisible({ timeout: 30_000 });
+  for (const [width, height] of [[844, 390], [667, 375], [640, 342]]) {
+    await page.setViewportSize({ width, height });
+    await expect(page.getByTestId('mind-teaser')).toBeHidden();
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          [...document.querySelectorAll('[data-mind-mark]')].flatMap((mark) => {
+            const card = mark.closest('li')!;
+            const m = mark.getBoundingClientRect();
+            const picture = card.firstElementChild!.getBoundingClientRect();
+            const over = [...card.querySelectorAll('[role="img"], svg[aria-label]')].filter((other) => {
+              const r = other.getBoundingClientRect();
+              return m.left < r.right - 0.5 && m.right > r.left + 0.5 && m.top < r.bottom - 0.5 && m.bottom > r.top + 0.5;
+            });
+            const out = m.top < picture.top - 0.5 || m.bottom > picture.bottom + 0.5 || m.right > picture.right + 0.5;
+            return over.length || out ? [`${card.getAttribute('title')} ${over.map((o) => o.getAttribute('aria-label')).join()}${out ? ' cut' : ''}`] : [];
+          })
+        ), { message: `${width}x${height}` })
+      .toEqual([]);
+    expect((await cardMarks(page)).bad).toEqual([]);
+  }
+});
+
+test('no data, no mark', async ({ browser }) => {
+  const data = fixtureFinishedSolo(8);
+  delete (data as { botMinds?: unknown }).botMinds;
+  const page = await open(browser, PHONE, data);
+  await page.goto('/');
+  await expect(page.getByTestId('game-over-modal')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-testid^="mind-"], [data-mind-mark]')).toHaveCount(0);
+});
+
+test('Online: typing marks, then host and guest read the heads only after the match', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const host = await open(browser, DESKTOP);
+  const guest = await open(browser, PHONE);
+  // the server's future events, slipped into each page's own socket
+  const sockets = new Map<Page, WebSocketRoute>();
+  const leaked: string[] = [];
+  let over = false;
+  for (const page of [host, guest])
+    await page.routeWebSocket((url) => url.port === String(PORT), (ws) => {
+      const real = ws.connectToServer();
+      sockets.set(page, ws);
+      real.onMessage((m) => {
+        if (!over && String(m).includes('SECRET-THOUGHT') && !String(m).includes('"game_over"')) leaked.push(String(m).slice(0, 200));
+        ws.send(m);
+      });
+      ws.onMessage((m) => real.send(m));
+    });
+  const push = (message: object) => { for (const ws of sockets.values()) ws.send(JSON.stringify(message)); };
+  await host.goto('/');
+  await guest.goto('/');
+
+  await host.getByTestId('title-play-online-btn').click();
+  const code = (await host.getByTestId('lobby-room-code').first().innerText()).trim();
+  await expect.poll(() => server.roomManager.getRoom(code)?.participants.length).toBe(1);
+  await guest.getByTestId('title-play-online-btn').click();
+  await guest.getByTestId('lobby-subtab-join').click();
+  await guest.getByTestId('lobby-join-code-input').fill(code);
+  await guest.getByTestId('lobby-join-submit-btn').click();
+  await expect.poll(() => server.roomManager.getRoom(code)?.participants.length).toBe(2);
+  await host.getByTestId('lobby-fill-bots-btn').first().click();
+  await expect.poll(() => server.roomManager.getRoom(code)!.participants.length).toBeGreaterThan(5);
+  await host.getByTestId('lobby-start-online-btn').click();
+  for (const page of [host, guest]) {
+    await page.getByTestId('role-card').click();
+    await page.getByTestId('role-card-enter-match-btn').click();
+  }
+
+  const match = server.roomManager.getMatchState(code)!;
+  const humans = match.players.filter((p) => !p.isBot);
+  const hostId = server.roomManager.getRoom(code)!.hostId;
+  const me = humans.find((p) => p.id === hostId)!;
+  const [wolf, villager, chatty] = match.players.filter((p) => p.isBot);
+  for (const p of match.players) {
+    p.roleId = p === wolf ? 'werewolf' : 'villager';
+    p.isAlive = p === wolf || p === villager || p === chatty || humans.includes(p);
+  }
+  match.mayorId = null;
+  match.roleDeck = match.players.map((p) => p.roleId);
+  const due = () => Object.assign(match, { dayBotVotesComputed: true, botVotePlan: [], phaseEndsAt: Date.now() });
+  Object.assign(match, { nightSchedule: [], nightActions: {}, wolfPackPicks: {} }); // a quiet first night
+  due();
+  await expect.poll(() => match.phase).toBe('day_discussion');
+  for (const page of [host, guest]) await page.getByTestId('gm-announcement-continue-btn').click();
+  match.gate!.hushUntil = Date.now();
+  await expect.poll(() => match.gate).toBeFalsy();
+  match.phaseEndsAt = Date.now() + 120_000;
+
+  // Typing: dots in the chat and over the head, then the line in their place.
+  await guest.getByTestId('hud-chat-btn').click();
+  push({ type: 'room:typing', playerId: chatty.id, channel: 'main', ms: 15_000 });
+  push({ type: 'room:typing', playerId: wolf.id, channel: 'nonsense', ms: 15_000 });
+  await expect(guest.getByTestId('chat-typing')).toContainText(chatty.name.replace(/\s*\(bot\)$/i, ''));
+  await expect(host.getByTestId('character-typing-bubble')).toHaveCount(1);
+  await shot(guest, 'online-phone-dang-go');
+  await shot(host, 'online-desktop-dang-go');
+  const said = (page: Page, id: string, playerId: string, text: string) =>
+    sockets.get(page)!.send(JSON.stringify({ type: 'room:chat', code, message: { id, senderId: playerId, senderName: match.players.find((p) => p.id === playerId)!.name, text, timestamp: Date.now() } }));
+  for (const page of [host, guest]) said(page, 'm1', chatty.id, 'ơ t làm gì mà vote t');
+  await expect(guest.getByTestId('chat-typing')).toHaveCount(0);
+  await expect(host.getByTestId('character-speech-bubble')).toContainText('ơ t làm gì');
+  await shot(host, 'online-desktop-noi');
+  await expect(host.getByTestId('character-speech-bubble')).toHaveCount(0, { timeout: 10_000 });
+  // a new phase wipes what is still typing
+  push({ type: 'room:typing', playerId: chatty.id, channel: 'main', ms: 20_000 });
+  await expect(guest.getByTestId('chat-typing')).toBeVisible();
+  await guest.keyboard.press('Escape');
+
+  match.botMinds = {
+    seq: 3,
+    minds: {},
+    thoughts: [
+      { playerId: wolf.id, day: 1, when: 'dawn', think: 'SECRET-THOUGHT đẩy sang chủ phòng cho cả làng nhìn đi chỗ khác', aboutId: me.id, said: 'tiếc quá, mà sao im re vậy', at: 1 },
+      { playerId: villager.id, day: 1, when: 'vote', think: 'SECRET-THOUGHT vote đại cho rồi', aboutId: me.id, said: 'ừ', at: 2 },
+      { playerId: chatty.id, day: 1, when: 'dawn', think: 'SECRET-THOUGHT chưa biết nghi ai', at: 3 },
+    ],
+  };
+  due();
+  await expect.poll(() => match.phase).toBe('day_voting');
+  await expect(host.locator('[data-testid^="mind-"]')).toHaveCount(0);
+  match.dayVotes = match.players.filter((p) => p.isAlive && p.id !== wolf.id).map((p) => ({ voterId: p.id, targetId: wolf.id }));
+  over = true;
+  due();
+  for (const page of [host, guest]) await expect(page.getByTestId('game-over-modal')).toBeVisible({ timeout: 60_000 });
+  expect(leaked).toEqual([]);
+  await expect(host.getByTestId('chat-typing')).toHaveCount(0);
+
+  for (const [page, name] of [[host, 'host'], [guest, 'guest']] as const) {
+    await expect(page.locator('[data-testid^="mind-card-"]')).toHaveCount(3);
+    await shot(page, `online-${name}-ketqua`);
+    await readHeads(page, name === 'guest', wolf.id);
+  }
+
+  // the table still talks: the line pops over its card, takes no tap, and goes
+  await host.waitForTimeout(1500);
+  said(host, 'after-1', chatty.id, 'ơ bà là sói à, t tin bà nhất luôn');
+  const bubble = host.getByTestId('after-talk-bubble');
+  await expect(bubble).toBeVisible();
+  await shot(host, 'online-host-tan-van');
+  const box = (await bubble.boundingBox())!;
+  expect(await bubble.evaluate((el, [x, y]) => el.contains(document.elementFromPoint(x, y)), [box.x + box.width / 2, box.y + box.height / 2])).toBe(false);
+  await expect(bubble).toHaveCount(0, { timeout: 8_000 });
+
+  await host.getByTestId('gameover-online-rematch-btn').click();
+  await expect(host.getByTestId('game-over-modal')).toBeHidden({ timeout: 15_000 });
+  expect([...host.errors, ...guest.errors]).toEqual([]);
+});

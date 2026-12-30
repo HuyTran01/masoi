@@ -106,6 +106,15 @@ export interface Chapter {
   items: BotThought[];
 }
 
+/** What a ballot entry did, against the ones before it that day: nothing to say for a thought that is no ballot. */
+export function ballot(items: readonly BotThought[], i: number): 'vote' | 'still' | 'switch' | null {
+  const t = items[i];
+  if ((t.when !== 'vote' && t.when !== 'revote') || !t.aboutId) return null;
+  if (t.when === 'vote') return 'vote';
+  const before = items.slice(0, i).reverse().find((x) => (x.when === 'vote' || x.when === 'revote') && x.aboutId);
+  return before?.aboutId === t.aboutId ? 'still' : 'switch';
+}
+
 /** One bot's thoughts as night 1, day 1, night 2, ... */
 export function chaptersOf(thoughts: readonly BotThought[], playerId: string): Chapter[] {
   const out: Chapter[] = [];

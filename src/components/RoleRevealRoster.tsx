@@ -146,7 +146,7 @@ export const RoleRevealRoster: React.FC<RoleRevealRosterProps> = ({ roster, play
                 {mind && (
                   // Bottom left, where a person's card carries the friend disc; on a low picture it steps beside the seat.
                   <span data-mind-mark className={`pointer-events-none absolute left-0.5 bottom-0.5 grid ${short ? '[@media(max-height:500px)]:bottom-auto [@media(max-height:500px)]:top-0.5 [@media(max-height:500px)]:left-7' : ''}`}>
-                    <ThoughtMark className="w-6 h-6 [@media(max-height:500px)]:w-5 [@media(max-height:500px)]:h-5" />
+                    <ThoughtMark className="w-7 h-7 [@media(max-height:500px)]:w-5 [@media(max-height:500px)]:h-5 motion-safe:animate-stamp-in [animation-delay:.6s]" />
                   </span>
                 )}
                 {!player.isAlive && (

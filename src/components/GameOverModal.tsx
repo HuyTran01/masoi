@@ -132,6 +132,21 @@ export function GameOverModal({
   const mindIds = React.useMemo(() => new Set(order), [order]);
   const [mind, setMind] = React.useState<{ id: string; at?: number } | null>(null);
   const teaserName = plainName(players.find((p) => p.id === teaser?.playerId)?.name ?? '');
+  // The teaser never costs a card: where it would push the panel into scrolling, the marks on the cards say it alone.
+  const teaserRef = React.useRef<HTMLButtonElement>(null);
+  const fitTeaser = () => {
+    const el = teaserRef.current;
+    const box = el?.parentElement;
+    if (!el || !box) return;
+    el.style.display = '';
+    if (box.scrollHeight > box.clientHeight + 1) el.style.display = 'none';
+  };
+  React.useLayoutEffect(fitTeaser);
+  React.useEffect(() => {
+    window.addEventListener('resize', fitTeaser);
+    void document.fonts?.ready.then(fitTeaser);
+    return () => window.removeEventListener('resize', fitTeaser);
+  }, []);
 
   return (
     <div
@@ -191,11 +206,12 @@ export function GameOverModal({
           {teaser && (
             // One line to make the cards worth tapping. A screen too short for it keeps the marks on the cards only.
             <button
+              ref={teaserRef}
               type="button"
               data-testid="mind-teaser"
               aria-haspopup="dialog"
               onClick={() => setMind({ id: teaser.playerId, at: teaser.at })}
-              className="shrink-0 order-2 flex min-w-0 items-center gap-2 min-h-11 rounded-cut border-2 border-ink bg-indigo-900 px-2.5 py-1 text-left text-ivory cursor-pointer [@media(max-height:500px)]:hidden"
+              className="shrink-0 order-2 flex min-w-0 items-center gap-2 min-h-11 rounded-cut border-2 border-ink bg-indigo-900 px-2.5 py-0.5 text-left text-ivory cursor-pointer [@media(max-height:500px)]:hidden"
             >
               <ThoughtMark className="shrink-0 w-6 h-6" />
               <span className="min-w-0 flex-1 text-caption leading-snug line-clamp-2 [overflow-wrap:anywhere]">

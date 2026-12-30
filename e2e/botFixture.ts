@@ -51,7 +51,7 @@ const ROWS: Row[] = [
   ['Gia Bảo', 1, 'revote', 'Anh Cyan nói nghe tội quá, thôi em rút.', 'Cyan', 'Đúng đó, ít nói đâu có phải tội. Mình nghĩ vote nên dựa vào lập luận cụ thể, không phải cảm giác về người ta.'],
   ['Lan Anh', 1, 'vote', 'Cyan cãi hăng quá, giữ lại để nó cãi giùm mình.', 'Cyan', 'Thôi mình bỏ trống cho chắc.'],
   ['Kim Ngân', 2, 'night', 'Để ổng sống thêm đêm nữa, tối cắn Quỳnh Anh cho chắc, bả linh cảm ghê quá.', 'Quỳnh Anh'],
-  ['Kim Ngân', 2, 'dawn', 'Làm bộ xót Quỳnh Anh cho giống dân, rồi lái qua Hữu Phước.', 'Hữu Phước', 'Tiếc cho Quỳnh Anh quá. Mà Hữu Phước với Tuấn Kiệt từ đầu tới giờ chưa nói câu nào, mình thấy hơi lạ, hai bạn nói gì đi.'],
+  ['Kim Ngân', 2, 'dawn', 'Làm bộ xót Quỳnh Anh cho giống dân, rồi lái qua Tuấn Kiệt.', 'Tuấn Kiệt', 'Tiếc cho Quỳnh Anh quá. Mà Tuấn Kiệt từ đầu tới giờ chưa nói câu nào, mình thấy hơi lạ, nói gì đi.'],
   ['Hữu Phước', 2, 'vote', 'Ngân nói láo, mình nói từ hôm qua mà. Treo bả.', 'Kim Ngân', 'Cyan bảo 3 người vote mình là khả nghi, nhưng chính Cyan cũng vote Đức Huy trước.'],
   ['Đức Huy', 2, 'vote', 'Cyan x2 phiếu mà không chịu nói, bực thiệt chứ.', 'Cyan', 'Cyan giờ có x2 phiếu mà vẫn chưa giải thích vì sao vote mình, nguy hiểm đó.'],
   ['Minh Khôi', 2, 'vote', 'Loại trừ ra chỉ còn Ngân khớp với hai đêm vừa rồi.', 'Kim Ngân', 'Chưa đủ để treo đâu.'],
