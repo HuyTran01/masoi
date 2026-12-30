@@ -72,7 +72,10 @@ export const aboutNight = (line: string, victim?: string): boolean =>
 
 export function drawIntent(log: IntentLog, c: IntentCtx, rng: () => number): Draw {
   const alive = new Map(c.seats.filter((s) => s.alive && s.id !== c.me).map((s) => [s.id, s]));
-  const nm = (id: string) => c.seats.find((s) => s.id === id)?.name ?? '?';
+  // the speaker's own name in a fact reads as somebody else: it is "you"
+  const ME = '\u0001';
+  const mine = c.seats.find((s) => s.id === c.me)?.name ?? ME;
+  const nm = (id: string) => (id === c.me ? ME : (c.seats.find((s) => s.id === id)?.name ?? '?'));
   const out: Array<Draw & { w: number }> = [];
   const add = (kind: IntentKind, w: number, vi: string, en: string, at?: string) => {
     if (at === undefined || alive.has(at)) out.push({ kind, ...(at ? { at } : {}), vi, en, w: w * (c.likes?.[kind] ?? 1) });
@@ -91,7 +94,7 @@ export function drawIntent(log: IntentLog, c: IntentCtx, rng: () => number): Dra
   if (hot) add('tease', 2, `Chọc ${nm(hot.by)}: nãy giờ cãi gắt chuyện ${nm(hot.at)}.`, `Tease ${nm(hot.by)}: has been going hard at ${nm(hot.at)}.`, hot.by);
   const act = c.acts[c.acts.length - 1];
   const actor = act ? [...alive.values()].find((s) => act.startsWith(`${s.name} `)) : undefined;
-  if (act && actor) add('tease', 2, `Ngoài sân vừa có: ${act}. Nói một câu về chuyện đó, chọc ${actor.name}.`, `In the yard just now: ${act}. Say something about it at ${actor.name}.`, actor.id);
+  if (act && actor) add('tease', 2, `Ngoài sân vừa có: ${act.split(mine).join(ME)}. Nói một câu về chuyện đó, chọc ${actor.name}.`, `In the yard just now: ${act.split(mine).join(ME)}. Say something about it at ${actor.name}.`, actor.id);
 
   for (const s of c.suspects.slice(0, 2)) add('suspect', 3, `Nói bạn đang nghi ${nm(s.id)}, lý do: ${s.why}.`, `Say you suspect ${nm(s.id)}, because: ${s.why}.`, s.id);
 
@@ -138,5 +141,5 @@ export function drawIntent(log: IntentLog, c: IntentCtx, rng: () => number): Dra
   log.drawn = [...log.drawn, { kind: picked.kind, ...(picked.at ? { at: picked.at } : {}) }].slice(-8);
   if (picked.at) log.aimed[picked.at] = (log.aimed[picked.at] ?? 0) + 1;
   const { w: _w, ...draw } = picked;
-  return draw;
+  return { ...draw, vi: draw.vi.split(ME).join('bạn'), en: draw.en.split(ME).join('you') };
 }
