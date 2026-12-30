@@ -1152,6 +1152,7 @@ export default function App() {
   const voteFastForwardingRef = useRef(false);
   const voteExtendRef = useRef({ key: '', n: 0 });
   const dayStartedAtRef = useRef(0);
+  const clockHeldRef = useRef(false);
   const dayKeyRef = useRef('');
   // Night LLM decisions, requested up front (all bot steps in parallel) so a skipped / fast-forwarded night still uses them.
   const nightAiRef = useRef<{ key: string; calls: Map<string, Promise<BotAiDecision | null>>; done: Map<string, BotAiDecision>; settled: Set<string> }>({ key: '', calls: new Map(), done: new Map(), settled: new Set() });
@@ -1189,6 +1190,7 @@ export default function App() {
       mem: (botId) => (botNightMemRef.current.round === aiCtxRef.current.round ? botNightMemRef.current.byBot[botId] : undefined),
       dayStartedAt: () => dayStartedAtRef.current,
       endsAt: () => (countdown.get() > 0 ? Date.now() + countdown.get() * 1000 : 0),
+      held: () => clockHeldRef.current,
       minds: () => botMindsRef.current,
       post: (msg) => {
         messagesRef.current = [...messagesRef.current, msg];
@@ -5915,6 +5917,7 @@ export default function App() {
   useEffect(() => {
     const isBeginnerUiPaused =
       gameMode === 'ai_practice' && (isNotebookOpen || activeDrawer !== 'none');
+    clockHeldRef.current = isBeginnerUiPaused;
     if (
       gameMode === 'online' ||
       shellState !== 'playing' ||

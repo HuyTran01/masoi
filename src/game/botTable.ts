@@ -98,6 +98,9 @@ export interface TableState {
   claimAt: Record<string, string>;
   /** The day a canned "anybody there?" was last said. */
   nudged?: number;
+  /** Today's share of lines, and whether the clock stood still, as of the last look (see tableNextAt). */
+  cap: number;
+  held: boolean;
   /** Idle lines spoken past the chatter share today. */
   spared?: { day: number; n: number };
   switched: Array<{ day: number; by: string; from: string; to: string }>;
@@ -106,7 +109,7 @@ export interface TableState {
 export const newTable = (): TableState => ({
   key: '', day: 0, voting: false, seen: [], jobs: [], busy: {}, owed: {}, crosstalk: -1e15, spoke: {}, rethought: {}, pend: {},
   dayAt: 0, lineAt: 0, nextTalk: 0, own: 0, nudges: 0, chain: 0, total: {}, today: {}, quiet: false, demanded: false, acts: [], intents: { drawn: [], aimed: {} }, defended: [], argued: [], switched: [],
-  claims: [], wobbled: [], asides: {}, voteAt: 0, piled: false, allIn: false, hurried: false, shout: {}, cast: [], claimAt: {},
+  claims: [], wobbled: [], asides: {}, voteAt: 0, piled: false, allIn: false, hurried: false, shout: {}, cast: [], claimAt: {}, cap: 0, held: false,
 });
 
 export interface Seat {
@@ -131,6 +134,8 @@ export interface TableCtx {
   phase: string;
   /** When the running phase ends (0 = it has no clock). */
   endsAt: number;
+  /** The clock stands still (Solo: the player has the chat or the notebook open) while the table keeps talking. */
+  held?: boolean;
   seats: Seat[];
   /** Village channel only, no system lines, oldest first. */
   chat: TableLine[];
@@ -155,6 +160,9 @@ const LEAD_GAP_MS = 8_000;
 const LEAD_REST_MS = 14_000;
 /** Nobody has typed for this long: somebody gets impatient (the answer itself takes a few seconds more). */
 export const SILENCE_MS = 12_000;
+// Lines a held day gets past its share, each only into a silence.
+// ponytail: about six minutes of an open chat, then quiet: a walked-away player must not spend calls all night
+const MORE_LINES = 24;
 /** A job whose answer never came does not hold the seat for ever. */
 const BUSY_MS = 30_000;
 /** Lines of a rethink: the ids tell the table not to set everybody thinking again over them. */
@@ -444,17 +452,24 @@ export function tableSync(t: TableState, ctx: TableCtx): boolean {
   // The talk clock: lines of their own, spread over the whole phase.
   const bots = ctx.seats.filter((s) => s.bot && s.alive);
   const cap = Math.round(bots.length * 0.8) + 2;
+  t.cap = cap;
+  t.held = Boolean(ctx.held);
   if (ctx.now - t.crosstalk < 2.5 * HOLD_MS) return false;
   const silent = ctx.now - t.lineAt > SILENCE_MS && !t.jobs.some((j) => j.kind === 'talk' && j.at - ctx.now < 3000) && !bots.some((s) => busy(t, s.id, ctx.now));
   if (ctx.now >= t.nextTalk || silent) {
     const pool = free(t, ctx);
-    const nudge = ctx.now - t.lineAt > SILENCE_MS && ctx.now - t.dayAt > 20_000;
-    if (pool.length && (nudge ? t.nudges < 4 : t.own < cap)) {
+    // A share of lines is for a day whose clock runs. While it stands still, each silence past that share gets one
+    // more line, so the pace follows the time really gone by and not the day. Nobody gets impatient at a stopped clock.
+    const quiet = ctx.now - t.lineAt > SILENCE_MS;
+    const nudge = !ctx.held && quiet && ctx.now - t.dayAt > 20_000;
+    const spare = ctx.held && silent && t.own >= cap && t.own < cap + MORE_LINES;
+    if (pool.length && (nudge ? t.nudges < 4 : t.own < cap || spare)) {
       const s = weighted(pool, (x) => weight(t, ctx, x), ctx.rng)!;
       if (nudge) t.nudges++;
       else t.own++;
       queue(t, { at: ctx.now, botId: s.id, kind: 'talk', why: nudge ? { t: 'nudge' } : t.own <= 2 && !t.voting ? { t: 'open' } : { t: 'chat' } });
-      t.lineAt = nudge ? ctx.now : t.lineAt;
+      // on a held day, a line that comes to nothing is tried again shortly after, not a whole silence later
+      t.lineAt = nudge ? ctx.now : ctx.held && silent ? ctx.now - SILENCE_MS + 2000 : t.lineAt;
     }
     // quicker while the day is young, never a burst
     t.nextTalk = ctx.now + (t.voting ? 8000 : 3500) + ctx.rng() * (t.voting ? 6000 : 4500);
@@ -528,14 +543,27 @@ export function tableDone(t: TableState, botId: string): void {
   delete t.owed[botId];
 }
 
+/** A table with nothing due is not looked at more often than this. */
+const MIN_WAKE_MS = 500;
+
 /** When the table next has something to do, or null outside the day. */
 export function tableNextAt(t: TableState, now: number, endsAt = 0): number | null {
   if (!t.key) return null;
-  let at = Math.min(t.nextTalk, t.lineAt + SILENCE_MS + 1);
-  for (const j of t.jobs) at = Math.min(at, busy(t, j.botId, now) ? now + 1000 : j.at);
-  if (t.voting && !t.piled && endsAt) at = Math.min(at, lastCallAt(t, endsAt));
-  if (t.voting && !t.piled && t.allIn) at = Math.min(at, t.voteAt + ALL_IN_MS);
-  return Math.max(at, now + 1);
+  let at = t.nextTalk;
+  // A silence is only worth waking for while it can still make somebody speak: nobody mid-turn (their turn coming
+  // back wakes the table), and an impatience or a line left for it. Else its moment stays in the past for good.
+  const speaks = t.held ? t.own < t.cap + MORE_LINES : t.nudges < 4 || (t.own < t.cap && now - t.dayAt <= 20_000);
+  if (speaks && !Object.keys(t.busy).some((id) => busy(t, id, now))) at = Math.min(at, t.lineAt + SILENCE_MS + 1);
+  // real work is woken for when it is due, however soon
+  let due = Infinity;
+  for (const j of t.jobs) {
+    if (busy(t, j.botId, now)) at = Math.min(at, now + 1000);
+    else due = Math.min(due, j.at);
+  }
+  if (t.voting && !t.piled) {
+    for (const when of [endsAt ? lastCallAt(t, endsAt) : 0, t.allIn ? t.voteAt + ALL_IN_MS : 0]) if (when > now) due = Math.min(due, when);
+  }
+  return Math.max(Math.min(Math.max(at, now + MIN_WAKE_MS), due), now + 1);
 }
 
 /** Somebody still has an argument to weigh: the vote does not close early on them. */

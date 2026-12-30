@@ -14,6 +14,7 @@ import { newTable, tableAsk, tableSync } from '../game/botTable.ts';
 import { emptyMinds } from '../game/botMind.ts';
 import { nailedBy, weighPlea } from '../game/botMind.ts';
 import { createSoloTable } from '../game/soloTable.ts';
+import { newTable, tableDone, tableDue, tableNextAt, tableSync, type TableCtx } from '../game/botTable.ts';
 import type { ChatMessage, Player, RoleId } from '../types/game.ts';
 
 const flush = async () => {
@@ -465,3 +466,98 @@ test('a bot keeps its own temper and voice at a table that calls it by its short
   const table = { seats: seats.map((s) => ({ ...s, alive: true, bot: true })) };
   for (const s of seats) assert.equal(personaIn(table, s.id), personaOf(s.name), s.name);
 });
+
+withClock('Solo with the chat left open: the day stands still but the table goes on talking, never quiet for 25 s', async () => {
+  const players = CAST.slice(0, 7).map(([name, roleId], i) => ({ id: `p${i}`, name, roleId, isAlive: true, isBot: i > 0, avatar: '' })) as Player[];
+  const messages: ChatMessage[] = [];
+  const minds: BotMinds = { seq: 0, minds: {}, thoughts: [] };
+  let said = 0;
+  const WORDS = ['khoan', 'ủa', 'mà', 'thôi', 'ê', 'nè', 'trời', 'hmm'];
+  const ABOUT = ['tối qua', 'phiếu kia', 'ghế bên', 'chuyện đó', 'cái vụ soi', 'đám im', 'câu vừa rồi', 'lá phiếu đầu', 'người chết', 'ông trưởng làng'];
+  const HOW = ['nghe lạ ghê', 'tính sao giờ', 'để coi đã', 'ai giải thích đi', 'tui chưa tin', 'có vấn đề à', 'căng rồi đó', 'kỳ thiệt chứ', 'đừng vội nha', 'nói tiếp đi'];
+  const dayAt = Date.now();
+  const table = createSoloTable({
+    matchId: () => 1,
+    round: () => 1,
+    lang: () => 'vi',
+    phase: () => 'day_discussion',
+    players: () => players,
+    messages: () => messages,
+    votes: () => [],
+    brain: () => null,
+    mayorId: () => null,
+    mem: () => undefined,
+    dayStartedAt: () => dayAt,
+    // the held clock: the same seconds left, however long the chat stays open
+    endsAt: () => Date.now() + 35_000,
+    held: () => true,
+    minds: () => minds,
+    post: (msg) => messages.push(msg),
+    vote: () => true,
+    // a model that answers, with words that differ as a real one's do
+    ask: (view) => Promise.resolve(view.kind === 'chat' ? { kind: 'chat' as const, vi: `${WORDS[said % 8]} ${ABOUT[(said * 3) % 10]} ${HOW[(said++ * 7) % 10]}` } : null),
+    replyNth: () => 0,
+    act: () => {},
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  });
+  const ticks = async (ms: number) => {
+    for (let at = 0; at < ms; at += 500) {
+      table.tick();
+      await flush();
+      mock.timers.tick(500);
+    }
+    await flush();
+  };
+  const gaps = (from: number) => {
+    const marks = [from, ...messages.map((m) => m.timestamp).filter((at) => at >= from), Date.now()];
+    return marks.slice(1).map((at, i) => at - marks[i]);
+  };
+  await ticks(240_000);
+  assert.ok(Math.max(...gaps(dayAt)) <= 25_000, `quiet for ${Math.max(...gaps(dayAt))} ms`);
+  assert.ok(messages.length <= 40, `${messages.length} lines in four minutes`);
+  // somebody who walked away: it stops in the end
+  await ticks(600_000);
+  const n = messages.length;
+  await ticks(120_000);
+  assert.equal(messages.length, n);
+});
+
+test('a quiet table never wakes more than 120 times a minute, spent or not', () => {
+  const seats = CAST.slice(0, 7).map(([name], i) => ({ id: `p${i}`, name, alive: true, bot: i > 0 }));
+  const worst: string[] = [];
+  for (const phase of ['day_discussion', 'day_voting'])
+    for (const spent of ['', 'nudges', 'share', 'both'])
+      for (const clock of [true, false])
+        for (const held of [false, true])
+          for (const answerMs of [0, 5000]) {
+            const t = newTable();
+            let now = 1_000_000;
+            const ctx = (): TableCtx => ({ now, matchKey: 'm', day: 1, phase, endsAt: clock ? 2_000_000 : 0, held, seats, chat: [], dayStartedAt: 1_000_000, votes: [], minds: { seq: 0, minds: {}, thoughts: [] }, rng: seededRng });
+            tableSync(t, ctx());
+            now += 60_000; // past the opening: every "think" is done, the table is quiet
+            tableSync(t, ctx());
+            for (const j of tableDue(t, now)) tableDone(t, j.botId);
+            if (spent === 'nudges' || spent === 'both') t.nudges = 4;
+            if (spent === 'share' || spent === 'both') t.own = 99;
+            const from = now;
+            const busyUntil = new Map<string, number>();
+            let wakes = 0;
+            while (now < from + 60_000 && wakes <= 1000) {
+              for (const [id, until] of busyUntil) if (now >= until) (tableDone(t, id), busyUntil.delete(id));
+              tableSync(t, ctx());
+              for (const j of tableDue(t, now)) {
+                if (answerMs) busyUntil.set(j.botId, now + answerMs);
+                else tableDone(t, j.botId);
+              }
+              // the room also wakes it when a turn comes back
+              now = Math.min(tableNextAt(t, now, ctx().endsAt)!, ...busyUntil.values());
+              wakes++;
+            }
+            if (wakes > 120) worst.push(`${phase} spent=${spent || 'nothing'} clock=${clock} held=${held} answer=${answerMs}: ${wakes}`);
+          }
+  assert.deepEqual(worst, []);
+});
+
+/** The same numbers every run, without touching Math.random. */
+let seedAt = 7;
+const seededRng = () => (seedAt = (seedAt * 48271) % 2147483647) / 2147483647;

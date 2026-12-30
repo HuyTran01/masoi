@@ -18,6 +18,7 @@ export interface LiveTable {
   day: number;
   phase: 'day_discussion' | 'day_voting';
   endsAt: number;
+  held?: boolean;
   dayStartedAt: number;
   minds: BotMinds;
   table: TableState;

@@ -25,6 +25,8 @@ export interface SoloHost {
   dayStartedAt(): number;
   /** When the running phase ends (0 = unknown). */
   endsAt(): number;
+  /** The day clock stands still (chat or notebook open) while the table goes on. */
+  held?(): boolean;
   minds(): BotMinds;
   post(msg: ChatMessage): void;
   vote(botId: string, target: string): boolean;
@@ -57,7 +59,9 @@ export function createSoloTable(h: SoloHost) {
       matchKey: id,
       day: h.round(),
       phase: phase as LiveTable['phase'],
-      endsAt: h.endsAt(),
+      // a clock standing still is no deadline: no last call and no hurried typing against it
+      endsAt: h.held?.() ? 0 : h.endsAt(),
+      held: h.held?.() ?? false,
       dayStartedAt: h.dayStartedAt(),
       minds,
       table,
@@ -147,6 +151,7 @@ export function createSoloTable(h: SoloHost) {
       day: s.day,
       phase: s.phase,
       endsAt: s.endsAt,
+      held: s.held,
       seats: s.seats,
       chat: s.chat,
       dayStartedAt: s.dayStartedAt,
