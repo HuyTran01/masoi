@@ -198,6 +198,10 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
     task = vi
       ? `«${v.event.by}» vừa khai vai và chỉ mặt «${v.event.at}» là Sói. Tin hay ngờ thì tuỳ bạn, nhưng phải nói một câu về chuyện này.`
       : `«${v.event.by}» just claimed a role and named «${v.event.at}» a Werewolf. Believe it or doubt it, but say something about it.`;
+  } else if (v.event?.t === 'voted' || v.event?.t === 'moved') {
+    task = vi
+      ? `Bạn vừa ${v.event.t === 'moved' ? 'đổi phiếu sang' : 'bỏ phiếu treo'} «${v.event.at}». Báo cho bàn một câu rất ngắn đúng giọng bạn, có nhắc tên, thích thì kèm lý do trong đầu. Đừng viết "bỏ «tên»": nghe như rút phiếu.`
+      : `You just ${v.event.t === 'moved' ? 'moved your vote to' : 'voted to hang'} «${v.event.at}». Tell the table in one very short line in your own voice, naming them, with your reason if you like.`;
   } else if (v.event?.t === 'rally') {
     task = vi ? `Sắp hết giờ bỏ phiếu. Hô một câu ngắn rủ dồn phiếu vào «${v.event.at}», hoặc kêu đừng để hòa.` : `The vote is about to close. One short call to pile onto «${v.event.at}», or not to tie.`;
   } else if (v.defend) {
@@ -215,17 +219,11 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
       : vi ? `${r.from} vừa nhắn: "${r.text}". Phản ứng theo kiểu bạn (đồng tình, chọc, cãi, hỏi lại hay ừ cho qua).` : `${r.from} just said: "${r.text}". React your way (agree, tease, push back, ask, or just "ok").`;
     const why = vi ? ' Nếu bị hỏi sao vote/sao nghi: nói đúng lý do trong đầu bạn; không có thì nhận là vote bừa. Chuyện ngoài game thì cười một tiếng, chọc một câu hay ừ cho qua; đừng chúc mừng, động viên như trợ lý rồi lái về ván.' : ' If asked why you vote or suspect: give exactly the reason in your head, or admit it is a blind pick. Off-topic chat gets a laugh, a tease or an "ok", never a polite assistant reply that steers back to the game.';
     task = ask + (joke ? (vi ? ' Họ xin chuyện cười: kể một chuyện cực ngắn có đáp án.' : ' They want a joke: tell one very short one with a punchline.') : why);
-  } else if (v.nudge) {
-    task = vi ? 'Cả bàn đang im. Nhắn gì đó cho rôm lên: hối, rủ vote, đùa, hỏi thẳng một người.' : 'The table went quiet. Say something to get it going: hurry them, push a vote, joke, or ask one person.';
   } else {
-    task = vi
-      ? 'Nhắn một câu nối chuyện: chuyện đêm qua, câu ai vừa nói, người bạn đang để ý, bênh ai, chọc ai. Không cần lý lẽ, cảm tính cũng được. Đừng nói lại ý người khác vừa nói.'
-      : 'Add one line: about the night, what someone said, who you are eyeing, defend or tease somebody. A feeling is enough. Do not repeat what was just said.';
+    const what = v.intent ? (vi ? v.intent.vi : v.intent.en) : vi ? 'Nói một điều về ván này.' : 'Say one thing about this match.';
+    task = vi ? `${v.nudge ? 'Bàn đang im. ' : ''}Nhắn đúng một câu, chỉ làm một việc này: ${what} Không chen chuyện khác.` : `${v.nudge ? 'The table went quiet. ' : ''}Write one line that does only this: ${what} Nothing else in it.`;
   }
   if (v.pinned?.some((c) => c.wolves.includes(v.self.id) || (c.by === v.self.id && c.wolves.length))) task += vi ? ' Bạn đang dính chuyện lớn (lời khai ở trên): đừng đổi sang chuyện khác, đừng bốc đại tên người khác.' : ' You are in the middle of the claim above: stay on it, do not drag in random names.';
-  // the filter drops a second "so quiet" anyway: tell the model, or it spends calls on lines nobody hears
-  if (v.hushed && !v.replyTo) task += vi ? ' Chuyện bàn im và chuyện hối nhau nói đã có người nói rồi: đừng nhắc nữa, nói chuyện khác về một người cụ thể.' : ' Somebody already remarked on the silence: do not; say something about one particular person instead.';
-  if (v.topics?.length && !v.replyTo) task += vi ? ` Gợi ý chuyện để nói (thích thì dùng, không thì thôi): ${v.topics.join('; ')}.` : ` Something you could talk about (or not): ${v.topics.join('; ')}.`;
   if (v.redo) task += vi ? ` (Câu "${v.redo}" nghe văn mẫu hoặc giống người khác, viết câu khác hẳn, ngắn hơn.)` : ` ("${v.redo}" sounded canned or copied: write something different and shorter.)`;
   const act = vi
     ? 'Có thể thêm "act": {"emote":"laugh|accuse|panic|clap|wave|dance"} hoặc {"prop":"tomato|egg|water|rose","to":"<tên>"}; thường thì bỏ.'
@@ -306,8 +304,8 @@ export function buildThinkPrompt(v: BotAiView): BotAiPrompt {
       ? 'You are a Wolf: suspects, trusts, vote, plan and memo are the FACE you will put on as a villager, never mentioning your pack. Only "think" is your real thought, never in a villager voice: who you are fooling, what excuse you use, whom you want hanged or bitten, what could give you away.'
       : 'Write what is really in your head. "think" is one private sentence.';
   const shape = vi
-    ? '{"nghi":[{"ai":"<tên>","muc":1-5,"vi":"<lý do ngắn, lời bạn>"}],"tin":["<tên>"],"vote":{"ai":"<tên|trang>","vi":"<lý do>","chac":1-5},"dinh":"<định làm gì>","tam":"<tâm trạng>","nho":"<một chuyện muốn nhớ>","think":"<một câu nghĩ thầm>"}'
-    : '{"nghi":[{"ai":"<name>","muc":1-5,"vi":"<short reason, your words>"}],"tin":["<name>"],"vote":{"ai":"<name|skip>","vi":"<reason>","chac":1-5},"dinh":"<plan>","tam":"<mood>","nho":"<one thing to remember>","think":"<one private sentence>"}';
+    ? '{"nghi":[{"ai":"<tên>","muc":1-5,"vi":"<lý do ngắn, lời bạn>"}],"tin":["<tên>"],"vote":{"ai":"<tên|bo_phieu_trang>","vi":"<lý do>","chac":1-5},"dinh":"<định làm gì>","tam":"<tâm trạng>","nho":"<một chuyện muốn nhớ>","think":"<một câu nghĩ thầm>"}'
+    : '{"nghi":[{"ai":"<name>","muc":1-5,"vi":"<short reason, your words>"}],"tin":["<name>"],"vote":{"ai":"<name|skip_vote>","vi":"<reason>","chac":1-5},"dinh":"<plan>","tam":"<mood>","nho":"<one thing to remember>","think":"<one private sentence>"}';
   const day1 = v.round === 1 ? (vi ? ' Ngày đầu chưa có gì: nghi theo linh cảm cũng được, muốn bỏ trắng cũng được.' : ' Day one has nothing solid: a gut feeling is fine, so is skipping.') : '';
   const task = vi
     ? `Sáng rồi, nghĩ thầm (không ai thấy). ${act} Nghi tối đa 3, tin tối đa 2, chọn trong: ${names}. Ai ít nói không tự nhiên thành đáng nghi.${day1} Trả ${shape}`
@@ -323,7 +321,8 @@ export function buildVotePrompt(v: BotAiView, cands: string[]): BotAiPrompt {
   const p = personaOf(v.self.name.replace(/[«»]/g, ''));
   const nm = nameOf(v);
   const names = seatOrder(v).filter((x) => cands.includes(x.id)).map((x) => nm(x.id)).join(', ');
-  const skip = vi ? 'trang' : 'skip';
+  // a word nobody can be called: a player named "Trang" is not a blank ballot
+  const skip = vi ? 'bo_phieu_trang' : 'skip_vote';
   // a Wolf's first ballot is asked with its own eyes, so its private sentence is the Wolf's
   const wolf = Boolean(v.pack?.length || v.newWolf);
   let task: string;
@@ -331,11 +330,17 @@ export function buildVotePrompt(v: BotAiView, cands: string[]): BotAiPrompt {
     const cur = v.revote.current === ABSTAIN ? (vi ? 'trắng' : 'skip') : nm(v.revote.current);
     const heard = (v.args ?? []).map((a) => `${a.from}: "${a.text}"`).join('\n');
     const line = (k: string) => (both ? `"${k}":"...","${k}_en":"..."` : `"${k}":"..."`);
+    const by = v.revote.claimed ? nm(v.revote.claimed) : '';
+    const nailed = !by
+      ? ''
+      : vi
+        ? ` Riêng lần này: ${cur} bị ${by} nhận Tiên Tri chỉ mặt và chưa ai cãi lại được. Đó là bằng chứng nặng: xin xỏ, rủ rê chỉ đáng 0-1; chỉ chấm 3 khi có người khác cũng nhận Tiên Tri hoặc lời khai đó bị chỉ ra là sai.`
+        : ` This time ${cur} was named by ${by}, the only one claiming Seer, and nobody has broken that claim. It is heavy evidence: pleas and invitations are worth 0-1; give 3 only if somebody else claims Seer or the claim is shown false.`;
     task = vi
-      ? `Bạn đang vote ${cur}. Vừa có mấy câu này:\n${heard}\nNghe như người thật: lời này làm bạn lung lay tới đâu? "nghe": 0 = nhảm hoặc chẳng liên quan, 1 = hơi xuôi, 2 = có lý hoặc thấy tội, 3 = thuyết phục hẳn. Không cần bằng chứng: xin thật lòng, chỉ ra chỗ vô lý, rủ rê cũng tính. Bạn có bằng chứng thật (tự soi ra, phiếu chỏi nhau) thì xin mấy cũng 0.
+      ? `Bạn đang vote ${cur}. Vừa có mấy câu này:\n${heard}\nNghe như người thật: lời này làm bạn lung lay tới đâu? "nghe": 0 = nhảm hoặc chẳng liên quan, 1 = hơi xuôi, 2 = có lý hoặc thấy tội, 3 = thuyết phục hẳn. Không cần bằng chứng: xin thật lòng, chỉ ra chỗ vô lý, rủ rê cũng tính. Bạn có bằng chứng thật (tự soi ra, phiếu chỏi nhau) thì xin mấy cũng 0.${nailed}
 "ngap" = câu lưỡng lự cực ngắn, "giu" = câu nhắn nếu vẫn giữ (kèm lý do của bạn), "doi" = câu nhắn nếu rút phiếu, "ai" = rút thì vote ai (${names} hoặc ${skip}).
 Trả {"nghe":0-3,${line('ngap')},${line('giu')},${line('doi')},"ai":"<tên|${skip}>","vi":"<lý do phiếu mới>"}`
-      : `You are voting ${cur}. You just heard:\n${heard}\nAs a real person, how far does it move you? "nghe": 0 = nonsense or unrelated, 1 = a little, 2 = sounds right or you feel for them, 3 = fully convinced. No proof needed: a sincere plea, a hole in the case or an invitation counts. Hard evidence of your own (your check, contradicting votes) makes pleas 0.
+      : `You are voting ${cur}. You just heard:\n${heard}\nAs a real person, how far does it move you? "nghe": 0 = nonsense or unrelated, 1 = a little, 2 = sounds right or you feel for them, 3 = fully convinced. No proof needed: a sincere plea, a hole in the case or an invitation counts. Hard evidence of your own (your check, contradicting votes) makes pleas 0.${nailed}
 "ngap" = a very short hesitation, "giu" = what you type if you keep (with your reason), "doi" = what you type if you move, "ai" = who instead (${names} or ${skip}).
 Reply {"nghe":0-3,${line('ngap')},${line('giu')},${line('doi')},"ai":"<name|${skip}>","vi":"<reason for the new vote>"}`;
   } else {

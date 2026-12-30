@@ -283,7 +283,7 @@ test('speaking to the village, a Wolf bot is asked word for word what a villager
   const scenes: Array<Partial<BotAiView>> = [
     {},
     { replyTo: { from: 'Chi', text: YOU_WOLF, toMe: true } },
-    { nudge: true, topics: ['gọi tiên tri'] },
+    { nudge: true, intent: { vi: 'Kêu chờ Tiên Tri.', en: 'Wait for the Seer.' } },
     { defend: { votes: 3, by: ['p4', 'p5'] } },
     { hitBy: { from: 'Chi', prop: 'tomato' } },
     { lang: 'both' },

@@ -1113,7 +1113,7 @@ test('a wolf bot never votes a packmate (parse rejects it) and its vote prompt d
   ps[1].roleId = 'werewolf';
   const v = { ...buildBaseView('vote', 'vi', 1, ps[0], ps, []), pack: [ps[0].id, ps[1].id] };
   const up = buildBotAiPrompt(v).user;
-  const offered = /lời người khác kể có thể sai\. Chọn (.*?) hoặc "trang"/.exec(up)![1];
+  const offered = /lời người khác kể có thể sai\. Chọn (.*?) hoặc "bo_phieu_trang"/.exec(up)![1];
   assert.ok(!offered.includes(ps[1].name), 'the packmate is not a candidate');
   assert.equal(parseBotAiDecision(v, '{"target":"P2"}'), null);
   assert.equal(parseBotAiDecision(v, '{"target":"P3"}')?.kind, 'vote');
@@ -1151,7 +1151,7 @@ test('prompt privacy with the new facts/grill/revote prompts: no other role, no 
     const bot = players[0];
     const views: BotAiView[] = [];
     const chat = buildOnlineBotView('chat', room, match, bot);
-    views.push(chat, { ...chat, nudge: true, topics: ['gọi tiên tri'] }, { ...chat, replyTo: { from: 'Zq3x', text: 'Zq0x, bạn nghĩ sao?', toMe: true, followUp: true } });
+    views.push(chat, { ...chat, nudge: true, intent: { vi: 'Kêu chờ Tiên Tri.', en: 'Wait for the Seer.' } }, { ...chat, replyTo: { from: 'Zq3x', text: 'Zq0x, bạn nghĩ sao?', toMe: true, followUp: true } });
     const vote = buildOnlineBotView('vote', room, match, bot);
     views.push(vote, { ...vote, revote: { current: 'p3' } });
     const others = new Set(players.filter((p) => p.id !== bot.id).map((p) => p.roleId));

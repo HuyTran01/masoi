@@ -786,8 +786,11 @@ const unaccented = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').repl
  * (3+ letters, unless `given` is false) counts. Words that fit two players name nobody. Names typed without accents
  * count: a one-word name only in a line with no accents at all ("bảo" / "bao giờ").
  */
+const GAME_WORDS = /^(sói|soi|dân|dan)$/;
+
 export function namedSeats(text: string, names: string[], given = true): { seats: number[]; rest: string } {
-  let rest = text.normalize('NFC').toLowerCase();
+  const typed = text.normalize('NFC');
+  let rest = typed.toLowerCase();
   const plain = unaccented(rest) === rest;
   const seats: number[] = [];
   const claim = (entries: Array<[string, number]>) => {
@@ -800,9 +803,14 @@ export function namedSeats(text: string, names: string[], given = true): { seats
     for (const [form, who] of [...owners].sort((x, y) => y[0].length - x[0].length)) {
       const esc = form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const found = new RegExp(`(?<![\\p{L}\\p{N}])${esc}(?![\\p{L}\\p{N}])`, 'gu');
-      if (!found.test(rest)) continue;
-      rest = rest.replace(found, (hit) => ' '.repeat(hit.length)); // same length: positions still match `text`
-      if (who.length === 1) seats.push(who[0]);
+      let hits = 0;
+      rest = rest.replace(found, (hit: string, at: number) => {
+        // somebody called "Sói" or "Dân" is meant only when written as a name: every village line says sói and dân
+        if (GAME_WORDS.test(hit) && typed[at] === hit[0]) return hit;
+        hits++;
+        return ' '.repeat(hit.length); // same length: positions still match `text`
+      });
+      if (hits && who.length === 1) seats.push(who[0]);
     }
   };
   const full = names.map((n) => n.replace(/\s*\(bot\)\s*$/i, '').trim().normalize('NFC').toLowerCase());
@@ -830,7 +838,7 @@ export function aimedSeats(text: string, names: string[], verbs: RegExp, given =
   const all = namedSeats(text, names, given);
   const last = [...all.rest.matchAll(verbs)].pop();
   if (!last) return { ...all, verb: false };
-  const after = text.normalize('NFC').toLowerCase().slice(last.index + last[0].length);
+  const after = text.normalize('NFC').slice(last.index + last[0].length);
   const hit = namedSeats(after, names, given).seats;
   return { rest: all.rest, verb: true, seats: hit.length ? hit : PARTICLES.test(unaccented(after)) ? all.seats : [] };
 }

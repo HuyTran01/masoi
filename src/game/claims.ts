@@ -62,6 +62,7 @@ const REPORTS = 'bảo|nói|kêu|nghi|tố|khai|bao|noi|keu|said|says|thinks';
 function reader(players: Array<{ id: string; name?: string }>) {
   const names = players.map((p) => (p.name ?? '').replace(/\s*\(bot\)\s*$/i, '').trim().normalize('NFC').toLowerCase());
   const seats = (piece: string) => namedSeats(piece, names).seats;
+
   /** The name said last in `piece`, with whoever is joined to it ("Khôi với Kiệt"). */
   const last = (piece: string): number[] => {
     const words = piece.trim().split(/\s+/);
@@ -95,11 +96,12 @@ const anyName = (players: Array<{ name?: string }>) => reader(players as Array<{
  */
 export function aboutOnly(text: string, players: Array<{ name?: string }>): string {
   const names = anyName(players);
-  const line = text.normalize('NFC').toLowerCase().replace(/@/g, ' ');
+  // as typed: a capital is how a player called "Sói" is told from the word
+  const line = text.normalize('NFC').replace(/@/g, ' ');
   const cut = line
-    .replace(new RegExp(`(?<![\\p{L}\\p{N}])(?:${names})\\s+(?:ơi|oi)(?![\\p{L}\\p{N}])`, 'gu'), ' ')
-    .replace(new RegExp(`(?<![\\p{L}\\p{N}])(${names})\\s+(?:bảo|nói|kêu)(?![\\p{L}\\p{N}])`, 'gu'), ' ');
-  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${names})(?![\\p{L}\\p{N}])`, 'u').test(cut) ? cut : line;
+    .replace(new RegExp(`(?<![\\p{L}\\p{N}])(?:${names})\\s+(?:ơi|oi)(?![\\p{L}\\p{N}])`, 'giu'), ' ')
+    .replace(new RegExp(`(?<![\\p{L}\\p{N}])(${names})\\s+(?:bảo|nói|kêu)(?![\\p{L}\\p{N}])`, 'giu'), ' ');
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${names})(?![\\p{L}\\p{N}])`, 'iu').test(cut) ? cut : line;
 }
 
 /** "I looked": a check reported in the first person, whether or not it names a result. */
@@ -107,6 +109,13 @@ export const saysItChecked = (line: string) => !asks(line) && I_CHECKED.test(fol
 
 export function parseClaim(text: string, senderId: string, players: Array<{ id: string; name?: string }>, held?: RoleId): ClaimRead {
   const out: ClaimRead = { wolves: [], goods: [] };
+  // ponytail: a player called "Sói" or "Dân" is told from the word by the capital alone; lower-casing loses it, so mark it first
+  players = players.map((p) => {
+    const name = (p.name ?? '').replace(/\s*\(bot\)\s*$/i, '').trim();
+    if (!/^(sói|soi|dân|dan)$/i.test(name)) return p;
+    text = text.normalize('NFC').replace(new RegExp(`(?<![\\p{L}\\p{N}])${name}(?![\\p{L}\\p{N}])`, 'gu'), `${name}q`);
+    return { ...p, name: `${name}q` };
+  });
   const r = reader(players);
   const line = text.normalize('NFC').toLowerCase().replace(/@/g, ' ');
   const plain = fold(line) === line;

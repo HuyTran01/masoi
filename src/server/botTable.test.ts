@@ -8,7 +8,11 @@ import { buildBotAiPrompt, ABSTAIN, type BotAiView } from '../game/botAi.ts';
 import { mindOf, type BotMinds } from '../game/botMind.ts';
 import { lineFault, scriptedLine } from '../game/botVoice.ts';
 import { personaOf } from '../game/botPersona.ts';
+import { personaIn } from '../game/botRun.ts';
 import { parseClaim } from '../game/claims.ts';
+import { newTable, tableAsk, tableSync } from '../game/botTable.ts';
+import { emptyMinds } from '../game/botMind.ts';
+import { nailedBy, weighPlea } from '../game/botMind.ts';
 import { createSoloTable } from '../game/soloTable.ts';
 import type { ChatMessage, Player, RoleId } from '../types/game.ts';
 
@@ -219,11 +223,15 @@ for (const mode of ['off', 'fail', 'hang', 'partial'] as const) {
 withClock('each bot reads the seats in its own order, and the person is not always first', async () => {
   const t = day();
   const match = t.m();
-  const firsts = match.players
-    .filter((p) => p.id !== t.id.Cyan)
-    .map((p) => /Còn sống: «?([^,»(]+)/.exec(promptOf(buildOnlineBotView('chat', { chatMessages: [] }, match, p)))![1].trim());
-  assert.ok(new Set(firsts).size >= 3, firsts.join(' | '));
-  assert.ok(firsts.filter((n) => n === 'Cyan').length < firsts.length / 2, firsts.join(' | '));
+  // over many matches, not one random draw: each of eight seats should lead about one time in eight
+  const firsts = Array.from({ length: 40 }, (_, seed) =>
+    match.players
+      .filter((p) => p.id !== t.id.Cyan)
+      .map((p) => /Còn sống: «?([^,»(]+)/.exec(promptOf(buildOnlineBotView('chat', { chatMessages: [] }, { ...match, matchId: seed + 1 }, p)))![1].trim())
+  ).flat();
+  assert.ok(new Set(firsts).size >= 7, [...new Set(firsts)].join(' | '));
+  const cyan = firsts.filter((n) => n === 'Cyan').length / firsts.length;
+  assert.ok(cyan < 0.25, `${cyan}`);
 });
 
 test('every canned Seer claim reads as a claim naming the Wolf, in every voice', () => {
@@ -373,4 +381,87 @@ withClock('Online: with chatter out of calls a day still gets a few AI lines, no
   const t = day((v) => (v.kind === 'chat' ? { kind: 'chat', vi: `câu số ${asked.push('x')} nè` } : null), true, (share) => share > 0.8);
   await run(70_000);
   assert.ok(asked.length >= 1 && asked.length <= 3, `${asked.length}`);
+});
+
+test('a waiting claim is never pushed out by later talk for the same bot', () => {
+  const t = newTable();
+  tableAsk(t, 'b1', { t: 'seed', vi: 'x' }, 1000);
+  tableAsk(t, 'b1', { t: 'chat' }, 2000);
+  tableAsk(t, 'b1', { t: 'defend', votes: 2, by: [] }, 3000);
+  tableAsk(t, 'b1', { t: 'open' }, 4000);
+  assert.deepEqual(t.jobs.map((j) => j.why?.t).sort(), ['defend', 'seed']);
+});
+
+withClock('Online: a ballot is told in the model\'s words; "bỏ <name>" and an empty purse fall back to a canned line', async () => {
+  for (const [vi, spent, mine] of [['nghi Khôi nhất, chốt', false, true], ['t bỏ Khôi', false, false], ['nghi Khôi nhất, chốt', true, false]] as const) {
+    const t = day(
+      (v) => (v.event?.t === 'voted' ? { kind: 'chat', vi } : v.kind === 'vote' ? { kind: 'vote', target: v.players.find((p) => p.alive && p.id !== v.self.id)!.id } : null),
+      true,
+      () => !spent
+    );
+    t.mgr.rng = () => 0.99; // everybody announces
+    t.toVote();
+    await t.wait(80_000);
+    const told = t.chat().filter((c) => c.id.startsWith('bot_rv_shout'));
+    assert.ok(told.length > 0, `${vi} ${spent}`);
+    assert.equal(told.some((c) => !c.id.startsWith('bot_rv_shout_can')), mine, `${vi} ${spent}: ${told.map((c) => c.text)}`);
+    assert.ok(!told.some((c) => /(^|\s)bỏ (?!phiếu|trắng)/i.test(c.text)), told.map((c) => c.text).join());
+  }
+});
+
+withClock('Online: a line nobody asked for carries one drawn intent, and the night is talked about twice at most', async () => {
+  const seen: string[] = [];
+  const t = day((v) => {
+    if (v.kind !== 'chat' || !v.intent) return null;
+    seen.push(v.intent.vi);
+    return { kind: 'chat', vi: `đêm qua lạ ghê ${seen.length}` };
+  });
+  await run(80_000);
+  assert.ok(seen.length >= 4, `${seen.length}`);
+  assert.ok(t.chat().filter((c) => /đêm qua lạ/.test(c.text)).length <= 2, t.chat().map((c) => c.text).join(' | '));
+  const table = t.m().botMinds!.table!;
+  assert.ok(table.intents.drawn.length > 0 && !('topics' in table));
+});
+
+test('a ballot that lands after the last call is still moved onto what its bot holds as proof', () => {
+  const t = newTable();
+  const minds = emptyMinds();
+  const seats = [{ id: 'b1', name: 'Lan Anh', alive: true, bot: true }, { id: 'b2', name: 'Minh Khôi', alive: true, bot: true }, { id: 'b3', name: 'Gia Bảo', alive: true, bot: true }];
+  const ctx = { matchKey: 'm', day: 2, phase: 'day_voting', endsAt: 100_000, dayStartedAt: 0, seats, votes: [] as Array<{ voterId: string; targetId: string }>, chat: [], minds, rng: () => 0.5 };
+  tableSync(t, { ...ctx, now: 1000 });
+  t.piled = true;
+  t.jobs = [];
+  mindOf(minds, 'b1').suspects = [{ id: 'b2', level: 5, why: 'Tiên Tri chỉ' }];
+  tableSync(t, { ...ctx, now: 60_000, votes: [{ voterId: 'b1', targetId: 'b3' }] });
+  assert.deepEqual(t.jobs.filter((j) => j.kind === 'pile').map((j) => [j.botId, j.targets]), [['b1', ['b2']]]);
+});
+
+test('a plea scored 1 is only held back until something reasonable is said; a soft heart takes two different ones', () => {
+  const vote = () => ({ target: 'x', why: '', sure: 2 });
+  const hard = vote();
+  for (const line of ['ngủ đi', 'ăn cơm chưa', 'vote t là sai đó']) assert.equal(weighPlea(hard, [line], 1, false).push, 0, line);
+  assert.deepEqual(weighPlea(hard, ['t cãi có lý'], 2, false), { push: 5, lines: 4 });
+  assert.equal(weighPlea(hard, ['thêm ý nữa'], 1, false).push, 1);
+  const soft = vote();
+  assert.equal(weighPlea(soft, ['tha t đi'], 1, true).push, 0);
+  assert.equal(weighPlea(soft, ['Tha t đi!'], 1, true).push, 0, 'the same words again');
+  assert.equal(weighPlea(soft, ['t là dân thiệt mà'], 1, true).push, 2);
+  assert.equal(weighPlea(soft, ['t là dân thiệt mà'], 3, true).push, 0);
+  assert.equal(weighPlea(vote(), ['xin đó, t còn muốn chơi'], 2, false).push, 2);
+});
+
+test('a ballot resting on the only Seer claim is let go for nothing short of a 3, a second claim, or distrust of the claimant', () => {
+  const claim = (by: string) => ({ by, role: 'seer' as const, wolves: ['w'], goods: [], day: 1, replies: [] });
+  const mind = (suspects: string[], trusts: string[] = []) => ({ suspects: suspects.map((id) => ({ id, level: 4, why: '' })), trusts });
+  assert.ok(nailedBy([claim('s')], mind(['w']), 'b', 'w'));
+  assert.equal(nailedBy([claim('s'), claim('t')], mind(['w']), 'b', 'w'), undefined);
+  assert.equal(nailedBy([claim('s')], mind(['w'], ['w']), 'b', 'w'), undefined);
+  assert.equal(nailedBy([claim('s')], mind(['w', 's']), 'b', 'w'), undefined);
+  assert.equal(nailedBy([claim('s')], mind(['w']), 'b', 'x'), undefined);
+});
+
+test('a bot keeps its own temper and voice at a table that calls it by its short name', () => {
+  const seats = [{ id: 'a', name: 'Tuấn Kiệt (Bot)' }, { id: 'b', name: 'Kim Ngân' }, { id: 'c', name: 'Thảo My' }];
+  const table = { seats: seats.map((s) => ({ ...s, alive: true, bot: true })) };
+  for (const s of seats) assert.equal(personaIn(table, s.id), personaOf(s.name), s.name);
 });

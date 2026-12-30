@@ -4,6 +4,7 @@
 import { namedSeats } from './autoGM.ts';
 import { claimHead, mindOf, type BotMinds, type Claim } from './botMind.ts';
 import { callsForBot, HOLD_MS } from './chatChannels.ts';
+import type { IntentLog } from './botIntent.ts';
 import { ABSTAIN, packVoteWish, parseClaim, type PublicFacts } from './botAi.ts';
 import { personaOf } from './botPersona.ts';
 import type { RoleId } from '../types/game.ts';
@@ -19,7 +20,7 @@ export type Why =
   | { t: 'accused'; by: string; at: string }
   | { t: 'claim'; by: string; at: string }
   /** Said along with a ballot. */
-  | { t: 'voted'; at: string; id: string }
+  | { t: 'voted'; at: string; id: string; moved?: boolean }
   /** The vote is closing: somebody calls the table onto one name. */
   | { t: 'rally'; at: string; id: string }
   /** A line the rule-based bots prepared (a Seer's claim): the model writes its own, this one stands in. */
@@ -70,9 +71,12 @@ export interface TableState {
   /** A remark about somebody being quiet, or a demand for reasons, has been made today. */
   quiet: boolean;
   demanded: boolean;
-  /** Body language seen lately ("Huy ném trứng Vy") and topics already handed out today. */
+  /** Body language seen lately ("Huy ném trứng Vy"). */
   acts: string[];
-  topics: string[];
+  /** What today's unprompted lines were drawn about, and how often each seat was their target this match. */
+  intents: IntentLog;
+  /** Lines about the night just gone, today. */
+  night?: number;
   defended: string[];
   argued: Array<{ day: number; by: string; at: string }>;
   /** Role claims, pinned for the whole match. */
@@ -101,7 +105,7 @@ export interface TableState {
 
 export const newTable = (): TableState => ({
   key: '', day: 0, voting: false, seen: [], jobs: [], busy: {}, owed: {}, crosstalk: -1e15, spoke: {}, rethought: {}, pend: {},
-  dayAt: 0, lineAt: 0, nextTalk: 0, own: 0, nudges: 0, chain: 0, total: {}, today: {}, quiet: false, demanded: false, acts: [], topics: [], defended: [], argued: [], switched: [],
+  dayAt: 0, lineAt: 0, nextTalk: 0, own: 0, nudges: 0, chain: 0, total: {}, today: {}, quiet: false, demanded: false, acts: [], intents: { drawn: [], aimed: {} }, defended: [], argued: [], switched: [],
   claims: [], wobbled: [], asides: {}, voteAt: 0, piled: false, allIn: false, hurried: false, shout: {}, cast: [], claimAt: {},
 });
 
@@ -157,20 +161,23 @@ const BUSY_MS = 30_000;
 export const RETHINK_LINE = 'bot_rv_';
 
 const ACCUSES = /nghi|sói|soi|treo|vote|chốt|chot|gian|đáng ngờ|dang ngo|khả nghi|lạ|\?|sus|wolf|lynch|suspect/i;
-const SKIP_RALLY = /bỏ (?:phiếu )?trắng|bo (?:phieu )?trang|(?:đừng|dung|khỏi|khoi|không|khong|ko|k|hông|hong) treo(?![\p{L}\p{N}])(?=\s*(?:ai|nữa|nua|đi|di|nha|mn|$))|\bskip\b|\babstain\b|no lynch/iu;
+const SKIP_RALLY = /(?:bỏ|bo) (?:phiếu |phieu )?tr[ắa]ng|(?:đừng|dung|khỏi|khoi|không|khong|ko|k|hông|hong) treo(?![\p{L}\p{N}])(?=\s*(?:ai|nữa|nua|đi|di|nha|mn|$))|\bskip\b|\babstain\b|no lynch/iu;
 
 const isDay = (phase: string) => phase === 'day_discussion' || phase === 'day_voting';
 
 const busy = (t: TableState, id: string, now: number) => now - (t.busy[id] ?? -Infinity) < BUSY_MS;
 
 /** A bot holds one talk job at a time; a newer reason to speak replaces the older one. */
+/** What a waiting line is worth: a newer one of less worth does not push it out. */
+const worth = (w?: Why): number => (w?.t === 'answer' && w.human ? 3 : w?.t === 'accused' || w?.t === 'defend' ? 2 : w?.t === 'claim' || w?.t === 'rally' || w?.t === 'hit' ? 1 : 0);
+
 function queue(t: TableState, job: TableJob): void {
-  const i = t.jobs.findIndex((j) => j.botId === job.botId && j.kind === job.kind);
-  if (i < 0) return void t.jobs.push(job);
+  // a scripted claim has a place of its own: merged with anything else, the Seer never spoke
+  const seed = (j: TableJob) => j.why?.t === 'seed';
+  const i = t.jobs.findIndex((j) => j.botId === job.botId && j.kind === job.kind && seed(j) === seed(job));
+  if (i < 0 || seed(job)) return void t.jobs.push(job);
   const old = t.jobs[i];
-  // words owed to a person are not overwritten by small talk
-  if (old.why?.t === 'answer' && old.why.human && !(job.why?.t === 'answer' && job.why.human)) return;
-  if (old.why?.t === 'accused' && job.why?.t !== 'accused') return;
+  if (worth(job.why) < worth(old.why)) return;
   t.jobs[i] = { ...job, at: Math.min(old.at, job.at), lead: old.lead || job.lead };
 }
 
@@ -262,8 +269,8 @@ function headClaims(t: TableState, ctx: TableCtx): void {
 }
 
 /** Bots whose head now holds a solid reason move their ballot without waiting for the last call. */
-function moveOnEvent(t: TableState, ctx: TableCtx): void {
-  for (const s of ctx.seats) {
+function moveOnEvent(t: TableState, ctx: TableCtx, only?: string[]): void {
+  for (const s of ctx.seats.filter((x) => !only || only.includes(x.id))) {
     if (!s.bot || !s.alive) continue;
     const top = mindOf(ctx.minds, s.id).suspects[0];
     if (top && top.level >= 4 && ctx.votes.find((v) => v.voterId === s.id)?.targetId !== top.id && !t.jobs.some((j) => j.botId === s.id && j.kind === 'pile'))
@@ -338,7 +345,9 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
     // "vote Huy đi" / "bỏ trắng đi": whoever is half-hearted may come along
     const wish = packVoteWish([line.text], ctx.seats.map((s) => ({ id: s.id, name: s.name, isAlive: s.alive }))).target;
     if (wish && wish !== from.id) t.shout[wish] = (t.shout[wish] ?? 0) + 1;
-    const rally = wish || SKIP_RALLY.test(line.text) ? bots.filter((s) => !voters.includes(s) && s.id !== wish && voting(s.id) !== (wish ?? ABSTAIN) && (mindOf(ctx.minds, s.id).vote?.sure ?? 2) <= 2).slice(0, 2) : [];
+    // "t bỏ Trang" at a table with a Trang is about her, not about skipping (the same for a Skip)
+    const said = ctx.seats.reduce((s, p) => (/(^|\s)(trang|skip)$/i.test(p.name) ? s.replace(new RegExp(`${p.name.split(' ').pop()}(?![\\p{L}])`, 'giu'), ' ') : s), line.text);
+    const rally = wish || SKIP_RALLY.test(said) ? bots.filter((s) => !voters.includes(s) && s.id !== wish && voting(s.id) !== (wish ?? ABSTAIN) && (mindOf(ctx.minds, s.id).vote?.sure ?? 2) <= 2).slice(0, 2) : [];
     const rested = voters.filter((s) => line.at - (t.spoke[s.id] ?? -Infinity) > LEAD_REST_MS);
     const lead = human ? (rested.find((s) => named.includes(s)) ?? [...rested].sort((a, b) => (t.rethought[a.id] ?? 0) - (t.rethought[b.id] ?? 0) || ctx.rng() - 0.5)[0]) : undefined;
     for (const s of [...voters, ...rally]) {
@@ -389,7 +398,7 @@ export function tableSync(t: TableState, ctx: TableCtx): boolean {
   const key = `${ctx.matchKey}:${ctx.day}`;
   if (t.key !== key) {
     const newMatch = t.key.split(':')[0] !== ctx.matchKey;
-    Object.assign(t, newTable(), newMatch ? {} : { total: t.total, argued: t.argued, switched: t.switched, seen: t.seen, claims: t.claims, cast: t.cast, claimAt: t.claimAt }, { key, day: ctx.day, dayAt: ctx.now, lineAt: ctx.now });
+    Object.assign(t, newTable(), newMatch ? {} : { total: t.total, argued: t.argued, switched: t.switched, seen: t.seen, claims: t.claims, cast: t.cast, claimAt: t.claimAt, intents: { drawn: [], aimed: t.intents?.aimed ?? {} } }, { key, day: ctx.day, dayAt: ctx.now, lineAt: ctx.now });
     ctx.seats.filter((s) => s.bot && s.alive).forEach((s, i) => t.jobs.push({ at: ctx.now + i * 120, botId: s.id, kind: 'think' }));
     t.nextTalk = ctx.now + 2500 + ctx.rng() * 2000;
   }
@@ -404,7 +413,8 @@ export function tableSync(t: TableState, ctx: TableCtx): boolean {
     t.lineAt = ctx.now;
   }
 
-  for (const v of ctx.votes) if (v.targetId && !t.cast.some(([a, b]) => a === v.voterId && b === v.targetId)) t.cast.push([v.voterId, v.targetId]);
+  const fresh = ctx.votes.filter((v) => v.targetId && !t.cast.some(([a, b]) => a === v.voterId && b === v.targetId));
+  t.cast.push(...fresh.map((v): [string, string] => [v.voterId, v.targetId]));
   t.cast = t.cast.slice(-120);
 
   const known = new Set(t.seen);
@@ -414,6 +424,8 @@ export function tableSync(t: TableState, ctx: TableCtx): boolean {
     heard(t, ctx, line);
   }
   t.seen = t.seen.slice(-200);
+  // a ballot cast after the last call missed it: it still answers to what its bot holds as proof
+  if (t.voting && t.piled && fresh.length) moveOnEvent(t, ctx, fresh.map((v) => v.voterId));
 
   if (t.voting) {
     const tally = new Map<string, string[]>();

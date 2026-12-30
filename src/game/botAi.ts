@@ -55,7 +55,8 @@ export interface BotAiView {
   /** Set by the prompt builder only: players this character goes easy on (a Wolf asked as a villager). */
   habitOf?: string[];
   /** Vote only: the bot already voted and may now change its mind (or abstain) after the table argued (see args). */
-  revote?: { current: string };
+  /** `claimed`: who, as the only Seer claimant, named the one voted. */
+  revote?: { current: string; claimed?: string };
   /** Re-think only: the lines that have to be weighed, oldest first. */
   args?: Array<{ from: string; text: string }>;
   /** The bot's OWN head (botMind.ts). Its honest private line never goes into a prompt. */
@@ -67,7 +68,9 @@ export interface BotAiView {
   /** Role claims made out loud, pinned for the whole match (botTable.ts). */
   pinned?: Array<{ by: string; role: RoleId; day: number; wolves: string[]; goods: string[]; replies: Array<{ id: string; text: string }>; dead?: string }>;
   /** Why this line is wanted now: named by a claim, a claim to react to, or the last call before the vote closes. */
-  event?: { t: 'accused' | 'claim' | 'rally' | 'mustClaim'; by: string; at: string };
+  event?: { t: 'accused' | 'claim' | 'rally' | 'mustClaim' | 'voted' | 'moved'; by: string; at: string };
+  /** What an unprompted line is about: drawn by the code, only worded by the model. */
+  intent?: { vi: string; en: string };
   /** Body language the whole yard saw lately. */
   acts?: string[];
   /** Chat only: nobody has said anything for a while. */
@@ -381,7 +384,8 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   }
   if (kind === 'vote' && r.revote && typeof r.revote === 'object') {
     const cur = String(r.revote.current ?? '');
-    if (cur === ABSTAIN || ids.has(cur)) view.revote = { current: cur };
+    const by = String(r.revote.claimed ?? '');
+    if (cur === ABSTAIN || ids.has(cur)) view.revote = { current: cur, ...(ids.has(by) ? { claimed: by } : {}) };
   }
   if (kind === 'vote' && Array.isArray(r.args)) {
     view.args = r.args
@@ -1040,11 +1044,12 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
   };
   // a model's own certainty stops at 3: 4 and 5 are the code's, for real events only
     const sure = (v: unknown): number => Math.max(1, Math.min(3, Math.round(Number(v) || 2)));
-  const skipWord = (v: unknown): boolean => typeof v === 'string' && /^(abstain|skip|trang|trắng|bỏ trắng|phiếu trắng)$/i.test(v.trim());
+  const skipWord = (v: unknown): boolean => typeof v === 'string' && /^(abstain|skip|skip_vote|bo_phieu_trang|trang|trắng|bỏ trắng|phiếu trắng)$/i.test(v.trim());
+  // the table's names first: somebody called Trang or Skip is a person, not a blank ballot
   const target = (v: unknown): string | null => {
-    if (skipWord(v)) return ABSTAIN;
     const t = id(v);
-    return t && alive.has(t) && t !== me ? t : null;
+    if (t) return alive.has(t) && t !== me ? t : null;
+    return skipWord(v) ? ABSTAIN : null;
   };
 
   if (view.kind === 'think') {

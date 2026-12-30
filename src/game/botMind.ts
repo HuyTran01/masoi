@@ -42,6 +42,10 @@ export interface BotVoteReason {
   sure: number;
   /** Lines argued against this ballot that the bot took seriously. */
   pushes?: number;
+  /** Lines already answered (the same words again move nobody), "maybe"s held back, and whether anything reasonable came. */
+  lines?: string[];
+  ones?: number;
+  solid?: boolean;
 }
 
 /** A role claimed out loud in the village, pinned for the whole match. It may be a lie. */
@@ -61,6 +65,40 @@ type Death = { id: string; round: number; how?: string };
 /** A claimed Seer bitten the very night after speaking: as good as proven. */
 export const claimProven = (c: Claim, deaths: Death[]): boolean =>
   c.role === 'seer' && deaths.some((d) => d.id === c.by && d.how === 'night' && d.round === c.day + 1);
+
+/** The one unanswered Seer claim this head believes about `target`: a ballot resting on it needs far more than a plea. */
+export function nailedBy(claims: Claim[], mind: Pick<BotMind, 'suspects' | 'trusts'>, botId: string, target: string): Claim | undefined {
+  const seers = claims.filter((c) => c.role === 'seer');
+  if (new Set(seers.map((c) => c.by)).size !== 1) return undefined;
+  const claim = seers.find((c) => c.by !== botId && c.wolves.includes(target));
+  // a bot that trusts the accused or doubts the claimant keeps its own view
+  if (!claim || mind.trusts.includes(target) || mind.suspects.some((x) => x.id === claim.by)) return undefined;
+  return (mind.suspects.find((x) => x.id === target)?.level ?? 0) >= 3 ? claim : undefined;
+}
+
+/**
+ * What a new argument is worth to the ballot: how far it moves the bot and how many lines that counts as. A lone "maybe"
+ * (1) is only held back until something reasonable (2+) is said; a soft heart gives in to two different ones.
+ */
+export function weighPlea(vote: BotVoteReason, texts: string[], heard: number, soft: boolean): { push: number; lines: number } {
+  const said = (s: string) => s.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const fresh = [...new Set(texts.map(said))].filter((x) => x && !vote.lines?.includes(x));
+  vote.lines = [...(vote.lines ?? []), ...fresh].slice(-20);
+  if (!fresh.length || heard <= 0) return { push: 0, lines: 0 };
+  let push = heard;
+  let lines = fresh.length;
+  if (heard === 1 && !vote.solid) {
+    vote.ones = (vote.ones ?? 0) + lines;
+    if (!soft || vote.ones < 2) return { push: 0, lines: 0 };
+    push = lines = vote.ones;
+  } else {
+    push += vote.ones ?? 0;
+    lines += vote.ones ?? 0;
+  }
+  vote.ones = 0;
+  vote.solid = true;
+  return { push, lines };
+}
 
 /**
  * What the pinned claims do to one head, at once and by temperament. Safe to run again: it is run after every new claim
