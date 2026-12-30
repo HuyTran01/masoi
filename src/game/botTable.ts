@@ -164,13 +164,16 @@ const isDay = (phase: string) => phase === 'day_discussion' || phase === 'day_vo
 const busy = (t: TableState, id: string, now: number) => now - (t.busy[id] ?? -Infinity) < BUSY_MS;
 
 /** A bot holds one talk job at a time; a newer reason to speak replaces the older one. */
+/** What a waiting line is worth: a newer one of less worth does not push it out. */
+const worth = (w?: Why): number => (w?.t === 'answer' && w.human ? 3 : w?.t === 'accused' || w?.t === 'defend' ? 2 : w?.t === 'claim' || w?.t === 'rally' || w?.t === 'hit' ? 1 : 0);
+
 function queue(t: TableState, job: TableJob): void {
-  const i = t.jobs.findIndex((j) => j.botId === job.botId && j.kind === job.kind);
-  if (i < 0) return void t.jobs.push(job);
+  // a scripted claim has a place of its own: merged with anything else, the Seer never spoke
+  const seed = (j: TableJob) => j.why?.t === 'seed';
+  const i = t.jobs.findIndex((j) => j.botId === job.botId && j.kind === job.kind && seed(j) === seed(job));
+  if (i < 0 || seed(job)) return void t.jobs.push(job);
   const old = t.jobs[i];
-  // words owed to a person are not overwritten by small talk
-  if (old.why?.t === 'answer' && old.why.human && !(job.why?.t === 'answer' && job.why.human)) return;
-  if (old.why?.t === 'accused' && job.why?.t !== 'accused') return;
+  if (worth(job.why) < worth(old.why)) return;
   t.jobs[i] = { ...job, at: Math.min(old.at, job.at), lead: old.lead || job.lead };
 }
 

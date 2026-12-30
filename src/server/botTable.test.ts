@@ -9,6 +9,7 @@ import { mindOf, type BotMinds } from '../game/botMind.ts';
 import { lineFault, scriptedLine } from '../game/botVoice.ts';
 import { personaOf } from '../game/botPersona.ts';
 import { parseClaim } from '../game/claims.ts';
+import { newTable, tableAsk } from '../game/botTable.ts';
 import { createSoloTable } from '../game/soloTable.ts';
 import type { ChatMessage, Player, RoleId } from '../types/game.ts';
 
@@ -373,4 +374,13 @@ withClock('Online: with chatter out of calls a day still gets a few AI lines, no
   const t = day((v) => (v.kind === 'chat' ? { kind: 'chat', vi: `câu số ${asked.push('x')} nè` } : null), true, (share) => share > 0.8);
   await run(70_000);
   assert.ok(asked.length >= 1 && asked.length <= 3, `${asked.length}`);
+});
+
+test('a waiting claim is never pushed out by later talk for the same bot', () => {
+  const t = newTable();
+  tableAsk(t, 'b1', { t: 'seed', vi: 'x' }, 1000);
+  tableAsk(t, 'b1', { t: 'chat' }, 2000);
+  tableAsk(t, 'b1', { t: 'defend', votes: 2, by: [] }, 3000);
+  tableAsk(t, 'b1', { t: 'open' }, 4000);
+  assert.deepEqual(t.jobs.map((j) => j.why?.t).sort(), ['defend', 'seed']);
 });
