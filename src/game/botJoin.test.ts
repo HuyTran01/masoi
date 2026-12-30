@@ -84,6 +84,12 @@ test("a Wolf's line gets its private side asked apart, about whom it names", asy
   assert.equal(v.asked.filter((x) => x.aside).length, 0);
 });
 
+test("a private sentence comes back without the prompt's seat codes or its English office", () => {
+  const view = buildSoloView('night', { lang: 'vi', round: 1, bot: players.find((p) => p.id === WOLF)!, players, messages: [] }, 'werewolf');
+  const d = parseBotAiDecision(view, '{"target":"P1","think":"thằng mayor P1 này nguy hiểm"}');
+  assert.match((d as { think: string }).think, /^thằng Thị Trưởng [^P]+ này nguy hiểm$/);
+});
+
 test('one thought is not written under every line', () => {
   const minds = emptyMinds();
   minds.minds[VILLAGER] = { day: 1, suspects: [], trusts: [], vote: null, memo: [], hunches: [], think: 'để ý Ngân' };

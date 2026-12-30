@@ -1015,8 +1015,9 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
   };
   const alive = new Set(view.players.filter((p) => p.alive).map((p) => p.id));
   const me = view.self.id;
-  // a private sentence is shown as written at the end: seat codes of the prompt turn back into names
-  const seats = (s: string) => s.replace(/\bP\d+\b/g, (m) => view.players.find((p) => p.id === byLabel.get(m))?.name ?? m);
+  // a private sentence is shown as written at the end: the prompt's seat codes and English office turn back into words
+  const seats = (s: string) =>
+    s.replace(/\bP\d+\b/g, (m) => view.players.find((p) => p.id === byLabel.get(m))?.name ?? m).replace(/\bmayor\b/gi, (m) => (view.lang === 'en' ? m : 'Thị Trưởng'));
   const think = typeof o.think === 'string' ? clean(seats(o.think), 120) : '';
   const thinkEn = think && typeof o.think_en === 'string' ? clean(seats(o.think_en), 120) : '';
 
