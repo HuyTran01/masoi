@@ -100,7 +100,7 @@ export interface TableState {
 export const newTable = (): TableState => ({
   key: '', day: 0, voting: false, seen: [], jobs: [], busy: {}, owed: {}, crosstalk: -1e15, spoke: {}, rethought: {}, pend: {},
   dayAt: 0, lineAt: 0, nextTalk: 0, own: 0, nudges: 0, chain: 0, total: {}, today: {}, quiet: false, demanded: false, acts: [], topics: [], defended: [], argued: [], switched: [],
-  claims: [], wobbled: [], voteAt: 0, piled: false, allIn: false, hurried: false, shout: {}, cast: [], claimAt: {},
+  claims: [], wobbled: [], asides: {}, voteAt: 0, piled: false, allIn: false, hurried: false, shout: {}, cast: [], claimAt: {},
 });
 
 export interface Seat {

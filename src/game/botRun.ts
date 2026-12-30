@@ -65,7 +65,7 @@ export function aboutIn(text: string, seats: Array<{ id: string; name: string; b
 }
 
 /** How many of a Wolf's lines a day get their private side asked for. */
-const ASIDES_PER_DAY = 2;
+const ASIDES_PER_DAY = 3;
 
 /**
  * A Wolf's table talk is written as a villager's, so nothing of the truth is in it. What it really had in mind is
@@ -363,7 +363,8 @@ async function think(room: BotRoom, job: TableJob): Promise<void> {
     mind.think = mind.thinkEn = undefined; // yesterday's thought is not today's
     const script = scriptedHead(view, mind);
     // the code's head is what a Wolf shows: only a model's own words count as what it thinks
-    if (wolf) delete script.think;
+    // nor is a first-morning hunch worth reading back: it rests on nothing and sounds alike in every head
+    if (wolf || s.day === 1) delete script.think;
     applyHead(mind, s.day, script, living);
     if (d?.kind === 'think' && d.head) applyHead(mind, s.day, d.head, living);
     holdClaims(s, job.botId, view);
@@ -532,7 +533,9 @@ async function pile(room: BotRoom, job: TableJob): Promise<void> {
     s.table.switched = [...s.table.switched, { day: s.day, by: job.botId, from: current, to: target }].slice(-30);
     mind.vote = { target, why, sure: own.length ? 5 : (solid?.level ?? 2) };
     mind.memo = [...mind.memo.filter((m) => !m.startsWith(`ngày ${s.day} t vote`)), `ngày ${s.day} t vote ${who} (${why})`].slice(-4);
-    addThought(s.minds, { playerId: job.botId, day: s.day, when: 'revote', think: wolfSide(view) ? '' : `dồn ${who}, ${why}`, aboutId: target });
+    // closing ranks to break a tie says nothing the ballot does not
+    const told = !wolfSide(view) && (own.length || solid);
+    addThought(s.minds, { playerId: job.botId, day: s.day, when: 'revote', think: told ? `dồn ${who}, ${why}` : '', aboutId: target });
     if (room.rng() >= 0.3) return null;
     return scriptedLine('switch', { persona, name: who, recent: ready(s, job.botId, room.now()).rules.recent, rng: () => room.rng() });
   });
@@ -617,8 +620,10 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
       const who = plan.target === ABSTAIN ? 'trắng' : nameIn(s, plan.target);
       mind.vote = { target: plan.target, why: d?.why || `nghe ${args[args.length - 1].from} nói`, sure: 2 };
       mind.memo = [...mind.memo.filter((m) => !m.startsWith(`ngày ${s.day} t vote`)), `ngày ${s.day} t vote ${who} (đổi vì ${mind.vote.why})`].slice(-4);
-      addThought(s.minds, { playerId: job.botId, day: s.day, when: 'revote', think: wolfSide(view) ? '' : d?.think || `đổi sang ${who}, ${mind.vote.why}`, ...(plan.target === ABSTAIN ? {} : { aboutId: plan.target }) });
-    } else if (plan.heard > 0 && d?.think && !wolfSide(view)) {
+      // the code may move the ballot elsewhere than the model meant: its words then say the opposite of what happened
+      const meant = !wolfSide(view) && d?.target === plan.target;
+      addThought(s.minds, { playerId: job.botId, day: s.day, when: 'revote', think: meant ? d.think || d.why || '' : '', ...(plan.target === ABSTAIN ? {} : { aboutId: plan.target }) });
+    } else if (plan.heard > 0 && d?.think && d.target === current && !wolfSide(view)) {
       addThought(s.minds, { playerId: job.botId, day: s.day, when: 'revote', think: d.think, ...(current === ABSTAIN ? {} : { aboutId: current }) });
     }
   });

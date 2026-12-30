@@ -17,12 +17,12 @@ const VILLAGER = 'bot_1'; // Đức Huy
 const names = (id: string) => players.find((p) => p.id === id)!.name;
 
 /** A day table with one bot's job, a model that answers by kind, and the lines it posted. */
-function table(answer: (v: BotAiView) => BotAiDecision | null, minds: BotMinds = emptyMinds()) {
+function table(answer: (v: BotAiView) => BotAiDecision | null, minds: BotMinds = emptyMinds(), day = 1) {
   const asked: BotAiView[] = [];
   const posted: string[] = [];
   const state = newTable();
   const live: LiveTable = {
-    matchKey: 'm', day: 1, phase: 'day_discussion', endsAt: 0, dayStartedAt: 0, minds, table: state,
+    matchKey: 'm', day, phase: 'day_discussion', endsAt: 0, dayStartedAt: 0, minds, table: state,
     seats: players.map((p) => ({ id: p.id, name: p.name, alive: true, bot: Boolean(p.isBot) })),
     votes: [], chat: [],
     view: (kind, botId) => buildSoloView(kind, { lang: 'vi', round: 1, bot: players.find((p) => p.id === botId)!, players, messages: [] }),
@@ -56,11 +56,13 @@ test('a Wolf with a made-up head writes down no thought of it', async () => {
   assert.equal(t.minds.thoughts.length, 0);
   recordVote(t.minds, WOLF, 1, VILLAGER, { wolf: true, think: 'treo Huy cho đỡ vướng', thinkEn: 'get rid of Huy', names });
   assert.deepEqual([t.minds.thoughts[0].think, t.minds.thoughts[0].thinkEn], ['treo Huy cho đỡ vướng', 'get rid of Huy']);
-  // the same head on a villager is what it thinks
-  const v = table(() => null);
-  v.minds.minds[VILLAGER] = { day: 1, suspects: [], trusts: [], vote: null, memo: [], hunches: [{ id: WOLF, why: 'cười lạ' }] };
-  await v.run({ botId: VILLAGER, kind: 'think' });
-  assert.match(v.minds.thoughts[0].think, /cười lạ/);
+  // the same head on a villager is what it thinks, from the second day: a first-morning hunch rests on nothing
+  for (const day of [1, 2]) {
+    const v = table(() => null, emptyMinds(), day);
+    v.minds.minds[VILLAGER] = { day, suspects: [], trusts: [], vote: null, memo: [], hunches: [{ id: WOLF, why: 'cười lạ' }] };
+    await v.run({ botId: VILLAGER, kind: 'think' });
+    assert.deepEqual(v.minds.thoughts.map((x) => /cười lạ/.test(x.think)), day === 1 ? [] : [true]);
+  }
 });
 
 test("a Wolf's line gets its private side asked apart, about whom it names", async () => {
@@ -77,7 +79,7 @@ test("a Wolf's line gets its private side asked apart, about whom it names", asy
   const ask = t.asked.find((v) => v.aside)!;
   assert.equal(ask.self.roleId, 'werewolf', 'asked with its own eyes');
   assert.match(buildBotAiPrompt(ask).user, /tiếc ghê/);
-  // two lines a day at most, and never a villager's
+  // three lines a day at most, and never a villager's
   await t.run({ botId: WOLF, kind: 'talk', why: { t: 'nudge' } });
   const v = table((x) => (x.kind === 'chat' ? { kind: 'chat', vi: 'ai nghi ai nói coi' } : null));
   await v.run({ botId: VILLAGER, kind: 'talk', why: { t: 'chat' } });

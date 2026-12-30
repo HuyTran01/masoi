@@ -1014,8 +1014,10 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
   };
   const alive = new Set(view.players.filter((p) => p.alive).map((p) => p.id));
   const me = view.self.id;
-  const think = typeof o.think === 'string' ? clean(o.think, 120) : '';
-  const thinkEn = think && typeof o.think_en === 'string' ? clean(o.think_en, 120) : '';
+  // a private sentence is shown as written at the end: seat codes of the prompt turn back into names
+  const seats = (s: string) => s.replace(/\bP\d+\b/g, (m) => view.players.find((p) => p.id === byLabel.get(m))?.name ?? m);
+  const think = typeof o.think === 'string' ? clean(seats(o.think), 120) : '';
+  const thinkEn = think && typeof o.think_en === 'string' ? clean(seats(o.think_en), 120) : '';
 
   if (view.kind === 'chat') {
     const act = view.ghostChannel || view.after ? null : parseAct(o.act, view);
