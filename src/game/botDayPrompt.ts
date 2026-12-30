@@ -266,7 +266,9 @@ export function buildAfterPrompt(v: BotAiView): BotAiPrompt {
       : h.t === 'trusted_wolf'
         ? vi ? `Bạn đã tin ${nm(h.who)}, giờ lật bài ra ${nm(h.who)} là Sói.` : `You trusted ${nm(h.who)}, and the cards show ${nm(h.who)} was a Werewolf.`
         : h.t === 'wolf_won'
-          ? vi ? 'Bạn là Sói và phe Sói vừa thắng: cả làng bị bạn lừa.' : 'You were a Werewolf and the pack just won: you fooled the village.'
+          ? vi
+            ? 'Bạn là Sói và phe Sói vừa thắng: cả làng bị bạn lừa. Bạn biết đồng bọn từ đầu nên không có gì bất ngờ: khoe hoặc chọc đứa bị lừa, đừng tỏ ra ngạc nhiên hay tiếc.'
+            : 'You were a Werewolf and the pack just won: you fooled the village. You knew your pack all along, so nothing surprises you: brag or tease the fooled, never act surprised or sorry.'
           : h.t === 'wolf_caught'
             ? vi ? `Bạn là Sói và phe bạn vừa thua.${h.day ? ` Làng treo đúng bạn ${day(h.day)}.` : ''}` : `You were a Werewolf and your side just lost.${h.day ? ` The village hanged you on ${day(h.day)}.` : ''}`
             : h.t === 'dogged'
@@ -337,8 +339,8 @@ Trả {"nghe":0-3,${line('ngap')},${line('giu')},${line('doi')},"ai":"<tên|${sk
 Reply {"nghe":0-3,${line('ngap')},${line('giu')},${line('doi')},"ai":"<name|${skip}>","vi":"<reason for the new vote>"}`;
   } else {
     task = vi
-      ? `Đến lúc bỏ phiếu treo cổ. Chuyện đã xảy ra chỉ tin phần ghi ở trên (ai chết, phiếu, lời khai), lời người khác kể có thể sai. Chọn ${names} hoặc "${skip}" theo cái đầu của bạn, đừng hùa theo số đông nếu bạn nghi người khác. "vi" là lý do thật trong đầu, nói kiểu của bạn (vote bừa thì ghi vậy). Trả {"ai":"<tên|${skip}>","vi":"<lý do ≤12 chữ>","chac":1-5,"think":"${wolf ? '<bụng thật của Sói: mượn cớ gì, muốn gì, sợ gì>' : '<một câu nghĩ thầm>'}"${both ? ',"think_en":"<the same in casual English>"' : ''}}`
-      : `Time to vote. Trust only what the game shows above about deaths, votes and claims; what others say may be wrong. Pick ${names} or "${skip}" from your own head; do not just follow the crowd. "vi" is your real reason in your own words (a blind pick is fine). Reply {"ai":"<name|${skip}>","vi":"<reason, 12 words max>","chac":1-5,"think":"${wolf ? '<what the Wolf in you is really after>' : '<one private sentence>'}"}`;
+      ? `Đến lúc bỏ phiếu treo cổ. Chuyện đã xảy ra chỉ tin phần ghi ở trên (ai chết, phiếu, lời khai), lời người khác kể có thể sai. Chọn ${names} hoặc "${skip}" theo cái đầu của bạn, đừng hùa theo số đông nếu bạn nghi người khác. "vi" là lý do thật trong đầu, nói kiểu của bạn (vote bừa thì ghi vậy). Trả {"ai":"<tên|${skip}>","vi":"<lý do ≤12 chữ>","chac":1-5,"think":"${wolf ? '<một câu lẩm bẩm thật bụng con Sói, giọng bạn, dưới 18 chữ>' : '<một câu nghĩ thầm>'}"${both ? ',"think_en":"<the same in casual English>"' : ''}}`
+      : `Time to vote. Trust only what the game shows above about deaths, votes and claims; what others say may be wrong. Pick ${names} or "${skip}" from your own head; do not just follow the crowd. "vi" is your real reason in your own words (a blind pick is fine). Reply {"ai":"<name|${skip}>","vi":"<reason, 12 words max>","chac":1-5,"think":"${wolf ? '<a muttered line, what the Wolf in you is really up to, under 18 words>' : '<one private sentence>'}"}`;
   }
   const user = [who(v, p, vi), ...table(v, vi), ...secret(v, vi), ...head(v, vi), ...talk(v, vi), ...(v.wolfTalk?.length ? [`${vi ? 'Kênh Sói (đồng đội, chỉ để cân nhắc, đừng lộ)' : 'Pack chat (weigh it, never reveal it)'}: ${v.wolfTalk.map((c) => `${c.from}: "${c.text}"`).join(' | ')}`] : []), `${vi ? 'Việc' : 'Task'} [${v.revote ? 'REVOTE' : 'VOTE'}]: ${task}`].join('\n');
   return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: v.revote ? (both ? 260 : 170) : both ? 170 : 120, temperature: 0.8 };

@@ -17,12 +17,12 @@ const VILLAGER = 'bot_1'; // Đức Huy
 const names = (id: string) => players.find((p) => p.id === id)!.name;
 
 /** A day table with one bot's job, a model that answers by kind, and the lines it posted. */
-function table(answer: (v: BotAiView) => BotAiDecision | null, minds: BotMinds = emptyMinds(), day = 1) {
+function table(answer: (v: BotAiView) => BotAiDecision | null, minds: BotMinds = emptyMinds()) {
   const asked: BotAiView[] = [];
   const posted: string[] = [];
   const state = newTable();
   const live: LiveTable = {
-    matchKey: 'm', day, phase: 'day_discussion', endsAt: 0, dayStartedAt: 0, minds, table: state,
+    matchKey: 'm', day: 1, phase: 'day_discussion', endsAt: 0, dayStartedAt: 0, minds, table: state,
     seats: players.map((p) => ({ id: p.id, name: p.name, alive: true, bot: Boolean(p.isBot) })),
     votes: [], chat: [],
     view: (kind, botId) => buildSoloView(kind, { lang: 'vi', round: 1, bot: players.find((p) => p.id === botId)!, players, messages: [] }),
@@ -56,13 +56,11 @@ test('a Wolf with a made-up head writes down no thought of it', async () => {
   assert.equal(t.minds.thoughts.length, 0);
   recordVote(t.minds, WOLF, 1, VILLAGER, { wolf: true, think: 'treo Huy cho đỡ vướng', thinkEn: 'get rid of Huy', names });
   assert.deepEqual([t.minds.thoughts[0].think, t.minds.thoughts[0].thinkEn], ['treo Huy cho đỡ vướng', 'get rid of Huy']);
-  // the same head on a villager is what it thinks, from the second day: a first-morning hunch rests on nothing
-  for (const day of [1, 2]) {
-    const v = table(() => null, emptyMinds(), day);
-    v.minds.minds[VILLAGER] = { day, suspects: [], trusts: [], vote: null, memo: [], hunches: [{ id: WOLF, why: 'cười lạ' }] };
-    await v.run({ botId: VILLAGER, kind: 'think' });
-    assert.deepEqual(v.minds.thoughts.map((x) => /cười lạ/.test(x.think)), day === 1 ? [] : [true]);
-  }
+  // a bare hunch is not read back for anybody: it rests on nothing and sounds alike in every head
+  const v = table(() => null);
+  v.minds.minds[VILLAGER] = { day: 1, suspects: [], trusts: [], vote: null, memo: [], hunches: [{ id: WOLF, why: 'cười lạ' }] };
+  await v.run({ botId: VILLAGER, kind: 'think' });
+  assert.equal(v.minds.thoughts.length, 0);
 });
 
 test("a Wolf's line gets its private side asked apart, about whom it names", async () => {

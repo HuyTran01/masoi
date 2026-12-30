@@ -144,7 +144,8 @@ export function scriptedHead(view: BotAiView, mind: BotMind): HeadIn {
   const kept = mind.suspects.filter((s) => living.includes(s.id) && s.id !== top?.id);
   return {
     suspects: [...(top ? [top] : []), ...kept].slice(0, 3),
-    ...(top ? { think: `để ý ${name(top.id)}, ${top.why}` } : {}),
+    // only a reason that rests on something that happened reads as a thought; "looks shifty" sounds alike in every head
+    ...(top && top.level >= 3 ? { think: `để ý ${name(top.id)}, ${top.why}` } : {}),
   };
 }
 
@@ -365,8 +366,7 @@ async function think(room: BotRoom, job: TableJob): Promise<void> {
     mind.think = mind.thinkEn = undefined; // yesterday's thought is not today's
     const script = scriptedHead(view, mind);
     // the code's head is what a Wolf shows: only a model's own words count as what it thinks
-    // nor is a first-morning hunch worth reading back: it rests on nothing and sounds alike in every head
-    if (wolf || s.day === 1) delete script.think;
+    if (wolf) delete script.think;
     applyHead(mind, s.day, script, living);
     if (d?.kind === 'think' && d.head) applyHead(mind, s.day, d.head, living);
     holdClaims(s, job.botId, view);
