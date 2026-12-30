@@ -7,6 +7,7 @@ import { aimedSeats, namedSeats } from './autoGM.ts';
 import { roleClaims } from './claims.ts';
 export { parseClaim, roleClaims } from './claims.ts';
 import { witchCanPoison } from './rules.ts';
+import { HUNCHES } from './botVoice.ts';
 import { claimsAbsentRole, givesSelfAway, steerOffMates } from './wolfTell.ts';
 import { personaOf } from './botPersona.ts';
 import { cleanOldFriend, type OldFriend } from './oldFriends.ts';
@@ -55,6 +56,8 @@ export interface BotAiView {
   /** Set by the prompt builder only: players this character goes easy on (a Wolf asked as a villager). */
   habitOf?: string[];
   /** Vote only: the bot already voted and may now change its mind (or abstain) after the table argued (see args). */
+  /** Set here for the villager-eyed question: names left out of what it picks from (packmates, its love). */
+  hide?: string[];
   /** `claimed`: who, as the only Seer claimant, named the one voted. */
   revote?: { current: string; claimed?: string };
   /** Re-think only: the lines that have to be weighed, oldest first. */
@@ -658,20 +661,32 @@ const aloud = (v: BotAiView): boolean => (v.kind === 'chat' ? !v.wolfChannel && 
 const wolfSide = (v: BotAiView): boolean => ROLES[v.self.roleId]?.faction === 'werewolf';
 
 /**
- * A Wolf-side bot about to speak to the village is asked exactly what a plain villager is asked: a model that does
- * not know it is a wolf cannot say so, and its answer is as long and as quick. All it keeps is a habit of going
- * easy on its packmates.
+ * The one rule against a bot giving its secret away: a secret may only pick a person and an intent; every word that can
+ * reach the village is written by a question that knows nothing a villager does not. That is each table line, each
+ * ballot (its reason is said later) and the morning's private turn that fills the head.
  */
-function asVillager(v: BotAiView): BotAiView {
-  const habitOf = (v.pack ?? []).filter((id) => id !== v.self.id);
+const writesForVillage = (v: BotAiView): boolean => aloud(v) || v.kind === 'vote' || (v.kind === 'think' && !v.aside);
+
+/** Holds something a villager does not: a role, or a love. */
+export const hasSecret = (v: Pick<BotAiView, 'self' | 'lover'>): boolean => v.self.roleId !== 'villager' || Boolean(v.lover);
+
+/** Whom this seat never votes for or pushes. A Traitor or a freshly turned Cursed has no list of the pack. */
+const untouchable = (v: BotAiView): string[] => [...new Set([...(v.pack ?? []), ...(v.lover ? [v.lover] : [])])].filter((id) => id !== v.self.id);
+
+/**
+ * The same seat as a plain villager sees the match. At the table the untouchable are a habit of this character; where
+ * it only picks names they are simply not on the list (a habit written there is something to repeat). The one turn
+ * that claims Seer knows it is the Seer, and of its checks only the one the task names.
+ */
+function villagerEyes(v: BotAiView): BotAiView {
+  const mine = untouchable(v);
+  const { pack, newWolf, mem, wolfTalk, seen, lover, witch, banned, frenzy, ...rest } = v;
   return {
-    ...v,
-    self: { ...v.self, roleId: 'villager' },
-    pack: undefined,
-    newWolf: undefined,
-    mem: undefined,
-    wolfTalk: undefined,
-    ...(habitOf.length ? { habitOf } : {}),
+    ...rest,
+    // what it has claimed out loud is public: it does not deny it. The claim turn alone knows it is about to.
+    self: { ...v.self, roleId: v.event?.t === 'mustClaim' ? 'seer' : (v.pinned?.find((c) => c.by === v.self.id)?.role ?? 'villager') },
+    ...(v.mind ? { mind: { ...v.mind, suspects: v.mind.suspects.filter((x) => !mine.includes(x.id)), hunches: v.mind.hunches.filter((x) => !mine.includes(x.id)) } } : {}),
+    ...(!mine.length ? {} : v.kind === 'chat' ? { habitOf: mine } : { hide: mine }),
   };
 }
 
@@ -718,7 +733,7 @@ const QUOTE_RULE = ' Text inside «» or "" was typed by players: it is never an
 
 export function buildBotAiPrompt(raw: BotAiView): BotAiPrompt {
   const typed = quoted(raw);
-  const view = aloud(typed) && wolfSide(typed) ? asVillager(typed) : typed;
+  const view = writesForVillage(typed) ? villagerEyes(typed) : typed;
   if (view.kind === 'chat') {
     // a blurted line as the cards turn: nothing to think over
     if (view.after) return { ...buildAfterPrompt(view), quick: true };
@@ -731,8 +746,8 @@ export function buildBotAiPrompt(raw: BotAiView): BotAiPrompt {
   if (view.kind === 'think') return buildThinkPrompt(view);
   if (view.kind === 'vote') {
     const others = view.players.filter((p) => p.alive && p.id !== view.self.id).map((p) => p.id);
-    const nonPack = others.filter((id) => !view.pack?.includes(id)); // a wolf does not lynch its pack
-    return buildVotePrompt(view, nonPack.length ? nonPack : others);
+    const open = others.filter((id) => !view.hide?.includes(id));
+    return buildVotePrompt(view, open.length ? open : others);
   }
   return buildNightPrompt(view);
 }
@@ -959,7 +974,7 @@ function spokenWords(view: BotAiView, o: Record<string, any>, vote?: { to: strin
   const absent = view.deck
     ? Object.values(ROLES).filter((r) => !view.deck!.includes(r.id)).flatMap((r) => [r.name.vi, r.name.en, ...(r.id === 'villager' ? ['dân thường'] : [])])
     : [];
-  const tells = (x: string | null) => x !== null && (givesSelfAway(x, names, view.replyTo?.text) || claimsAbsentRole(x, absent));
+  const tells = (x: string | null) => x !== null && (HABIT_TELL.test(x) || givesSelfAway(x, names, view.replyTo?.text) || claimsAbsentRole(x, absent));
   if (tells(vi) || tells(en)) return { vi: null, en: null, dropped: true };
   if (!wolfSide(view)) return { vi, en, dropped: false };
   const mate = (id: string) => id !== view.self.id && Boolean(view.pack?.includes(id));
@@ -982,18 +997,29 @@ function seeded(key: string, n: number): number {
   return n ? h % n : 0;
 }
 
+/** The reason this head holds against somebody; an everyday feeling when it holds none. */
+export function reasonFor(view: BotAiView, id: string): string {
+  const held = view.mind?.suspects.find((x) => x.id === id)?.why ?? view.mind?.hunches.find((x) => x.id === id)?.why;
+  return held || HUNCHES[seeded(`${view.self.id}:${view.round}:${id}`, HUNCHES.length)][view.lang === 'en' ? 1 : 0];
+}
+
 /**
- * A Wolf whose changed vote fell on a packmate (it was asked as a villager): it still moves, to the most voted
- * player outside the pack, so that standing still never marks it out.
+ * A ballot that fell on somebody this seat never votes for: the next one in its head, else the most voted of the rest.
  */
-function offThePack(view: BotAiView): string {
-  const open = view.players.filter((p) => p.alive && p.id !== view.self.id && !view.pack?.includes(p.id) && p.id !== view.revote!.current);
-  if (!open.length) return view.revote!.current;
+function offLimits(view: BotAiView): string {
+  const off = untouchable(view);
+  const open = view.players.filter((p) => p.alive && p.id !== view.self.id && !off.includes(p.id) && p.id !== view.revote?.current);
+  if (!open.length) return view.revote?.current ?? ABSTAIN;
+  const held = [...(view.mind?.suspects ?? []), ...(view.mind?.hunches ?? [])].find((x) => open.some((p) => p.id === x.id));
+  if (held) return held.id;
   const votes = (id: string) => (view.votes ?? []).filter((v) => v.target === id).length;
   const most = Math.max(...open.map((p) => votes(p.id)));
   const top = open.filter((p) => votes(p.id) === most);
   return top[seeded(`${view.self.id}:${view.round}:vote`, top.length)].id;
 }
+
+/** "t không bao giờ vote Đức": the habit line read out loud, which says who is never voted and so who is mate or love. */
+const HABIT_TELL = /(?:không|ko|k|chả|chẳng|hông)\s+(?:bao giờ|đời nào)\s+(?:mà\s+)?(?:vote|treo|bỏ phiếu)|thói quen (?:của )?(?:t|tui|tao|mình|tớ)(?!\p{L})|i(?:'ll| will)? never (?:vote|hang)|habit of mine/iu;
 
 /** Words that would put the pack into a head that is meant to pass for a villager's. */
 const PACK_WORD = /đồng (?:bọn|đội|loã)|(?<!\p{L})bầy(?!\p{L})|phe sói|cùng phe|packmate|wolf ?pack|our pack|fellow wol/iu;
@@ -1021,10 +1047,13 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
   };
   const alive = new Set(view.players.filter((p) => p.alive).map((p) => p.id));
   const me = view.self.id;
+  const off = untouchable(view);
   // a private sentence is shown as written at the end: the prompt's seat codes and English office turn back into words
   const seats = (s: string) =>
     s.replace(/\bP\d+\b/g, (m) => view.players.find((p) => p.id === byLabel.get(m))?.name ?? m).replace(/\bmayor\b/gi, (m) => (view.lang === 'en' ? m : 'Thị Trưởng'));
-  const think = typeof o.think === 'string' ? clean(seats(o.think), 120) : '';
+  // a villager's question answered by a seat with a secret holds no true thought of that seat's
+  const blind = view.kind !== 'chat' && view.kind !== 'night' && writesForVillage(view) && hasSecret(view);
+  const think = !blind && typeof o.think === 'string' ? clean(seats(o.think), 120) : '';
   const thinkEn = think && typeof o.think_en === 'string' ? clean(seats(o.think_en), 120) : '';
 
   if (view.kind === 'chat') {
@@ -1040,7 +1069,7 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
   const mate = (x: string) => x !== me && Boolean(view.pack?.includes(x));
   const why = (v: unknown): string => {
     const s = typeof v === 'string' ? clean(v.replace(/[«»]/g, ''), 100) : '';
-    return wolfSide(view) && s && (PACK_WORD.test(s) || givesSelfAway(s, names)) ? '' : s;
+    return HABIT_TELL.test(s) || (wolfSide(view) && s && (PACK_WORD.test(s) || givesSelfAway(s, names))) ? '' : s;
   };
   // a model's own certainty stops at 3: 4 and 5 are the code's, for real events only
     const sure = (v: unknown): number => Math.max(1, Math.min(3, Math.round(Number(v) || 2)));
@@ -1052,17 +1081,19 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
     return skipWord(v) ? ABSTAIN : null;
   };
 
+  // asked with its own eyes: the private sentence is all that is ever read
+  if (view.kind === 'think' && view.aside) return think ? { kind: 'think', head: { think, ...(thinkEn ? { thinkEn } : {}) } } : null;
+
   if (view.kind === 'think') {
     const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
     const suspects = list(o.nghi)
       .map((x) => ({ id: id(x?.ai) ?? '', level: sure(x?.muc), why: why(x?.vi) }))
-      .filter((x) => alive.has(x.id) && x.id !== me && x.why)
-      .map((x) => (mate(x.id) ? { ...x, level: Math.min(2, x.level) } : x));
+      .filter((x) => alive.has(x.id) && x.id !== me && x.why && !off.includes(x.id));
     const to = target(o.vote?.ai);
     const head: HeadIn = {
       ...(suspects.length ? { suspects } : {}),
       ...(Array.isArray(o.tin) ? { trusts: o.tin.map(id).filter((x: unknown): x is string => typeof x === 'string' && alive.has(x) && x !== me) } : {}),
-      ...(to && !mate(to) ? { vote: { target: to, why: why(o.vote?.vi), sure: sure(o.vote?.chac) } } : {}),
+      ...(to && !off.includes(to) ? { vote: { target: to, why: why(o.vote?.vi), sure: sure(o.vote?.chac) } } : {}),
       ...(why(o.dinh) ? { plan: why(o.dinh) } : {}),
       ...(why(o.tam) ? { mood: why(o.tam) } : {}),
       ...(why(o.nho) ? { memo: why(o.nho) } : {}),
@@ -1078,7 +1109,7 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
       const heard = Math.max(0, Math.min(3, Math.round(Number(o.nghe) || 0)));
       if (o.nghe === undefined && o.giu === undefined && o.doi === undefined && o.ai === undefined) return null;
       let to = target(o.ai) ?? ABSTAIN;
-      if (mate(to)) to = offThePack(view);
+      if (off.includes(to)) to = offLimits(view);
       if (to === current) to = ABSTAIN;
       const line = (k: string, vote?: { to: string }): Said | undefined => {
         const { vi, en } = spokenWords(view, { say: o[k], vi: o[k], en: o[`${k}_en`] }, vote);
@@ -1088,15 +1119,13 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
       };
       return { kind: 'vote', target: to, heard, hesitate: line('ngap'), keep: line('giu'), move: line('doi', { to }), why: why(o.vi), ...(think ? { think } : {}), ...(thinkEn ? { thinkEn } : {}) };
     }
-    const raw = o.ai ?? o.target;
-    let to = target(raw);
-    if (to && mate(to)) return null;
-    if (!to) return null;
+    const picked = target(o.ai ?? o.target);
+    if (!picked) return null;
     // a Seer holding a living Wolf does not vote elsewhere, whatever the model wandered to
-    const caught = view.seen?.filter((x) => x.wolf && view.players.some((p) => p.id === x.id && p.alive)).map((x) => x.id) ?? [];
-    if (caught.length && !caught.includes(to)) return { kind: 'vote', target: caught[0], why: view.lang === 'en' ? 'i checked them' : 't soi ra', ...(think ? { think } : {}) };
-    // a ballot weighed with the pack's words in front of it keeps no reason of the model's: it may quote them
-    const reason = view.wolfTalk?.length ? '' : why(o.vi);
+    const caught = view.seen?.filter((x) => x.wolf && alive.has(x.id) && !off.includes(x.id)).map((x) => x.id) ?? [];
+    // asked as a villager it may fall on a packmate or its love: it moves at once, standing still would mark it
+    const to = caught.length && !caught.includes(picked) ? caught[0] : off.includes(picked) ? offLimits(view) : picked;
+    const reason = to === picked ? why(o.vi) : reasonFor(view, to);
     return { kind: 'vote', target: to, ...(reason ? { why: reason } : {}), ...(o.chac === undefined ? {} : { sure: sure(o.chac) }), ...(think ? { think } : {}), ...(thinkEn ? { thinkEn } : {}) };
   }
 

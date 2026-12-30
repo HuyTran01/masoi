@@ -338,21 +338,14 @@ test('a spared name sends the wolf to the most voted player outside the pack, ti
   assert.deepEqual([...new Set(picks([]))].sort(), ['p2', 'p3', 'p4']);
 });
 
-withClock('AI on: the vote prompt carries today\'s pack talk for a wolf only, and nothing said aloud may come from it', async () => {
+withClock('AI on: no question whose words reach the village carries the pack talk, the pack bot\'s ballot included', async () => {
   const t = setup('ok');
   t.day('day_voting');
   t.m().botPackOpened = t.m().round;
   t.say('u_w', `${MARK} tha Vera nhé`);
-  const view = buildOnlineBotView('vote', t.mgr.getRoom(t.code)!, t.m(), t.bot(t.bw));
-  assert.ok(view.wolfTalk?.some((w) => w.text.includes(MARK)));
-  assert.match(buildBotAiPrompt(view).user, /Kênh Sói/);
-  const solo = sanitizeBotAiView(view)!;
-  assert.equal(solo.wolfTalk?.length, view.wolfTalk!.length, 'the Solo route keeps it');
-  // the reason it files (and later says out loud) is not the model's, which may quote the pack
-  const said = parseBotAiDecision(view, JSON.stringify({ ai: 'trang', vi: `${MARK} bầy bảo tha` }));
-  assert.deepEqual(said, { kind: 'vote', target: ABSTAIN });
-  for (const id of [t.bs, t.bv]) {
+  for (const id of [t.bw, t.bs, t.bv]) {
     const v = buildOnlineBotView('vote', t.mgr.getRoom(t.code)!, t.m(), t.bot(id));
+    assert.equal(v.wolfTalk, undefined);
     assert.ok(!(JSON.stringify(v) + buildBotAiPrompt(v).user).includes(MARK));
   }
   // the pack bot's village lines never see the pack talk, nor hear that there is one

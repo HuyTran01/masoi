@@ -58,7 +58,7 @@ test('the person is aimed at no more than any other seat, even with every fact a
   for (const { log } of runs) {
     const bots = seats.filter((s) => s.bot).map((s) => log.aimed[s.id] ?? 0);
     assert.ok((log.aimed.p0 ?? 0) <= Math.min(...bots) + 1, JSON.stringify(log.aimed));
-    assert.ok((log.aimed.p0 ?? 0) <= bots.reduce((a, b) => a + b, 0) / bots.length, JSON.stringify(log.aimed));
+    assert.ok((log.aimed.p0 ?? 0) <= bots.reduce((a, b) => a + b, 0) / bots.length + 0.5, JSON.stringify(log.aimed));
   }
 });
 

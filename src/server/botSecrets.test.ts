@@ -158,7 +158,6 @@ export const ABOUT_MATES: string[] = [
   'Bình vote Thảo Vy hôm qua mà.',
   'Đừng treo Gia Bảo vội.',
   'Thảo Vy nói Bình là sói đó.',
-  'Mình không bao giờ treo Thảo Vy đâu nha.',
   'Gia Bảo ơi, mình nghĩ Chi là sói đó.',
   'Thảo Vy said we should hang Bình.',
   'Thảo Vy voted for Bình yesterday.',
@@ -188,6 +187,14 @@ export const ABOUT_MATES: string[] = [
   'Bình is saying we hang Thảo Vy.',
   'Theo Bình thì treo Thảo Vy là đúng.',
 ];
+
+test('a line stating whom its speaker never votes is dropped, whoever speaks: it names a mate or a love', () => {
+  for (const line of ['Mình không bao giờ treo Thảo Vy đâu nha.', 't ko bao giờ vote Vy', 'Thói quen của t là không đụng Vy.']) {
+    assert.equal(said(asked('sao?'), { say: line })?.vi, undefined, line);
+    assert.equal(said(villager({ replyTo: { from: 'Chi', text: 'sao?', toMe: true } }), { say: line })?.vi, undefined, line);
+  }
+  assert.equal(said(villager({ replyTo: { from: 'Chi', text: 'sao?', toMe: true } }), { say: 'Đừng treo Thảo Vy.' })?.vi, 'Đừng treo Thảo Vy.');
+});
 
 test('a packmate is renamed only when the line aims at them', () => {
   for (const q of ['bạn nghĩ sao?', 'ai là sói?', 'bạn vote ai?']) {
@@ -292,22 +299,24 @@ test('speaking to the village, a Wolf bot is asked word for word what a villager
   ];
   const HABIT = /\n(?:Thói quen của bạn ván này|A habit of yours this game):[^\n]*/;
   for (const scene of scenes) {
-    const plain = buildBotAiPrompt(villager(scene));
     for (const roleId of ['werewolf', 'wolf_pup', 'traitor'] as const) {
       const pack = roleId === 'traitor' ? undefined : ['p1', 'p2', 'p3'];
+      // where it only picks names, a packmate is simply not on the list
+      const plain = buildBotAiPrompt(villager({ ...scene, ...(scene.kind === 'vote' && pack ? { hide: ['p2', 'p3'] } : {}) }));
       const wolf = buildBotAiPrompt(view({ ...scene, ...night, self: { id: 'p1', name: 'An', roleId }, pack }));
       assert.equal(wolf.maxTokens, plain.maxTokens);
       assert.equal(wolf.system, plain.system);
       const stripped = wolf.user.replace(HABIT, '');
       assert.equal(stripped, plain.user, `${roleId} ${JSON.stringify(scene)}`);
-      if (pack) assert.match(wolf.user, /(?:không bao giờ vote hay rủ treo|you never vote for).*Vy.*Bảo/);
+      if (pack && scene.kind !== 'vote') assert.match(wolf.user, /(?:không bao giờ vote hay rủ treo|you never vote for).*Vy.*Bảo/);
     }
   }
   // where the village reads nothing, a Wolf is still a Wolf
   assert.match(buildBotAiPrompt(view({ kind: 'night', step: 'werewolf' })).user, /wolf pack \(allies\)/);
-  assert.match(buildBotAiPrompt(view({ kind: 'vote' })).user, /Đồng bọn Sói của bạn/);
+  assert.match(buildBotAiPrompt(view({ kind: 'think', aside: 'ừ' })).user, /Đồng bọn Sói của bạn/);
   assert.match(buildBotAiPrompt(view({ wolfChannel: true })).user, /Đồng bọn Sói của bạn/);
-  assert.match(buildBotAiPrompt(view({ kind: 'think' })).user, /Đồng bọn Sói của bạn/);
+  // a ballot and the morning's head are read by the village later: asked as a villager
+  for (const kind of ['vote', 'think'] as const) assert.doesNotMatch(buildBotAiPrompt(view({ kind })).user, /Đồng bọn Sói của bạn/);
 });
 
 test('a changed vote that falls on a packmate moves to somebody else, with the line renamed', () => {
@@ -316,8 +325,9 @@ test('a changed vote that falls on a packmate moves to somebody else, with the l
   assert.ok(d?.kind === 'vote' && d.target === 'p5' && (d as { move?: { vi?: string } }).move?.vi === 'thôi mình chuyển sang Bình.', JSON.stringify(d));
   const e = said(v, { nghe: 3, ai: 'P3' });
   assert.ok(e?.kind === 'vote' && e.target === 'p5');
-  // the first, silent ballot is as before
-  assert.equal(said(view({ kind: 'vote' }), { ai: 'P2' }), null);
+  // the first ballot too: standing still would mark it
+  const f = said(view({ kind: 'vote' }), { ai: 'P2' });
+  assert.ok(f?.kind === 'vote' && !['p1', 'p2', 'p3'].includes(f.target!), JSON.stringify(f));
 });
 
 test('names and words typed by players cannot leave their quotes', () => {

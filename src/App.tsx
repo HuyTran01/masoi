@@ -1186,6 +1186,12 @@ export default function App() {
       votes: () => votesRef.current,
       brain: () => aiBrainRef.current,
       mayorId: () => aiCtxRef.current.mayorId,
+      lean: (botId) =>
+        computeSmartBotDayVotes(botEyes(playersRef.current, aiCtxRef.current.round), [], null, extractChatVoteSignals(messagesRef.current, playersRef.current), aiBrainRef.current, {
+          currentVotes: [],
+          mayorId: aiCtxRef.current.mayorId,
+          round: aiCtxRef.current.round,
+        }).find((v) => v.voterId === botId)?.targetId,
       mem: (botId) => (botNightMemRef.current.round === aiCtxRef.current.round ? botNightMemRef.current.byBot[botId] : undefined),
       dayStartedAt: () => dayStartedAtRef.current,
       endsAt: () => (countdown.get() > 0 ? Date.now() + countdown.get() * 1000 : 0),
@@ -4907,8 +4913,8 @@ export default function App() {
       const cast = (botId: string, targetId: string, d?: BotAiDecision | null) => {
         botVoteSlotsRef.current.pending.delete(botId);
         const names = (id: string) => plainName(playersRef.current.find((p) => p.id === id)?.name ?? '?');
-        const wolf = ROLES[playersRef.current.find((p) => p.id === botId)?.roleId ?? 'villager']?.faction === 'werewolf';
-        recordVote(botMindsRef.current, botId, round, targetId, d?.kind === 'vote' && d.target === targetId ? { why: d.why, sure: d.sure, think: d.think, thinkEn: d.thinkEn, wolf, names } : { wolf, names });
+        const secret = (playersRef.current.find((p) => p.id === botId)?.roleId ?? 'villager') !== 'villager';
+        recordVote(botMindsRef.current, botId, round, targetId, d?.kind === 'vote' && d.target === targetId ? { why: d.why, sure: d.sure, think: d.think, thinkEn: d.thinkEn, secret, names } : { secret, names });
         if (targetId !== CAMPFIRE_ABSTAIN_ID && shoutsVote(names(botId), Math.random)) soloTable.ask(botId, { t: 'voted', at: names(targetId), id: targetId }, 200);
         setVotes((prev) => [...prev.filter((v) => v.voterId !== botId), { voterId: botId, targetId }]);
         // Once about half of the table has voted, the bot leading the vote gets its scripted gallows defence (as before).
@@ -4968,7 +4974,8 @@ export default function App() {
         // The answer can arrive while paused: cast once the game is running again.
         after(0, () => {
           if (stale() || !botVoteSlotsRef.current.pending.has(botId)) return;
-          const pick = target ?? scriptedPick(botId);
+          // what the pack was asked for moves an AI ballot by name: its words are in no question
+          const pick = target && soloPack().some((p) => p.id === botId) ? packBallot(botId, round, target, soloWish(), soloPrey(), votesRef.current) : (target ?? scriptedPick(botId));
           if (pick) cast(botId, pick, decided);
         });
       };

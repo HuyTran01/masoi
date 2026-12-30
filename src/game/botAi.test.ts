@@ -113,8 +113,8 @@ test('prompt carries only the bot\'s own role and what that role legitimately kn
       if (!isWolf) assert.equal(view.pack, undefined, `${botRole} got a pack`);
       if (botRole !== 'seer') assert.equal(view.seen, undefined);
       if (view.step !== 'witch') assert.equal(view.witch, undefined);
-      // speaking to the village, a Wolf-side bot is asked as a villager (botSecrets.test)
-      const asVillager = ROLES[botRole].faction === 'werewolf' && (view.kind === 'chat' || (view.kind === 'vote' && view.revote));
+      // whatever can reach the village is asked as a villager, whoever the bot is (botEyes.test)
+      const asVillager = view.kind === 'chat' || view.kind === 'vote' || view.kind === 'think';
       assert.ok(text.includes(ROLES[asVillager ? 'villager' : botRole].name.en), 'own role is present');
     }
   }
@@ -675,9 +675,10 @@ test('night memory: each bot gets only its OWN secret actions; prompts carry the
     const bot = ps.find((p) => p.id === id)!;
     const v = buildBaseView('chat', 'vi', 2, bot, ps, []);
     v.mem = lines;
-    // a Wolf's table prompt does not carry the bite: what the model is not told it cannot say
-    if (bot.roleId === 'werewolf' || bot.roleId === 'wolf_pup') assert.doesNotMatch(buildBotAiPrompt(v).user, /Đêm qua bạn \(bí mật\)/);
-    else assert.match(buildBotAiPrompt(v).user, /Đêm qua bạn \(bí mật\)/);
+    // a table prompt carries no night action of anybody's: what the model is not told it cannot say
+    assert.doesNotMatch(buildBotAiPrompt(v).user, /Đêm qua bạn \(bí mật\)/);
+    // the private question, asked for the result screen only, still has it
+    assert.match(buildBotAiPrompt({ ...v, kind: 'think', aside: 'ừ' }).user, /Đêm qua bạn \(bí mật\)/);
     const other = ps.find((p) => p.id !== id && p.roleId === 'villager')!;
     const ov = buildBaseView('chat', 'vi', 2, other, ps, []);
     assert.doesNotMatch(buildBotAiPrompt(ov).user, /Đêm qua bạn \(bí mật\)/);
@@ -1115,7 +1116,9 @@ test('a wolf bot never votes a packmate (parse rejects it) and its vote prompt d
   const up = buildBotAiPrompt(v).user;
   const offered = /lời người khác kể có thể sai\. Chọn (.*?) hoặc "bo_phieu_trang"/.exec(up)![1];
   assert.ok(!offered.includes(ps[1].name), 'the packmate is not a candidate');
-  assert.equal(parseBotAiDecision(v, '{"target":"P2"}'), null);
+  // picking it anyway moves the ballot at once: standing still would show
+  const moved = parseBotAiDecision(v, '{"target":"P2"}');
+  assert.ok(moved?.kind === 'vote' && moved.target !== ps[1].id && moved.target !== ps[0].id, JSON.stringify(moved));
   assert.equal(parseBotAiDecision(v, '{"target":"P3"}')?.kind, 'vote');
 });
 
@@ -1157,12 +1160,10 @@ test('prompt privacy with the new facts/grill/revote prompts: no other role, no 
     const others = new Set(players.filter((p) => p.id !== bot.id).map((p) => p.roleId));
     for (const v of views) {
       const u = buildBotAiPrompt(v).user;
-      // only a wolf's ballot weighs what the pack said today (packDay.test); nothing it says to the village does
-      // (and not even that once the ballot is being re-thought out loud)
-      assert.equal(u.includes('WOLFSECRET'), isWolf && v.kind === 'vote' && !v.revote, `${botRole}/${v.kind}: wolf-channel text`);
+      // the pack channel is in no question whose words can reach the village, the first ballot included
+      assert.ok(!u.includes('WOLFSECRET'), `${botRole}/${v.kind}: wolf-channel text`);
       assert.equal((JSON.stringify(v).match(/roleId/g) ?? []).length, 1);
-      const askedAs = botRole === 'traitor' && (v.kind === 'chat' || v.revote) ? 'villager' : botRole;
-      if (!isWolf) for (const r of others) if (r !== botRole && r !== askedAs) assert.ok(!u.includes(`role: ${ROLES[r].name.en}`), `${botRole}: names role ${r}`);
+      for (const r of [...others, botRole]) if (r !== 'villager') assert.ok(!u.includes(`role: ${ROLES[r].name.en}`), `${botRole}: names role ${r}`);
       assert.ok(!/\(Bot\)/.test(u));
     }
   }
@@ -1336,10 +1337,14 @@ test('Cursed bitten on night N: a bot knows it is a Wolf from dawn N, but meets 
   const day1 = buildSoloView('vote', { lang: 'vi', round: 1, bot: after[0], players: after, messages: [] });
   assert.equal(day1.pack, undefined);
   assert.equal(day1.newWolf, true);
+  // the village-facing question says nothing of it; the private one knows
   const p1 = buildBotAiPrompt(day1).user;
-  assert.match(p1, /role: Werewolf/);
-  assert.match(p1, /Kẻ Bị Nguyền vừa bị cắn/);
-  assert.doesNotMatch(p1, /Đồng bọn Sói/);
+  assert.match(p1, /role: Villager/);
+  assert.doesNotMatch(p1, /Kẻ Bị Nguyền vừa bị cắn/);
+  const own = buildBotAiPrompt({ ...day1, kind: 'think', aside: 'ừ' }).user;
+  assert.match(own, /role: Werewolf/);
+  assert.match(own, /Kẻ Bị Nguyền vừa bị cắn/);
+  assert.doesNotMatch(own, /Đồng bọn Sói/);
   assert.doesNotMatch(buildBotAiPrompt(buildSoloView('chat', { lang: 'vi', round: 1, bot: after[0], players: after, messages: [] })).user, /Đồng bọn Sói/);
   // night 2 and later: the pack is known, the note is gone
   const night2 = buildSoloView('night', { lang: 'vi', round: 2, bot: after[0], players: after, messages: [], actions: {} }, 'werewolf');

@@ -94,7 +94,7 @@ test('every non-wolf bot view/prompt (day, vote, night, all roles) is free of th
         const view = buildOnlineBotView(kind, room, m(), bot, step);
         const p = buildBotAiPrompt(view);
         const text = JSON.stringify(view) + p.system + p.user;
-        if (!(wolf && (step === 'werewolf' || kind === 'vote'))) assert.ok(!text.includes(MARK), `${bot.roleId}/${kind}/${step} leaked`);
+        if (!(wolf && step === 'werewolf')) assert.ok(!text.includes(MARK), `${bot.roleId}/${kind}/${step} leaked`);
         else assert.ok(text.includes(MARK), 'a wolf decision does hear its pack');
       }
     }

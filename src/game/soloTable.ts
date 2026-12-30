@@ -20,6 +20,8 @@ export interface SoloHost {
   votes(): Array<{ voterId: string; targetId: string }>;
   brain(): AIMatchBrain | null;
   mayorId(): string | null;
+  /** Whom the rule-based vote would pick for this bot right now. */
+  lean?(botId: string): string | undefined;
   /** The bot's own secret night actions of the night just ended. */
   mem(botId: string): string[] | undefined;
   dayStartedAt(): number;
@@ -68,6 +70,7 @@ export function createSoloTable(h: SoloHost) {
         .messages()
         .filter((m) => !m.isSystem && !m.isGhost && !m.isWolf)
         .map((m) => ({ id: m.id, senderId: m.senderId, text: m.text, at: m.timestamp })),
+      lean: h.lean,
       view: (kind, botId) => {
         const bot = h.players().find((p) => p.id === botId && p.isBot && p.isAlive);
         if (!bot) return null;

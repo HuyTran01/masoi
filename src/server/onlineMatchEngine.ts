@@ -1915,6 +1915,18 @@ export function packPick(match: OnlineMatchState, bot: Player, pick: string, wis
   return packBallot(bot.id, match.round, pick, wish, match.players.filter((p) => p.isAlive && !isInPack(match, p)).map((p) => p.id), match.dayVotes);
 }
 
+/** Whom the rule-based vote would have this bot pick, seen the way the board stands. */
+export function scriptedBallot(match: OnlineMatchState, chatSignals: ReturnType<typeof extractChatVoteSignals>, botId: string, currentVotes: VoteRecord[]): string | undefined {
+  return computeSmartBotDayVotes(
+    hideNewWolves(asPlayed(match), match.cursedWolfSince, match.round),
+    botSeerMemory(match, livingBotSeerId(match)).wolves,
+    null,
+    chatSignals,
+    null,
+    { currentVotes, mayorId: match.mayorId }
+  ).find((v) => v.voterId === botId)?.targetId;
+}
+
 /** Scripted fallback votes whose moment has come (bots the LLM did not answer for, or AI off). */
 function castDueBotVotes(match: OnlineMatchState, ctx: MatchRoomBridge, now: number): boolean {
   const plan = match.botVotePlan;
@@ -1928,16 +1940,9 @@ function castDueBotVotes(match: OnlineMatchState, ctx: MatchRoomBridge, now: num
     const bot = match.players.find((p) => p.id === e.botId);
     if (!bot || !bot.isAlive || match.dayVotes.some((v) => v.voterId === e.botId && v.targetId)) continue;
     // asked per slot: two bots due on the same tick must see each other's ballot
-    const pick = computeSmartBotDayVotes(
-      hideNewWolves(asPlayed(match), match.cursedWolfSince, match.round),
-      botSeerMemory(match, livingBotSeerId(match)).wolves,
-      null,
-      chatSignals,
-      null,
-      { currentVotes: match.dayVotes, mayorId: match.mayorId }
-    ).find((v) => v.voterId === e.botId);
+    const pick = scriptedBallot(match, chatSignals, e.botId, match.dayVotes);
     if (!pick) continue;
-    match.dayVotes = castSingleDayVote(match.dayVotes, e.botId, packPick(match, bot, pick.targetId, packWishToday(match, ctx.chatMessages)));
+    match.dayVotes = castSingleDayVote(match.dayVotes, e.botId, packPick(match, bot, pick, packWishToday(match, ctx.chatMessages)));
     changed = true;
   }
   if (changed) {
