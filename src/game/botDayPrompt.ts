@@ -304,8 +304,8 @@ export function buildThinkPrompt(v: BotAiView): BotAiPrompt {
       ? 'You are a Wolf: suspects, trusts, vote, plan and memo are the FACE you will put on as a villager, never mentioning your pack. Only "think" is your real thought, never in a villager voice: who you are fooling, what excuse you use, whom you want hanged or bitten, what could give you away.'
       : 'Write what is really in your head. "think" is one private sentence.';
   const shape = vi
-    ? '{"nghi":[{"ai":"<tên>","muc":1-5,"vi":"<lý do ngắn, lời bạn>"}],"tin":["<tên>"],"vote":{"ai":"<tên|trang>","vi":"<lý do>","chac":1-5},"dinh":"<định làm gì>","tam":"<tâm trạng>","nho":"<một chuyện muốn nhớ>","think":"<một câu nghĩ thầm>"}'
-    : '{"nghi":[{"ai":"<name>","muc":1-5,"vi":"<short reason, your words>"}],"tin":["<name>"],"vote":{"ai":"<name|skip>","vi":"<reason>","chac":1-5},"dinh":"<plan>","tam":"<mood>","nho":"<one thing to remember>","think":"<one private sentence>"}';
+    ? '{"nghi":[{"ai":"<tên>","muc":1-5,"vi":"<lý do ngắn, lời bạn>"}],"tin":["<tên>"],"vote":{"ai":"<tên|bo_phieu_trang>","vi":"<lý do>","chac":1-5},"dinh":"<định làm gì>","tam":"<tâm trạng>","nho":"<một chuyện muốn nhớ>","think":"<một câu nghĩ thầm>"}'
+    : '{"nghi":[{"ai":"<name>","muc":1-5,"vi":"<short reason, your words>"}],"tin":["<name>"],"vote":{"ai":"<name|skip_vote>","vi":"<reason>","chac":1-5},"dinh":"<plan>","tam":"<mood>","nho":"<one thing to remember>","think":"<one private sentence>"}';
   const day1 = v.round === 1 ? (vi ? ' Ngày đầu chưa có gì: nghi theo linh cảm cũng được, muốn bỏ trắng cũng được.' : ' Day one has nothing solid: a gut feeling is fine, so is skipping.') : '';
   const task = vi
     ? `Sáng rồi, nghĩ thầm (không ai thấy). ${act} Nghi tối đa 3, tin tối đa 2, chọn trong: ${names}. Ai ít nói không tự nhiên thành đáng nghi.${day1} Trả ${shape}`
@@ -321,7 +321,8 @@ export function buildVotePrompt(v: BotAiView, cands: string[]): BotAiPrompt {
   const p = personaOf(v.self.name.replace(/[«»]/g, ''));
   const nm = nameOf(v);
   const names = seatOrder(v).filter((x) => cands.includes(x.id)).map((x) => nm(x.id)).join(', ');
-  const skip = vi ? 'trang' : 'skip';
+  // a word nobody can be called: a player named "Trang" is not a blank ballot
+  const skip = vi ? 'bo_phieu_trang' : 'skip_vote';
   // a Wolf's first ballot is asked with its own eyes, so its private sentence is the Wolf's
   const wolf = Boolean(v.pack?.length || v.newWolf);
   let task: string;

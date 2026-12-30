@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractChatVoteSignals } from './autoGM.ts';
-import { packVoteWish } from './botAi.ts';
+import { ABSTAIN, packVoteWish, parseBotAiDecision } from './botAi.ts';
 import { parseClaim } from './claims.ts';
 
 const P = ['Cyan', 'Minh Khôi', 'Tuấn Kiệt', 'Bảo Trâm', 'Lan Anh', 'Đức Anh'].map((name) => ({ id: name, name }));
@@ -87,4 +87,22 @@ test('what else is read off a typed line: whom to hang or spare, whom it suspect
     assert.deepEqual([read(line).alliesByVoter.Cyan, read(line).suspectsByVoter.Cyan], [[KI], undefined], line);
   }
   assert.deepEqual(read('t là tt, Kiệt sói').seerClaims![0], { by: 'Cyan', wolves: [KI] });
+});
+
+test('a player named like a word of the game is a person when voted or named, and not when the word is used', () => {
+  const players = ['Cyan', 'Trang', 'Skip', 'Sói', 'Minh Khôi'].map((name) => ({ id: name, name, isAlive: true, alive: true }));
+  const view = { kind: 'vote', lang: 'vi', round: 1, players, self: { id: 'Cyan', roleId: 'villager' }, chat: [] };
+  const vote = (ai: string) => {
+    const d = parseBotAiDecision(view as never, JSON.stringify({ ai, vi: 'thử' }));
+    return d?.kind === 'vote' ? d.target : null;
+  };
+  for (const name of ['Trang', 'Skip', 'Sói']) assert.equal(vote(name), name);
+  assert.equal(vote('trang'), 'Trang');
+  for (const blank of ['bo_phieu_trang', 'skip_vote', 'trắng', 'bỏ trắng']) assert.equal(vote(blank), ABSTAIN, blank);
+  assert.equal(packVoteWish(['vote trang đi mn'], players).target, 'Trang');
+  const read = (text: string) => extractChatVoteSignals([{ senderId: 'Cyan', text }], players as never).suspectsByVoter.Cyan ?? [];
+  assert.deepEqual(read('Khôi là sói'), ['Minh Khôi']);
+  assert.deepEqual(read('t nghi Sói nha'), ['Sói']);
+  for (const line of ['t là tiên tri, Sói là sói', 't soi Sói ra sói']) assert.deepEqual(parseClaim(line, 'Cyan', players).wolves, ['Sói'], line);
+  assert.deepEqual(parseClaim('t soi Khôi ra sói', 'Cyan', players).wolves, ['Minh Khôi']);
 });

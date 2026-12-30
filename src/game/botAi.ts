@@ -1042,11 +1042,12 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
   };
   // a model's own certainty stops at 3: 4 and 5 are the code's, for real events only
     const sure = (v: unknown): number => Math.max(1, Math.min(3, Math.round(Number(v) || 2)));
-  const skipWord = (v: unknown): boolean => typeof v === 'string' && /^(abstain|skip|trang|trắng|bỏ trắng|phiếu trắng)$/i.test(v.trim());
+  const skipWord = (v: unknown): boolean => typeof v === 'string' && /^(abstain|skip|skip_vote|bo_phieu_trang|trang|trắng|bỏ trắng|phiếu trắng)$/i.test(v.trim());
+  // the table's names first: somebody called Trang or Skip is a person, not a blank ballot
   const target = (v: unknown): string | null => {
-    if (skipWord(v)) return ABSTAIN;
     const t = id(v);
-    return t && alive.has(t) && t !== me ? t : null;
+    if (t) return alive.has(t) && t !== me ? t : null;
+    return skipWord(v) ? ABSTAIN : null;
   };
 
   if (view.kind === 'think') {

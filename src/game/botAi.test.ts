@@ -1113,7 +1113,7 @@ test('a wolf bot never votes a packmate (parse rejects it) and its vote prompt d
   ps[1].roleId = 'werewolf';
   const v = { ...buildBaseView('vote', 'vi', 1, ps[0], ps, []), pack: [ps[0].id, ps[1].id] };
   const up = buildBotAiPrompt(v).user;
-  const offered = /lời người khác kể có thể sai\. Chọn (.*?) hoặc "trang"/.exec(up)![1];
+  const offered = /lời người khác kể có thể sai\. Chọn (.*?) hoặc "bo_phieu_trang"/.exec(up)![1];
   assert.ok(!offered.includes(ps[1].name), 'the packmate is not a candidate');
   assert.equal(parseBotAiDecision(v, '{"target":"P2"}'), null);
   assert.equal(parseBotAiDecision(v, '{"target":"P3"}')?.kind, 'vote');

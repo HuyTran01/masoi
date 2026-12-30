@@ -161,7 +161,7 @@ const BUSY_MS = 30_000;
 export const RETHINK_LINE = 'bot_rv_';
 
 const ACCUSES = /nghi|sói|soi|treo|vote|chốt|chot|gian|đáng ngờ|dang ngo|khả nghi|lạ|\?|sus|wolf|lynch|suspect/i;
-const SKIP_RALLY = /bỏ (?:phiếu )?trắng|bo (?:phieu )?trang|(?:đừng|dung|khỏi|khoi|không|khong|ko|k|hông|hong) treo(?![\p{L}\p{N}])(?=\s*(?:ai|nữa|nua|đi|di|nha|mn|$))|\bskip\b|\babstain\b|no lynch/iu;
+const SKIP_RALLY = /(?:bỏ|bo) (?:phiếu |phieu )?tr[ắa]ng|(?:đừng|dung|khỏi|khoi|không|khong|ko|k|hông|hong) treo(?![\p{L}\p{N}])(?=\s*(?:ai|nữa|nua|đi|di|nha|mn|$))|\bskip\b|\babstain\b|no lynch/iu;
 
 const isDay = (phase: string) => phase === 'day_discussion' || phase === 'day_voting';
 
@@ -345,7 +345,9 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
     // "vote Huy đi" / "bỏ trắng đi": whoever is half-hearted may come along
     const wish = packVoteWish([line.text], ctx.seats.map((s) => ({ id: s.id, name: s.name, isAlive: s.alive }))).target;
     if (wish && wish !== from.id) t.shout[wish] = (t.shout[wish] ?? 0) + 1;
-    const rally = wish || SKIP_RALLY.test(line.text) ? bots.filter((s) => !voters.includes(s) && s.id !== wish && voting(s.id) !== (wish ?? ABSTAIN) && (mindOf(ctx.minds, s.id).vote?.sure ?? 2) <= 2).slice(0, 2) : [];
+    // "t bỏ Trang" at a table with a Trang is about her, not about skipping (the same for a Skip)
+    const said = ctx.seats.reduce((s, p) => (/(^|\s)(trang|skip)$/i.test(p.name) ? s.replace(new RegExp(`${p.name.split(' ').pop()}(?![\\p{L}])`, 'giu'), ' ') : s), line.text);
+    const rally = wish || SKIP_RALLY.test(said) ? bots.filter((s) => !voters.includes(s) && s.id !== wish && voting(s.id) !== (wish ?? ABSTAIN) && (mindOf(ctx.minds, s.id).vote?.sure ?? 2) <= 2).slice(0, 2) : [];
     const rested = voters.filter((s) => line.at - (t.spoke[s.id] ?? -Infinity) > LEAD_REST_MS);
     const lead = human ? (rested.find((s) => named.includes(s)) ?? [...rested].sort((a, b) => (t.rethought[a.id] ?? 0) - (t.rethought[b.id] ?? 0) || ctx.rng() - 0.5)[0]) : undefined;
     for (const s of [...voters, ...rally]) {
