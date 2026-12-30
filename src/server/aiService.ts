@@ -68,7 +68,7 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
 export interface AiCallLog {
   at: number;
   mode: 'solo' | 'online';
-  kind?: 'night' | 'vote' | 'chat';
+  kind?: 'night' | 'vote' | 'chat' | 'think';
   ok: boolean;
   ms: number;
   /** A limit of /admin stopped the call: one row per limit and mode a day, counted in `n`. Not a model call. */
@@ -583,13 +583,13 @@ export function createAiService(o: {
      * round). Answers share `perMatchLimit` with night moves, table talk and votes, so past CHAT_SHARE of it the canned
      * lines answer and the rest stays for the game.
      */
-    chatAllowed(match: string | AiWho, answered = 0): boolean {
+    chatAllowed(match: string | AiWho, answered = 0, share = CHAT_SHARE): boolean {
       if (!cfg) return true;
       const key = typeof match === 'string' ? match : (match.key ?? '');
       const cap: AiCap | null =
         cfg.chatReplyLimit > 0 && answered >= cfg.chatReplyLimit
           ? 'chat'
-          : cfg.perMatchLimit > 0 && spent(key) >= cfg.perMatchLimit * CHAT_SHARE
+          : cfg.perMatchLimit > 0 && spent(key) >= cfg.perMatchLimit * share
             ? 'share'
             : null;
       if (cap) noteCap('online', cap, 'chat');

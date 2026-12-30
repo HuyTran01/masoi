@@ -102,7 +102,7 @@ export function BotMindSheet({ table, order, lang, startId, startAt, onClose }: 
       <Sheet
         title={
           // whose head this is stays on top however far the reader scrolls
-          <span className="block leading-tight">
+          <span className="block leading-snug">
             <span className="block font-sans text-caption font-bold text-fg-muted [@media(max-height:500px)]:sr-only">{tx.title}</span>
             <span className="block truncate" title={name}>
               {name} <span className={`font-sans text-caption font-bold ${FACTION_TONE[role.faction]}`}>{role.name[lang] || role.name.vi}</span>

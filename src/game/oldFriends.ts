@@ -24,7 +24,9 @@ export interface PastMatch {
   won: boolean;
   bots: PastBot[];
 }
-export type OldFriend = PastBot & { day: string; playerRole: RoleId; playerWon: boolean };
+export type PastMemory = PastBot & { day: string; playerRole: RoleId; playerWon: boolean };
+/** A memory on its way into one bot's line: `player` is the person's seat in the running match. */
+export type OldFriend = PastMemory & { player: string };
 
 const KEY = 'werewolf_old_friends';
 const KEPT = 5;
@@ -32,6 +34,15 @@ const KEPT = 5;
 const isRole = (r: unknown): r is RoleId => typeof r === 'string' && Object.prototype.hasOwnProperty.call(ROLES, r);
 // a name is a short single line with nothing that could pose as an instruction to the model
 const isName = (n: unknown): n is string => typeof n === 'string' && n.length > 0 && n.length <= 30 && /^[\p{L}\p{M}\p{N} ._#-]+$/u.test(n);
+
+/** A memory as it reaches the model: codes, roles, a date and this table's own ids, never a free word. */
+export function cleanOldFriend(raw: unknown, ids: ReadonlySet<string>, self: string): OldFriend | undefined {
+  const f = raw as Partial<OldFriend> | null | undefined;
+  if (!f || typeof f !== 'object' || f.name !== self || !isRole(f.role) || !isRole(f.playerRole)) return undefined;
+  if (!MEMORY_CODES.includes(f.code!) || typeof f.playerWon !== 'boolean' || typeof f.player !== 'string' || !ids.has(f.player)) return undefined;
+  if (typeof f.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(f.day)) return undefined;
+  return { name: f.name, role: f.role, code: f.code!, day: f.day, playerRole: f.playerRole, playerWon: f.playerWon, player: f.player };
+}
 
 /** Storage is the player's to edit: whatever does not have the exact shape is left out, without an error. */
 export function readOldFriends(raw: string | null | undefined): PastMatch[] {
@@ -87,9 +98,9 @@ export const rememberMatch = (list: PastMatch[], m: PastMatch): PastMatch[] =>
   list.some((x) => x.id === m.id) ? list : [m, ...list].slice(0, KEPT);
 
 /** At most two bots of the new table who have something to say about an old match, one memory each. */
-export function pickOldFriends(list: readonly PastMatch[], botNames: readonly string[], rng: () => number = Math.random): OldFriend[] {
+export function pickOldFriends(list: readonly PastMatch[], botNames: readonly string[], rng: () => number = Math.random): PastMemory[] {
   const here = new Set(botNames.map(plainName));
-  const best = new Map<string, { score: number; memory: OldFriend }>();
+  const best = new Map<string, { score: number; memory: PastMemory }>();
   list.forEach((m, age) => {
     for (const b of m.bots) {
       if (!here.has(b.name)) continue;

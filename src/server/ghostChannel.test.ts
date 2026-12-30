@@ -117,7 +117,7 @@ test('bot ghosts answer the dead human in the ghost channel (AI on): <=2 replier
     assert.equal(c.view.seen, undefined);
     assert.equal(c.view.mem, undefined);
     assert.ok(c.view.ghostTalk?.some((t) => t.text.includes(MARK)));
-    assert.ok(buildBotAiPrompt(c.view).user.includes('Ghost channel'));
+    assert.match(buildBotAiPrompt(c.view).user, /kênh Hồn Ma|Ghost channel/i);
   }
   calls[0].resolve({ kind: 'chat', vi: 'Tôi đoán là Wendy, thấy rõ vai rồi.', en: 'I guess Wendy, I can see the roles.' });
   await settle();
@@ -139,7 +139,7 @@ test('AI off: scripted ghost reply appears; AI answer that fails falls back to s
   assert.ok(post('s1', 'u_v', { isGhost: true }, 'xin chào hồn ma?').ok);
   await settle(4200);
   assert.ok(sent.filter((s) => s.isGhost).length >= 1, 'a scripted reply is posted');
-  assert.ok(sent.every((s) => s.isGhost && !s.isWolf));
+  assert.ok(sent.every((s) => !s.isWolf), 'the village may talk meanwhile, the pack not');
   assert.ok(scriptedGhostReply('?').vi.length > 5 && scriptedGhostReply('hi').en.length > 5);
 });
 

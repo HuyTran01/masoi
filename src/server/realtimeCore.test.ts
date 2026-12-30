@@ -1549,7 +1549,7 @@ test('Hibernation snapshots: chat/props are flushed lazily by the alarm, structu
 });
 
 test('Hibernation snapshots: a line a bot says on its own timer is saved without any socket event or alarm', async () => {
-  mock.timers.enable({ apis: ['setTimeout'] });
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   try {
     let now = 0;
     const saves: Array<{ at: number; text: string }> = [];

@@ -113,7 +113,7 @@ test('server-side sanitizeBotAiView drops wolfTalk/wolfChannel for non-wolves an
   assert.equal(sanitizeBotAiView(base('werewolf', {}))!.wolfTalk, undefined, 'wolf day chat view never carries pack talk');
   const ok = sanitizeBotAiView(base('werewolf', { wolfChannel: true, pack: ['a'] }))!;
   assert.equal(ok.wolfTalk?.[0].text, MARK);
-  assert.ok(buildBotAiPrompt(ok).user.includes('private chat'));
+  assert.match(buildBotAiPrompt(ok).user, /kênh chat riêng|private chat/i);
 });
 
 test('wolf bot day prompt carries nothing of the pack chat, not even that it exists', () => {

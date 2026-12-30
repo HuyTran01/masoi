@@ -341,3 +341,90 @@ test('Online: typing marks, then host and guest read the heads only after the ma
   await expect(host.getByTestId('game-over-modal')).toBeHidden({ timeout: 15_000 });
   expect([...host.errors, ...guest.errors]).toEqual([]);
 });
+
+/** The model the Solo browser asks, standing in: one answer per kind of question, each marked so it can be found. */
+async function fakeModel(page: Page) {
+  const asked: any[] = [];
+  let wolfSeat = '';
+  await page.route('**/api/ai/status', (r) => r.fulfill({ json: { solo: true } }));
+  await page.route('**/api/ai/solo', async (r) => {
+    const view = r.request().postDataJSON().view;
+    asked.push(view);
+    const person = view.players.find((p: any) => !p.id.startsWith('bot_'));
+    const prey = view.players.find((p: any) => p.alive && p.id !== person.id && p.id !== view.self.id && !view.pack?.includes(p.id));
+    let decision: unknown = null;
+    if (view.kind === 'night') decision = { kind: 'night', step: view.step, target: prey.id, think: `NGHĨ-ĐÊM cắn ${prey.name}, để ${person.name} sống đã` };
+    else if (view.kind === 'think') decision = { kind: 'think', head: { think: view.aside ? `NGHĨ-LÉN ${person.name} mà im là t dí` : 'NGHĨ-SÁNG chưa chắc ai' } };
+    else if (view.kind === 'vote') {
+      // the whole table goes for the first Wolf seat; the Wolf itself for a villager
+      const target = view.self.roleId === 'werewolf' ? prey.id : (view.players.find((p: any) => p.id === wolfSeat) ?? prey).id;
+      decision = view.revote ? { kind: 'vote', target: view.revote.current, heard: 0 } : { kind: 'vote', target, why: 'thấy lạ', think: `NGHĨ-PHIẾU chốt vậy` };
+    } else {
+      // a line naming itself would be refused, and two alike are an echo
+      const n = asked.filter((v) => v.kind === 'chat').length;
+      const words = ['ai nghi ai nói nghe coi', 'đêm qua im ắng ghê ha', 'thôi đừng úp mở nữa', 'tui thấy lạ lạ á', 'khoan vote vội nha', 'ủa sao im re vậy', 'nói gì đi mấy bà', 'căng rồi nha', 'để tui coi đã', 'kỳ cục thiệt chứ'];
+      decision = { kind: 'chat', vi: view.after ? `SAU-VÁN ${words[n % words.length]}` : `CÂU-NÓI ${words[n % words.length]}` };
+    }
+    await r.fulfill({ json: { ok: true, decision } });
+  });
+  return { asked, setWolf: (id: string) => (wolfSeat = id) };
+}
+
+test('Solo from the first night to the result, the bots answered by a stand-in model', async ({ browser }) => {
+  test.setTimeout(270_000);
+  const page = await open(browser, PHONE);
+  const model = await fakeModel(page);
+  const KEY = 'werewolf_active_match_v1';
+  await page.addInitScript(() => {
+    localStorage.setItem('werewolf_pref_village_size', '8');
+    localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 30, botStepSec: 3, dayDiscussSec: 60, dayVoteSec: 40 }));
+    // one Wolf, me a villager: written as the next page loads
+    if (!sessionStorage.getItem('e2e_forge')) return;
+    sessionStorage.removeItem('e2e_forge');
+    const s = JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!);
+    const mine = s.players.find((p: any) => !p.id.startsWith('bot_'));
+    [mine, ...s.players.filter((p: any) => p !== mine)].forEach((p: any, i: number) => Object.assign(p, { roleId: i === 1 ? 'werewolf' : 'villager', isAlive: true, loverId: undefined, elderLives: undefined }));
+    Object.assign(s, { cupidLovers: null, aiBrain: null, story: null, phase: 'night', round: 1, nightStepIndex: 0, tonightWolfVictimId: null, secondWolfTargetId: null, roleDeck: s.players.map((p: any) => p.roleId) });
+    sessionStorage.setItem('werewolf_active_match_v1', JSON.stringify(s));
+    sessionStorage.setItem('e2e_wolf', s.players.filter((p: any) => p !== mine)[0].id);
+  });
+  await page.goto('/');
+  await page.getByTestId('title-quick-play-ai-btn').tap();
+  await page.getByTestId('role-card').tap();
+  await page.getByTestId('role-card-enter-match-btn').tap();
+  await expect.poll(() => page.evaluate((k) => Boolean(sessionStorage.getItem(k)), KEY)).toBe(true);
+  await page.evaluate(() => sessionStorage.setItem('e2e_forge', '1'));
+  await page.reload();
+  const wolf = (await page.evaluate(() => sessionStorage.getItem('e2e_wolf')))!;
+  model.setWolf(wolf);
+  await page.getByTestId('resume-match-btn').tap();
+
+  // the night runs by itself, then the dawn news
+  await page.getByTestId('gm-announcement-continue-btn').tap({ timeout: 60_000 });
+  // dots first, then the line: in the chat
+  await page.getByTestId('hud-chat-btn').tap({ timeout: 30_000 });
+  await expect(page.getByTestId('chat-typing')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('chat-drawer')).toContainText('CÂU-NÓI', { timeout: 45_000, ignoreCase: true });
+  await shot(page, 'solo-ai-chat');
+  await expect.poll(() => model.asked.some((v) => v.aside), { timeout: 45_000 }).toBe(true);
+  await page.keyboard.press('Escape');
+
+  // the day runs out by itself and the bots' ballots hang the Wolf
+  await expect(page.getByTestId('game-over-modal')).toBeVisible({ timeout: 150_000 });
+
+  // the table still talks, by the model
+  await expect.poll(() => model.asked.filter((v) => v.after).length, { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
+  await expect(page.getByTestId('after-talk-bubble')).toContainText('SAU-VÁN', { timeout: 20_000 });
+  await shot(page, 'solo-ai-ketqua');
+
+  // and the heads hold what the game's own code filed
+  await page.locator(`[data-testid="mind-card-${wolf}"]`).tap();
+  const person = page.getByTestId('mind-person');
+  await expect(person).toContainText('NGHĨ-ĐÊM');
+  await expect(person).toContainText('NGHĨ-LÉN');
+  await expect(person).toContainText('CÂU-NÓI', { ignoreCase: true });
+  await expect(person).not.toContainText('để ý'); // nothing of its made-up head
+  await expect(person.locator('[data-two-faced]').first()).toBeVisible();
+  await shot(page, 'solo-ai-dau');
+  expect(page.errors).toEqual([]);
+});

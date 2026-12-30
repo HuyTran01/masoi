@@ -1124,14 +1124,14 @@ export function buildBotDayDiscussionLines(
   round = 1,
   /** Wolves the bot Seer has found so far (its own results only). */
   seerWolfIds: string[] = []
-): { senderId: string; senderName: string; text: string }[] {
+): { senderId: string; senderName: string; text: string; /** The Seer's word; where the bots' table speaks, the answer to it is the table's own. */ claim?: true }[] {
   const aliveBots = players.filter((p) => p.isBot && p.isAlive);
   if (aliveBots.length === 0) return [];
 
   const pickOne = <T,>(items: readonly T[]): T =>
     items[Math.floor(Math.random() * items.length)];
 
-  const lines: { senderId: string; senderName: string; text: string }[] = [];
+  const lines: ReturnType<typeof buildBotDayDiscussionLines> = [];
   const shuffled = [...aliveBots];
   for (let i = shuffled.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -1147,6 +1147,7 @@ export function buildBotDayDiscussionLines(
   if (botSeer && caught) {
     const n = caught.name;
     lines.push({
+      claim: true,
       senderId: botSeer.id,
       senderName: botSeer.name,
       text: pickOne(
@@ -1175,14 +1176,15 @@ export function buildBotDayDiscussionLines(
           })
         : round >= 2
         ? tr(lang, {
-            vi: `Tôi có cơ sở chắc chắn để bênh ${n} — người này đáng tin thuộc phe Dân Làng.`,
+            vi: `${n} ổn nha, đừng treo ${n}.`,
             en: `I can confidently vouch for ${n} — they are clean and trustworthy on the Villager side.`,
           })
         : tr(lang, {
-            vi: `Mình có cảm giác ${n} là người tốt, khá đáng tin ở vòng này.`,
+            vi: `mình thấy ${n} hiền, chắc không sao đâu`,
             en: `I get a good feeling about ${n} — seems trustworthy so far.`,
           });
       lines.push({
+        claim: true,
         senderId: botSeer.id,
         senderName: botSeer.name,
         text: seerLine,

@@ -3,14 +3,9 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { ChatMessage, Phase } from '../types/game.ts';
 import { realtimeClient } from './realtimeClient.ts';
+import { onSoloTyping, type BotTyping } from '../game/botMind.ts';
 
-export type TypingChannel = 'main' | 'wolf' | 'ghost';
-/** A bot's line is ready and will appear in `ms`. */
-export interface BotTyping {
-  playerId: string;
-  channel: TypingChannel;
-  ms: number;
-}
+export type TypingChannel = BotTyping['channel'];
 export interface Talk {
   playerId: string;
   channel: TypingChannel;
@@ -57,19 +52,24 @@ const subscribe = (l: () => void) => {
 };
 export const useTyping = () => useSyncExternalStore(subscribe, typingNow, typingNow);
 
-/** One call in App: takes the server's events, follows the chat, and forgets on a new phase, match, leave or pause. */
+/** One call in App: takes the server's events and the Solo bots', follows the chat, and forgets on a new phase, match, leave or pause. */
 export function useTypingFeed(messages: ChatMessage[], phase: Phase, match: string, paused: boolean): void {
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
-  useEffect(
-    () =>
-      realtimeClient.subscribe((evt) => {
-        // ponytail: the type joins the union when the server side lands; old clients and this cast ignore the rest
-        const e = evt as unknown as { type: string };
-        if (e.type === 'room:typing' && !pausedRef.current) showTyping(e);
-      }),
-    []
-  );
+  useEffect(() => {
+    const show = (e: unknown) => {
+      if (!pausedRef.current) showTyping(e);
+    };
+    const offline = onSoloTyping(show);
+    const online = realtimeClient.subscribe((evt) => {
+      // not in the client's event union: a client that does not know it ignores it
+      if ((evt as unknown as { type: string }).type === 'room:typing') show(evt);
+    });
+    return () => {
+      offline();
+      online();
+    };
+  }, []);
   useEffect(clearTyping, [phase, match, paused]);
   const seen = useRef(new Set<string>());
   useEffect(() => {

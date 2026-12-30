@@ -24,7 +24,8 @@ function setup(mode: Mode, roles: Partial<Record<'v', 'werewolf' | 'villager'>> 
     warm: () => Promise.resolve(),
     chatAllowed: () => budget,
     decide(view: BotAiView): Promise<unknown> {
-      if (view.kind !== 'chat') return Promise.resolve(null);
+      // idle table talk is not what these tests count
+      if (view.kind !== 'chat' || (!['Wendy', 'Vera'].includes(view.replyTo?.from ?? '') && !view.wolfChannel && !view.ghostChannel)) return Promise.resolve(null);
       views.push(view);
       const line = { kind: 'chat', vi: `trả lời ${views.length}`, en: `reply ${views.length}` };
       if (mode === 'ok') return Promise.resolve(line);
@@ -44,7 +45,6 @@ function setup(mode: Mode, roles: Partial<Record<'v', 'werewolf' | 'villager'>> 
   const [bw, bs, bv, bv2] = bots;
   assert.ok(startPast(mgr, code, 'u_w', { customRoles: { u_w: 'werewolf', u_v: roles.v ?? 'villager', [bw]: 'werewolf', [bs]: 'seer', [bv]: 'villager', [bv2]: 'villager' } }).ok);
   const m = () => mgr.getMatchState(code)!;
-  m().botGrill = { round: 1, threads: 2, calls: 0 }; // bot-to-bot questions would add chat calls of their own
   m().botPackOpened = 1; // and so would the pack bot's opening line (packDay.test)
   let n = 0;
   const say = (sender: string, text: string, extra: { isWolf?: boolean; isGhost?: boolean } = {}) => {
@@ -56,7 +56,10 @@ function setup(mode: Mode, roles: Partial<Record<'v', 'werewolf' | 'villager'>> 
   const chat = () => mgr.getRoom(code)!.chatMessages;
   /** Bot lines of one channel posted after line `id`. */
   const answers = (id: string, channel: 'main' | 'wolf' | 'ghost') =>
-    chat().slice(chat().findIndex((c) => c.id === id) + 1).filter((c) => c.senderId.startsWith('bot_') && (c.isWolf ? 'wolf' : c.isGhost ? 'ghost' : 'main') === channel);
+    chat()
+      .slice(chat().findIndex((c) => c.id === id) + 1)
+      // answers only: a bot's own table talk carries another id
+      .filter((c) => c.senderId.startsWith('bot_') && /^bot_(reply|wolf|ghost)_/.test(c.id) && (c.isWolf ? 'wolf' : c.isGhost ? 'ghost' : 'main') === channel);
   const run = async (ms = 8000) => {
     for (let t = 0; t < ms; t += 500) {
       await flush();
@@ -70,7 +73,7 @@ function setup(mode: Mode, roles: Partial<Record<'v', 'werewolf' | 'villager'>> 
 
 const withClock = (name: string, fn: () => Promise<void>) =>
   test(name, async () => {
-    mock.timers.enable({ apis: ['setTimeout'] });
+    mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
     try {
       await fn();
     } finally {
@@ -102,7 +105,7 @@ for (const [name, channel, flag] of CHANNELS) {
         assert.ok(t.answers(id, channel).length >= 1, `line ${i} got no answer`);
       }
       const lines = t.chat().filter((c) => c.senderId.startsWith('bot_') && c.senderId !== 'u_w').map((c) => c.text);
-      lines.forEach((line, i) => assert.notEqual(line, lines[i - 1], 'same canned line twice in a row'));
+      lines.forEach((line, i) => assert.notEqual(line, lines[i - 1], `same canned line twice in a row: ${t.chat().slice(-30).map((c) => `${c.id.slice(0, 14)}=${c.text}`).join(' / ')}`));
     });
   }
 
@@ -120,7 +123,9 @@ for (const [name, channel, flag] of CHANNELS) {
     assert.equal(t.views.length, first, 'one turn at a time');
     for (const release of t.slow.splice(0)) release();
     await t.run(4000);
-    assert.equal(t.views.length, first * 2, 'the burst is one turn');
+    // the village answers with one to three bots a turn, a hidden channel always with the same number
+    if (channel === 'main') assert.ok(t.views.length > first && t.views.length <= first + 3, `the burst is one turn: ${t.views.length - first}`);
+    else assert.equal(t.views.length, first * 2, 'the burst is one turn');
     for (const release of t.slow.splice(0)) release();
     await t.run(4000);
     assert.ok(t.answers(last, channel).length >= 1);
@@ -168,7 +173,7 @@ for (const [name, channel, flag] of CHANNELS) {
     await t.run(6000);
     const last = t.say('u_w', 'đi ăn không', flag);
     await t.run(7000);
-    assert.equal(t.views.length, 0, 'no bot butts in');
+    assert.equal(t.views.length, 0, `no bot butts in: ${JSON.stringify(t.views.map((v) => [v.kind, v.ghostChannel, v.wolfChannel, v.replyTo?.text]))} ${t.chat().slice(-5).map((c) => `${c.id}=${c.text}`).join(' / ')}`);
     await t.run(2000);
     assert.equal(t.answers(last, channel).length, 1, 'then one bot, once');
     assert.equal(t.views.length, 1);
@@ -252,7 +257,7 @@ withClock('a throw does not forget which line was answered: a restarted bot driv
   await t.run();
   const before = t.chat().length;
   // the Durable Object wakes with nothing in memory
-  t.mgr.botAi = createOnlineBotAi({ ai: { invalidate() {}, noteFallback() {}, peek: () => true, warm: () => Promise.resolve(), chatAllowed: () => true, decide: () => Promise.resolve({ kind: 'chat', vi: 'lại nữa', en: 'again' }) } as never, rooms: t.mgr, onChange() {} });
+  t.mgr.botAi = createOnlineBotAi({ ai: { invalidate() {}, noteFallback() {}, peek: () => true, warm: () => Promise.resolve(), chatAllowed: () => true, decide: (v: BotAiView) => Promise.resolve(v.replyTo?.from === 'Vera' ? { kind: 'chat', vi: 'lại nữa', en: 'again' } : null) } as never, rooms: t.mgr, onChange() {} });
   t.mgr.botAi.poke('ANSWER');
   await t.run();
   assert.deepEqual(t.chat().slice(before).filter((c) => c.text === 'lại nữa'), []);

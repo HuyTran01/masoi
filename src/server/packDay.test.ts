@@ -305,12 +305,9 @@ withClock('after the first ballot, everything a villager sees is the same with a
               t.m().phaseEndsAt = Date.now() + 600_000;
               const lead = table === 'the leading bot defends itself' ? t.bv2 : t.bs;
               t.m().dayVotes = [t.bw, t.bv, t.bv2, t.bs].filter((x) => x !== lead).map((voterId) => ({ voterId, targetId: lead }));
-              if (table !== 'the leading bot defends itself') t.m().botDefend = { round: t.m().round, ids: [t.bw, t.bs, t.bv, t.bv2] };
-              t.reply((view) => (view.kind === 'vote' && view.revote ? { kind: 'vote', target: model(view) } : { kind: 'chat', vi: 'ừ để xem', en: 'let us see' }));
-              if (table !== 'the leading bot defends itself') {
-                t.mgr.botAi!.poke(t.code);
-                await t.run(1000);
-              }
+              t.reply((view) => (view.kind === 'vote' && view.revote ? { kind: 'vote', target: model(view), heard: 3 } : { kind: 'chat', vi: 'ừ để xem', en: 'let us see' }));
+              t.mgr.botAi!.poke(t.code);
+              await t.run(1000);
               if (talk) t.say('u_w', `dồn phiếu ${t.bot(t.bv).name} nhé`);
               await t.run(4000);
               if (table === 'a villager argues') t.say('u_v', 'hmm', {});
@@ -348,10 +345,11 @@ withClock('AI on: the vote prompt carries today\'s pack talk for a wolf only, an
   t.say('u_w', `${MARK} tha Vera nhé`);
   const view = buildOnlineBotView('vote', t.mgr.getRoom(t.code)!, t.m(), t.bot(t.bw));
   assert.ok(view.wolfTalk?.some((w) => w.text.includes(MARK)));
-  assert.match(buildBotAiPrompt(view).user, /night or day/);
+  assert.match(buildBotAiPrompt(view).user, /Kênh Sói/);
   const solo = sanitizeBotAiView(view)!;
   assert.equal(solo.wolfTalk?.length, view.wolfTalk!.length, 'the Solo route keeps it');
-  const said = parseBotAiDecision({ ...view, revote: { current: t.bv } }, JSON.stringify({ target: 'abstain', vi: `${MARK} bầy bảo tha`, en: 'pack said' }));
+  // the reason it files (and later says out loud) is not the model's, which may quote the pack
+  const said = parseBotAiDecision(view, JSON.stringify({ ai: 'trang', vi: `${MARK} bầy bảo tha` }));
   assert.deepEqual(said, { kind: 'vote', target: ABSTAIN });
   for (const id of [t.bs, t.bv]) {
     const v = buildOnlineBotView('vote', t.mgr.getRoom(t.code)!, t.m(), t.bot(id));
@@ -361,7 +359,7 @@ withClock('AI on: the vote prompt carries today\'s pack talk for a wolf only, an
   const aloud = buildOnlineBotView('chat', t.mgr.getRoom(t.code)!, t.m(), t.bot(t.bw));
   const prompt = buildBotAiPrompt(aloud).user;
   assert.ok(!prompt.includes(MARK));
-  assert.doesNotMatch(prompt, /wolf pack|allies|private chat/);
+  assert.doesNotMatch(prompt, /wolf pack|allies|private chat|Kênh Sói|Đồng bọn|bầy Sói/);
 });
 
 withClock('AI on: in the pack channel by day the bot is asked about the vote, not the bite', async () => {
@@ -372,8 +370,8 @@ withClock('AI on: in the pack channel by day the bot is asked about the vote, no
   await t.run();
   const view = t.views.find((v) => v.wolfChannel)!;
   const prompt = buildBotAiPrompt(view).user;
-  assert.match(prompt, /It is DAY/);
-  assert.doesNotMatch(prompt, /It is NIGHT|Possible victims/);
+  assert.match(prompt, /Ban ngày, kênh chat riêng/);
+  assert.doesNotMatch(prompt, /Đang đêm|nạn nhân trong/);
 });
 
 test('a Cursed bot bitten last night is not sent the pack talk', () => {
@@ -383,17 +381,6 @@ test('a Cursed bot bitten last night is not sent the pack talk', () => {
   (t.m().cursedWolfSince ??= {})[t.bw] = t.m().round;
   const view = buildOnlineBotView('vote', t.mgr.getRoom(t.code)!, t.m(), t.bot(t.bw));
   assert.equal(view.wolfTalk, undefined);
-});
-
-withClock('a pack line drives nothing public: no held-back table line moves because of it', async () => {
-  const t = setup('off');
-  t.day();
-  t.m().botPackOpened = t.m().round;
-  await flush();
-  t.m().botDayLines = [{ id: 'bot_day_1', senderId: t.bv, senderName: 'x', text: 'câu của làng', textEn: 'table line', timestamp: Date.now() }];
-  t.say('u_w', 'nghe không?');
-  await flush();
-  assert.equal(t.m().botDayLines?.length, 1);
 });
 
 // ---------- two players sharing a word of their names ----------

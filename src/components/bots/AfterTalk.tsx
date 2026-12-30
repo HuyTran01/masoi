@@ -4,6 +4,8 @@
 import React from 'react';
 import type { ChatMessage, Player } from '../../types/game';
 
+/** Room for the marks above and below a Vietnamese line: a clamped box cuts what overflows it. */
+const LINE_PX = 16;
 const SHOWN_MS = 4000;
 const PEEK_MS = 5000;
 /** The result panel is in and the seal has stamped. */
@@ -31,7 +33,8 @@ export function AfterTalk({ messages, players, held, reading, peek }: { messages
   const anchor = React.useRef<HTMLSpanElement>(null);
   // what was said before the result came up is old news
   const seen = React.useRef<Set<string>>(null);
-  seen.current ??= new Set(messages.map((m) => m.id));
+  // (except the reactions to the result: they may land while the last film still plays)
+  seen.current ??= new Set(messages.filter((m) => !(m.id.startsWith('bot_after_') && Date.now() - m.timestamp < 20_000)).map((m) => m.id));
   const [queue, setQueue] = React.useState<Line[]>([]);
   const [at, setAt] = React.useState<(Line & { left: number; width: number; bottom: number; rows: number }) | null>(null);
 
@@ -73,7 +76,7 @@ export function AfterTalk({ messages, players, held, reading, peek }: { messages
     if (visible) {
       const { left, width } = card!.getBoundingClientRect();
       // a thought may take what the picture can hold; talk takes two lines at most
-      const rows = next.open ? Math.max(2, Math.min(4, Math.floor((picture.height - 12) / 14))) : 2;
+      const rows = next.open ? Math.max(2, Math.min(4, Math.floor((picture.height - 12) / LINE_PX))) : 2;
       setAt({ ...next, left, width, bottom: window.innerHeight - picture.bottom + 4, rows });
     }
     const timer = window.setTimeout(done, visible ? (next.open ? PEEK_MS : SHOWN_MS) : 0);
@@ -99,7 +102,7 @@ export function AfterTalk({ messages, players, held, reading, peek }: { messages
             : // talk never takes a tap
               { 'data-testid': 'after-talk-bubble', 'aria-hidden': true })}
           style={{ left: at.left, width: at.width, bottom: at.bottom }}
-          className={`fixed z-10 rounded-[12px] border-2 border-ink px-1 py-0.5 text-center text-[12px] leading-[14px] tracking-tight shadow-[0_3px_0_var(--color-ink)] ${
+          className={`fixed z-10 rounded-[12px] border-2 border-ink px-1 py-0.5 text-center text-[12px] leading-[16px] tracking-tight shadow-[0_3px_0_var(--color-ink)] ${
             at.open ? 'cursor-pointer bg-indigo-900 text-ivory italic origin-bottom-left motion-safe:animate-peek' : 'pointer-events-none bg-ivory text-ink font-semibold motion-safe:animate-toast-in'
           }`}
         >

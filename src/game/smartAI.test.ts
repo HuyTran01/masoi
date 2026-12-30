@@ -1015,7 +1015,7 @@ test('the "two Seers" reaction waits until both claims were really said', () => 
   assert.equal(seerClaimsHeard(brain, beat.needsSeerClaims!), false, 'only one said');
   hearClaim(brain, 'w', 'seer');
   assert.equal(seerClaimsHeard(brain, beat.needsSeerClaims!), true);
-  assert.match(readFileSync(new URL('../App.tsx', import.meta.url), 'utf8'), /beat\.needsSeerClaims && .*!seerClaimsHeard\(/, 'the line is dropped at the moment it would be said');
+  assert.match(readFileSync(new URL('./soloTable.ts', import.meta.url), 'utf8'), /why\.needs && !seerClaimsHeard\(/, 'the line is dropped at the moment it would be said');
 });
 
 test('[Privacy] a rule bot that is no wolf votes the same whatever side its lover is on', () => {

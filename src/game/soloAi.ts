@@ -83,8 +83,6 @@ export interface SoloViewInput {
   wolfSince?: number;
   /** Vote only: the bot's current vote, to let it change its mind after more talk (temper = how easily this bot is swayed). */
   revote?: BotAiView['revote'];
-  /** Chat only: this bot starts a pointed question to another living player. */
-  grill?: BotAiView['grill'];
   /** Phase + start of the current day, for the public facts block (table-talk counts). */
   phase?: PublicFacts['phase'];
   since?: number;
@@ -122,6 +120,8 @@ export function noteCursedBites(before: Player[], after: Player[], round: number
 export function buildSoloView(kind: BotAiView['kind'], i: SoloViewInput, step?: BotAiStep): BotAiView {
   const view = buildBaseView(kind, i.lang, i.round, i.bot, i.players, toViewChat(i.messages), i.mayorId);
   if (step) view.step = step;
+  // names are drawn anew each match: enough to give each bot its own seat order
+  view.seed = i.players.map((p) => p.name).join('|').slice(0, 64);
   // the roles as dealt: a turned Cursed or a Doppelganger's heir would name what happened in the night
   view.deck = [...new Set(i.players.map((p) => (p.targetPlayerId && p.roleId !== 'doppelganger' ? 'doppelganger' : cursedWolfSince.has(p.id) ? 'cursed' : p.roleId)))];
   const wolfSince = i.wolfSince ?? cursedWolfSince.get(i.bot.id);
@@ -150,7 +150,6 @@ export function buildSoloView(kind: BotAiView['kind'], i: SoloViewInput, step?: 
   }
   if (kind === 'vote' && i.revote) view.revote = i.revote;
   if (kind === 'chat' && i.hitBy) view.hitBy = i.hitBy;
-  if (kind === 'chat' && i.grill) view.grill = i.grill;
   if (kind !== 'night') view.facts = soloFacts(i);
   if (kind !== 'night' && i.phase === 'day_voting' && i.votes) view.myVote = i.votes.find((v) => v.voterId === i.bot.id && v.targetId)?.targetId ?? null;
   if (kind === 'chat' && i.defend) view.defend = i.defend;
