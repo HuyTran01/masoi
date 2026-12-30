@@ -55,7 +55,8 @@ export interface BotAiView {
   /** Set by the prompt builder only: players this character goes easy on (a Wolf asked as a villager). */
   habitOf?: string[];
   /** Vote only: the bot already voted and may now change its mind (or abstain) after the table argued (see args). */
-  revote?: { current: string };
+  /** `claimed`: who, as the only Seer claimant, named the one voted. */
+  revote?: { current: string; claimed?: string };
   /** Re-think only: the lines that have to be weighed, oldest first. */
   args?: Array<{ from: string; text: string }>;
   /** The bot's OWN head (botMind.ts). Its honest private line never goes into a prompt. */
@@ -383,7 +384,8 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   }
   if (kind === 'vote' && r.revote && typeof r.revote === 'object') {
     const cur = String(r.revote.current ?? '');
-    if (cur === ABSTAIN || ids.has(cur)) view.revote = { current: cur };
+    const by = String(r.revote.claimed ?? '');
+    if (cur === ABSTAIN || ids.has(cur)) view.revote = { current: cur, ...(ids.has(by) ? { claimed: by } : {}) };
   }
   if (kind === 'vote' && Array.isArray(r.args)) {
     view.args = r.args

@@ -1,7 +1,7 @@
 // Carries out one job of the table (botTable.ts): build this bot's view, ask the model, fall back to a line of its own,
 // type it, post it, change the vote. Solo and Online differ only in the two objects they hand in.
 import { ABSTAIN, mentionsName, plainName, type BotAct, type BotAiDecision, type BotAiView } from './botAi.ts';
-import { addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, noteSaid, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
+import { addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, weighPlea, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
 import { ROLES } from './roles.ts';
 import { personaOf, type Persona } from './botPersona.ts';
 import { casualNames, isDemandTalk, isSilenceTalk, lineFault, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent } from './botVoice.ts';
@@ -561,7 +561,7 @@ async function pile(room: BotRoom, job: TableJob): Promise<void> {
     const targets = job.targets ?? [];
     // a Wolf it checked itself: its vote goes there and stays there
     const own = view.seen?.filter((x) => x.wolf && may(x.id)).map((x) => x.id) ?? [];
-    if (own.includes(current)) return null;
+    if (own.includes(current) || (!own.length && nailedBy(s.table.claims, mind, job.botId, current))) return null;
     const level = (id: string) => mind.suspects.find((x) => x.id === id)?.level ?? 0;
     // a reason as solid as the new one keeps it where it is; on the leading name only proof (5) moves it
     const solid = own.length ? undefined : mind.suspects.find((x) => x.level >= (current === targets[0] ? 5 : 4) && may(x.id) && x.level > level(current));
@@ -606,9 +606,10 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     dressView(v, s, job.botId);
     // A pack bot reconsiders like a villager, from the table alone: a ballot that moved only on pack talk names it.
     delete v.wolfTalk;
-    v.revote = { current };
-    v.args = args;
     const mind = mindOf(s.minds, job.botId);
+    const claim = nailedBy(s.table.claims, mind, job.botId, current);
+    v.revote = { current, ...(claim ? { claimed: claim.by } : {}) };
+    v.args = args;
     if (mind.vote?.target !== current) recordVote(s.minds, job.botId, s.day, current, { wolf: wolfSide(v), names: (id) => nameIn(s, id) });
     return { view: v, current };
   });
@@ -626,12 +627,15 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     // its own check, or a claim proven by a death, is proof: no plea moves it
     const proof = top >= 5 || view.seen?.some((x) => x.id === current && x.wolf);
     const heard = proof ? 0 : (d?.heard ?? 0);
-    vote.sure -= heard;
-    if (heard > 0) vote.pushes = (vote.pushes ?? 0) + args.length;
+    // somebody a lone Seer claim points at is let go only for an argument that convinces outright
+    const nailed = heard < 3 && nailedBy(s.table.claims, mind, job.botId, current);
+    const { push, lines } = weighPlea(vote, args.map((a) => a.text), nailed ? 0 : heard, persona.lay === 'easy');
+    vote.sure -= push;
+    if (push > 0) vote.pushes = (vote.pushes ?? 0) + lines;
     // three decent lines shake off any hunch, however stubborn the bot
     const worn = top < 4 && (vote.pushes ?? 0) >= 3;
     let target = current;
-    if (d && heard > 0 && (worn || vote.sure + BONUS[persona.lay] <= 0)) target = d.target === current && worn ? ABSTAIN : d.target;
+    if (d && push > 0 && (worn || vote.sure + BONUS[persona.lay] <= 0)) target = d.target === current && worn ? ABSTAIN : d.target;
     // no going back to somebody already dropped today: flip-flopping reads as broken
     if (target !== current && mind.eased?.includes(target)) target = ABSTAIN;
     if (current === ABSTAIN && (heard < 2 || !d || d.target === ABSTAIN)) target = current;

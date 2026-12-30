@@ -11,6 +11,7 @@ import { personaOf } from '../game/botPersona.ts';
 import { parseClaim } from '../game/claims.ts';
 import { newTable, tableAsk, tableSync } from '../game/botTable.ts';
 import { emptyMinds } from '../game/botMind.ts';
+import { nailedBy, weighPlea } from '../game/botMind.ts';
 import { createSoloTable } from '../game/soloTable.ts';
 import type { ChatMessage, Player, RoleId } from '../types/game.ts';
 
@@ -432,4 +433,28 @@ test('a ballot that lands after the last call is still moved onto what its bot h
   mindOf(minds, 'b1').suspects = [{ id: 'b2', level: 5, why: 'Tiên Tri chỉ' }];
   tableSync(t, { ...ctx, now: 60_000, votes: [{ voterId: 'b1', targetId: 'b3' }] });
   assert.deepEqual(t.jobs.filter((j) => j.kind === 'pile').map((j) => [j.botId, j.targets]), [['b1', ['b2']]]);
+});
+
+test('a plea scored 1 is only held back until something reasonable is said; a soft heart takes two different ones', () => {
+  const vote = () => ({ target: 'x', why: '', sure: 2 });
+  const hard = vote();
+  for (const line of ['ngủ đi', 'ăn cơm chưa', 'vote t là sai đó']) assert.equal(weighPlea(hard, [line], 1, false).push, 0, line);
+  assert.deepEqual(weighPlea(hard, ['t cãi có lý'], 2, false), { push: 5, lines: 4 });
+  assert.equal(weighPlea(hard, ['thêm ý nữa'], 1, false).push, 1);
+  const soft = vote();
+  assert.equal(weighPlea(soft, ['tha t đi'], 1, true).push, 0);
+  assert.equal(weighPlea(soft, ['Tha t đi!'], 1, true).push, 0, 'the same words again');
+  assert.equal(weighPlea(soft, ['t là dân thiệt mà'], 1, true).push, 2);
+  assert.equal(weighPlea(soft, ['t là dân thiệt mà'], 3, true).push, 0);
+  assert.equal(weighPlea(vote(), ['xin đó, t còn muốn chơi'], 2, false).push, 2);
+});
+
+test('a ballot resting on the only Seer claim is let go for nothing short of a 3, a second claim, or distrust of the claimant', () => {
+  const claim = (by: string) => ({ by, role: 'seer' as const, wolves: ['w'], goods: [], day: 1, replies: [] });
+  const mind = (suspects: string[], trusts: string[] = []) => ({ suspects: suspects.map((id) => ({ id, level: 4, why: '' })), trusts });
+  assert.ok(nailedBy([claim('s')], mind(['w']), 'b', 'w'));
+  assert.equal(nailedBy([claim('s'), claim('t')], mind(['w']), 'b', 'w'), undefined);
+  assert.equal(nailedBy([claim('s')], mind(['w'], ['w']), 'b', 'w'), undefined);
+  assert.equal(nailedBy([claim('s')], mind(['w', 's']), 'b', 'w'), undefined);
+  assert.equal(nailedBy([claim('s')], mind(['w']), 'b', 'x'), undefined);
 });

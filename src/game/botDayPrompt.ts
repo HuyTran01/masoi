@@ -330,11 +330,17 @@ export function buildVotePrompt(v: BotAiView, cands: string[]): BotAiPrompt {
     const cur = v.revote.current === ABSTAIN ? (vi ? 'trắng' : 'skip') : nm(v.revote.current);
     const heard = (v.args ?? []).map((a) => `${a.from}: "${a.text}"`).join('\n');
     const line = (k: string) => (both ? `"${k}":"...","${k}_en":"..."` : `"${k}":"..."`);
+    const by = v.revote.claimed ? nm(v.revote.claimed) : '';
+    const nailed = !by
+      ? ''
+      : vi
+        ? ` Riêng lần này: ${cur} bị ${by} nhận Tiên Tri chỉ mặt và chưa ai cãi lại được. Đó là bằng chứng nặng: xin xỏ, rủ rê chỉ đáng 0-1; chỉ chấm 3 khi có người khác cũng nhận Tiên Tri hoặc lời khai đó bị chỉ ra là sai.`
+        : ` This time ${cur} was named by ${by}, the only one claiming Seer, and nobody has broken that claim. It is heavy evidence: pleas and invitations are worth 0-1; give 3 only if somebody else claims Seer or the claim is shown false.`;
     task = vi
-      ? `Bạn đang vote ${cur}. Vừa có mấy câu này:\n${heard}\nNghe như người thật: lời này làm bạn lung lay tới đâu? "nghe": 0 = nhảm hoặc chẳng liên quan, 1 = hơi xuôi, 2 = có lý hoặc thấy tội, 3 = thuyết phục hẳn. Không cần bằng chứng: xin thật lòng, chỉ ra chỗ vô lý, rủ rê cũng tính. Bạn có bằng chứng thật (tự soi ra, phiếu chỏi nhau) thì xin mấy cũng 0.
+      ? `Bạn đang vote ${cur}. Vừa có mấy câu này:\n${heard}\nNghe như người thật: lời này làm bạn lung lay tới đâu? "nghe": 0 = nhảm hoặc chẳng liên quan, 1 = hơi xuôi, 2 = có lý hoặc thấy tội, 3 = thuyết phục hẳn. Không cần bằng chứng: xin thật lòng, chỉ ra chỗ vô lý, rủ rê cũng tính. Bạn có bằng chứng thật (tự soi ra, phiếu chỏi nhau) thì xin mấy cũng 0.${nailed}
 "ngap" = câu lưỡng lự cực ngắn, "giu" = câu nhắn nếu vẫn giữ (kèm lý do của bạn), "doi" = câu nhắn nếu rút phiếu, "ai" = rút thì vote ai (${names} hoặc ${skip}).
 Trả {"nghe":0-3,${line('ngap')},${line('giu')},${line('doi')},"ai":"<tên|${skip}>","vi":"<lý do phiếu mới>"}`
-      : `You are voting ${cur}. You just heard:\n${heard}\nAs a real person, how far does it move you? "nghe": 0 = nonsense or unrelated, 1 = a little, 2 = sounds right or you feel for them, 3 = fully convinced. No proof needed: a sincere plea, a hole in the case or an invitation counts. Hard evidence of your own (your check, contradicting votes) makes pleas 0.
+      : `You are voting ${cur}. You just heard:\n${heard}\nAs a real person, how far does it move you? "nghe": 0 = nonsense or unrelated, 1 = a little, 2 = sounds right or you feel for them, 3 = fully convinced. No proof needed: a sincere plea, a hole in the case or an invitation counts. Hard evidence of your own (your check, contradicting votes) makes pleas 0.${nailed}
 "ngap" = a very short hesitation, "giu" = what you type if you keep (with your reason), "doi" = what you type if you move, "ai" = who instead (${names} or ${skip}).
 Reply {"nghe":0-3,${line('ngap')},${line('giu')},${line('doi')},"ai":"<name|${skip}>","vi":"<reason for the new vote>"}`;
   } else {
