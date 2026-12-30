@@ -198,6 +198,10 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
     task = vi
       ? `«${v.event.by}» vừa khai vai và chỉ mặt «${v.event.at}» là Sói. Tin hay ngờ thì tuỳ bạn, nhưng phải nói một câu về chuyện này.`
       : `«${v.event.by}» just claimed a role and named «${v.event.at}» a Werewolf. Believe it or doubt it, but say something about it.`;
+  } else if (v.event?.t === 'voted' || v.event?.t === 'moved') {
+    task = vi
+      ? `Bạn vừa ${v.event.t === 'moved' ? 'đổi phiếu sang' : 'bỏ phiếu treo'} «${v.event.at}». Báo cho bàn một câu rất ngắn đúng giọng bạn, có nhắc tên, thích thì kèm lý do trong đầu. Đừng viết "bỏ «tên»": nghe như rút phiếu.`
+      : `You just ${v.event.t === 'moved' ? 'moved your vote to' : 'voted to hang'} «${v.event.at}». Tell the table in one very short line in your own voice, naming them, with your reason if you like.`;
   } else if (v.event?.t === 'rally') {
     task = vi ? `Sắp hết giờ bỏ phiếu. Hô một câu ngắn rủ dồn phiếu vào «${v.event.at}», hoặc kêu đừng để hòa.` : `The vote is about to close. One short call to pile onto «${v.event.at}», or not to tie.`;
   } else if (v.defend) {
@@ -215,17 +219,11 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
       : vi ? `${r.from} vừa nhắn: "${r.text}". Phản ứng theo kiểu bạn (đồng tình, chọc, cãi, hỏi lại hay ừ cho qua).` : `${r.from} just said: "${r.text}". React your way (agree, tease, push back, ask, or just "ok").`;
     const why = vi ? ' Nếu bị hỏi sao vote/sao nghi: nói đúng lý do trong đầu bạn; không có thì nhận là vote bừa. Chuyện ngoài game thì cười một tiếng, chọc một câu hay ừ cho qua; đừng chúc mừng, động viên như trợ lý rồi lái về ván.' : ' If asked why you vote or suspect: give exactly the reason in your head, or admit it is a blind pick. Off-topic chat gets a laugh, a tease or an "ok", never a polite assistant reply that steers back to the game.';
     task = ask + (joke ? (vi ? ' Họ xin chuyện cười: kể một chuyện cực ngắn có đáp án.' : ' They want a joke: tell one very short one with a punchline.') : why);
-  } else if (v.nudge) {
-    task = vi ? 'Cả bàn đang im. Nhắn gì đó cho rôm lên: hối, rủ vote, đùa, hỏi thẳng một người.' : 'The table went quiet. Say something to get it going: hurry them, push a vote, joke, or ask one person.';
   } else {
-    task = vi
-      ? 'Nhắn một câu nối chuyện: chuyện đêm qua, câu ai vừa nói, người bạn đang để ý, bênh ai, chọc ai. Không cần lý lẽ, cảm tính cũng được. Đừng nói lại ý người khác vừa nói.'
-      : 'Add one line: about the night, what someone said, who you are eyeing, defend or tease somebody. A feeling is enough. Do not repeat what was just said.';
+    const what = v.intent ? (vi ? v.intent.vi : v.intent.en) : vi ? 'Nói một điều về ván này.' : 'Say one thing about this match.';
+    task = vi ? `${v.nudge ? 'Bàn đang im. ' : ''}Nhắn đúng một câu, chỉ làm một việc này: ${what} Không chen chuyện khác.` : `${v.nudge ? 'The table went quiet. ' : ''}Write one line that does only this: ${what} Nothing else in it.`;
   }
   if (v.pinned?.some((c) => c.wolves.includes(v.self.id) || (c.by === v.self.id && c.wolves.length))) task += vi ? ' Bạn đang dính chuyện lớn (lời khai ở trên): đừng đổi sang chuyện khác, đừng bốc đại tên người khác.' : ' You are in the middle of the claim above: stay on it, do not drag in random names.';
-  // the filter drops a second "so quiet" anyway: tell the model, or it spends calls on lines nobody hears
-  if (v.hushed && !v.replyTo) task += vi ? ' Chuyện bàn im và chuyện hối nhau nói đã có người nói rồi: đừng nhắc nữa, nói chuyện khác về một người cụ thể.' : ' Somebody already remarked on the silence: do not; say something about one particular person instead.';
-  if (v.topics?.length && !v.replyTo) task += vi ? ` Gợi ý chuyện để nói (thích thì dùng, không thì thôi): ${v.topics.join('; ')}.` : ` Something you could talk about (or not): ${v.topics.join('; ')}.`;
   if (v.redo) task += vi ? ` (Câu "${v.redo}" nghe văn mẫu hoặc giống người khác, viết câu khác hẳn, ngắn hơn.)` : ` ("${v.redo}" sounded canned or copied: write something different and shorter.)`;
   const act = vi
     ? 'Có thể thêm "act": {"emote":"laugh|accuse|panic|clap|wave|dance"} hoặc {"prop":"tomato|egg|water|rose","to":"<tên>"}; thường thì bỏ.'

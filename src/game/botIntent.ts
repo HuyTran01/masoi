@@ -1,0 +1,142 @@
+// A line nobody asked for: the code draws what it is about (one intent, one person, one real fact) and the model only
+// writes the sentence. Left to choose, the model always took the loudest subject, so the whole table said one thing.
+import { ABSTAIN } from './botAi.ts';
+
+export type IntentKind =
+  | 'react'
+  | 'tease'
+  | 'suspect'
+  | 'defend'
+  | 'askVote'
+  | 'mourn'
+  | 'whyBitten'
+  | 'whoGains'
+  | 'quiet'
+  | 'claim'
+  | 'skip'
+  | 'blind'
+  | 'waitSeer'
+  | 'iAmVillager'
+  | 'deck'
+  | 'sigh'
+  | 'offtopic';
+
+export interface Draw {
+  kind: IntentKind;
+  at?: string;
+  vi: string;
+  en: string;
+}
+
+/** What the table has already drawn: today's, except `aimed`, which lasts the match. */
+export interface IntentLog {
+  drawn: Array<{ kind: IntentKind; at?: string }>;
+  /** Lines drawn at each seat. */
+  aimed: Record<string, number>;
+}
+
+export interface IntentCtx {
+  me: string;
+  day: number;
+  seats: Array<{ id: string; name: string; alive: boolean; bot: boolean }>;
+  /** Today's village lines, oldest first. */
+  lines: Array<{ from: string; text: string }>;
+  /** This bot's head, as far as it speaks from it. */
+  suspects: Array<{ id: string; why: string }>;
+  trusts: string[];
+  /** Ballots on the board now, and yesterday's. */
+  votes: Array<{ voterId: string; targetId: string }>;
+  yesterday: Array<{ voter: string; target: string }>;
+  switched: Array<{ by: string; from: string; to: string }>;
+  /** Body language seen lately ("Huy ném trứng Vy"). */
+  acts: string[];
+  argued: Array<{ by: string; at: string }>;
+  /** Who was bitten last night. */
+  victim?: string;
+  seerInDeck: boolean;
+  /** Seer claims heard, and whoever a claim points at. */
+  claim?: { by: string; at?: string };
+  /** The morning's share of talk about the night is used up. */
+  nightDone: boolean;
+  /** The persona's pull towards some kinds. */
+  likes?: Partial<Record<IntentKind, number>>;
+}
+
+/** Talk about last night, whoever starts it: at most this many lines a morning. */
+export const NIGHT_LINES = 2;
+export const NIGHT_KINDS: IntentKind[] = ['mourn', 'whyBitten', 'whoGains', 'quiet'];
+
+/** True when a line is about the night just gone. */
+export const aboutNight = (line: string, victim?: string): boolean =>
+  /đêm qua|hồi đêm|bị cắn|sói cắn|last night|got bitten/i.test(line) || Boolean(victim && line.toLowerCase().includes(victim.toLowerCase()));
+
+export function drawIntent(log: IntentLog, c: IntentCtx, rng: () => number): Draw {
+  const alive = new Map(c.seats.filter((s) => s.alive && s.id !== c.me).map((s) => [s.id, s]));
+  const nm = (id: string) => c.seats.find((s) => s.id === id)?.name ?? '?';
+  const out: Array<Draw & { w: number }> = [];
+  const add = (kind: IntentKind, w: number, vi: string, en: string, at?: string) => {
+    if (at === undefined || alive.has(at)) out.push({ kind, ...(at ? { at } : {}), vi, en, w: w * (c.likes?.[kind] ?? 1) });
+  };
+
+  const last = [...c.lines].reverse().find((l) => l.from !== c.me && alive.has(l.from) && !(c.nightDone && aboutNight(l.text, c.victim && nm(c.victim))));
+  if (last) add('react', 3, `${nm(last.from)} vừa nhắn: "${last.text}". Nối vào đúng câu đó: hùa, chọc hoặc cãi.`, `${nm(last.from)} just typed: "${last.text}". Pick that line up: agree, tease or argue.`, last.from);
+
+  for (const s of c.switched.slice(-3)) {
+    const [from, to] = [s.from, s.to].map((id) => (id === ABSTAIN ? 'trắng' : nm(id)));
+    add('tease', 2.5, `Chọc ${nm(s.by)}: vừa đổi phiếu từ ${from} sang ${to}.`, `Tease ${nm(s.by)}: just moved their vote from ${from} to ${to}.`, s.by);
+  }
+  const first = c.votes.find((v) => v.voterId !== c.me && v.targetId !== ABSTAIN);
+  if (first) add('tease', 2, `Chọc ${nm(first.voterId)}: bỏ phiếu vào ${nm(first.targetId)} nhanh nhất bàn.`, `Tease ${nm(first.voterId)}: fastest ballot at the table, on ${nm(first.targetId)}.`, first.voterId);
+  const hot = c.argued.filter((a) => a.by !== c.me && alive.has(a.by)).pop();
+  if (hot) add('tease', 2, `Chọc ${nm(hot.by)}: nãy giờ cãi gắt chuyện ${nm(hot.at)}.`, `Tease ${nm(hot.by)}: has been going hard at ${nm(hot.at)}.`, hot.by);
+  const act = c.acts[c.acts.length - 1];
+  const actor = act ? [...alive.values()].find((s) => act.startsWith(`${s.name} `)) : undefined;
+  if (act && actor) add('tease', 2, `Ngoài sân vừa có: ${act}. Nói một câu về chuyện đó, chọc ${actor.name}.`, `In the yard just now: ${act}. Say something about it at ${actor.name}.`, actor.id);
+
+  for (const s of c.suspects.slice(0, 2)) add('suspect', 3, `Nói bạn đang nghi ${nm(s.id)}, lý do: ${s.why}.`, `Say you suspect ${nm(s.id)}, because: ${s.why}.`, s.id);
+
+  for (const id of c.trusts) add('defend', 2, `Bênh ${nm(id)}, người bạn đang tin.`, `Stick up for ${nm(id)}, whom you trust.`, id);
+  const piled = [...alive.keys()].filter((id) => c.votes.filter((v) => v.targetId === id).length >= 2 || c.argued.filter((a) => a.at === id).length >= 2);
+  for (const id of piled.filter((x) => !c.trusts.includes(x))) add('defend', 1.2, `${nm(id)} đang bị dồn. Lên tiếng bênh hoặc bảo từ từ.`, `${nm(id)} is being piled on. Stick up for them or say slow down.`, id);
+
+  for (const v of c.yesterday) {
+    if (v.voter === c.me || v.target === ABSTAIN) continue;
+    add('askVote', 3 / Math.max(1, c.yesterday.length / 3), `Hỏi ${nm(v.voter)}: sao hôm qua vote ${v.target === c.me ? 'bạn' : nm(v.target)}.`, `Ask ${nm(v.voter)} why they voted ${v.target === c.me ? 'you' : nm(v.target)} yesterday.`, v.voter);
+  }
+
+  if (!c.nightDone && c.victim) {
+    const dead = nm(c.victim);
+    add('mourn', 1.5, `Tiếc ${dead}, người chết đêm qua.`, `Feel sorry for ${dead}, who died last night.`);
+    add('whyBitten', 2, `Đoán vì sao Sói cắn ${dead}.`, `Guess why the wolves bit ${dead}.`);
+    add('whoGains', 1.5, `Nói ${dead} chết thì ai được lợi.`, `Say who gains from ${dead} dying.`);
+  } else if (!c.nightDone && c.day > 1) add('quiet', 2, 'Đoán vì sao đêm qua không ai chết.', 'Guess why nobody died last night.');
+
+  if (c.claim) add('claim', 5, `${c.claim.by === c.me ? 'Bạn đã khai vai' : `${nm(c.claim.by)} đã khai vai`}${c.claim.at ? ` và chỉ ${c.claim.at === c.me ? 'bạn' : nm(c.claim.at)}` : ''}. Nói một câu về lời khai đó: tin, ngờ, hoặc hỏi người trong cuộc.`, `A role was claimed${c.claim.at ? ` naming ${c.claim.at === c.me ? 'you' : nm(c.claim.at)}` : ''}. Say whether you buy it, or question somebody in it.`);
+
+  if (c.day === 1) add('skip', 1, 'Rủ cả làng bỏ phiếu trắng hôm nay.', 'Suggest everybody skips the vote today.');
+  add('blind', 0.7, 'Nói kiểu vote đại cho xong, ai cũng được.', 'Say you will just vote anybody and be done.');
+  if (c.seerInDeck && !c.claim) add('waitSeer', 0.8, 'Kêu chờ Tiên Tri lên tiếng rồi hãy treo.', 'Say to wait for the Seer before hanging anybody.');
+  add('iAmVillager', 0.5, 'Tự khai bạn là dân, dù chẳng ai hỏi.', 'Say you are a plain villager, unasked.');
+  add('deck', c.day === 1 ? 1 : 0.4, 'Đoán xem ván này mấy Sói, có những vai gì.', 'Guess how many wolves and which roles are in this game.');
+  add('sigh', 0.7, 'Than một câu về ván này (mệt, rối, oan, chán).', 'Grumble about this match (tired, confused, unfair, bored).');
+  add('offtopic', 0.4, 'Nói một chuyện ngoài lề (buồn ngủ, đói, mạng lag).', 'Say something off topic (sleepy, hungry, lag).');
+
+  // no kind twice in four lines; nobody a third line in a row; the person is nobody's favourite target
+  const recent = log.drawn.slice(-3);
+  const [a, b] = log.drawn.slice(-2);
+  const tired = a && b && a.at === b.at ? a.at : undefined;
+  const least = Math.min(...c.seats.filter((s) => s.alive && s.bot).map((s) => log.aimed[s.id] ?? 0));
+  const open = out.filter(
+    (d) =>
+      (d.kind === 'claim' || !recent.some((r) => r.kind === d.kind)) &&
+      (d.at === undefined || (d.at !== tired && (alive.get(d.at)!.bot || (log.aimed[d.at] ?? 0) <= least)))
+  );
+  // three recent kinds out of seven that need nothing: something is always open
+  const pool = open.length ? open : out.filter((d) => d.at === undefined);
+  let at = rng() * pool.reduce((n, d) => n + d.w, 0);
+  const picked = pool.find((d) => (at -= d.w) <= 0) ?? pool[pool.length - 1];
+  log.drawn = [...log.drawn, { kind: picked.kind, ...(picked.at ? { at: picked.at } : {}) }].slice(-8);
+  if (picked.at) log.aimed[picked.at] = (log.aimed[picked.at] ?? 0) + 1;
+  const { w: _w, ...draw } = picked;
+  return draw;
+}

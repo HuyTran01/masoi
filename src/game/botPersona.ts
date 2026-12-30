@@ -1,5 +1,6 @@
 // Who each bot is, by NAME, the same in every match ("Kiệt lại cà khịa"). Nothing here knows or depends on a role.
 import type { Temper } from './botAi.ts';
+import type { IntentKind } from './botIntent.ts';
 
 export interface Persona {
   /** Temperament, what catches its eye, how it types: Vietnamese, for the Vietnamese prompt. */
@@ -21,6 +22,8 @@ export interface Persona {
   tidy?: boolean;
   /** Goes along with the crowd: the only kind that reads the board before its first ballot. */
   herd?: boolean;
+  /** Which lines of its own it leans to (1 = as much as anybody). */
+  likes?: Partial<Record<IntentKind, number>>;
 }
 
 const P = (
@@ -79,6 +82,26 @@ const NAMES = Object.keys(PERSONAS);
 /** "Gia Bảo 2" is another Gia Bảo; a name not in the table (a seat left by a person) borrows one by its hash. */
 PERSONAS['Khánh Linh'].herd = true;
 PERSONAS['Gia Bảo'].herd = true;
+
+const LIKES: Record<string, NonNullable<Persona['likes']>> = {
+  'Tuấn Kiệt': { tease: 3 },
+  'Hữu Phước': { defend: 4 },
+  'Bích Ngọc': { defend: 3, tease: 0.3 },
+  'Minh Hoàng': { askVote: 3, tease: 1.5 },
+  'Hoàng Nam': { askVote: 3, deck: 3 },
+  'Kim Ngân': { askVote: 2, skip: 0.2 },
+  'Bảo Trâm': { askVote: 2, react: 1.5 },
+  'Thanh Trúc': { defend: 2.5, react: 2 },
+  'Ngọc Ánh': { sigh: 5 },
+  'Khánh Duy': { offtopic: 4, tease: 2 },
+  'Thảo Vy': { react: 2.5 },
+  'Phương Linh': { suspect: 3, defend: 0.3 },
+  'Lan Anh': { suspect: 2 },
+  'Đức Anh': { suspect: 2 },
+  'Ngọc Hân': { waitSeer: 3, skip: 2 },
+  'Gia Bảo': { react: 2, iAmVillager: 2 },
+};
+for (const [name, likes] of Object.entries(LIKES)) PERSONAS[name].likes = likes;
 
 export function personaOf(name: string): Persona {
   const plain = name.replace(/\s*\((?:bot|Bot)\)\s*$/, '').replace(/\s+\d+$/, '').trim();

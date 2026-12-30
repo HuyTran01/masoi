@@ -4,10 +4,11 @@ import { ABSTAIN, mentionsName, plainName, type BotAct, type BotAiDecision, type
 import { addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, noteSaid, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
 import { ROLES } from './roles.ts';
 import { personaOf, type Persona } from './botPersona.ts';
-import { casualNames, isDemandTalk, isSilenceTalk, lineFault, scriptedLine, shortNames, styleLine, TOPICS, trimTics, typingMs, type Intent } from './botVoice.ts';
+import { casualNames, isDemandTalk, isSilenceTalk, lineFault, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent } from './botVoice.ts';
+import { aboutNight, drawIntent, NIGHT_KINDS, NIGHT_LINES } from './botIntent.ts';
 import { namedSeats } from './autoGM.ts';
 import { parseClaim } from './claims.ts';
-import { dayHistory, RETHINK_LINE, tableDone, type TableJob, type TableState, type Why } from './botTable.ts';
+import { dayHistory, RETHINK_LINE, tableAsk, tableDone, type TableJob, type TableState, type Why } from './botTable.ts';
 
 export type BotSay = { vi: string; en?: string };
 
@@ -155,21 +156,37 @@ export function blindBallot(view: BotAiView): BotAiView {
   return view;
 }
 
-/** Two things to talk about that nobody has been handed today. */
-function drawTopics(view: BotAiView, table: TableState, rng: () => number): string[] {
+/** What this unprompted line is about; the table remembers it, so the next one is about something else. */
+function intentFor(view: BotAiView, s: LiveTable, botId: string, rng: () => number): { vi: string; en: string } {
   const night = view.facts?.deaths.find((d) => d.how === 'night' && d.round === view.round)?.id;
-  const dead = view.players.find((p) => p.id === night)?.name;
-  const c = { dead: dead ? plainName(dead) : null, day: view.round, deck: view.deck ?? [], acted: table.acts.length > 0 };
-  let pool = TOPICS.filter((t) => !table.topics.includes(t.key) && (t.when?.(c) ?? true));
-  if (!pool.length) pool = TOPICS.filter((t) => t.when?.(c) ?? true);
-  const out: string[] = [];
-  for (let n = 2; n > 0 && pool.length; n--) {
-    const t = pool[Math.floor(rng() * pool.length) % pool.length];
-    pool = pool.filter((x) => x !== t);
-    table.topics.push(t.key);
-    out.push((view.lang === 'en' ? t.en : t.vi).replace('{dead}', c.dead ?? ''));
-  }
-  return out;
+  const mind = view.mind;
+  // "soi ra" would tell the table who the Seer is: claiming is another turn
+  const suspects = (mind?.suspects.length ? mind.suspects : (mind?.hunches ?? [])).filter((x) => !/soi/i.test(x.why));
+  const claim = [...s.table.claims].reverse().find((c) => c.role === 'seer');
+  const draw = drawIntent(
+    s.table.intents,
+    {
+      me: botId,
+      day: view.round,
+      seats: s.seats.map((p) => ({ ...p, name: plainName(p.name) })),
+      lines: s.chat.filter((c) => c.at >= s.dayStartedAt).map((c) => ({ from: c.senderId, text: c.text })),
+      suspects,
+      trusts: mind?.trusts ?? [],
+      votes: s.votes.filter((v) => v.targetId),
+      yesterday: view.facts?.rounds.find((r) => r.round === view.round - 1)?.votes ?? [],
+      switched: s.table.switched.filter((x) => x.day === s.day),
+      acts: s.table.acts,
+      argued: s.table.argued.filter((a) => a.day === s.day),
+      ...(night ? { victim: night } : {}),
+      seerInDeck: view.deck?.includes('seer') ?? false,
+      ...(claim ? { claim: { by: claim.by, ...(claim.wolves[0] ? { at: claim.wolves[0] } : {}) } } : {}),
+      nightDone: (s.table.night ?? 0) >= NIGHT_LINES,
+      likes: personaOf(nameIn(s, botId)).likes,
+    },
+    rng
+  );
+  if (NIGHT_KINDS.includes(draw.kind)) s.table.night = (s.table.night ?? 0) + 1;
+  return { vi: draw.vi, en: draw.en };
 }
 
 /** Each bot brings up an earlier match at most once, and only in a line nobody asked it for. */
@@ -392,11 +409,11 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     else if (why.t === 'nudge') v.nudge = true;
     else if (why.t === 'accused' || why.t === 'claim') v.event = { t: why.t, by: why.by, at: why.at };
     else if (why.t === 'rally') v.event = { t: 'rally', by: '', at: why.at };
-    v.hushed = s.table.quiet || s.table.demanded;
-    // while a claim is in the air that is the only subject worth raising
-    const hot = v.pinned?.some((c) => c.wolves.some((id) => v.players.some((p) => p.id === id && p.alive)));
-    if (!v.pinned?.length && (why.t === 'open' || why.t === 'chat' || why.t === 'nudge')) oldFriend(v, s, job.botId);
-    if (!hot && (why.t === 'open' || why.t === 'chat' || why.t === 'nudge')) v.topics = drawTopics(v, s.table, () => room.rng());
+    else if (why.t === 'voted') v.event = { t: why.moved ? 'moved' : 'voted', by: '', at: why.at };
+    if (why.t === 'open' || why.t === 'chat' || why.t === 'nudge') {
+      v.intent = intentFor(v, s, job.botId, () => room.rng());
+      if (!v.pinned?.length) oldFriend(v, s, job.botId);
+    }
     return { view: v, ready: ready(s, job.botId, room.now()) };
   });
   const owed = why.t === 'answer' && why.human === true;
@@ -404,14 +421,23 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     if (owed) room.late();
     return;
   }
-  // said along with a ballot: no model call, and it sets nobody re-thinking
+  // said along with a ballot: in the bot's own words while calls last, and it sets nobody re-thinking
   if (why.t === 'voted') {
+    const holds = (s: LiveTable) => s.votes.find((v) => v.voterId === job.botId)?.targetId === why.id;
+    if (!room.live(holds)) return;
+    const d = room.dry?.('chatter') ? null : await askSoon(room, prep.view, 'chatter');
     const line = room.live((s) => {
-      if (s.votes.find((v) => v.voterId === job.botId)?.targetId !== why.id) return null;
-      s.table.shout[why.id] = (s.table.shout[why.id] ?? 0) + 1;
-      return scriptedLine('shout', { persona: prep.ready.persona, name: why.at, recent: ready(s, job.botId, room.now()).rules.recent, rng: () => room.rng() });
+      if (!holds(s)) return null;
+      if (!why.moved) s.table.shout[why.id] = (s.table.shout[why.id] ?? 0) + 1;
+      const r = ready(s, job.botId, room.now());
+      const own = d?.kind === 'chat' ? said(d) : undefined;
+      // "bỏ Nam" reads as taking the vote off Nam
+      const names = r.names.flatMap((n) => [n, n.split(' ').pop()!]).join('|');
+      if (own && !lineFault(own.vi, r.rules) && !new RegExp(`(?<![\\p{L}])bỏ\\s+(?:${names})(?![\\p{L}])`, 'iu').test(own.vi)) return { text: own, head: 'shout' };
+      const canned = scriptedLine(why.moved ? 'switch' : 'shout', { persona: r.persona, name: why.at, recent: r.rules.recent, rng: () => room.rng() });
+      return canned ? { text: canned, head: 'shout_can' } : null;
     });
-    if (line) await send(room, job.botId, line, `${RETHINK_LINE}shout`, { when: 'vote' });
+    if (line) await send(room, job.botId, line.text, `${RETHINK_LINE}${line.head}`, { when: 'vote' });
     return;
   }
   if (why.t === 'seed') {
@@ -447,6 +473,11 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   let d = await askSoon(room, prep.view, budget);
   const spoken = (x: BotAiDecision | null) => (x?.kind === 'chat' && said(x) ? { ...said(x)!, act: x.act } : null);
   let own = spoken(d);
+  const night = prep.view.facts?.deaths.find((x) => x.how === 'night' && x.round === prep.view.round)?.id;
+  const victim = prep.view.players.find((p) => p.id === night)?.name;
+  // idle talk about the night is rationed, whoever starts it
+  const drawn = prep.view.intent && room.live((s) => NIGHT_KINDS.includes(s.table.intents.drawn[s.table.intents.drawn.length - 1]?.kind as never));
+  if (own && idle && !drawn && aboutNight(own.vi, victim) && room.live((s) => (s.table.night = (s.table.night ?? 0) + 1) > NIGHT_LINES)) return;
   if (own) {
     const rules = { ...(room.live((s) => ready(s, job.botId, room.now()).rules) ?? prep.ready.rules), noBegging: prep.ready.rules.noBegging };
     if (lineFault(own.vi, rules)) {
@@ -463,8 +494,6 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
       }
     }
   }
-  const night = prep.view.facts?.deaths.find((x) => x.how === 'night' && x.round === prep.view.round)?.id;
-  const victim = prep.view.players.find((p) => p.id === night)?.name;
   const line = own ? { vi: own.vi, en: own.en } : room.live((s) => fallbackLine(s, job.botId, why, ready(s, job.botId, room.now()), () => room.rng(), victim));
   // one impatient canned line a day is enough
   if (!own && why.t === 'nudge' && !room.live((s) => (s.table.nudged === s.day ? false : (s.table.nudged = s.day)))) return;
@@ -514,7 +543,7 @@ async function claimLine(room: BotRoom, job: TableJob, prep: { view: BotAiView; 
 }
 
 async function pile(room: BotRoom, job: TableJob): Promise<void> {
-  const moved = room.live((s) => {
+  room.live((s) => {
     if (s.phase !== 'day_voting') return null;
     const current = s.votes.find((v) => v.voterId === job.botId)?.targetId;
     const view = current ? s.view('vote', job.botId) : null;
@@ -555,10 +584,9 @@ async function pile(room: BotRoom, job: TableJob): Promise<void> {
     // closing ranks to break a tie says nothing the ballot does not
     const told = !wolfSide(view) && (own.length || solid);
     addThought(s.minds, { playerId: job.botId, day: s.day, when: 'revote', think: told ? `dồn ${who}, ${why}` : '', aboutId: target });
-    if (room.rng() >= 0.3) return null;
-    return scriptedLine('switch', { persona, name: who, recent: ready(s, job.botId, room.now()).rules.recent, rng: () => room.rng() });
+    if (room.rng() < 0.3) tableAsk(s.table, job.botId, { t: 'voted', at: who, id: target, moved: true }, room.now() + 600);
+    return null;
   });
-  if (moved) await send(room, job.botId, moved, `${RETHINK_LINE}pile`, { when: 'revote' });
 }
 
 const RETHINK_MIN_MS = 6000;

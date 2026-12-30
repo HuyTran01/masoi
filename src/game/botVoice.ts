@@ -345,7 +345,6 @@ const POOLS: Record<Intent, Array<[string, string]>> = {
   ],
   shout: [
     ['vote {n} nha', 'voting {n}'],
-    ['{t} bỏ {n}', 'mine is on {n}'],
     ['{n} nha mn', '{n}, people'],
     ['ờ {n} đi', 'ok, {n}'],
     ['chọn {n}', 'going {n}'],
@@ -411,33 +410,3 @@ export const HUNCHES: ReadonlyArray<[string, string]> = [
   ['kiểu đang giấu gì đó', 'seems to be hiding something'],
 ];
 
-/** Things to talk about other than who has been quiet. Drawn a couple at a time; the bot uses one if it likes. */
-export interface Topic {
-  key: string;
-  vi: string;
-  en: string;
-  when?: (c: TopicContext) => boolean;
-}
-export interface TopicContext {
-  dead: string | null;
-  day: number;
-  deck: string[];
-  acted: boolean;
-}
-
-export const TOPICS: Topic[] = [
-  { key: 'whyDead', vi: 'đoán xem sao sói lại cắn {dead}', en: 'guess why the wolves bit {dead}', when: (c) => Boolean(c.dead) },
-  { key: 'deadRole', vi: 'lo {dead} là vai quan trọng ("nó mà là tiên tri thì toang")', en: 'worry {dead} had a key role', when: (c) => Boolean(c.dead) },
-  { key: 'quietNight', vi: 'đêm qua không ai chết, đoán xem vì sao', en: 'nobody died last night, guess why', when: (c) => c.day > 1 && !c.dead },
-  { key: 'witch', vi: 'thắc mắc phù thủy làm gì mà không cứu', en: 'wonder what the witch is doing', when: (c) => c.deck.includes('witch') && Boolean(c.dead) },
-  { key: 'wolves', vi: 'tính xem ván này mấy sói, có vai gì', en: 'count the wolves and roles of this game' },
-  { key: 'callSeer', vi: 'gọi tiên tri: có gì thì nói đi', en: 'call on the seer to speak', when: (c) => c.deck.includes('seer') },
-  { key: 'keepRole', vi: 'dặn ai có vai thì giữ mồm', en: 'tell role holders to keep quiet' },
-  { key: 'seat', vi: 'phán bừa theo ghế ngồi kiểu mê tín ("ghế số 4 ván nào cũng gian")', en: 'superstition about a seat' },
-  { key: 'skip', vi: 'rủ cả làng bỏ trắng hôm nay', en: 'suggest skipping today', when: (c) => c.day === 1 },
-  { key: 'hang', vi: 'rủ treo đại một đứa lấy thông tin', en: 'suggest hanging anybody to learn something' },
-  { key: 'unasked', vi: 'tự khai mình là dân dù chẳng ai hỏi', en: 'declare you are a villager, unasked' },
-  { key: 'gotcha', vi: 'bắt bẻ một câu ai vừa nói', en: 'nitpick something somebody just said' },
-  { key: 'offtopic', vi: 'than một chuyện ngoài lề (buồn ngủ, đói, mạng lag)', en: 'grumble about something off topic' },
-  { key: 'yard', vi: 'nói về chuyện vừa xảy ra ở sân (ai ném gì, ai nhảy)', en: 'react to what just happened in the yard', when: (c) => c.acted },
-];

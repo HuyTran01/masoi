@@ -1151,7 +1151,7 @@ test('prompt privacy with the new facts/grill/revote prompts: no other role, no 
     const bot = players[0];
     const views: BotAiView[] = [];
     const chat = buildOnlineBotView('chat', room, match, bot);
-    views.push(chat, { ...chat, nudge: true, topics: ['gọi tiên tri'] }, { ...chat, replyTo: { from: 'Zq3x', text: 'Zq0x, bạn nghĩ sao?', toMe: true, followUp: true } });
+    views.push(chat, { ...chat, nudge: true, intent: { vi: 'Kêu chờ Tiên Tri.', en: 'Wait for the Seer.' } }, { ...chat, replyTo: { from: 'Zq3x', text: 'Zq0x, bạn nghĩ sao?', toMe: true, followUp: true } });
     const vote = buildOnlineBotView('vote', room, match, bot);
     views.push(vote, { ...vote, revote: { current: 'p3' } });
     const others = new Set(players.filter((p) => p.id !== bot.id).map((p) => p.roleId));

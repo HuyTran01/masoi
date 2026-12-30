@@ -67,7 +67,9 @@ export interface BotAiView {
   /** Role claims made out loud, pinned for the whole match (botTable.ts). */
   pinned?: Array<{ by: string; role: RoleId; day: number; wolves: string[]; goods: string[]; replies: Array<{ id: string; text: string }>; dead?: string }>;
   /** Why this line is wanted now: named by a claim, a claim to react to, or the last call before the vote closes. */
-  event?: { t: 'accused' | 'claim' | 'rally' | 'mustClaim'; by: string; at: string };
+  event?: { t: 'accused' | 'claim' | 'rally' | 'mustClaim' | 'voted' | 'moved'; by: string; at: string };
+  /** What an unprompted line is about: drawn by the code, only worded by the model. */
+  intent?: { vi: string; en: string };
   /** Body language the whole yard saw lately. */
   acts?: string[];
   /** Chat only: nobody has said anything for a while. */
