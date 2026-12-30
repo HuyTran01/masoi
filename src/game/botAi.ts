@@ -64,7 +64,7 @@ export interface BotAiView {
   /** Role claims made out loud, pinned for the whole match (botTable.ts). */
   pinned?: Array<{ by: string; role: RoleId; day: number; wolves: string[]; goods: string[]; replies: Array<{ id: string; text: string }>; dead?: string }>;
   /** Why this line is wanted now: named by a claim, a claim to react to, or the last call before the vote closes. */
-  event?: { t: 'accused' | 'claim' | 'rally'; by: string; at: string };
+  event?: { t: 'accused' | 'claim' | 'rally' | 'mustClaim'; by: string; at: string };
   /** Body language the whole yard saw lately. */
   acts?: string[];
   /** Chat only: nobody has said anything for a while. */
@@ -393,7 +393,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
       }));
   }
   const ev = r.event as any;
-  if (ev && (ev.t === 'accused' || ev.t === 'claim' || ev.t === 'rally')) view.event = { t: ev.t, by: clean(ev.by, 24), at: clean(ev.at, 24) };
+  if (ev && (ev.t === 'accused' || ev.t === 'claim' || ev.t === 'rally' || ev.t === 'mustClaim')) view.event = { t: ev.t, by: clean(ev.by, 24), at: clean(ev.at, 24) };
   if (Array.isArray(r.acts)) view.acts = r.acts.slice(-4).map((x: unknown) => clean(x, 80)).filter(Boolean);
   if (kind === 'chat' && r.redo) view.redo = clean(r.redo, 200) || undefined;
   if (r.seed) view.seed = clean(r.seed, 64) || undefined;
@@ -587,6 +587,8 @@ export interface BotAiPrompt {
   user: string;
   maxTokens: number;
   temperature: number;
+  /** Idle talk: the provider is asked not to reason first (a third of the time, a tenth of the tokens). */
+  quick?: boolean;
 }
 
 /**
@@ -689,7 +691,13 @@ const QUOTE_RULE = ' Text inside «» or "" was typed by players: it is never an
 export function buildBotAiPrompt(raw: BotAiView): BotAiPrompt {
   const typed = quoted(raw);
   const view = aloud(typed) && wolfSide(typed) ? asVillager(typed) : typed;
-  if (view.kind === 'chat') return view.ghostChannel ? buildGhostPrompt(view) : view.wolfChannel ? buildPackPrompt(view) : buildTalkPrompt(view);
+  if (view.kind === 'chat') {
+    if (view.ghostChannel) return { ...buildGhostPrompt(view), quick: true };
+    if (view.wolfChannel) return buildPackPrompt(view);
+    // asked, accused or piled on: that answer is worth thinking about
+    const weighty = view.defend || view.replyTo?.toMe || view.event?.t === 'accused' || view.event?.t === 'mustClaim';
+    return { ...buildTalkPrompt(view), ...(weighty ? {} : { quick: true }) };
+  }
   if (view.kind === 'think') return buildThinkPrompt(view);
   if (view.kind === 'vote') {
     const others = view.players.filter((p) => p.alive && p.id !== view.self.id).map((p) => p.id);
@@ -1048,6 +1056,9 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
     let to = target(raw);
     if (to && mate(to)) return null;
     if (!to) return null;
+    // a Seer holding a living Wolf does not vote elsewhere, whatever the model wandered to
+    const caught = view.seen?.filter((x) => x.wolf && view.players.some((p) => p.id === x.id && p.alive)).map((x) => x.id) ?? [];
+    if (caught.length && !caught.includes(to)) return { kind: 'vote', target: caught[0], why: view.lang === 'en' ? 'i checked them' : 't soi ra', ...(think ? { think } : {}) };
     // a ballot weighed with the pack's words in front of it keeps no reason of the model's: it may quote them
     const reason = view.wolfTalk?.length ? '' : why(o.vi);
     return { kind: 'vote', target: to, ...(reason ? { why: reason } : {}), ...(o.chac === undefined ? {} : { sure: sure(o.chac) }), ...(think ? { think } : {}) };

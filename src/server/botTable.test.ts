@@ -8,6 +8,7 @@ import { buildBotAiPrompt, ABSTAIN, type BotAiView } from '../game/botAi.ts';
 import { mindOf, type BotMinds } from '../game/botMind.ts';
 import { lineFault, scriptedLine } from '../game/botVoice.ts';
 import { personaOf } from '../game/botPersona.ts';
+import { parseClaim } from '../game/claims.ts';
 import { createSoloTable } from '../game/soloTable.ts';
 import type { ChatMessage, Player, RoleId } from '../types/game.ts';
 
@@ -104,6 +105,8 @@ const promptOf = (v: BotAiView) => buildBotAiPrompt(v).user;
 
 withClock('Online: a Seer names a Wolf and dies that night: the claim stays in every prompt and the village goes for the Wolf', async () => {
   const t = day();
+  const trusted = t.id['Bảo Trâm'];
+  Object.assign(t.m(), { botSeerId: trusted, checkedIdsByBotSeer: [t.id['Minh Khôi']], knownWolfIdsByBotSeer: [t.id['Minh Khôi']] });
   await run(2000);
   t.say('Bảo Trâm', 'mọi người nghe này, mình là Tiên Tri. Khôi soi ra Sói, đừng để nó thoát hôm nay');
   await run(20_000);
@@ -223,6 +226,41 @@ withClock('each bot reads the seats in its own order, and the person is not alwa
   assert.ok(firsts.filter((n) => n === 'Cyan').length < firsts.length / 2, firsts.join(' | '));
 });
 
+test('every canned Seer claim reads as a claim naming the Wolf, in every voice', () => {
+  const players = CAST.map(([name]) => ({ id: name, name }));
+  for (const [name] of CAST.slice(1)) {
+    for (let i = 0; i < 40; i++) {
+      const line = scriptedLine('seerClaim', { persona: personaOf(name), name: 'Khôi', rng: () => i / 40 }).vi;
+      const read = parseClaim(line, name, players);
+      assert.deepEqual([read.role, read.wolves], ['seer', name === 'Minh Khôi' ? [] : ['Minh Khôi']], `${name}: ${line}`);
+    }
+  }
+});
+
+withClock('Online: a bot Seer claims in its own words, and only its real check is pinned', async () => {
+  // a model that writes a muddle: two names, no word the reader knows
+  const t = day((v) => (v.event?.t === 'mustClaim' ? { kind: 'chat', vi: 'Kiệt ơi nghe nè, Khôi đó nha, hết giấu' } : null));
+  const m = t.m();
+  const seer = t.id['Bảo Trâm'];
+  Object.assign(m, { botSeerId: seer, checkedIdsByBotSeer: [t.id['Minh Khôi']], knownWolfIdsByBotSeer: [t.id['Minh Khôi']] });
+  m.botDayLines = [{ id: 'd1', senderId: seer, senderName: 'Bảo Trâm', text: 'mình là Tiên Tri, Minh Khôi soi ra Sói', timestamp: Date.now() }];
+  t.mgr.botAi!.poke(t.code);
+  await run(40_000);
+  assert.ok(t.chat().some((c) => c.senderId === seer && /hết giấu/i.test(c.text)), 'said in its own words');
+  assert.deepEqual(m.botMinds!.table!.claims.map((c) => [c.by, c.role, c.wolves]), [[seer, 'seer', [t.id['Minh Khôi']]]]);
+});
+
+withClock('Online: with every person dead the vote closes once the bots are done; a living one who dropped is waited for', async () => {
+  const t = day();
+  const me = () => t.m().players.find((p) => p.id === t.id.Cyan)!;
+  t.toVote();
+  await t.wait(60_000);
+  assert.equal(t.m().phase, 'day_voting', 'alive and yet to vote: waited for');
+  me().isAlive = false;
+  await t.wait(20_000);
+  assert.ok(t.m().gate || t.m().phase !== 'day_voting', 'nobody left to wait for');
+});
+
 test('somebody who spoke yesterday cannot be told they never said a word', () => {
   assert.equal(lineFault('Cyan chưa nói câu nào luôn', { recent: [], self: 'Lan', spoke: ['Cyan'] }), 'silence');
 });
@@ -245,7 +283,7 @@ withClock('Solo: the same claim scene: the village moves onto the Wolf a dead Se
   let phase: 'day_discussion' | 'day_voting' = 'day_discussion';
   let round = 1;
   let minds: BotMinds = { seq: 0, minds: {}, thoughts: [] };
-  const brain = { dawnDeathHistory: [] as Array<{ round: number; victimIds: string[] }>, voteHistory: [], seerChecksByBot: {} };
+  const brain = { dawnDeathHistory: [] as Array<{ round: number; victimIds: string[] }>, voteHistory: [], seerChecksByBot: { [id['Bảo Trâm']]: { [id['Minh Khôi']]: 'wolf' } } };
   let dayAt = Date.now();
   let voteEnds = 0;
   const table = createSoloTable({

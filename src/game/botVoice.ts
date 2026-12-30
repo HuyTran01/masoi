@@ -50,7 +50,7 @@ export interface LineRules {
   /** The speaker's own lines so far: a reason is not given a third time. */
   said?: string[];
   /** What really happened, to hold a line's account of it against. */
-  truth?: { names: string[]; self: string; voted: Array<[string, string]>; claimed: string[]; dead?: string[] };
+  truth?: { names: string[]; self: string; voted: Array<[string, string]>; claimed: string[]; dead?: string[]; mine?: string };
   /** The Tanner never asks to be hanged. */
   noBegging?: boolean;
 }
@@ -72,6 +72,11 @@ export function falseAccount(line: string, truth: NonNullable<LineRules['truth']
   const any = [...who.keys()].sort((a, b) => b.length - a.length).map(esc).join('|');
   if (!any) return false;
   const low = line.toLowerCase();
+  // and nobody calls a pile-on they are not part of
+  if (truth.mine) {
+    const call = new RegExp(`(?:dồn|chốt)\\s+(?:(?:hết|vô|vào)\\s+)*(${any})(?![\\p{L}\\p{N}])`, 'u').exec(low);
+    if (call && who.get(call[1]) !== truth.mine) return true;
+  }
   // nobody piles onto, or pleads for, somebody already dead
   for (const d of truth.dead ?? []) {
     const names = [d, short.get(d) ?? d].map((n) => esc(n)).join('|');
@@ -193,6 +198,7 @@ export type Intent =
   | 'rose'
   | 'smalltalk'
   | 'claim'
+  | 'seerClaim'
   | 'rally'
   | 'shout';
 
@@ -339,6 +345,13 @@ const POOLS: Record<Intent, Array<[string, string]>> = {
     ['{n} nha mn', '{n}, people'],
     ['ờ {n} đi', 'ok, {n}'],
     ['chọn {n}', 'going {n}'],
+  ],
+  seerClaim: [
+    ['{t} là tiên tri nè, {n} là sói đó', 'i am the Seer, {n} is a Wolf'],
+    ['khỏi giấu nữa, {t} là tiên tri, soi {n} ra sói', 'no more hiding, i am the Seer and {n} came up Wolf'],
+    ['{t} tiên tri đây, soi {n} rồi, sói nha mn', 'Seer here, checked {n}: Wolf'],
+    ['thôi khai luôn: {t} là tiên tri, {n} là sói', 'fine, i will say it: i am the Seer and {n} is a Wolf'],
+    ['{n} là sói đó, {t} là tiên tri, soi rồi', '{n} is a Wolf, i am the Seer, i checked'],
   ],
   rally: [
     ['dồn {n} đi', 'push {n}'],

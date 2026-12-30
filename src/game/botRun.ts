@@ -4,6 +4,8 @@ import { ABSTAIN, plainName, type BotAct, type BotAiDecision, type BotAiView } f
 import { addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, noteSaid, type BotMind, type BotMinds, type BotTyping, type HeadIn } from './botMind.ts';
 import { personaOf, type Persona } from './botPersona.ts';
 import { casualNames, isDemandTalk, isSilenceTalk, lineFault, scriptedLine, shortNames, styleLine, TOPICS, trimTics, typingMs, type Intent } from './botVoice.ts';
+import { namedSeats } from './autoGM.ts';
+import { parseClaim } from './claims.ts';
 import { dayHistory, RETHINK_LINE, tableDone, type TableJob, type TableState, type Why } from './botTable.ts';
 
 export type BotSay = { vi: string; en?: string };
@@ -188,6 +190,7 @@ function ready(s: LiveTable, botId: string, now: number): Ready {
         ),
         claimed: s.table.claims.filter((c) => c.role === 'seer').map((c) => plainName(s.seats.find((p) => p.id === c.by)?.name ?? '')),
         dead: s.seats.filter((p) => !p.alive).map((p) => plainName(p.name)),
+        mine: s.phase === 'day_voting' ? plainName(s.seats.find((p) => p.id === s.votes.find((v) => v.voterId === botId)?.targetId)?.name ?? '') : undefined,
       },
     },
   };
@@ -337,12 +340,20 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     if (line) await send(room, job.botId, line, `${RETHINK_LINE}shout`, { when: 'vote' });
     return;
   }
-  // a scripted claim is game information: said as written, so the other bots can hear it
   if (why.t === 'seed') {
     if (room.claim?.(job.botId, why) === false) return;
-    await send(room, job.botId, { vi: why.vi, en: why.en }, 'bot_seed', { when: 'dawn' });
+    // a Seer's claim is the loudest line of the match: the bot says it in its own words
+    const target = room.live((s) => {
+      const read = parseClaim(why.vi, job.botId, s.seats, 'seer');
+      return why.claim === 'seer' || parseClaim(why.vi, job.botId, s.seats).role === 'seer' ? s.seats.find((p) => p.id === read.wolves[0] && p.alive)?.id : undefined;
+    });
+    // any other scripted claim is game information: said as written, so the other bots can hear it
+    if (target) await claimLine(room, job, prep, target);
+    else await send(room, job.botId, { vi: why.vi, en: why.en }, 'bot_seed', { when: 'dawn' });
     return;
   }
+  // nobody calls the table onto a name its own ballot is not on
+  if (why.t === 'rally' && room.live((s) => s.votes.find((v) => v.voterId === job.botId)?.targetId !== why.id)) return;
   const what: AskFor = owed || why.t === 'defend' || why.t === 'accused' || why.t === 'hit' ? 'owed' : 'chatter';
   if (prep.view.self.roleId === 'tanner') prep.ready.rules.noBegging = true;
   // small talk is the first to go when the match runs short of calls: quiet, not a flood of canned lines
@@ -370,6 +381,8 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   const night = prep.view.facts?.deaths.find((x) => x.how === 'night' && x.round === prep.view.round)?.id;
   const victim = prep.view.players.find((p) => p.id === night)?.name;
   const line = own ? { vi: own.vi, en: own.en } : room.live((s) => fallbackLine(s, job.botId, why, ready(s, job.botId, room.now()), () => room.rng(), victim));
+  // one impatient canned line a day is enough
+  if (!own && why.t === 'nudge' && !room.live((s) => (s.table.nudged === s.day ? false : (s.table.nudged = s.day)))) return;
   // the canned lines pass the same checks: no third time for a reason, no second remark about silence
   if (!own && !owed && line && why.t !== 'rally' && why.t !== 'accused' && room.live((s) => lineFault(line.vi, ready(s, job.botId, room.now()).rules))) return;
   const when = room.live((s) => (s.phase === 'day_voting' ? ('vote' as const) : ('dawn' as const))) ?? 'dawn';
@@ -398,6 +411,23 @@ const BONUS = { easy: 0, normal: 0, stubborn: 1 } as const;
 const FOLLOW = { easy: 0.85, normal: 0.7, stubborn: 0.45 } as const;
 
 /** The last call, or a solid reason heard mid-vote: close ranks on one of the names in front, or not. No model call. */
+/** The claim in the bot's own voice; a canned one of the same voice when the model gives nothing usable. */
+async function claimLine(room: BotRoom, job: TableJob, prep: { view: BotAiView; ready: Ready }, target: string): Promise<void> {
+  const to = room.live((s) => ({ name: nameIn(s, target), full: plainName(s.seats.find((p) => p.id === target)?.name ?? ''), day: s.day }));
+  if (!to) return;
+  prep.view.event = { t: 'mustClaim', by: '', at: to.name };
+  const d = await askSoon(room, prep.view, 'owed');
+  let line = d?.kind === 'chat' ? said(d) : null;
+  // it has to name the one it caught
+  if (line && (!namedSeats(line.vi, [to.full]).seats.length || lineFault(line.vi, { ...prep.ready.rules, said: undefined }))) line = null;
+  const own = line;
+  const final = room.live((s) => {
+    s.table.claimAt = { ...s.table.claimAt, [job.botId]: target };
+    return own ?? scriptedLine('seerClaim', { persona: prep.ready.persona, name: to.name, rng: () => room.rng() });
+  });
+  if (final) await send(room, job.botId, final, `bot_claim${own ? '' : '_can'}`, { when: 'dawn' });
+}
+
 async function pile(room: BotRoom, job: TableJob): Promise<void> {
   const moved = room.live((s) => {
     if (s.phase !== 'day_voting') return null;
@@ -414,10 +444,15 @@ async function pile(room: BotRoom, job: TableJob): Promise<void> {
       !view.pack?.includes(id) &&
       !view.seen?.some((x) => x.id === id && !x.wolf) &&
       s.seats.some((p) => p.id === id && p.alive);
-    const solid = mind.suspects.find((x) => x.level >= 4 && may(x.id));
-    let target = solid?.id;
+    const targets = job.targets ?? [];
+    // a Wolf it checked itself: its vote goes there and stays there
+    const own = view.seen?.filter((x) => x.wolf && may(x.id)).map((x) => x.id) ?? [];
+    if (own.includes(current)) return null;
+    const level = (id: string) => mind.suspects.find((x) => x.id === id)?.level ?? 0;
+    // a reason as solid as the new one keeps it where it is; on the leading name only proof (5) moves it
+    const solid = own.length ? undefined : mind.suspects.find((x) => x.level >= (current === targets[0] ? 5 : 4) && may(x.id) && x.level > level(current));
+    let target = own[0] ?? (job.calls && may(targets[0]) ? targets[0] : solid?.id);
     if (!target) {
-      const targets = job.targets ?? [];
       // already on a front runner, or holding a check of its own: it stays
       if (targets.includes(current) || (mind.vote?.sure ?? 2) > 3) return null;
       const options = targets.filter((id) => may(id) && !mind.trusts.includes(id) && !mind.eased?.includes(id));
@@ -428,9 +463,9 @@ async function pile(room: BotRoom, job: TableJob): Promise<void> {
     }
     if (target === current || !s.vote(job.botId, target)) return null;
     const who = nameIn(s, target);
-    const why = solid?.why ?? 'dồn phiếu cho khỏi hòa';
+    const why = own.length ? 't soi ra' : (solid?.why ?? 'dồn phiếu cho khỏi hòa');
     s.table.switched = [...s.table.switched, { day: s.day, by: job.botId, from: current, to: target }].slice(-30);
-    mind.vote = { target, why, sure: solid?.level ?? 2 };
+    mind.vote = { target, why, sure: own.length ? 5 : (solid?.level ?? 2) };
     mind.memo = [...mind.memo.filter((m) => !m.startsWith(`ngày ${s.day} t vote`)), `ngày ${s.day} t vote ${who} (${why})`].slice(-4);
     addThought(s.minds, { playerId: job.botId, day: s.day, when: 'revote', think: `dồn ${who}, ${why}`, aboutId: target });
     if (room.rng() >= 0.3) return null;

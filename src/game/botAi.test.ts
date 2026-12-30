@@ -790,6 +790,45 @@ test('Thử on a reasoning model (empty content, finish_reason length) names the
   );
 });
 
+test('idle chat asks for no reasoning; a gateway that refuses the field is called again without it, and remembered', async () => {
+  const sent: Array<Record<string, unknown>> = [];
+  const reply = JSON.stringify({ choices: [{ message: { content: '{"vi":"ừ nghe rồi","en":"ok, heard"}' } }] });
+  const svc = createAiService({
+    source: { claim: async () => ({ settings: { ...DEFAULT_AI_SETTINGS, enabled: true, online: true, provider: 'openai', baseUrl: 'http://localhost:1/v1', model: 'm', apiKey: 'k' }, granted: 50 }), reportCall() {}, reportError() {} },
+    fetchImpl: (async (_u: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      sent.push(body);
+      return 'reasoning_effort' in body ? new Response('unknown parameter', { status: 400 }) : new Response(reply, { status: 200 });
+    }) as unknown as typeof fetch,
+  });
+  const ps = roster('villager');
+  const idle = buildBaseView('chat', 'vi', 1, ps[0], ps, []);
+  assert.equal(buildBotAiPrompt(idle).quick, true);
+  assert.ok(!buildBotAiPrompt({ ...idle, replyTo: { from: 'Zq3x', text: 'sao vote t', toMe: true } }).quick, 'asked directly: it may think');
+  assert.ok(!buildBotAiPrompt(buildBaseView('think', 'vi', 1, ps[0], ps, [])).quick);
+  assert.ok(!buildBotAiPrompt({ ...buildBaseView('vote', 'vi', 1, ps[0], ps, []), revote: { current: 'p3' } }).quick);
+  assert.ok(await svc.decide(idle, 'online', 'm'));
+  assert.deepEqual(sent.map((b) => b.reasoning_effort), ['none', undefined]);
+  assert.ok(await svc.decide(idle, 'online', 'm'));
+  assert.equal(sent.length, 3, 'not asked twice');
+  assert.equal(sent[2].reasoning_effort, undefined);
+});
+
+test('a private turn that spent everything reasoning is asked once more without', async () => {
+  const sent: unknown[] = [];
+  const svc = createAiService({
+    source: { claim: async () => ({ settings: { ...DEFAULT_AI_SETTINGS, enabled: true, online: true, provider: 'openai', baseUrl: 'http://localhost:2/v1', model: 'm', apiKey: 'k' }, granted: 50 }), reportCall() {}, reportError() {} },
+    fetchImpl: (async (_u: string, init: RequestInit) => {
+      const quick = JSON.parse(String(init.body)).reasoning_effort === 'none';
+      sent.push(quick);
+      return new Response(JSON.stringify({ choices: [{ message: { content: quick ? '{"nghi":[],"tam_trang":"ổn"}' : '' }, finish_reason: quick ? 'stop' : 'length' }] }), { status: 200 });
+    }) as unknown as typeof fetch,
+  });
+  const ps = roster('villager');
+  await svc.decide(buildBaseView('think', 'vi', 1, ps[0], ps, []), 'online', 'm');
+  assert.deepEqual(sent, [false, true]);
+});
+
 test('openai provider sends stream:false and reports SSE replies as a stream problem', async () => {
   let body: any;
   const sse = 'data: {"object":"chat.completion.chunk","choices":[{"delta":{"content":"hi"}}]}\n\ndata: [DONE]\n\n';

@@ -507,7 +507,10 @@ export function createAiService(o: {
     return { c: cfg };
   }
 
-  async function complete(c: AiSettings, system: string, user: string, maxTokens: number, temperature = 0.7): Promise<AiTextResult> {
+  /** Endpoints that refused `reasoning_effort`: not asked again while this instance lives. */
+  const noEffort = new Set<string>();
+
+  async function complete(c: AiSettings, system: string, user: string, maxTokens: number, temperature = 0.7, quick = false): Promise<AiTextResult> {
     const messages = [
       { role: 'system', content: system },
       { role: 'user', content: user },
@@ -522,18 +525,26 @@ export function createAiService(o: {
       }
     } else {
       const f = o.fetchImpl ?? fetch;
-      const doFetch = async () => {
+      const endpoint = `${c.baseUrl} ${c.model}`;
+      const doFetch = async (): Promise<unknown> => {
+        const effort = quick && !noEffort.has(endpoint) ? { reasoning_effort: 'none' } : {};
         let r: Response;
         try {
           r = await f(`${c.baseUrl}/chat/completions`, {
             method: 'POST',
             headers: { 'content-type': 'application/json', ...(c.apiKey ? { authorization: `Bearer ${c.apiKey}` } : {}) },
-            body: JSON.stringify({ model: c.model, messages, max_tokens: maxTokens + THINK_HEADROOM, temperature, stream: false }),
+            body: JSON.stringify({ model: c.model, messages, max_tokens: maxTokens + THINK_HEADROOM, temperature, stream: false, ...effort }),
           });
         } catch {
           throw new AiCallError(`Không kết nối được tới ${new URL(c.baseUrl).host}`);
         }
-        if (!r.ok) throw new AiCallError(httpReason(r.status, await r.text().catch(() => '')));
+        if (!r.ok) {
+          if (r.status === 400 && 'reasoning_effort' in effort) {
+            noEffort.add(endpoint);
+            return doFetch();
+          }
+          throw new AiCallError(httpReason(r.status, await r.text().catch(() => '')));
+        }
         const raw = await r.text().catch(() => '');
         // Some gateways (e.g. 9router) ignore stream:false and answer with SSE
         if ((r.headers?.get?.('content-type') ?? '').includes('text/event-stream') || raw.trimStart().startsWith('data:')) {
@@ -583,13 +594,14 @@ export function createAiService(o: {
      * round). Answers share `perMatchLimit` with night moves, table talk and votes, so past CHAT_SHARE of it the canned
      * lines answer and the rest stays for the game.
      */
-    chatAllowed(match: string | AiWho, answered = 0, share = CHAT_SHARE): boolean {
+    chatAllowed(match: string | AiWho, answered = 0, share = CHAT_SHARE, reserve = 0): boolean {
       if (!cfg) return true;
       const key = typeof match === 'string' ? match : (match.key ?? '');
       const cap: AiCap | null =
         cfg.chatReplyLimit > 0 && answered >= cfg.chatReplyLimit
           ? 'chat'
-          : cfg.perMatchLimit > 0 && spent(key) >= cfg.perMatchLimit * share
+          // `reserve`: calls kept back for the days still to come, never more than most of the share
+          : cfg.perMatchLimit > 0 && spent(key) >= Math.max(cfg.perMatchLimit * share - reserve, cfg.perMatchLimit * share * 0.4)
             ? 'share'
             : null;
       if (cap) noteCap('online', cap, 'chat');
@@ -646,7 +658,12 @@ export function createAiService(o: {
       const t0 = now();
       try {
         const p = buildBotAiPrompt(view);
-        const r = await complete(c, p.system, p.user, p.maxTokens, p.temperature);
+        const r = await complete(c, p.system, p.user, p.maxTokens, p.temperature, p.quick).catch((err) => {
+          // a private turn can spend its whole budget reasoning and say nothing: once more without
+          // (ponytail: that second request is not counted against the limits)
+          if (view.kind !== 'think' || !/max_tokens/.test(err instanceof Error ? err.message : '')) throw err;
+          return complete(c, p.system, p.user, p.maxTokens, p.temperature, true);
+        });
         const d = parseBotAiDecision(view, r.text);
         if (!d) throw new AiCallError('invalid model output');
         metrics.ok++;

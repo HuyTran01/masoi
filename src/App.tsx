@@ -1218,7 +1218,7 @@ export default function App() {
   const soloSeeds = (beats: ScheduledBotBeat[]) => {
     for (const b of beats) {
       const seer = playersRef.current.some((p) => p.id === b.speakerId && p.roleId === 'seer');
-      if (b.claimedRole || b.needsSeerClaims || seer) soloTable.ask(b.speakerId, { t: 'seed', vi: b.text, en: b.text, claim: b.claimedRole, needs: b.needsSeerClaims }, b.delayMs);
+      if (b.claimedRole || b.needsSeerClaims || seer) soloTable.ask(b.speakerId, { t: 'seed', vi: b.text, en: b.text, claim: b.claimedRole, needs: b.needsSeerClaims }, b.delayMs + (seer ? Math.random() * timerConfig.dayDiscussSec * 450 : 0));
     }
   };
 
