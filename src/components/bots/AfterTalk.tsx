@@ -65,25 +65,35 @@ export function AfterTalk({ messages, players, held, reading, peek }: { messages
   React.useEffect(() => {
     if (!next || held || reading) return;
     const card = anchor.current?.parentElement?.querySelector<HTMLElement>(`[data-seat-card="${CSS.escape(next.playerId)}"]`);
-    const picture = card?.firstElementChild?.getBoundingClientRect();
     const scroller = card?.closest('.overflow-y-auto');
-    const box = scroller?.getBoundingClientRect();
-    const visible = picture && picture.height >= 36 && (!box || (picture.top >= box.top - 1 && picture.bottom <= box.bottom + 1));
     const done = () => {
       setAt(null);
       setQueue((q) => q.filter((x) => x.id !== next.id));
     };
-    if (visible) {
-      const { left, width } = card!.getBoundingClientRect();
-      // a thought may take what the picture can hold; talk takes two lines at most
-      const rows = next.open ? Math.max(2, Math.min(4, Math.floor((picture.height - 12) / LINE_PX))) : 2;
-      setAt({ ...next, left, width, bottom: window.innerHeight - picture.bottom + 4, rows });
-    }
-    const timer = window.setTimeout(done, visible ? (next.open ? PEEK_MS : SHOWN_MS) : 0);
-    // it is pinned to where the card was
-    scroller?.addEventListener('scroll', done, { once: true });
-    window.addEventListener('resize', done, { once: true });
+    let timer = 0;
+    let gone = false;
+    const place = () => {
+      if (gone) return;
+      const picture = card?.firstElementChild?.getBoundingClientRect();
+      const box = scroller?.getBoundingClientRect();
+      const visible = picture && picture.height >= 36 && (!box || (picture.top >= box.top - 1 && picture.bottom <= box.bottom + 1));
+      if (visible) {
+        const { left, width } = card!.getBoundingClientRect();
+        // a thought may take what the picture can hold; talk takes two lines at most
+        const rows = next.open ? Math.max(2, Math.min(4, Math.floor((picture.height - 12) / LINE_PX))) : 2;
+        setAt({ ...next, left, width, bottom: window.innerHeight - picture.bottom + 4, rows });
+      }
+      timer = window.setTimeout(done, visible ? (next.open ? PEEK_MS : SHOWN_MS) : 0);
+      // it is pinned to where the card was
+      scroller?.addEventListener('scroll', done, { once: true });
+      window.addEventListener('resize', done, { once: true });
+    };
+    // the panel may still be sliding in: measured then, the bubble is left off the screen
+    const moving = document.getAnimations().filter((a) => card && (a.effect as KeyframeEffect | null)?.target?.contains(card) && a.effect!.getTiming().iterations !== Infinity);
+    if (moving.length) void Promise.allSettled(moving.map((a) => a.finished)).then(place);
+    else place();
     return () => {
+      gone = true;
       window.clearTimeout(timer);
       scroller?.removeEventListener('scroll', done);
       window.removeEventListener('resize', done);

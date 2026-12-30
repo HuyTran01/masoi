@@ -164,6 +164,8 @@ const inCard = async (page: Page, testid: string, playerId: string) => {
   const card = (await page.locator(`[data-seat-card="${playerId}"]`).boundingBox())!;
   expect(bubble.x).toBeGreaterThanOrEqual(card.x - 1);
   expect(bubble.x + bubble.width).toBeLessThanOrEqual(card.x + card.width + 1);
+  expect(bubble.y).toBeGreaterThanOrEqual(card.y - 1);
+  expect(bubble.y + bubble.height).toBeLessThanOrEqual(card.y + card.height + 1);
 };
 
 test('no teaser line (12 seats on a phone): the card grows the thought for a while, and a tap opens it', async ({ browser }) => {
@@ -331,6 +333,8 @@ test('Online: typing marks, then host and guest read the heads only after the ma
 
   // the table still talks: the line pops over its card, takes no tap, and goes
   await host.waitForTimeout(1500);
+  // a line that lands while the result is still sliding in (Solo's first one does) must end up on its card
+  await host.locator('[data-testid="game-over-modal"] .ui-panel').first().evaluate((el) => void el.animate([{ transform: 'translateY(80vh)' }, { transform: 'none' }], 1200));
   said(host, 'after-1', chatty.id, 'ơ bà là sói à, t tin bà nhất luôn');
   const bubble = host.getByTestId('after-talk-bubble');
   await expect(bubble).toBeVisible();
