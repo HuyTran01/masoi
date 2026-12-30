@@ -1010,8 +1010,6 @@ export function computeSmartBotVotes(
     (sum, p) => sum + (mayorId && p.id === mayorId ? 2 : 1),
     0
   );
-  const silentSet = new Set(options.chatSignals?.silentPlayerIds || []);
-  const silentVotersSet = new Set(options.chatSignals?.suspectsSilentVoters || []);
 
   // Pre-compute pack-coordinated non-wolf wagon for Werewolves
   const nonWolfAlive = alive.filter((p) => !isBitingWolf(p.roleId));
@@ -1244,10 +1242,6 @@ export function computeSmartBotVotes(
       // Consistency with own Day Discussion statements (BUG-14)
       if (mySuspects.has(p.id)) score += 55;
       if (myAllies.has(p.id)) score -= 45;
-
-      if (silentVotersSet.has(bot.id) && silentSet.has(p.id)) {
-        score += 32;
-      }
 
       // Lover defense (same-faction lovers still dislike anyone accusing their lover)
       if (lover && accusersOf[lover.id]?.has(p.id)) {
