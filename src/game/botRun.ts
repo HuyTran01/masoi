@@ -244,6 +244,9 @@ function fallbackLine(s: LiveTable, botId: string, why: Why, r: Ready, rng: () =
 }
 
 /** Types the line, then posts it: only a line that is going to appear is ever shown being typed. */
+const RUSHED_MS = 3000;
+const OWED_LINE = /^bot_(reply|claim|seed|defend|accused|rv_said)/;
+
 async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, opts: { when: 'dawn' | 'vote' | 'revote' }): Promise<boolean> {
   const plan = room.live((s) => {
     if (!s.seats.some((p) => p.id === botId && p.alive && p.bot)) return null;
@@ -265,6 +268,8 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
   return Boolean(
     room.live((s) => {
       if (!s.seats.some((p) => p.id === botId && p.alive && p.bot)) return false;
+      // two of its lines on top of each other read as a machine: a throwaway one gives way (not an answer or a claim)
+      if (!OWED_LINE.test(idHead) && room.now() - (s.table.spoke[botId] ?? -Infinity) < RUSHED_MS) return false;
       // somebody else typed the very same words while this one was typing
       if (s.chat.slice(-3).some((c) => c.text === plan.line.vi)) return false;
       // the count is the match's own: the same match gives the same ids
