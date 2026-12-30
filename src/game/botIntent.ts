@@ -55,7 +55,7 @@ export interface IntentCtx {
   victim?: string;
   seerInDeck: boolean;
   /** Seer claims heard, and whoever a claim points at. */
-  claim?: { by: string; at?: string };
+  claim?: { by: string; at?: string; today?: boolean };
   /** The morning's share of talk about the night is used up. */
   nightDone: boolean;
   /** The persona's pull towards some kinds. */
@@ -111,7 +111,7 @@ export function drawIntent(log: IntentLog, c: IntentCtx, rng: () => number): Dra
     add('whoGains', 1.5, `Nói ${dead} chết thì ai được lợi.`, `Say who gains from ${dead} dying.`);
   } else if (!c.nightDone && c.day > 1) add('quiet', 2, 'Đoán vì sao đêm qua không ai chết.', 'Guess why nobody died last night.');
 
-  if (c.claim) add('claim', 5, `${c.claim.by === c.me ? 'Bạn đã khai vai' : `${nm(c.claim.by)} đã khai vai`}${c.claim.at ? ` và chỉ ${c.claim.at === c.me ? 'bạn' : nm(c.claim.at)}` : ''}. Nói một câu về lời khai đó: tin, ngờ, hoặc hỏi người trong cuộc.`, `A role was claimed${c.claim.at ? ` naming ${c.claim.at === c.me ? 'you' : nm(c.claim.at)}` : ''}. Say whether you buy it, or question somebody in it.`);
+  if (c.claim) add('claim', c.claim.today ? 5 : 1, `${c.claim.by === c.me ? 'Bạn đã khai vai' : `${nm(c.claim.by)} đã khai vai`}${c.claim.at ? ` và chỉ ${c.claim.at === c.me ? 'bạn' : nm(c.claim.at)}` : ''}. Nói một câu về lời khai đó: tin, ngờ, hoặc hỏi người trong cuộc.`, `A role was claimed${c.claim.at ? ` naming ${c.claim.at === c.me ? 'you' : nm(c.claim.at)}` : ''}. Say whether you buy it, or question somebody in it.`);
 
   if (c.day === 1) add('skip', 1, 'Rủ cả làng bỏ phiếu trắng hôm nay.', 'Suggest everybody skips the vote today.');
   add('blind', 0.7, 'Nói kiểu vote đại cho xong, ai cũng được.', 'Say you will just vote anybody and be done.');
@@ -128,7 +128,7 @@ export function drawIntent(log: IntentLog, c: IntentCtx, rng: () => number): Dra
   const least = Math.min(...c.seats.filter((s) => s.alive && s.bot).map((s) => log.aimed[s.id] ?? 0));
   const open = out.filter(
     (d) =>
-      (d.kind === 'claim' || !recent.some((r) => r.kind === d.kind)) &&
+      !recent.some((r) => r.kind === d.kind) &&
       (d.at === undefined || (d.at !== tired && (alive.get(d.at)!.bot || (log.aimed[d.at] ?? 0) <= least)))
   );
   // three recent kinds out of seven that need nothing: something is always open

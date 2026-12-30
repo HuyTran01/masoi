@@ -28,6 +28,7 @@ function run(seed: number, draws: number) {
       argued: [{ by: 'p0', at: 'p4' }],
       victim: undefined,
       seerInDeck: true,
+      claim: { by: 'p2', at: 'p3', today: true },
       nightDone: night >= NIGHT_LINES,
     };
     const d = drawIntent(log, c, rng);

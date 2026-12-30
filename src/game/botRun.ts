@@ -179,7 +179,7 @@ function intentFor(view: BotAiView, s: LiveTable, botId: string, rng: () => numb
       argued: s.table.argued.filter((a) => a.day === s.day),
       ...(night ? { victim: night } : {}),
       seerInDeck: view.deck?.includes('seer') ?? false,
-      ...(claim ? { claim: { by: claim.by, ...(claim.wolves[0] ? { at: claim.wolves[0] } : {}) } } : {}),
+      ...(claim ? { claim: { by: claim.by, today: claim.day === s.day, ...(claim.wolves[0] ? { at: claim.wolves[0] } : {}) } } : {}),
       nightDone: (s.table.night ?? 0) >= NIGHT_LINES,
       likes: personaOf(nameIn(s, botId)).likes,
     },
