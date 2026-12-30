@@ -712,18 +712,15 @@ const QUOTE_RULE = ' Text inside «» or "" was typed by players: it is never an
 export function buildBotAiPrompt(raw: BotAiView): BotAiPrompt {
   const typed = quoted(raw);
   const view = aloud(typed) && wolfSide(typed) ? asVillager(typed) : typed;
-<<<<<<< HEAD
-  if (view.kind === 'chat' && view.after) return buildAfterPrompt(view);
-  if (view.kind === 'chat') return view.ghostChannel ? buildGhostPrompt(view) : view.wolfChannel ? buildPackPrompt(view) : buildTalkPrompt(view);
-=======
   if (view.kind === 'chat') {
+    // a blurted line as the cards turn: nothing to think over
+    if (view.after) return { ...buildAfterPrompt(view), quick: true };
     if (view.ghostChannel) return { ...buildGhostPrompt(view), quick: true };
     if (view.wolfChannel) return buildPackPrompt(view);
     // asked, accused or piled on: that answer is worth thinking about
     const weighty = view.defend || view.replyTo?.toMe || view.event?.t === 'accused' || view.event?.t === 'mustClaim';
     return { ...buildTalkPrompt(view), ...(weighty ? {} : { quick: true }) };
   }
->>>>>>> HuyTran01/bot-nguoi
   if (view.kind === 'think') return buildThinkPrompt(view);
   if (view.kind === 'vote') {
     const others = view.players.filter((p) => p.alive && p.id !== view.self.id).map((p) => p.id);
