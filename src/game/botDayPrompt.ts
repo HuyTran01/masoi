@@ -224,6 +224,8 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
       : 'Add one line: about the night, what someone said, who you are eyeing, defend or tease somebody. A feeling is enough. Do not repeat what was just said.';
   }
   if (v.pinned?.some((c) => c.wolves.includes(v.self.id) || (c.by === v.self.id && c.wolves.length))) task += vi ? ' Bạn đang dính chuyện lớn (lời khai ở trên): đừng đổi sang chuyện khác, đừng bốc đại tên người khác.' : ' You are in the middle of the claim above: stay on it, do not drag in random names.';
+  // the filter drops a second "so quiet" anyway: tell the model, or it spends calls on lines nobody hears
+  if (v.hushed && !v.replyTo) task += vi ? ' Chuyện bàn im và chuyện hối nhau nói đã có người nói rồi: đừng nhắc nữa, nói chuyện khác về một người cụ thể.' : ' Somebody already remarked on the silence: do not; say something about one particular person instead.';
   if (v.topics?.length && !v.replyTo) task += vi ? ` Gợi ý chuyện để nói (thích thì dùng, không thì thôi): ${v.topics.join('; ')}.` : ` Something you could talk about (or not): ${v.topics.join('; ')}.`;
   if (v.redo) task += vi ? ` (Câu "${v.redo}" nghe văn mẫu hoặc giống người khác, viết câu khác hẳn, ngắn hơn.)` : ` ("${v.redo}" sounded canned or copied: write something different and shorter.)`;
   const act = vi

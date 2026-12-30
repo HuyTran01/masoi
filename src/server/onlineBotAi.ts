@@ -32,7 +32,7 @@ import type { AiService } from './aiService.ts';
 
 /** Past this part of the match's call limit, that kind of asking stops (ballots and night moves run to the limit). */
 // the morning's private turn is the one nobody hears: it gives way first, the code writes that head instead
-const CALLS_A_DAY = 12;
+const CALLS_A_DAY = 8;
 const BUDGET_SHARE = { owed: 0.92, rethink: 0.85, think: 0.55, chatter: 0.7 } as const;
 
 export interface OnlineBotAiOptions {

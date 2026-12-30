@@ -72,6 +72,8 @@ export interface BotAiView {
   acts?: string[];
   /** Chat only: nobody has said anything for a while. */
   nudge?: boolean;
+  /** Today's "so quiet, say something" has been said. */
+  hushed?: boolean;
   /** Chat only: the line just written read as canned or copied; write another. */
   redo?: string;
   /** Seeds the seat order each bot sees (one per match). */

@@ -387,6 +387,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     else if (why.t === 'nudge') v.nudge = true;
     else if (why.t === 'accused' || why.t === 'claim') v.event = { t: why.t, by: why.by, at: why.at };
     else if (why.t === 'rally') v.event = { t: 'rally', by: '', at: why.at };
+    v.hushed = s.table.quiet || s.table.demanded;
     // while a claim is in the air that is the only subject worth raising
     const hot = v.pinned?.some((c) => c.wolves.some((id) => v.players.some((p) => p.id === id && p.alive)));
     if (!v.pinned?.length && (why.t === 'open' || why.t === 'chat' || why.t === 'nudge')) oldFriend(v, s, job.botId);

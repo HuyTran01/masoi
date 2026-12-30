@@ -12,7 +12,7 @@ const VULGAR = /(?<!\p{L})(đm|đmm|dm|dmm|vcl|vl|vkl|cl|cmm|đcm|dcm|đéo|đ�
 /** Asking others to justify themselves: once a day is plenty. */
 const DEMAND = /lý do|giải thích|dựa vào (?:đâu|gì)|căn cứ (?:vào )?(?:đâu|gì)|why (?:did|do) you|explain yourself|what'?s your reason/i;
 export const isDemandTalk = (line: string): boolean => DEMAND.test(line) && /\?|đi\b|coi\b|explain|why/i.test(line);
-const SILENCE = /\d+ câu|chưa (?:hề )?(?:nói|lên tiếng|phát biểu)|không (?:nói|lên tiếng)|im (?:re|lặng|ru|thin thít)|ít nói|im quá|im thế|im vậy|im v\b|hasn'?t said|been quiet|so quiet|staying silent|said nothing/i;
+const SILENCE = /\d+ câu|chưa (?:hề )?(?:nói|lên tiếng|phát biểu)|không (?:nói|lên tiếng)|im (?:re|lặng|ru|thin thít)|ít nói|im quá|im thế|im vậy|im v\b|im hoài|hasn'?t said|been quiet|so quiet|staying silent|said nothing/i;
 /** "never said a word" about the whole match. */
 const NEVER_SPOKE = /chưa (?:hề )?(?:nói|lên tiếng|phát biểu)(?: được)?(?: (?:câu|lời|gì))?|hasn'?t said (?:a word|anything)|said nothing/i;
 
