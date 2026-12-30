@@ -535,7 +535,8 @@ export function tableNextAt(t: TableState, now: number, endsAt = 0): number | nu
   for (const j of t.jobs) at = Math.min(at, busy(t, j.botId, now) ? now + 1000 : j.at);
   if (t.voting && !t.piled && endsAt) at = Math.min(at, lastCallAt(t, endsAt));
   if (t.voting && !t.piled && t.allIn) at = Math.min(at, t.voteAt + ALL_IN_MS);
-  return Math.max(at, now + 1);
+  // never at once: a silent table out of nudges holds a time already past, and it would wake every millisecond
+  return Math.max(at, now + 500);
 }
 
 /** Somebody still has an argument to weigh: the vote does not close early on them. */

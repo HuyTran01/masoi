@@ -10,7 +10,7 @@ import { lineFault, scriptedLine } from '../game/botVoice.ts';
 import { personaOf } from '../game/botPersona.ts';
 import { personaIn } from '../game/botRun.ts';
 import { parseClaim } from '../game/claims.ts';
-import { newTable, tableAsk, tableSync } from '../game/botTable.ts';
+import { newTable, tableAsk, tableNextAt, tableSync } from '../game/botTable.ts';
 import { emptyMinds } from '../game/botMind.ts';
 import { nailedBy, weighPlea } from '../game/botMind.ts';
 import { createSoloTable } from '../game/soloTable.ts';
@@ -232,6 +232,11 @@ withClock('each bot reads the seats in its own order, and the person is not alwa
   assert.ok(new Set(firsts).size >= 7, [...new Set(firsts)].join(' | '));
   const cyan = firsts.filter((n) => n === 'Cyan').length / firsts.length;
   assert.ok(cyan < 0.25, `${cyan}`);
+});
+
+test('a table left silent with no nudge to give does not wake every millisecond', () => {
+  const t = { ...newTable(), key: 'k', nudges: 4, lineAt: 1000, nextTalk: 500 };
+  assert.ok(tableNextAt(t, 100_000, 200_000)! - 100_000 >= 500);
 });
 
 test('every canned Seer claim reads as a claim naming the Wolf, in every voice', () => {

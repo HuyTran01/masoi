@@ -67,7 +67,7 @@ test('a seat with a secret is asked word for word what a villager in it would be
     const minds = emptyMinds();
     const posted: string[] = [];
     const asked: string[] = [];
-    const brain = { dawnDeathHistory: [], voteHistory: [], seerChecksByBot: { p1: { [wolf]: 'wolf' } } };
+    const brain = { dawnDeathHistory: [], voteHistory: [], publicClaims: [], seerChecksByBot: { p1: { [wolf]: 'wolf' } } };
     const messages: ChatMessage[] = [];
     let ballot = 'p2';
     const live: LiveTable = {
@@ -197,7 +197,7 @@ for (const [i, cast] of CASTS.entries()) {
       let endsAt = 0;
       const minds: BotMinds = emptyMinds();
       const checks: Record<string, Record<string, 'wolf' | 'good'>> = {};
-      const brain = { dawnDeathHistory: [] as Array<{ round: number; victimIds: string[] }>, voteHistory: [], seerChecksByBot: checks };
+      const brain = { dawnDeathHistory: [] as Array<{ round: number; victimIds: string[] }>, voteHistory: [], publicClaims: [], seerChecksByBot: checks };
       const isWolf = (p: Player) => p.roleId === 'werewolf' || p.roleId === 'wolf_pup';
       const alive = () => players.filter((p) => p.isAlive);
       const ask = async (v: BotAiView) => model.answer(sanitizeBotAiView(v)!);
