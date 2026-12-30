@@ -801,6 +801,9 @@ for (const how of ['letting the clock run out', 'choosing the blank myself'] as 
       const [a, b, c] = s.players.filter((p: { isBot?: boolean }) => p.isBot);
       for (const p of s.players) Object.assign(p, { isAlive: true, lynched: false, isMayor: p === me, roleId: p === c ? 'werewolf' : 'villager', loverId: undefined });
       s.mayorId = me.id;
+      // nothing said before the rig may move these ballots (a claim heard earlier is followed at the close of a vote)
+      delete s.botMinds;
+      s.messages = s.messages.filter((m: { isSystem?: boolean }) => m.isSystem);
       s.votes = [{ voterId: a.id, targetId: b.id }, { voterId: c.id, targetId: b.id }, { voterId: b.id, targetId: a.id }];
       sessionStorage.setItem(key, JSON.stringify(s));
       sessionStorage.setItem('e2e_target', b.id);

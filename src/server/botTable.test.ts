@@ -361,3 +361,9 @@ withClock('Online: with the model silent nothing is said after the match', async
   await run(20_000);
   assert.equal(t.chat().length, before);
 });
+
+test('a bot that never looked at anybody cannot talk itself into being the Seer', () => {
+  const truth = { names: ['Gia Bảo', 'Lan Anh'], self: 'Gia Bảo', voted: [], claimed: [], seer: false };
+  assert.equal(lineFault('em soi thiệt mà chị Lan Anh, sao đổi vậy', { recent: [], self: 'Gia Bảo', spoke: [], truth }), 'false');
+  assert.equal(lineFault('em soi thiệt mà chị Lan Anh, sao đổi vậy', { recent: [], self: 'Gia Bảo', spoke: [], truth: { ...truth, seer: true } }), null);
+});

@@ -1,4 +1,5 @@
 // How a bot's line may read: everyday, not a form letter, not an echo. Plus the lines used when the AI is off or late.
+import { parseClaim, saysItChecked } from './claims.ts';
 import type { Persona } from './botPersona.ts';
 
 // ---------- checks on a line the model wrote ----------
@@ -50,7 +51,7 @@ export interface LineRules {
   /** The speaker's own lines so far: a reason is not given a third time. */
   said?: string[];
   /** What really happened, to hold a line's account of it against. */
-  truth?: { names: string[]; self: string; voted: Array<[string, string]>; claimed: string[]; dead?: string[]; mine?: string };
+  truth?: { names: string[]; self: string; voted: Array<[string, string]>; claimed: string[]; dead?: string[]; mine?: string; seer?: boolean };
   /** The Tanner never asks to be hanged. */
   noBegging?: boolean;
 }
@@ -72,6 +73,9 @@ export function falseAccount(line: string, truth: NonNullable<LineRules['truth']
   const any = [...who.keys()].sort((a, b) => b.length - a.length).map(esc).join('|');
   if (!any) return false;
   const low = line.toLowerCase();
+  // a bot that never looked at anybody does not turn into a Seer because a model said so
+  const listed = truth.names.map((name) => ({ id: name, name }));
+  if (truth.seer === false && (saysItChecked(line) || parseClaim(line, truth.self, listed).role === 'seer')) return true;
   // and nobody calls a pile-on they are not part of
   if (truth.mine) {
     const call = new RegExp(`(?:dồn|chốt)\\s+(?:(?:hết|vô|vào)\\s+)*(${any})(?![\\p{L}\\p{N}])`, 'u').exec(low);

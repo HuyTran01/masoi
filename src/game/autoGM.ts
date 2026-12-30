@@ -966,8 +966,6 @@ export function computeSmartBotDayVotes(
   const alive = players.filter((p) => p.isAlive);
   const aliveBots = alive.filter((p) => p.isBot);
   const knownSet = new Set(knownWolfIds);
-  const silentSet = new Set(chatSignals?.silentPlayerIds || []);
-  const silentVotersSet = new Set(chatSignals?.suspectsSilentVoters || []);
   const seerClaims = chatSignals?.seerClaims ?? [];
 
   return aliveBots.map((bot) => {
@@ -1043,14 +1041,6 @@ export function computeSmartBotDayVotes(
       const accusedAlive = preferredPool.filter((p) => mySuspects.has(p.id));
       if (accusedAlive.length > 0) {
         return { voterId: bot.id, targetId: accusedAlive[0].id };
-      }
-
-      // 3. If this bot specifically suspected silent players in chat, target a silent player
-      if (silentVotersSet.has(bot.id)) {
-        const silentTargets = preferredPool.filter((p) => silentSet.has(p.id));
-        if (silentTargets.length > 0) {
-          return { voterId: bot.id, targetId: silentTargets[0].id };
-        }
       }
 
       // 4. Slight coordination with human player's vote if target is not an ally
