@@ -290,6 +290,9 @@ function fallbackLine(s: LiveTable, botId: string, why: Why, r: Ready, rng: () =
 }
 
 /** Types the line, then posts it: only a line that is going to appear is ever shown being typed. */
+const RUSHED_MS = 3000;
+const OWED_LINE = /^bot_(reply|claim|seed|defend|accused|rv_said)/;
+
 async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, opts: { when: 'dawn' | 'vote' | 'revote' }): Promise<boolean> {
   const plan = room.live((s) => {
     if (!s.seats.some((p) => p.id === botId && p.alive && p.bot)) return null;
@@ -312,6 +315,8 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
   const posted = Boolean(
     room.live((s) => {
       if (!s.seats.some((p) => p.id === botId && p.alive && p.bot)) return false;
+      // two of its lines on top of each other read as a machine: a throwaway one gives way (not an answer or a claim)
+      if (!OWED_LINE.test(idHead) && room.now() - (s.table.spoke[botId] ?? -Infinity) < RUSHED_MS) return false;
       // somebody else typed the very same words while this one was typing
       if (s.chat.slice(-3).some((c) => c.text === plan.line.vi)) return false;
       // the count is the match's own: the same match gives the same ids
@@ -427,8 +432,19 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   if (prep.view.self.roleId === 'tanner') prep.ready.rules.noBegging = true;
   // small talk is the first to go when the match runs short of calls: quiet, not a flood of canned lines
   const idle = why.t === 'open' || why.t === 'chat' || (why.t === 'answer' && !owed);
-  if (idle && room.dry?.(what)) return;
-  let d = await askSoon(room, prep.view, what);
+  let budget: AskFor = what;
+  if (idle && room.dry?.(what)) {
+    // but no day is silent: a few lines come out of the margin kept under the match's cap
+    const spared = room.live((s) => {
+      const used = s.table.spared?.day === s.day ? s.table.spared.n : 0;
+      if (used >= SPARED_A_DAY) return false;
+      s.table.spared = { day: s.day, n: used + 1 };
+      return true;
+    });
+    if (!spared) return;
+    budget = 'owed';
+  }
+  let d = await askSoon(room, prep.view, budget);
   const spoken = (x: BotAiDecision | null) => (x?.kind === 'chat' && said(x) ? { ...said(x)!, act: x.act } : null);
   let own = spoken(d);
   if (own) {
@@ -546,6 +562,8 @@ async function pile(room: BotRoom, job: TableJob): Promise<void> {
 }
 
 const RETHINK_MIN_MS = 6000;
+/** Idle lines a day still gets once chatter has used up its share of the match's calls. */
+const SPARED_A_DAY = 3;
 
 async function rethink(room: BotRoom, job: TableJob): Promise<void> {
   const args = job.args ?? [];

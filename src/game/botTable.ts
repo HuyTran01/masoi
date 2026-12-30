@@ -94,6 +94,8 @@ export interface TableState {
   claimAt: Record<string, string>;
   /** The day a canned "anybody there?" was last said. */
   nudged?: number;
+  /** Idle lines spoken past the chatter share today. */
+  spared?: { day: number; n: number };
   switched: Array<{ day: number; by: string; from: string; to: string }>;
 }
 
