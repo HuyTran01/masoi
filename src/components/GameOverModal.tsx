@@ -4,6 +4,7 @@ import { RoleArt } from './art/RoleArt';
 import { CardBack } from './art/CardBack';
 import type { NotebookTimelineEvent } from '../game/agrouMechanics';
 import { coupleHeld, coupleHeldLine, heirIds, type MatchStory } from '../game/matchStory';
+import type { BotThought } from '../game/botMind';
 import { getPersonalGameOverResult } from '../game/rules';
 import { LobbyParticipant } from './RoomLobbyModal';
 import { OnlinePlayerMatchView } from '../server/onlineMatchEngine';
@@ -71,6 +72,8 @@ export interface GameOverModalProps {
   turnedCursedIds?: string[];
   /** The match as recorded night by night; null/undefined = nothing to tell (older room). */
   story?: MatchStory | null;
+  /** What the bots said and really thought, day by day (both modes); shown by the result screen's own panel. */
+  thoughts?: BotThought[];
   leaveMatch: () => void;
   roomId: string;
   t: UITranslationSchema;

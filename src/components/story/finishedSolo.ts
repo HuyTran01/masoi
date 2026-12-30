@@ -1,6 +1,7 @@
 // The Solo result screen (and its story scroll) survives a reload, until the player leaves it.
 import type { AgrouNotebookState } from '../../game/agrouMechanics';
 import type { MatchStory } from '../../game/matchStory';
+import type { BotMinds } from '../../game/botMind';
 import { ROLES } from '../../game/roles';
 import type { Player } from '../../types/game';
 
@@ -10,6 +11,7 @@ export interface FinishedSolo {
   players: Player[];
   gameResult: { winner: string; reason: string; rounds: number; eloDelta: number | null; eloNote?: 'online' | 'solo'; won: boolean; survivors: number };
   story: MatchStory | null;
+  botMinds?: BotMinds;
   cursed?: Record<string, number>;
   timeline: AgrouNotebookState['timeline'];
 }

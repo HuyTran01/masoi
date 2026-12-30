@@ -31,6 +31,7 @@ import { useFarewell } from './hooks/useFarewell';
 import { useWakeLock } from './hooks/useWakeLock';
 import { midTyping } from './utils/midTyping';
 import { emptyStory, type MatchStory, recordDay, recordNight } from './game/matchStory';
+import { emptyMinds, thoughtsForResult, type BotMinds } from './game/botMind';
 import { readFinishedSolo, writeFinishedSolo } from './components/story/finishedSolo';
 
 // Only Game Masters open these screens (GMAssistantView, gm/*, the player card).
@@ -295,6 +296,7 @@ interface SavedAIMatchSnapshot {
   /** The match is decided and its last board is up: a reload records it and opens the result. */
   finished?: { winner: string; reason: string; players: Player[]; round: number };
   story?: MatchStory | null;
+  botMinds?: BotMinds;
   roomId?: string;
 }
 
@@ -1376,11 +1378,13 @@ export default function App() {
   } | null>(() => finishedSolo?.gameResult ?? null);
   /** Solo match told as a scroll; null when the match began on a build without it. */
   const storyRef = useRef<MatchStory | null>(finishedSolo ? finishedSolo.story : emptyStory());
+  /** Solo: the bots' heads (botMind.ts). Secret until game_over, like the story. */
+  const botMindsRef = useRef<BotMinds>(finishedSolo?.botMinds ?? emptyMinds());
   useState(() => finishedSolo && restoreCursedWolfSince(finishedSolo.cursed));
   useEffect(() => {
     if (shellState === 'title' || shellState === 'playing') writeFinishedSolo(null);
     else if (shellState === 'gameover' && gameMode === 'ai_practice' && gameResult) {
-      writeFinishedSolo({ players, gameResult, story: storyRef.current, cursed: serializeCursedWolfSince(), timeline: notebook.timeline });
+      writeFinishedSolo({ players, gameResult, story: storyRef.current, botMinds: botMindsRef.current, cursed: serializeCursedWolfSince(), timeline: notebook.timeline });
     }
   }, [shellState, gameMode, gameResult, players, notebook.timeline]);
 
@@ -4242,6 +4246,7 @@ export default function App() {
       resetMatchUiState(shellStateRef.current === 'gameover');
       cursedWolfSince.clear();
       storyRef.current = emptyStory();
+      botMindsRef.current = emptyMinds();
       setSoloRoleDeck(freshPlayers.map((p) => p.roleId));
       setMayorId(initialMayorId);
       setKnownWolfIds([]);
@@ -6339,6 +6344,7 @@ export default function App() {
         verdict: (pendingNightTransition && gmAnnouncement) || undefined,
         finished: pendingSoloFinish ?? undefined,
         story: storyRef.current,
+        botMinds: botMindsRef.current,
         roomId,
       };
       sessionStorage.setItem(ACTIVE_MATCH_SNAPSHOT_KEY, JSON.stringify(snap));
@@ -6446,6 +6452,7 @@ export default function App() {
     // ponytail: tips already read can show once more; save the seen set if that grates.
     setTutorialTips(Boolean(savedMatchSnapshot.tutorial));
     storyRef.current = savedMatchSnapshot.story ?? null;
+    botMindsRef.current = savedMatchSnapshot.botMinds ?? emptyMinds();
     gallowsDefenseScheduledRoundRef.current = -1;
     setGameMode('ai_practice');
     setOnlineMatchView(null);
@@ -8168,6 +8175,7 @@ export default function App() {
           moments={notebook.timeline}
           players={players}
           story={gameMode === 'online' ? onlineMatchView?.story : storyRef.current}
+          thoughts={gameMode === 'online' ? onlineMatchView?.thoughts : thoughtsForResult(botMindsRef.current, phase)}
           renderQuickFriend={renderQuickFriend}
           turnedCursedIds={gameMode === 'online' ? onlineMatchView?.gameResult?.turnedCursedIds : [...cursedWolfSince.keys()]}
           roomId={roomId}

@@ -17,6 +17,7 @@ import { ROLES } from '../game/roles.ts';
 import { canSeeWolfChat, namedPrey } from '../game/chatChannels.ts';
 import { emptyStory, type MatchStory, recordDay, recordNight } from '../game/matchStory.ts';
 import type { MatchHistoryRecord } from './socialStore.ts';
+import { emptyMinds, thoughtsForResult, type BotMinds, type BotThought } from '../game/botMind.ts';
 import {
   drewThePair,
   applyDayLynch,
@@ -262,6 +263,8 @@ export interface OnlineMatchState {
   gameResult: OnlineGameResult | null;
   /** The match as told afterwards. Every secret is in it: sent to clients only at game_over. Absent on rooms saved by an older build. */
   story?: MatchStory;
+  /** What each bot holds in its head and thought along the way (see game/botMind.ts): sent only at game_over. */
+  botMinds?: BotMinds;
   /** Which transition ended the match; the final dawn/dusk announcement and death film stay in the game_over view so clients play them before the result. */
   gameOverAfter?: 'dawn' | 'dusk';
   eloDeltasByPlayer?: Record<string, number>;
@@ -342,6 +345,8 @@ export interface OnlinePlayerMatchView {
   gate?: OnlineGateView;
   /** The key exists only at game_over, and only on rooms that recorded a story. */
   story?: MatchStory;
+  /** What the bots said and really thought; the key exists only at game_over. */
+  thoughts?: BotThought[];
   /** The key exists only for a Wolf that has not met its pack yet (a Cursed bitten last night): no pack channel today. */
   packLocked?: true;
 }
@@ -855,6 +860,7 @@ export function createOnlineMatchState(
     gameResult: null,
     eloApplied: false,
     story: emptyStory(),
+    botMinds: emptyMinds(),
   };
 
   // Every client opens its role card now: night 1 is not called until they have all closed it.
@@ -2742,6 +2748,7 @@ export function buildPlayerMatchView(
     // ANTI-LEAK: keyed on the phase alone. Ghosts see roles early, but not this.
     // It holds every secret of the match: not even sent as an empty key before the end.
     ...(match.phase === 'game_over' && match.story ? { story: match.story } : {}),
+    ...(thoughtsForResult(match.botMinds, match.phase) ? { thoughts: match.botMinds!.thoughts } : {}),
     ...(viewer?.isAlive && isWolfRole(viewer.roleId) && !viewerIsWolf && match.phase !== 'game_over' ? { packLocked: true as const } : {}),
   };
 }

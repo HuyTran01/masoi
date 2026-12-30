@@ -10,6 +10,7 @@ import type { AutoGMNightStep } from '../game/autoGM.ts';
 import { GMRoomManager, type GMRoomPlayerView } from './gmRooms.ts';
 import type { Player, VoteRecord } from '../types/game.ts';
 import { startPast } from './testGate.ts';
+import { addThought } from '../game/botMind.ts';
 
 // Every field of everything a client is sent, classified. A new one fails `npm run lint` here until somebody
 // decides whether the whole table may read it (true) or nobody may (false), and `npm test` once it is sent.
@@ -37,6 +38,8 @@ const VIEW = {
   dayVotedHumanCount: true, announcement: true, deathCinematic: true, ghostNightState: true, gameResult: true,
   // Every secret of the match: nobody may have it before game_over (the last test here sends it then).
   story: false,
+  // What the bots really think (botMind.ts): same rule as the story.
+  thoughts: false,
   // Only a freshly turned Wolf gets the key (see packDay.test): for a villager it must not exist.
   packLocked: false,
   // Only while a gate waits (counts, and after a lynch who is still reading): see gates.test.ts.
@@ -167,6 +170,23 @@ test('the story of the match is not sent at all before game_over', () => {
   }
   match.phase = 'game_over';
   assert.ok(keys('v').includes('story'));
+});
+
+test('what the bots think is sent to nobody before game_over, the dead included', () => {
+  const { mgr } = nightTable();
+  const match = mgr.getMatchState('NIGHT')!;
+  addThought(match.botMinds!, { playerId: 'x', day: 1, when: 'night', think: 'SECRET-WOLF-PLAN' });
+  match.players.find((p) => p.id === 'x')!.isAlive = false;
+  const view = (id: string) => mgr.getMatchViewForUser('NIGHT', id, T0)!;
+  for (const phase of ['night', 'day_discussion', 'day_voting', 'hunter_revenge'] as const) {
+    match.phase = phase;
+    for (const id of ['h', 'w2', 'v', 'x']) {
+      assert.ok(!('thoughts' in view(id)), `${phase}: thoughts sent to ${id}`);
+      for (const sent of [view(id), mgr.getSanitizedRoomForUser('NIGHT', id, T0)]) assert.doesNotMatch(JSON.stringify(sent), /SECRET-WOLF-PLAN|botMinds/);
+    }
+  }
+  match.phase = 'game_over';
+  assert.equal(view('v').thoughts?.[0].think, 'SECRET-WOLF-PLAN');
 });
 
 test('a Game Master room sends a phone only cleared fields, and no role of another seat', () => {
