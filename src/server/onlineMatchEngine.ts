@@ -1880,12 +1880,14 @@ export function earlyVoteCloseAt(match: OnlineMatchState, ctx: VoteCtx): number 
     const since = ctx.disconnectedAt?.(h.id);
     if (since !== undefined) holdUntil = Math.max(holdUntil, since + VOTE_DROP_GRACE_MS);
   }
-  if (connected === 0) return null;
+  // nobody to wait for when every person is dead; living people who all dropped are waited for as before
+  if (connected === 0 && humans.length > 0) return null;
   if (ctx.aiBusy?.()) return null;
   const botsAlive = match.players.some((p) => isAuto(match, p) && p.isAlive);
   if (!botsAlive) return Math.max(holdUntil, (match.voteTalkAt ?? 0) + 1500); // all-human table: close right after the last vote, as before
   if ((match.botVotePlan?.length ?? 0) > 0) return null;
-  return Math.max(holdUntil, (match.voteTalkAt ?? 0) + VOTE_QUIET_MS);
+  // an empty village (bots only) still gets its moment from the start of the vote
+  return Math.max(holdUntil, (humans.length ? (match.voteTalkAt ?? 0) : Math.max(match.voteTalkAt ?? 0, match.phaseStartedAt ?? 0)) + VOTE_QUIET_MS);
 }
 
 /** Earliest moment the voting phase needs a tick: next bot slot, early close, or the deadline. */
