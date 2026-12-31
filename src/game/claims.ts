@@ -1,6 +1,7 @@
 // What a village line claims: the speaker's own role, and whom a Seer says they checked. Reads how people really type
 // ("t là tt, Kiệt sói", "khoi la soi", "Kiệt ơi, t soi Khôi ra sói"): one clause at a time, one target per wolf word.
 import { namedSeats } from './autoGM.ts';
+import { aboutPastMatch, pastTalk } from './oldFriends.ts';
 import type { RoleId } from '../types/game.ts';
 
 export interface ClaimRead {
@@ -191,8 +192,9 @@ export function roleClaims(
   chat: Array<{ senderId: string; text?: string; isSystem?: boolean; isGhost?: boolean; isWolf?: boolean }>
 ): Array<{ by: string; role: RoleId; wolves: string[] }> {
   const claims = new Map<string, { role: RoleId; wolves: Set<string> }>();
+  const old = pastTalk(chat);
   for (const m of chat) {
-    if (m.isSystem || m.isGhost || m.isWolf || !m.text || !players.some((p) => p.id === m.senderId)) continue;
+    if (m.isSystem || m.isGhost || m.isWolf || !m.text || old.has(m) || !players.some((p) => p.id === m.senderId)) continue;
     const c = parseClaim(m.text, m.senderId, players, claims.get(m.senderId)?.role);
     if (c.role && claims.get(m.senderId)?.role !== c.role) claims.set(m.senderId, { role: c.role, wolves: new Set() });
     for (const id of c.wolves) claims.get(m.senderId)?.wolves.add(id);

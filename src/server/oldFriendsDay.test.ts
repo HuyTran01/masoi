@@ -7,6 +7,11 @@ import { matchMemory, memoryLine, MEMORY_CODES, pickOldFriends, recallsPast, rem
 import { createSoloTable } from '../game/soloTable.ts';
 import { refreshSoloAi } from '../game/soloAi.ts';
 import { didPlayerWin } from '../game/rules.ts';
+import { computeSmartBotDayVotes, extractChatVoteSignals } from '../game/autoGM.ts';
+import { createAIMatchBrain } from '../game/smartAI.ts';
+import { parseClaim, roleClaims } from '../game/claims.ts';
+import { botEyes } from '../game/soloAi.ts';
+import { buildBotAiPrompt, sanitizeBotAiView } from '../game/botAi.ts';
 import { emptyMinds } from '../game/botMind.ts';
 import type { ChatMessage, Player, RoleId } from '../types/game.ts';
 
@@ -40,17 +45,28 @@ interface Kind {
   /** How long the day is watched, and when the person types, if they do. */
   ms: number;
   typedAt?: number;
+  /** Other bots pick the old story up. */
+  echo?: boolean;
+  /** No model: ready lines only. */
+  off?: boolean;
   /** The first of the two who remember died in the night. */
   oneDead?: boolean;
 }
 
+const dawn = (day: number): ChatMessage => ({ id: `sys_dawn_${day}`, senderId: 'sys', senderName: 'GM', text: `☀️ [Sáng Ngày ${day}] Trời đã sáng!`, isSystem: true, timestamp: Date.now() });
+/** What the scripted bots make of today's chat: whom they hold anything against, or stand by. */
+const readOf = (messages: ChatMessage[], players: Player[]) => {
+  const s = extractChatVoteSignals(messages, players);
+  return { suspects: s.suspectsByVoter, allies: s.alliesByVoter, claims: s.seerClaims };
+};
+
 /** Day 1 of the next match: every bot line with the time it landed. */
-async function dayOne(store: PastMatch[], kind: Kind): Promise<{ lines: Array<{ by: string; text: string; at: number }>; friends: string[] }> {
+async function dayOne(store: PastMatch[], kind: Kind): Promise<{ lines: Array<{ by: string; text: string; at: number }>; friends: string[]; players: Player[]; messages: ChatMessage[]; argued: Array<{ by: string }> }> {
   const players = seats(kind.size);
   const minds = { ...emptyMinds(), friends: pickOldFriends(store, players.filter((p) => p.isBot).map((p) => p.name), rng) };
   if (kind.oneDead) players.find((p) => p.name === minds.friends[0]?.name)!.isAlive = false;
-  const messages: ChatMessage[] = [];
   const start = Date.now();
+  const messages: ChatMessage[] = [dawn(1)];
   const table = createSoloTable({
     matchId: () => 1,
     round: () => 1,
@@ -70,7 +86,11 @@ async function dayOne(store: PastMatch[], kind: Kind): Promise<{ lines: Array<{ 
     vote: () => true,
     ask: (view) => {
       const roll = rng();
-      const text = !view.oldFriend ? `ủa ai nói gì đi chứ ${messages.length}` : roll < 0.1 ? 'hôm nay yên quá ha' : `ván bữa hổm vui ghê ha Cyan ${messages.length}`;
+      // the old match told in the words that read as a charge today, and picked up by the next speaker
+      const echo = kind.echo && messages.some((m) => m.senderId !== 'me' && recallsPast(m.text));
+      const text = !view.oldFriend
+        ? echo ? `ừ ván trước Cyan làm Sói ngọt xớt ${messages.length}` : `ủa ai nói gì đi chứ ${messages.length}`
+        : roll < 0.1 ? 'hôm nay yên quá ha' : `ván bữa hổm Cyan làm Sói mà cả làng tin, t còn nghi Cyan tới giờ ${messages.length}`;
       // a fifth of the calls fail, and one may take longer than the line can wait
       return new Promise((r) => setTimeout(() => r(roll > 0.8 ? null : view.kind === 'chat' ? { kind: 'chat', vi: text } : null), 800 + rng() * 11_000));
     },
@@ -89,7 +109,13 @@ async function dayOne(store: PastMatch[], kind: Kind): Promise<{ lines: Array<{ 
     mock.timers.tick(500);
   }
   await flush();
-  return { lines: messages.filter((m) => m.senderId !== 'me').map((m) => ({ by: m.senderId, text: m.text, at: m.timestamp - start })), friends: minds.friends.map((f) => f.name) };
+  return {
+    lines: messages.filter((m) => m.senderId !== 'me' && !m.isSystem).map((m) => ({ by: m.senderId, text: m.text, at: m.timestamp - start })),
+    friends: minds.friends.map((f) => f.name),
+    players,
+    messages,
+    argued: [...(minds.table?.argued ?? []), ...(minds.table?.backed ?? [])],
+  };
 }
 
 /** The stand-in model is on and the clock is the test's. */
@@ -150,6 +176,75 @@ test('with one of the two dead in the night, the other one tells it', () =>
     }
     assert.ok(told >= 19, `${told}/20`);
   }));
+
+test('the old story accuses nobody and stands by nobody, told or echoed, with the model on or off', () =>
+  withModel(async () => {
+    for (const code of MEMORY_CODES)
+      for (const on of [true, false]) {
+        const realFetch = globalThis.fetch;
+        globalThis.fetch = (async () => new Response(JSON.stringify({ solo: on }))) as typeof fetch;
+        await refreshSoloAi(true);
+        for (let pair = 0; pair < 4; pair++) {
+          const store: PastMatch[] = [{ id: `m${pair}`, day: '2026-12-31', role: 'villager', won: true, bots: NAMES.slice(0, 6).map((name) => ({ name, role: 'villager' as const, code })) }];
+          const day = await dayOne(store, { size: 8, held: true, claim: false, ms: 40_000, echo: true });
+          assert.ok(day.lines.some((l) => recallsPast(l.text)), `${code}, AI ${on}: nothing was told`);
+          // the whole day reads as it would with small talk in the place of every old story
+          const plain = day.messages.map((m) => (!m.isSystem && recallsPast(m.text) ? { ...m, text: 'để coi đã' } : m));
+          assert.deepEqual(readOf(day.messages, day.players), readOf(plain, day.players), `${code}, AI ${on}: ${JSON.stringify(day.lines)}`);
+          const onlyOld = new Set(day.lines.map((l) => l.by).filter((by) => day.lines.every((l) => l.by !== by || recallsPast(l.text))));
+          assert.deepEqual(day.argued.filter((a) => onlyOld.has(a.by)), [], `${code}, AI ${on}: ${JSON.stringify(day.lines)}`);
+        }
+        globalThis.fetch = realFetch;
+      }
+  }));
+
+const OLD_TALK = [
+  ...MEMORY_CODES.flatMap((code) => [0, 0.99].flatMap((r) => Object.values(memoryLine({ code }, 'tui', 'Cyan', () => r)))),
+  'ván trước Cyan làm Sói mà tin sái cổ luôn',
+  'ván rồi Cyan vote treo t đó, chưa quên đâu',
+  'ừ ván trước Cyan làm Sói ngọt xớt',
+  'ờ đúng, bữa hổm Cyan diễn sói ghê',
+  'hôm bữa Cyan là sói chứ đâu, nghi lắm',
+  'van truoc Cyan lam soi dinh that',
+  'last game Cyan was the wolf, I voted Cyan lol',
+  'ván trước t làm Tiên Tri soi Cyan là sói đó nhớ hông',
+];
+
+test('a line about an earlier match reads like small talk: same suspects, same ballots on the person, no claim', () => {
+  const players = seats(8);
+  const read = (line: string) => readOf([dawn(1), { id: 'a', senderId: 'bot_1', senderName: 'b', text: line, timestamp: 1 }], players);
+  const ballots = (line: string) => {
+    let n = 0;
+    for (let s = 1; s <= 100; s++) {
+      let x = s;
+      const next = () => (x = (x * 48271) % 2147483647) / 2147483647;
+      const real = Math.random;
+      Math.random = next;
+      const brain = createAIMatchBrain(players, 'random_dramatic', 'me', next);
+      const signals = extractChatVoteSignals([dawn(1), { id: 'a', senderId: 'bot_1', senderName: 'b', text: line, timestamp: 1 }], players);
+      n += computeSmartBotDayVotes(botEyes(players, 1), [], null, signals, brain, { currentVotes: [], mayorId: null, round: 1 }).filter((v) => v.targetId === 'me').length;
+      Math.random = real;
+    }
+    return n;
+  };
+  const quiet = [read('để coi đã'), ballots('để coi đã')];
+  for (const line of OLD_TALK) {
+    assert.deepEqual([read(line), ballots(line)], quiet, line);
+    assert.equal(parseClaim(line, 'bot_1', players).role, undefined, line);
+    assert.deepEqual(roleClaims(players, [dawn(1), { senderId: 'bot_1', text: line }]), [], line);
+  }
+  // talk about this match is read as before, a day of it that is over included
+  for (const line of ['nghi Cyan quá, treo đi', 'ván hôm nay Cyan gian quá', 'ván này Cyan là sói']) assert.deepEqual(read(line).suspects.bot_1, ['me'], line);
+  const later = readOf([dawn(1), dawn(2), { id: 'a', senderId: 'bot_1', senderName: 'b', text: 'hôm trước Cyan né vote, nghi Cyan', timestamp: 1 }], players);
+  assert.deepEqual(later.suspects.bot_1, ['me']);
+});
+
+test('the vote question says an old story is no reason to vote', () => {
+  const view = sanitizeBotAiView({ kind: 'vote', lang: 'vi', round: 1, self: { id: 'bot_1', name: 'Đức Huy', roleId: 'villager' }, players: seats(8).map((p) => ({ id: p.id, name: p.name, alive: true })), chat: [{ from: 'Thảo My', text: 'ván trước Cyan làm Sói ngọt xớt' }, { from: 'Cyan', text: 'nghi Thảo My nha' }] })!;
+  const { user } = buildBotAiPrompt(view);
+  assert.match(user, /ngọt xớt[»"]* \(chuyện ván trước, không phải lý do vote\)/);
+  assert.doesNotMatch(user, /nghi Thảo My nha[»"]* \(chuyện/);
+});
 
 test('every memory has its ready lines, and they read as a memory', () => {
   for (const code of MEMORY_CODES)

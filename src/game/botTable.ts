@@ -2,6 +2,7 @@
 // happened and hands back the jobs that are due (botRun.ts carries them out). Its state is plain data kept with the
 // match, so a room that slept picks up where it was.
 import { ASK_WHOM, shortNames } from './botVoice.ts';
+import { aboutPastMatch } from './oldFriends.ts';
 import { namedSeats } from './autoGM.ts';
 import { claimHead, mindOf, type BotMinds, type Claim } from './botMind.ts';
 import { callsForBot, HOLD_MS } from './chatChannels.ts';
@@ -403,19 +404,21 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
   t.lineAt = Math.max(t.lineAt, line.at);
   t.spoke[from.id] = line.at;
   const named = namedIn(line.text, ctx.seats).filter((s) => s.id !== from.id);
+  // an old match is no charge, no defence, no claim and no argument about today's ballot; it is still answered
+  const old = aboutPastMatch(line.text, t.day === 1);
   t.acts = t.acts.filter((a) => !GESTURES.some((g) => a.endsWith(g) && line.text.toLowerCase().includes(g)));
-  if (ACCUSES.test(line.text)) {
+  if (!old && ACCUSES.test(line.text)) {
     for (const s of named) t.argued.push({ day: t.day, by: from.id, at: s.id });
     t.argued = t.argued.slice(-30);
   }
-  if (!ACCUSES.test(line.text) || DEFENDS.test(line.text)) for (const s of named) t.backed = [...(t.backed ?? []), { day: t.day, by: from.id, at: s.id }].slice(-30);
+  if (!old && (!ACCUSES.test(line.text) || DEFENDS.test(line.text))) for (const s of named) t.backed = [...(t.backed ?? []), { day: t.day, by: from.id, at: s.id }].slice(-30);
   const human = !from.bot;
-  const news = !line.id.startsWith(RETHINK_LINE) && claimed(t, ctx, from, line);
+  const news = !old && !line.id.startsWith(RETHINK_LINE) && claimed(t, ctx, from, line);
   const words = line.text.trim().split(/\s+/).length;
 
   // Voting: whoever is voting the speaker weighs what they said, a person's words or a bot's.
   // (a bot's grunt is not an argument)
-  if (t.voting && !line.id.startsWith(RETHINK_LINE) && (human || (words >= 3 && !line.id.includes('_can_')))) {
+  if (t.voting && !old && !line.id.startsWith(RETHINK_LINE) && (human || (words >= 3 && !line.id.includes('_can_')))) {
     const voting = (id: string) => ctx.votes.find((v) => v.voterId === id)?.targetId;
     const bots = ctx.seats.filter((s) => s.bot && s.alive && s.id !== from.id && voting(s.id));
     const voters = bots.filter((s) => voting(s.id) === from.id);

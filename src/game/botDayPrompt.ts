@@ -1,6 +1,7 @@
 // Day-time prompts: one person's chat in their own words, written from their own head (botMind.ts).
 // The role rules live in botAi.ts: by the time a view gets here, a line the village reads carries no wolf knowledge.
 import { ROLES } from './roles.ts';
+import { aboutPastMatch } from './oldFriends.ts';
 import { personaOf, type Persona } from './botPersona.ts';
 import { shortNames } from './botVoice.ts';
 import { ABSTAIN, JOKE_RE, goalFor, habitLine, type BotAiPrompt, type BotAiView } from './botAi.ts';
@@ -166,9 +167,12 @@ function secret(v: BotAiView, vi: boolean): string[] {
   return out;
 }
 
+/** Said next to a line about an earlier match, so no ballot is built on it. */
+const oldNote = (v: BotAiView, vi: boolean, text: string): string => (aboutPastMatch(text, v.round === 1) ? (vi ? ' (chuyện ván trước, không phải lý do vote)' : ' (about an earlier match, no reason to vote)') : '');
+
 function talk(v: BotAiView, vi: boolean): string[] {
   const lines = v.chat.filter((c) => !c.sys);
-  return lines.length ? [vi ? 'Chat gần đây:' : 'Recent chat:', ...lines.map((c) => `${c.from}: "${c.text}"`)] : [vi ? 'Hôm nay chưa ai nhắn gì.' : 'Nobody has typed anything today.'];
+  return lines.length ? [vi ? 'Chat gần đây:' : 'Recent chat:', ...lines.map((c) => `${c.from}: "${c.text}"${oldNote(v, vi, c.text)}`)] : [vi ? 'Hôm nay chưa ai nhắn gì.' : 'Nobody has typed anything today.'];
 }
 
 /** What the people this line is about have really done today: the model may say that and nothing else about them. */
@@ -188,8 +192,8 @@ function facts(v: BotAiView, vi: boolean, task: string): string[] {
     .filter((x) => about.some((y) => y.id === x.id))
     .map((x) =>
       vi
-        ? `- ${nm(x.id)}: ${vote(x.id)}; ${x.against.length ? `đã cà ${names(x.against)}` : 'chưa cà ai'}; ${x.backed.length ? `đã bênh ${names(x.backed)}` : 'chưa bênh ai'}; ${x.said ? `nhắn ${x.said} câu, mới nhất: "${x.last}"` : 'chưa nhắn câu nào'}.`
-        : `- ${nm(x.id)}: ${vote(x.id)}; ${x.against.length ? `has gone at ${names(x.against)}` : 'has gone at nobody'}; ${x.backed.length ? `has stood up for ${names(x.backed)}` : 'has stood up for nobody'}; ${x.said ? `typed ${x.said} lines, the last: "${x.last}"` : 'has typed nothing'}.`
+        ? `- ${nm(x.id)}: ${vote(x.id)}; ${x.against.length ? `đã cà ${names(x.against)}` : 'chưa cà ai'}; ${x.backed.length ? `đã bênh ${names(x.backed)}` : 'chưa bênh ai'}; ${x.said ? `nhắn ${x.said} câu, mới nhất: "${x.last}"${oldNote(v, vi, x.last ?? '')}` : 'chưa nhắn câu nào'}.`
+        : `- ${nm(x.id)}: ${vote(x.id)}; ${x.against.length ? `has gone at ${names(x.against)}` : 'has gone at nobody'}; ${x.backed.length ? `has stood up for ${names(x.backed)}` : 'has stood up for nobody'}; ${x.said ? `typed ${x.said} lines, the last: "${x.last}"${oldNote(v, vi, x.last ?? '')}` : 'has typed nothing'}.`
     );
   return [
     ...(v.votes?.length ? [] : [vi ? 'Hôm nay chưa ai vote, kể cả bạn: đừng nói ai đã vote.' : 'Nobody has voted today, you included: say nobody did.']),

@@ -1,4 +1,5 @@
 import { aboutOnly, parseClaim } from './claims.ts';
+import { pastTalk } from './oldFriends.ts';
 import { NAME_LINES, NARRATION, survivorsLine } from './narration';
 import {
   HunterShotRecord,
@@ -898,10 +899,13 @@ export function extractChatVoteSignals(
     /(tin tưởng|bênh|đáng tin|(?:không|k|ko|hông|chẳng) phải (?:ma )?sói|người tốt|phe dân|(?<!\p{L})(?:dân|dan) (?:mà|ma|nha|đó|do|thiệt|thật)(?!\p{L})|(?:đừng|dung|k|ko|khỏi) (?:treo|vote)|(?<!\p{L})(?:t|tui|tao|mình|tớ) tin(?!\p{L})|trust|innocent|defend|vouch|clean|味方)/iu;
   const silentAccusePattern = /(im lặng|ít nói|không nói|silent|quiet|n'a rien dit|callado|黙って)/i;
 
+  // what happened in an earlier match says nothing about this one
+  const old = pastTalk(messages);
   for (const msg of scopedMessages) {
     // The wolf pack channel is secret: scripted bots must never read it (no accusing the speaker).
     if (!msg || msg.isSystem || msg.isGhost || msg.isWolf || !msg.senderId || msg.senderId === 'sys') continue;
     speakers.add(msg.senderId);
+    if (old.has(msg)) continue;
     const text = (msg.text || '').trim();
     const isSilentAccuse = silentAccusePattern.test(text);
     const questionOnly = /[?？]$/.test(text) && !explicitAccusePattern.test(text);
@@ -947,7 +951,7 @@ export function extractChatVoteSignals(
   // The claim counts for the rest of the match; only accusations are scoped to today.
   const claimed = new Set<string>();
   const said = messages.flatMap((m) => {
-    if (!m || m.isSystem || m.isGhost || m.isWolf || !alivePlayers.some((p) => p.id === m.senderId)) return [];
+    if (!m || m.isSystem || m.isGhost || m.isWolf || old.has(m) || !alivePlayers.some((p) => p.id === m.senderId)) return [];
     const c = parseClaim(m.text || '', m.senderId!, players, claimed.has(m.senderId!) ? 'seer' : undefined);
     if (c.role === 'seer') claimed.add(m.senderId!);
     // the claim itself, then what the claimer says about wolves later

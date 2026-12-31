@@ -146,9 +146,42 @@ export function memoryLine(m: Pick<PastMemory, 'code'>, me: string, player: stri
   return { vi: fill(vi), en: fill(en) };
 }
 
+// "ván trước" can only be another match; "hôm bữa" may also be an earlier day of this one
+const OTHER_MATCH = 'ván (?:trước|rồi|bữa(?! nay)|hổm|hôm(?! nay)|cũ)|(?:last|previous) (?:game|match)';
+const OTHER_DAY = 'bữa (?:hổm|trước|nọ)|hổm|hôm trước|hôm bữa|lần trước|kỳ trước|last time';
+const bare = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
+const finds = (words: string) => {
+  const typed = new RegExp(`(?<![\\p{L}])(?:${words.normalize('NFC')})(?![\\p{L}])`, 'iu');
+  const toneless = new RegExp(`(?<![\\p{L}])(?:${bare(words)})(?![\\p{L}])`, 'iu');
+  return (text: string) => {
+    const line = text.normalize('NFC');
+    // only a line typed without any tone is matched without them
+    return typed.test(line) || (bare(line) === line && toneless.test(line));
+  };
+};
+const namesOtherMatch = finds(OTHER_MATCH);
+const namesOtherDay = finds(OTHER_DAY);
+
 /** Whether a line really points back to an earlier match ("hôm qua" is yesterday of this one, so it does not count). */
-export const recallsPast = (text: string): boolean =>
-  /(?<![\p{L}])(?:ván (?:trước|rồi|bữa|hổm|hôm|cũ)|bữa (?:hổm|trước|nọ)|hổm|hôm trước|hôm bữa|lần trước|kỳ trước|last (?:game|match|time))(?![\p{L}])/iu.test(text);
+export const recallsPast = (text: string): boolean => namesOtherMatch(text) || namesOtherDay(text);
+
+/**
+ * A line about an earlier match holds nothing against anybody today and stands by nobody. `firstDay`: nothing in this
+ * match is older than today, so "hôm bữa" can only mean another one.
+ * ponytail: the whole line is read as old talk, a charge tacked on after it included.
+ */
+export const aboutPastMatch = (text: string, firstDay: boolean): boolean => (firstDay ? recallsPast(text) : namesOtherMatch(text));
+
+/** The lines of a match's chat that are old talk, told apart by the game master's later-day announcements. */
+export function pastTalk<T extends { text?: string; isSystem?: boolean }>(chat: readonly T[]): Set<T> {
+  let firstDay = true;
+  const old = new Set<T>();
+  for (const m of chat) {
+    if (m?.isSystem) firstDay &&= !/(?:ngày|đêm|day|night) (?:[2-9]|\d\d)/i.test(m.text ?? '');
+    else if (m && aboutPastMatch(m.text ?? '', firstDay)) old.add(m);
+  }
+  return old;
+}
 
 export function loadOldFriends(): PastMatch[] {
   try {
