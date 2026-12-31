@@ -30,9 +30,15 @@ const run = async (ms: number) => {
 const withClock = (name: string, fn: () => Promise<void>) =>
   test(name, async () => {
     mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
+    // Node 22: reset() drops the pending timers but leaves each its place in the queue, so an older test's table that
+    // clears one later removes a timer of the test then running, and a bot never gets its turn. Clear them ourselves.
+    const made: Array<ReturnType<typeof setTimeout>> = [];
+    const set = globalThis.setTimeout;
+    globalThis.setTimeout = ((...a: Parameters<typeof set>) => (made.push(set(...a)), made[made.length - 1])) as typeof set;
     try {
       await fn();
     } finally {
+      made.forEach(clearTimeout);
       mock.timers.reset();
     }
   });
@@ -125,6 +131,25 @@ withClock('twenty seats on the usual cap of 120 calls: a person still gets an an
   assert.ok(mgr.postChat('BIG', { id: 'h1', senderId: 'u_c', senderName: 'Cyan', text: 'hello ae', timestamp: Date.now(), isSystem: false, isGhost: false }).ok);
   await run(8000);
   assert.ok(answered.length >= 1, `no answer asked; calls kept back: ${[...new Set(kept)].join(', ')}`);
+});
+
+withClock('the morning of day 1: with nothing said, no seat is picked on by more than two bots', async () => {
+  const random = Math.random;
+  let seed = 7;
+  Math.random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  try {
+    for (let match = 0; match < 25; match++) {
+      const t = day(() => null, false);
+      t.mgr.botAi!.poke(t.code);
+      await run(20_000);
+      const heads = Object.values(t.id).filter((id) => id !== t.id.Cyan).map((id) => t.m().botMinds?.minds[id]?.hunches[0]?.id);
+      assert.ok(heads.every(Boolean), 'every bot has had its morning');
+      const on = Object.entries(t.id).map(([name, id]) => [name, heads.filter((x) => x === id).length] as const);
+      assert.ok(on.every(([, n]) => n <= 2), `match ${match}: ${on.filter(([, n]) => n > 2).join(' ')}`);
+    }
+  } finally {
+    Math.random = random;
+  }
 });
 
 const VILLAGE = ['Lan Anh', 'Hoàng Nam', 'Tuấn Kiệt', 'Gia Bảo', 'Thảo Vy', 'Quỳnh Anh'];
@@ -840,4 +865,14 @@ test('who a line goes at and who it stands by: typed without tones, a check that
     const s = stances(line, seats);
     assert.deepEqual([s.against.map((x) => x.name).join(), s.backed.map((x) => x.name).join()], [against, backed], line);
   }
+});
+
+let fromAnotherTest: ReturnType<typeof setTimeout>;
+withClock('a timer left pending by one test', async () => void (fromAnotherTest = setTimeout(() => {}, 1000)));
+withClock('... cannot cancel a timer of the next one', async () => {
+  let ran = false;
+  setTimeout(() => (ran = true), 100);
+  clearTimeout(fromAnotherTest);
+  mock.timers.tick(500);
+  assert.ok(ran, 'own timer ran');
 });
