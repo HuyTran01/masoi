@@ -1,6 +1,7 @@
 // How a bot's line may read: everyday, not a form letter, not an echo. Plus the lines used when the AI is off or late.
+import { askedSeats, ASKS_THEM } from './botAsked.ts';
 import { parseClaim, saysItChecked } from './claims.ts';
-import type { Persona } from './botPersona.ts';
+import { PERSONAS, type Persona } from './botPersona.ts';
 
 // ---------- checks on a line the model wrote ----------
 
@@ -8,6 +9,14 @@ import type { Persona } from './botPersona.ts';
 const BOILERPLATE =
   /chưa có (?:đủ )?căn cứ|lập luận|giải thích (?:cho )?(?:cụ thể|rõ ràng)|lý do cụ thể|cũng có lý,? (?:nên|cho nên)|cũng có lý,? mình|tiếc (?:cho|quá)|từ đầu (?:tới|đến) giờ|thuyết phục|quan sát thêm|để mọi người cùng|as an ai|makes a fair point|solid argument|concrete (?:reason|evidence)/i;
 const VULGAR = /(?<!\p{L})(đụ|đkm|dkm|đm|đmm|dm|dmm|vcl|vl|vkl|cl|cmm|đcm|dcm|đéo|đếch|địt|lồn|cặc|đĩ|fuck\w*|shit)(?!\p{L})/iu;
+/** Said to somebody's face, these are for no bot's mouth: with marks or without, dotted or spaced out. */
+const INSULTS = ['ngu như', 'óc chó', 'đồ chó', 'như chó', 'đồ ngu', 'súc vật', 'súc sinh', 'mất dạy', 'khốn nạn', 'vô học', 'mẹ mày', 'má mày', 'bố mày', 'tổ cha', 'chết mẹ', 'câm mồm', 'câm họng', 'idiot', 'moron', 'stupid', 'retard', 'bitch', 'asshole', 'dumbass', 'stfu', 'kys'];
+// typed with no marks at all, or with all of them: "vậy đó cho tui" is nobody's "đồ chó"
+const asTyped = (word: string, bare: boolean): string =>
+  [...word.replace(/ /g, '')].map((c) => (!bare ? c : c === 'đ' || c === 'd' ? '[dđ]' : c.normalize('NFD')[0])).join('[^\\p{L}\\p{N}]*');
+const INSULT = new RegExp(`(?<![\\p{L}\\p{N}])(?:${INSULTS.flatMap((w) => [asTyped(w, false), asTyped(w, true)]).join('|')})(?![\\p{L}\\p{N}])`, 'iu');
+export const insults = (line: string): boolean => INSULT.test(line.normalize('NFC'));
+
 /** Talk about somebody keeping quiet. */
 /** Asking others to justify themselves: once a day is plenty. */
 const DEMAND = /lý do|giải thích|dựa vào (?:đâu|gì)|căn cứ (?:vào )?(?:đâu|gì)|why (?:did|do) you|explain yourself|what'?s your reason/i;
@@ -35,7 +44,33 @@ export function echoes(line: string, recent: string[]): boolean {
   return recent.slice(-4).some((r) => words(r).slice(0, 3).join(' ') === open);
 }
 
+/** Words that move a ballot: everybody moving one says them. */
+const VOTE_TALK = /(?<![\p{L}])(?:(?:rút|bỏ|giữ|chuyển|đổi|dồn)\s+)?(?:phiếu|vote)(?:\s+(?:khỏi|cho|qua|sang))?(?![\p{L}])|(?<![\p{L}])(?:giờ\s+)?(?:t|tui|tao|mình|em|tớ)\s+(?:vote|chốt|chỉ|bỏ)(?![\p{L}])|(?<![\p{L}])(?:để|bỏ) trắng(?![\p{L}])/giu;
+
+/**
+ * For a line that answers somebody: going back over a point takes its words, so only half the line or more in
+ * somebody else's runs of four is a copy. Names and the words of moving a ballot do not count.
+ */
+export function parrots(line: string, recent: string[], names: string[]): boolean {
+  const skip = new Set(names.flatMap((n) => words(n)));
+  const bare = (s: string) => words(s.normalize('NFC').replace(VOTE_TALK, ' ').replace(CONCEDE, ' ')).filter((w) => !skip.has(w));
+  const mine = bare(line);
+  const theirs = recent.map(bare);
+  // the very same thing is a copy however short
+  if (mine.length && theirs.slice(-4).some((t) => t.join(' ') === mine.join(' '))) return true;
+  if (mine.length < 4) return false;
+  const said = new Set(theirs.flatMap((t) => t.slice(0, Math.max(0, t.length - 3)).map((_, i) => t.slice(i, i + 4).join(' '))));
+  const covered = new Set<number>();
+  for (let i = 0; i + 4 <= mine.length; i++) if (said.has(mine.slice(i, i + 4).join(' '))) for (let k = i; k < i + 4; k++) covered.add(k);
+  return covered.size * 2 >= mine.length;
+}
+const echoed = (line: string, r: LineRules): boolean => (r.answering ? parrots(line, r.recent, r.answering) : echoes(line, r.recent));
+
 export interface LineRules {
+  /** Everything the people at the table have typed, in order. */
+  theirs?: string[];
+  /** This line answers somebody (or explains a ballot): everybody's names, and the echo rule is the easy one. */
+  answering?: string[];
   /** The last table lines, anybody's. */
   recent: string[];
   /** The speaker's own name: nobody talks about themself by name. */
@@ -48,6 +83,8 @@ export interface LineRules {
   anhs?: string[];
   /** The people already asked whom they suspect today; `toOne` when this line answers one of them. */
   noAsk?: { names: string[]; toOne: boolean };
+  /** People the table has put enough questions to today: no more by name. */
+  noPush?: string[];
   /** First-impression words the table has already heard this match. */
   looks?: string[];
   /** No remark about silence now: the day has barely started, or one was already made today. */
@@ -80,6 +117,65 @@ export type LineFault = 'boilerplate' | 'vulgar' | 'echo' | 'self' | 'silence' |
 
 const BEGGING = /(?:treo|vote|soi)\s+(?:t|tui|tôi|mình|tao|em)(?![\p{L}\p{N}])|(?:t|tui|mình|tao|em)\s+(?:cũng |thật sự )?đáng nghi|(?:vote|hang|lynch) me\b|i(?:'| a)m (?:so )?sus/iu;
 const ME = '(?:t|tui|tôi|mình|tao|em|me)';
+
+const MINE = '(?:t|tui|tôi|mình|tao|tớ|em|i)';
+const EARLIER_DAY = /(?<![\p{L}])(?:hôm (?:qua|trước|bữa|nọ)|bữa (?:qua|trước)|ngày \d+|đêm \d+|(?:lúc|hồi|hôm|khi) (?:đó|ấy)|yesterday|last (?:day|round)|day \d+)(?![\p{L}])/u;
+const esc = (s: string) => s.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Every way a player is typed, longest first, and whom each means. */
+function namesAs(names: string[]): { who: Map<string, string>; any: string } {
+  const who = new Map<string, string>();
+  for (const [full, s] of shortNames(names)) for (const n of [full, s]) who.set(n.toLowerCase(), full);
+  return { who, any: [...who.keys()].sort((a, b) => b.length - a.length).map(esc).join('|') };
+}
+
+/**
+ * A line that says something else about the speaker's own ballot than the board does: not voted while holding one,
+ * voted while holding none, or somebody else than the one it is on. `held`: the name it is on, null for a blank
+ * ballot, undefined when none is in.
+ */
+export function ballotLie(line: string, held: string | null | undefined, names: string[], voting: boolean): boolean {
+  const { who, any } = namesAs(names);
+  // a sentence about an earlier day speaks of that day's ballot
+  const low = line.normalize('NFC').toLowerCase().split(/[.!?…]+/u).filter((x) => !EARLIER_DAY.test(x)).join('. ');
+  const soft = '(?:\\s+(?:ai|gì|đâu|hôm nay|hết|cả|mà|nha|nghen|á|à|nhé|hen|luôn|yet|anyone|today))*(?:(?<=ai|đâu|nha|á)\\s+(?:ông|bà|bạn|m|mày|mn' + (any ? `|${any}` : '') + '))?';
+  const lead = `^\\s*(?:(?:ừ|ờ|à|ơ|ủa|dạ|thì|mà|chứ|còn|vote thì|nói thật|thật ra|nah|well|um)\\s+)*(?:${MINE}\\s+)?(?:(?:vẫn|cũng|thì|còn|đã|have)\\s+)?`;
+  const not = new RegExp(`${lead}(chưa|chả|chẳng|không|k|ko|hông|hong|khỏi|haven'?t|have not|not)\\s+(?:có\\s+)?(?:vote|voted|voting|bầu|bỏ phiếu)${soft}\\s*$`, 'u');
+  for (const clause of low.split(/[,.;!?…]+/u)) {
+    const m = not.exec(clause);
+    if (!m) continue;
+    // \"not yet\" is true with no ballot in; \"not going to\" is true only of a blank one, and only while ballots are open
+    if (/^(?:chưa|haven|have not)/.test(m[1])) {
+      if (held !== undefined) return true;
+    } else if (voting && held !== null) return true;
+  }
+  if (!any) return false;
+  const said = new RegExp(`(?<![\\p{L}])${MINE}\\s+((?:(?:đang|đã|mới|vừa|vẫn|cũng|chốt|giờ)\\s+)*)(?:vote|voted|voting|bầu|bỏ phiếu cho)(?:\\s+(?:for|cho))?\\s+(?:(?:ông|bà|anh|chị|bạn|b|thằng|con)\\s+)?(${any})(?![\\p{L}\\p{N}])([^,.;!?]*)`, 'gu');
+  for (const m of low.matchAll(said)) {
+    if (/(?<![\p{L}])(?:không|k|ko|chưa|đừng|nếu|lỡ|sẽ|định|tính|chắc|if|will)(?![\p{L}])/u.test(low.slice(0, m.index).split(/[,.;!?]/).pop()!)) continue;
+    if (/^\s*(?:đi|coi|thử|không|ko|hả|à)(?![\p{L}])/u.test(m[3])) continue;
+    const done = /(?<![\p{L}])(?:rồi|already)(?![\p{L}])/u.test(m[3]) || /đã|mới|vừa|đang/u.test(m[1]);
+    // \"t vote Khôi nha\" before the ballot is in says what is about to happen
+    if (held === undefined ? done : held !== who.get(m[2])) return true;
+  }
+  return false;
+}
+
+/** \"hôm qua t có vote Vy đâu\" from somebody the table saw vote Vy. */
+export function deniesBallot(line: string, self: string, voted: Array<[string, string]>, names: string[]): boolean {
+  const { who, any } = namesAs(names);
+  if (!any) return false;
+  const low = line.normalize('NFC').toLowerCase();
+  const re = new RegExp(`(?<![\\p{L}])(?:${MINE}\\s+)?(?:(?:hôm|bữa) (?:qua|trước|bữa|nọ)\\s+|ngày \\d+\\s+)?(có|hề|đâu có|đâu hề|không hề|không|k|ko|hông|chưa hề|chưa từng|chưa bao giờ|chưa|chả|chẳng)\\s+(?:vote|bầu|treo|bỏ phiếu cho)\\s+(?:(?:ông|bà|anh|chị|bạn|b|thằng|con)\\s+)?(${any})(?![\\p{L}\\p{N}])([^,.;!?]*)`, 'gu');
+  for (const m of low.matchAll(re)) {
+    const tail = /(?<![\p{L}])đâu(?![\p{L}])/u.test(m[3]);
+    // \"không vote Vy nữa\" pulls a ballot; \"ai có vote Vy đâu\", \"ông có vote Vy đâu\" speak of somebody else
+    if (/(?<![\p{L}])nữa(?![\p{L}])/u.test(m[3]) || /(?<![\p{L}])(?:ai|ông|bà|bạn|m|mày|nó|ổng|bả)\s+$/u.test(low.slice(0, m.index))) continue;
+    const no = !/^(?:có|hề)$/.test(m[1]) || tail;
+    const past = EARLIER_DAY.test(low) || (/^(?:có|hề|đâu có|đâu hề)$/.test(m[1]) && tail);
+    if (no && past && voted.some(([a, b]) => a === self && b === who.get(m[2]))) return true;
+  }
+  return false;
+}
 
 /**
  * A line saying somebody voted somebody who never did, or that somebody claimed Seer who never claimed: one bot would
@@ -133,7 +229,7 @@ export function falseAccount(line: string, truth: NonNullable<LineRules['truth']
     const on = (a: string) => truth.now!.find(([x]) => x === a)?.[1] ?? '';
     if (after && them && them !== truth.self && !/(?<![\p{L}])(?:không|k|ko|chẳng|chả|đâu)\s+(?:\p{L}+\s+)?$/u.test(low.slice(0, after.index)) && on(them) !== on(truth.self)) return true;
   }
-  return accountFaults(low, truth, who, any) || falseSeerClaim(low, truth, who, any);
+  return deniesBallot(line, truth.self, truth.voted, truth.names) || accountFaults(low, truth, who, any) || falseSeerClaim(low, truth, who, any);
 }
 
 /** Words between who did it and what they did: none of them is a "not". */
@@ -198,6 +294,13 @@ function falseSeerClaim(low: string, truth: NonNullable<LineRules['truth']>, who
 /** Words that carry no reason of their own. */
 const FILLER = new Set('t tui tao mình em anh tớ m mày ông bà bạn cậu nó là mà thì đi nha á z v vậy đó đấy quá ghê thế chứ rồi nè ơi ạ nhé i you it the a is to'.split(' '));
 
+const BACK = new Set('ủa ơ hả hử à hỏi ai sao gì v vậy thế lại nữa'.split(' '));
+/** What is left of a cut answer that only hands the question back. */
+export const asksBack = (rest: string, question: string): boolean => {
+  const asked = new Set(words(question));
+  return words(rest).filter((w) => !asked.has(w) && !FILLER.has(w) && !BACK.has(w)).length < 3;
+};
+
 /** A phrase this speaker has already used in two lines: the same reason a third time. */
 export function wornOut(line: string, said: string[]): boolean {
   // one jab of four words is enough to say twice: "cười kiểu khó hiểu" again two minutes later
@@ -215,7 +318,7 @@ export function wornOut(line: string, said: string[]): boolean {
 }
 
 /** Verbal habits: one person may use one in a third of their lines at most, and not right after somebody else did. */
-const TICS: RegExp[] = [/=+\)+/u, ...['hoài', 'ủa', 'ơ', 'nha', 'á', 'h+m+', 'ờ', 'haha', 'huhu', 'trời', 'khoan', 'ghê', 'luôn'].map((w) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${w})(?![\\p{L}\\p{N}])`, 'iu'))];
+const TICS: RegExp[] = [/=+\)+/u, ...['hoài', 'ủa', 'ơ', 'ê', 'nha', 'á', 'h+m+', 'ờ', 'haha', 'huhu', 'trời', 'khoan', 'ghê', 'luôn'].map((w) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${w})(?![\\p{L}\\p{N}])`, 'iu'))];
 
 export function trimTics(line: string, own: string[], last: string): string {
   let s = line;
@@ -247,6 +350,24 @@ export const toSelf = (text: string, xung: string): string =>
 /** A slipped "t" is put right rather than thrown away; next to the speaker's own word it may mean the listener, so it stays. */
 export const ownSelf = (line: string, xung: string): string => (wrongSelf(line, xung) && !says(line, xung) ? toSelf(line, xung) : line);
 
+/**
+ * Words borrowed off the one being talked to: "ông nghi ông" is "t nghi ông", and "em" for oneself from somebody who
+ * never says it ("em vote Bảo mà") is their own "t".
+ */
+export function ownPronouns(line: string, me: { xung: string; goi: string }, names: string[]): string {
+  const as = (was: string, word: string) => (was[0] === was[0].toUpperCase() ? word[0].toUpperCase() + word.slice(1) : word);
+  const somebody = names.map((n) => n.split(' ').pop()!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') || '(?!)';
+  // ("bà vote bà Trâm" is about another woman)
+  const twice = new RegExp(`(?<![\\p{L}])(ông|bà|bạn|m|mày|anh|chị)( (?:nghi|vote|treo|dí|bênh|tin) )\\1(?![\\p{L}])(?! (?:${somebody})(?![\\p{L}]))`, 'giu');
+  let s = line.normalize('NFC').replace(twice, (_, was: string, verb: string) => `${as(was, me.xung)}${verb}${was.toLowerCase()}`);
+  // "em" may be anybody for a speaker who uses it at all
+  if (me.xung === 'em' || me.goi === 'em') return s;
+  const em = `(?<![\\p{L}])(?<!anh )em(?![\\p{L}])(?! (?:${somebody})(?![\\p{L}]))`;
+  // doing something ("em vote", "mà em đâu"), or having it done ("nghi em")
+  s = s.replace(new RegExp(`(?<=(?:^|[,.!?…] ?|(?<![\\p{L}])(?:thế|còn|ủa|mà|tại|thì) ))${em}(?= (?:vote|nghi|đâu|có|không|k|ko|cũng|vẫn|chỉ|thấy|tin|bênh|chưa|đang|hỏi)(?![\\p{L}]))`, 'giu'), (was) => as(was, me.xung));
+  return s.replace(new RegExp(`(?<=(?<![\\p{L}])(?:nghi|vote|hỏi|treo|bênh|tin|tha|dí|dồn) )${em}`, 'giu'), (was) => as(was, me.xung));
+}
+
 /** "tha cho t" from somebody who calls themself "mình": the listener's words read back as their own. Quotes are theirs. */
 export function wrongSelf(line: string, own: string): boolean {
   const mine = line.normalize('NFC').replace(/\"[^\"]*\"|«[^»]*»|“[^”]*”/g, ' ');
@@ -262,6 +383,20 @@ export const copies = (line: string, theirs: string[]): boolean => {
   let longest = 0;
   while (longest < w.length && run(longest + 1, () => true)) longest++;
   return (longest >= 5 && longest * 2 > w.length) || run(3, (g) => g.some((x) => SELF.includes(x)));
+};
+
+/** Words any line has: they neither make a reason nor tell two apart. */
+const PLAIN = new Set([...FILLER, ...'mình tôi tớ tao thì là thôi mà á đó vậy v nha nhé ừ ờ ừm ok oke chứ rồi đâu gì sao thế hả ông bà bạn m mày cậu anh chị em nó người đứa đang vẫn cũng có không k ko chưa được cho với của một cái vote nghi treo phiếu thấy nói'.split(' ')]);
+/** The same thing said again, turned round or padded out: half of what the new line carries was said before. */
+export const restates = (line: string, before: string[], names: string[] = []): boolean => {
+  const skip = new Set(names.flatMap((n) => words(n)));
+  const carried = (s: string) => new Set(words(s).filter((w) => !PLAIN.has(w) && !skip.has(w)));
+  const mine = carried(line);
+  return before.some((b) => {
+    const theirs = carried(b);
+    const both = [...mine].filter((w) => theirs.has(w)).length;
+    return both >= 2 && both * 2 >= mine.size;
+  });
 };
 
 /** Words that do not make two reasons the same one. */
@@ -314,7 +449,7 @@ export const unworn = (line: string, r: LineRules): string => {
   let cut = false;
   let any = false;
   const kept = line.split(/(?<=[,.?!…])\s+/).flatMap((c) => {
-    if (echoes(c, r.recent) || (r.said && wornOut(c, r.said))) return (cut = any = true), [];
+    if (echoed(c, r) || (r.said && wornOut(c, r.said))) return (cut = any = true), [];
     const rest = cut ? c.replace(LINK, '') : c;
     cut = false;
     return rest ? [rest] : [];
@@ -324,24 +459,59 @@ export const unworn = (line: string, r: LineRules): string => {
 const LINK = /^(?:nên|mà|nhưng|vì|thì|còn|so|but)(?![\p{L}])[\s,]*/iu;
 
 /** A concession ("nói cũng có lý"): what somebody torn says, so a doubt may carry it, once a vote. */
-export const CONCEDE = /c(?:ó|o) l(?:ý|í)|(?:chút|phần) đúng|h(?:ợ|o)p l(?:ý|í)|fair point|makes sense|have a point/giu;
+export const CONCEDE = /c(?:ó|o) l(?:ý|í)(?!\s+do)|(?:chút|phần) đúng|h(?:ợ|o)p l(?:ý|í)|fair point|makes sense|have a point/giu;
 
 /** A line that still hangs the one just let off ("thôi chỉ Cyan", "chốt Cyan đi"); "không vote Cyan", "rút vote Cyan" do not. */
 export const stillOn = (line: string, names: string[]): boolean => {
   const who = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-  const re = new RegExp(`(?<![\\p{L}])(?:chốt|treo|chỉ|vote|bầu|ghim|hang|lynch)(?:\\s+(?:luôn|cho|thằng|con|ông|bà|anh|chị|bạn|b|bác|cậu))?\\s+(?:${who})(?![\\p{L}])(?!\\s+(?:đâu|làm gì|nhầm|oan|(?:là|thì)\\s+(?:mất|phí|lỗ|uổng|thiệt)))`, 'giu');
+  const re = new RegExp(`(?<![\\p{L}])(?:chốt|treo|chỉ|vote|bầu|ghim|hang|lynch|bỏ (?:phiếu|vote) cho)(?:\\s+(?:luôn|cho|thằng|con|ông|bà|anh|chị|bạn|b|bác|cậu))?\\s+(?:${who})(?![\\p{L}])(?!\\s+(?:đâu|làm gì|nhầm|oan|(?:là|thì)(?:\\s+(?:đúng|sẽ|cũng|là|bị))*\\s+(?:mất|phí|lỗ|uổng|thiệt)))`, 'giu');
   const low = line.normalize('NFC');
   return [...low.matchAll(re)].some((m) => !NOT_BEFORE.test(low.slice(0, m.index)) && !/(?:rút|bỏ|nãy|đang|lỡ|đã)(?:\s+[\p{L}]+)?\s*$/iu.test(low.slice(0, m.index)));
 };
 
+/** Without diacritics: people type "tui bay ngu nhu cho" and a model reading it back adds them. */
+export const flat = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
+
+/** Most of the line is one stretch of what the people typed, however long ago, spacing and dots aside: planted words read back. */
+export const readsOut = (line: string, theirs: string[]): boolean => {
+  const bare = (x: string) => flat(x).replace(/[^\p{L}\p{N}]+/gu, '');
+  const w = bare(line);
+  const heard = bare(theirs.join(' '));
+  const n = Math.max(14, Math.floor(w.length / 2) + 1);
+  for (let i = 0; i + n <= w.length; i++) if (heard.includes(w.slice(i, i + n))) return true;
+  return false;
+};
+
+/** Given names that are everyday words too ("sao anh bảo em", "miền nam"): only written as a name do they count. */
+const WORD_TOO = /^(?:bảo|anh|nam|duy|kim|minh|đăng|my)$/iu;
+
+/**
+ * A speaker naming itself. "Bảo Trâm" is not Gia Bảo doing that: another seat's full name that holds the speaker's
+ * word is taken out first, marked or bare, in either case.
+ */
+export function namesItself(line: string, r: Pick<LineRules, 'self' | 'truth'>): boolean {
+  let rest = line.normalize('NFC');
+  for (const name of r.truth?.names ?? []) {
+    if (name === r.truth!.self || !name.includes(' ') || !hasName(name, r.self)) continue;
+    const key = flat(name.normalize('NFC'));
+    // taking the marks off keeps every letter where it was
+    for (let i = flat(rest).indexOf(key); i >= 0; i = flat(rest).indexOf(key)) rest = `${rest.slice(0, i)} ${rest.slice(i + key.length)}`;
+  }
+  if (!WORD_TOO.test(r.self)) return hasName(rest, r.self);
+  const name = r.self[0].toUpperCase() + r.self.slice(1).toLowerCase();
+  // the Guard is no Gia Bảo, even where it opens a sentence
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${name}|${name.toUpperCase()})(?![\\p{L}\\p{N}])`, 'u').test(rest.replace(/bảo vệ/giu, ' '));
+}
+
 export function lineFault(line: string, r: LineRules): LineFault | null {
   if (r.anhs && anhAlone(r.anhs).test(line)) return 'who';
   if (r.looks && looksIn(line).some((k) => r.looks!.includes(k))) return 'repeat';
+  if (r.noPush?.length && ASKS_THEM.test(line) && askedSeats(line, r.noPush.map((name) => ({ name }))).length) return 'demand';
   if (r.noAsk && ASK_WHOM.test(line) && (r.noAsk.toOne || r.noAsk.names.some((n) => line.toLowerCase().includes(n.toLowerCase())))) return 'demand';
   if (r.xung && wrongSelf(line, r.xung)) return 'self';
-  if (VULGAR.test(line)) return 'vulgar';
+  if (VULGAR.test(line) || insults(line)) return 'vulgar';
   if (BOILERPLATE.test(line)) return 'boilerplate';
-  if (hasName(line, r.self)) return 'self';
+  if (namesItself(line, r)) return 'self';
   if (SILENCE.test(line)) {
     if (r.noSilence) return 'silence';
     if (NEVER_SPOKE.test(line) && r.spoke.some((n) => hasName(line, n) || hasName(line, n.split(' ').pop()!))) return 'silence';
@@ -356,14 +526,18 @@ export function lineFault(line: string, r: LineRules): LineFault | null {
   if (r.noBegging && BEGGING.test(line)) return 'begging';
   const bare = words(line).join(' ');
   if (bare && r.own?.some((o) => words(o).join(' ') === bare)) return 'echo';
-  return echoes(line, r.recent) ? 'echo' : null;
+  return echoed(line, r) || (r.theirs && readsOut(line, r.theirs)) ? 'echo' : null;
 }
 
-/** Full name -> the last word of it, when nobody else at the table answers to it. */
-export function shortNames(names: string[]): Map<string, string> {
+// given names that are words of their own in an English line: "calling my a wolf?" (no diacritics: "Hà" and "Tí" are safe)
+const ENGLISH_WORD = /^(?:am|an|as|at|be|bin|but|by|can|day|die|do|gay|go|ha|he|hi|him|his|how|if|in|is|it|long|man|may|me|men|my|na|no|not|now|of|on|one|or|our|out|sang|say|see|she|so|son|song|sun|tan|than|the|then|tin|to|too|two|up|us|van|we|who|why|win|yes|you)$/i;
+
+/** Full name -> the last word of it, when nobody else at the table answers to it. `en`: the line is read in English. */
+export function shortNames(names: string[], en?: boolean): Map<string, string> {
   const last = (n: string) => n.split(' ').pop()!;
   // "Lan Anh" is not "Anh": on its own that reads as a pronoun
-  return new Map(names.map((n) => [n, names.filter((x) => last(x) === last(n)).length === 1 && !/^(?:\d+|anh|em)$/i.test(last(n)) ? last(n) : (gluedTail(n, names) ?? n)]));
+  const taken = (w: string) => /^(?:\d+|anh|em)$/i.test(w) || Boolean(en && ENGLISH_WORD.test(w));
+  return new Map(names.map((n) => [n, names.filter((x) => last(x) === last(n)).length === 1 && !taken(last(n)) ? last(n) : (gluedTail(n, names) ?? n)]));
 }
 
 /** "TrầnVăn Huy" beside an "Đức Huy": nobody types all that, it is "Văn Huy". */
@@ -375,9 +549,9 @@ export function gluedTail(name: string, names: string[]): string | undefined {
 }
 
 /** "Minh Khôi ơi" is how nobody talks in a game chat. */
-export function casualNames(line: string, names: string[], sex?: (name: string) => 'ông' | 'bà' | undefined): string {
+export function casualNames(line: string, names: string[], sex?: (name: string) => 'ông' | 'bà' | undefined, en?: boolean): string {
   let s = line.replace(/\s*\(nữ\)/giu, '');
-  for (const [full, short] of shortNames(names)) {
+  for (const [full, short] of shortNames(names, en)) {
     if (full !== short) s = s.split(full).join(short);
     // "t tin bảo nha": a name keeps its capital. A short one only where a person is meant: "ai bảo" is "who says".
     const lower = (x: string) => x.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -403,7 +577,14 @@ function rightHonorifics(line: string, names: string[], sex: (name: string) => '
   let s = line;
   for (const full of names) {
     const word = sex(full);
-    if (word) for (const n of new Set([full, short.get(full)!])) s = s.replace(new RegExp(`(?<![\\p{L}])(ông|bà)(?= ${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}]))`, 'giu'), (was) => cased(was, word));
+    if (word)
+      for (const n of new Set([full, short.get(full)!])) {
+        const before = `(?= ${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}]))`;
+        s = s.replace(new RegExp(`(?<![\\p{L}])(ông|bà)${before}`, 'giu'), (was) => cased(was, word));
+        // "anh Trâm" from somebody who calls everybody anh or chị
+        // (\"ông anh\", \"bà chị\" are one way of talking to somebody and stay)
+        s = s.replace(new RegExp(`(?<![\\p{L}])(?<!(?:ông|bà) )(anh|chị)${before}`, 'giu'), (was) => cased(was, word === 'bà' ? 'chị' : 'anh'));
+      }
   }
   const anhs = names.filter((n) => / Anh$/.test(n));
   if (anhs.length !== 1) return s;
@@ -465,213 +646,194 @@ export type Intent =
   | 'ribbed'
   | 'nitpick'
   | 'rally'
-  | 'shout';
+  | 'shout'
+  | 'rule'
+  // pressed on the same thing again: own up, then (by temper) snap, laugh it off, change the subject or ask back
+  | 'admit'
+  | 'pushedSnap'
+  | 'pushedLaugh'
+  | 'pushedDodge'
+  | 'pushedAskBack';
 
 type Line = { vi: string; en: string };
 // {t} = how I call myself, {m} = how I call you, {n} = a name, {w} = a reason
-const POOLS: Record<Intent, Array<[string, string]>> = {
-  dawnDeath: [
-    ['ơ {n} đi rồi à', 'wait, {n} is gone?'],
-    ['tội {n} ghê', 'poor {n}'],
-    ['sao lại là {n} nhỉ', 'why {n} of all people'],
-    ['{n} chết rồi kìa', '{n} is dead, look'],
-    ['huhu {n}', 'rip {n}'],
-    ['đứa nào ác v, cắn {n}', 'who bit {n}, that is cold'],
-    ['mất {n} rồi, căng đấy', 'we lost {n}, this is getting tense'],
+export const POOLS: Record<Intent, Array<[string, string]>> = {
+  dawnDeath: [['ơ {n} bay r', 'wait they got {n}?'], ['tội {n} ghê', 'poor {n}'], ['ủa sao cắn {n}', 'why {n} tho'], ['huhu {n}', 'rip {n}'], ['ác v, cắn {n} luôn', 'who bit {n}'], ['mất {n} r, căng', 'rip {n}, ok this is bad']],
+  dawnQuiet: [['ủa k ai chết hả', 'wait nobody died?'], ['may quá, còn đủ cả làng', 'ok all still here, nice'], ['im re vậy mới ghê', 'quiet night, i dont trust it'], ['sói ngủ quên hả =))', 'wolves overslept lol']],
+  suspect: [['{t} nghi {n} á, {w}', 'im looking at {n}, {w}'], ['{n} đi, {w}', '{n}. {w}'], ['để ý {n} đi, {w}', 'watch {n}, {w}'], ['{t} thấy {n} kỳ kỳ, {w}', '{n} feels off to me, {w}'], ['chắc {n} á, {w}', 'prob {n}, {w}']],
+  hunch: [['chả hiểu sao cấn {n}', '{n} is bugging me, idk'], ['linh cảm thôi, {t} nghi {n}', 'just a feeling, {n}'], ['{t} đoán đại là {n}', 'wild guess: {n}']],
+  noIdea: [['{t} chưa biết nghi ai', 'no idea who yet'], ['biết gì đâu mà đoán', 'no clue honestly'], ['ngày đầu thì chịu', 'day one, who knows'], ['nghe thêm đã', 'let me listen first'], ['mù tịt luôn', 'totally blank here']],
+  nudge: [['sao im re v', 'why so quiet'], ['ủa mọi người đâu rồi', 'hello, anyone there'], ['sắp hết giờ kìa', 'clock is running guys'], ['vote luôn đi', 'just vote already'], ['ai nghi ai k', 'anyone got a name'], ['ai nói trước đi', 'someone go first']],
+  why: [['{t} vote vì {w}', 'i voted because {w}'], ['thì {w} đó', 'well, {w}'], ['{w}, v thôi', '{w}, that is it'], ['{t} nói r mà, {w}', 'said already, {w}']],
+  whyRandom: [['{t} vote bừa thôi', 'honestly i just picked'], ['chả có gì, đoán đại', 'no real reason, a guess'], ['linh cảm á, đừng hỏi', 'gut feeling, do not ask'], ['ngày đầu thì vote đại chứ sao', 'day one, you just pick']],
+  ack: [['ờ', 'ok'], ['ừ nghe rồi', 'yeah i hear you'], ['hmm', 'hmm'], ['ok để coi', 'ok, we will see'], ['v hả', 'oh really']],
+  greet: [['helo', 'heyy'], ['chào nha', 'hey there'], ['hế lô', 'yo'], ['chào chào', 'hiya']],
+  teach: [['dễ mà: ngày nghi ai là sói thì vote nó, đêm ngủ, có vai thì game gọi', 'easy: by day vote whoever you think is a wolf, at night sleep, the game calls you if you have a role'], ['ngày cả làng cãi rồi treo 1 đứa nghi là sói, đêm nhắm mắt, ai có vai thì game gọi', 'by day we argue and hang one suspect, at night eyes shut, the game calls whoever has a role']],
+  ribbed: [['=)) nóng vậy', 'whoa, easy =))'], ['ngày đầu ai chả mù =))', 'everybody is blind on day one =))']],
+  nitpick: [['ai chả nói thế =))', 'that is what they all say =))'], ['sói nó cũng nói y chang vậy á', 'a wolf would say the very same'], ['oan chỗ nào nói coi', 'ok why is it unfair'], ['ừ thì cãi đi, {t} nghe', 'go on then, make your case'], ['tội á mà chưa tin', 'aw. still not buying it']],
+  teased: [['=)) thôi đi', 'lol come on']],
+  answer: [['chưa chắc đâu', 'not sure yet'], ['{t} cũng đang thắc mắc', 'i was wondering too'], ['ai biết, coi phiếu đi', 'no clue, watch the votes'], ['không rõ nữa', 'no idea'], ['chịu, {t} chưa biết luôn', 'honestly i do not know'], ['là sao', 'huh? meaning?']],
+  keep: [['{t} vẫn giữ nha', 'keeping mine'], ['v chứ {t} k đổi', 'still not switching'], ['ừ nhưng {t} vẫn thấy cấn', 'ok but it still bugs me'], ['thôi kệ, giữ phiếu', 'meh, vote stays'], ['k đủ để {t} đổi', 'not enough to move me']],
+  wobble: [['ờ nghe cũng xuôi', 'hm, that sounds fair'], ['khoan để {t} nghĩ lại', 'wait, let me rethink'], ['ủa v à', 'oh, is that so'], ['ờ hơi lung lay', 'ok ur getting to me'], ['nghe tội ghê', 'aw, now i feel bad']],
+  switch: [['thôi {t} qua vote {n}', 'fine, {n} instead'], ['đổi qua {n} nha', 'switching to {n}'], ['nghĩ lại rồi, {n}', 'on second thought, {n}'], ['ờ thôi {n} đi', 'ok, {n} then']],
+  blank: [['thôi {t} bỏ trắng', 'ok i am skipping'], ['rút phiếu, chưa chắc', 'pulling my vote, not sure'], ['{t} rút, k treo ai', 'taking my vote back'], ['bỏ trắng cho lành', 'blank vote, safer']],
+  defend: [['ơ sao lại {t}', 'wait why me'], ['{t} có làm gì đâu mà', 'i did nothing'], ['treo {t} phí phiếu á', 'ur wasting the vote on me'], ['từ từ, {t} dân mà', 'hold on, i am a villager'], ['dồn lẹ v, ai khơi đó', 'that was fast. who started this'], ['oan á', 'this is so wrong']],
+  hit: [['ơ ném gì đấy', 'hey, what was that for'], ['bẩn hết áo r', 'my shirt!!'], ['làm gì gắt v', 'why so harsh'], ['nhớ đấy nhé', 'i will remember that']],
+  smalltalk: [['ngày đầu bỏ trắng đi', 'day one, just skip'], ['treo đại 1 đứa đi', 'just hang someone, we need info'], ['tiên tri có gì thì nói đi', 'seer, speak up if you got something'], ['ai có vai im nha', 'power roles stay quiet ok'], ['ván này mấy sói v', 'how many wolves this game?'], ['{t} dân nha khỏi soi', 'i am a villager, do not bother checking'], ['buồn ngủ r, chốt lẹ đi', 'getting sleepy, decide already'], ['đêm nay chắc tới {t}', 'bet i am next tonight'], ['làng này toàn diễn viên', 'this village is all actors']],
+  claim: [['{n} nói gì đi kìa', '{n} u got named, talk'], ['{n} tính sao', 'well {n}?']],
+  shout: [['vote {n} nha', 'voting {n}'], ['{n} nha mn', '{n}, people'], ['ờ {n} đi', 'ok, {n}'], ['{n} á', '{n} from me']],
+  seerClaim: [['{t} là tiên tri nè, {n} là sói đó', 'i am the Seer, {n} is a Wolf'], ['{t} tiên tri, soi {n} ra sói', 'im seer. {n} is a wolf'], ['{t} là tiên tri, soi ra {n} là sói nha', 'seer here, checked {n}, wolf'], ['khai luôn: {t} tiên tri, {n} là sói', 'ok im the seer, {n} is wolf'], ['{n} là sói đó, {t} là tiên tri, soi rồi', '{n} is a Wolf, i am the Seer, i checked']],
+  roleClaim: [['đừng treo, {t} là {n}', 'dont hang me, im the {n}'], ['khoan, {t} là {n} nha', 'wait, i am the {n}'], ['khai luôn, {t} là {n}', 'fine. im the {n}'], ['{t} là {n} thật á', 'no seriously im {n}']],
+  goodClaim: [['{t} là tiên tri nè, soi {n} ra dân', 'i am the Seer, i checked {n}: Villager'], ['khai luôn: {t} là tiên tri, {n} là dân', 'saying it now: i am the Seer and {n} is a Villager']],
+  rally: [['dồn {n} đi', 'push {n}'], ['đừng để hòa, {n} đi', 'no ties pls, {n}'], ['chốt {n} lẹ', 'lock in {n}'], ['ai vote {n} với {t} k', 'who else is on {n}']],
+  rose: [['ui cảm ơn nha', 'aw thanks'], ['tự nhiên tặng hoa, nghi ghê =))', 'flowers out of nowhere? suspicious lol'], ['dễ thương ghê', 'that is sweet']],
+  rule: [
+    ['{w} đó nha', '{w}, that is it'],
+    ['dễ mà: {w}', 'easy: {w}'],
+    ['nè: {w}', 'here: {w}'],
   ],
-  dawnQuiet: [
-    ['ơ không ai chết à', 'oh, nobody died?'],
-    ['may quá sáng nay đủ người', 'phew, everybody is here'],
-    ['yên ắng thế này mới sợ', 'a quiet night is scarier somehow'],
-    ['chắc có người đỡ rồi', 'somebody must have saved them'],
-    ['đêm qua sói ngủ quên à =))', 'did the wolves oversleep lol'],
+  admit: [
+    ['ừ thì {t} đoán đại đó', 'ok i am just guessing'],
+    ['thiệt ra chưa có gì chắc đâu, {t} đoán thôi', 'honestly nothing solid, just a guess'],
+    ['{t} chịu, không có bằng chứng gì hết', 'you got me, no proof at all'],
   ],
-  suspect: [
-    ['{t} nghi {n}, {w}', 'i suspect {n}, {w}'],
-    ['{n} nha, {w}', '{n}, because {w}'],
-    ['để ý {n} đi, {w}', 'watch {n}, {w}'],
-    ['{t} thấy {n} kỳ kỳ, {w}', '{n} feels off to me, {w}'],
-    ['nghiêng {n}, {w}', 'leaning {n}, {w}'],
+  pushedSnap: [
+    ['hỏi hoài, {t} nói rồi đó', 'you keep asking, i told you'],
+    ['gặng gì dữ v', 'why are you grilling me'],
+    ['mệt ghê, tin hay không thì tuỳ', 'so tiring, believe it or not'],
   ],
-  hunch: [
-    ['chả hiểu sao thấy {n} gian gian', '{n} looks shady, no idea why'],
-    ['linh cảm thôi, {t} nghi {n}', 'just a feeling, {n}'],
-    ['{n} nhìn mặt gian lắm =))', '{n} has a shady face lol'],
-    ['{t} đoán đại là {n}', 'wild guess: {n}'],
-    ['không biết sao chứ {t} cấn {n}', 'something about {n} bugs me'],
-    ['{n} thử coi', 'how about {n}'],
+  pushedLaugh: [
+    ['haha tha {t} đi, bí rồi', 'haha spare me, i got nothing'],
+    ['=)) hỏi nữa là {t} khóc á', 'lol ask again and i cry'],
+    ['hỏi khó quá haha', 'haha too hard'],
   ],
-  noIdea: [
-    ['{t} chưa nghĩ ra ai cả', 'i got nothing yet'],
-    ['biết gì đâu mà đoán', 'no clue honestly'],
-    ['ngày đầu thì chịu', 'day one, who knows'],
-    ['nghe thêm đã', 'let me listen first'],
-    ['chịu, ai nói trước đi', 'beats me, somebody start'],
-    ['mù tịt luôn', 'totally blank here'],
+  pushedDodge: [
+    ['thôi bỏ qua đi, lo cái phiếu kìa', 'drop it, think about the vote'],
+    ['nói chuyện khác được không', 'can we talk about something else'],
+    ['thôi kệ chuyện đó đi', 'let that one go'],
   ],
-  nudge: [
-    ['sao im re v', 'why so quiet'],
-    ['ủa mọi người đâu rồi', 'hello, anyone there'],
-    ['nói gì đi chứ, sắp hết giờ', 'say something, time is running'],
-    ['vote luôn đi', 'just vote already'],
-    ['ngồi nhìn nhau hoài à', 'are we just staring at each other'],
-    ['ai có tên nào không', 'anybody got a name?'],
+  pushedAskBack: [
+    ['thế {m} thấy sao, nói coi', 'so what do you think'],
+    ['hỏi {t} hoài, {m} thì dựa vô đâu', 'you keep asking me, what do you go on'],
+    ['{m} gặng {t} kỹ thế, có gì không', 'why so keen on grilling me'],
   ],
-  why: [
-    ['{t} vote vì {w}', 'i voted because {w}'],
-    ['thì {w} đó', 'well, {w}'],
-    ['{w}, v thôi', '{w}, that is it'],
-    ['nói rồi mà, {w}', 'told you, {w}'],
-  ],
-  whyRandom: [
-    ['{t} vote bừa thôi', 'honestly i just picked'],
-    ['chả có gì, đoán đại', 'no real reason, a guess'],
-    ['linh cảm á, đừng hỏi', 'gut feeling, do not ask'],
-    ['ngày đầu thì vote đại chứ sao', 'day one, you just pick'],
-  ],
-  ack: [
-    ['ờ', 'ok'],
-    ['ừ nghe rồi', 'yeah i hear you'],
-    ['hmm', 'hmm'],
-    ['ờ ờ', 'sure sure'],
-    ['ok để coi', 'ok, we will see'],
-    ['thế á', 'really'],
-  ],
-  greet: [
-    ['hello {m}', 'hello'],
-    ['chào nha', 'hey there'],
-    ['hế lô', 'yo'],
-    ['chào chào', 'hiya'],
-  ],
-  teach: [
-    ['dễ mà: ngày nghi ai là sói thì vote nó, đêm ngủ, có vai thì game gọi', 'easy: by day vote whoever you think is a wolf, at night sleep, the game calls you if you have a role'],
-    ['ngày cả làng cãi rồi treo 1 đứa nghi là sói, đêm nhắm mắt, ai có vai thì game gọi', 'by day we argue and hang one suspect, at night eyes shut, the game calls whoever has a role'],
-  ],
-  ribbed: [
-    ['=)) nóng vậy', 'whoa, easy =))'],
-    ['chửi hay đó, chơi tiếp đi', 'nice one, keep playing'],
-    ['ngày đầu ai chả mù =))', 'everybody is blind on day one =))'],
-  ],
-  nitpick: [
-    ['ai chả nói thế =))', 'that is what they all say =))'],
-    ['sói nó cũng nói y chang vậy á', 'a wolf would say the very same'],
-    ['câu đó sói cũng thuộc =))', 'wolves know that line too =))'],
-    ['oan thì nói coi oan chỗ nào', 'then say what is unfair about it'],
-    ['ừ thì cãi đi, {t} nghe', 'go on then, make your case'],
-    ['nghe cũng tội mà chưa tin', 'poor thing, still not convinced'],
-  ],
-  teased: [
-    ['=)) thôi đi', 'lol come on'],
-    ['rảnh quá ha', 'so much free time'],
-    ['chọc hoài', 'always teasing'],
-    ['cười gì đó', 'what is so funny'],
-  ],
-  answer: [
-    ['chưa chắc đâu', 'not sure yet'],
-    ['{t} cũng đang thắc mắc', 'i was wondering too'],
-    ['hỏi khó thế', 'tough one'],
-    ['ai biết, coi phiếu đã', 'who knows, watch the votes'],
-    ['để {t} nghĩ đã', 'let me think'],
-    ['không rõ nữa', 'no idea'],
-    ['chịu, {t} chưa biết thiệt', 'honestly i do not know'],
-    ['cái này {t} chưa chắc', 'i am not sure about that one'],
-    ['ý {m} là sao', 'what do you mean'],
-    ['bí quá, để coi phiếu đã', 'stumped, let the votes show'],
-  ],
-  keep: [
-    ['{t} vẫn giữ nha', 'keeping mine'],
-    ['nói v chứ {t} chưa đổi đâu', 'not switching yet though'],
-    ['ừ nhưng {t} vẫn thấy cấn', 'ok but it still bugs me'],
-    ['thôi kệ, giữ phiếu', 'meh, vote stays'],
-    ['chưa đủ để {t} đổi', 'not enough for me'],
-  ],
-  wobble: [
-    ['ờ nghe cũng xuôi', 'hm, that sounds fair'],
-    ['khoan để {t} nghĩ lại', 'wait, let me rethink'],
-    ['ủa v à', 'oh, is that so'],
-    ['ừm hơi lung lay rồi đó', 'ok now i am wavering'],
-    ['nghe tội ghê', 'aw, now i feel bad'],
-  ],
-  switch: [
-    ['thôi {t} chuyển {n}', 'fine, moving to {n}'],
-    ['đổi qua {n} nha', 'switching to {n}'],
-    ['nghĩ lại rồi, {n}', 'on second thought, {n}'],
-    ['ờ thôi {n} đi', 'ok, {n} then'],
-  ],
-  blank: [
-    ['thôi {t} bỏ trắng', 'ok i am skipping'],
-    ['rút phiếu, chưa chắc', 'pulling my vote, not sure'],
-    ['{t} không treo ai nữa', 'not hanging anyone'],
-    ['bỏ trắng cho lành', 'blank vote, safer'],
-  ],
-  defend: [
-    ['ơ sao lại {t}', 'wait why me'],
-    ['{t} có làm gì đâu mà', 'i did nothing'],
-    ['treo {t} là phí phiếu đó', 'hanging me is a wasted vote'],
-    ['từ từ, {t} dân mà', 'hold on, i am a villager'],
-    ['dồn lẹ v, ai rủ đó', 'that pile-on was fast, who started it'],
-    ['oan quá trời', 'this is so unfair'],
-  ],
-  hit: [
-    ['ơ ném gì đấy', 'hey, what was that for'],
-    ['bẩn hết cả áo rồi', 'now my shirt is ruined'],
-    ['làm gì gắt v', 'why so harsh'],
-    ['nhớ đấy nhé', 'i will remember that'],
-  ],
-  smalltalk: [
-    ['ngày đầu bỏ trắng đi', 'day one, just skip'],
-    ['treo đại 1 đứa lấy thông tin', 'hang somebody and learn something'],
-    ['tiên tri có gì thì nói đi', 'seer, speak up if you got something'],
-    ['ai có vai thì giữ mồm nha', 'if you have a role, keep your mouth shut'],
-    ['ván này mấy sói nhỉ', 'how many wolves this game?'],
-    ['{t} dân nha khỏi soi', 'i am a villager, do not bother checking'],
-    ['buồn ngủ r, chốt lẹ đi', 'getting sleepy, decide already'],
-    ['đêm nay chắc tới {t}', 'bet i am next tonight'],
-    ['làng này toàn diễn viên', 'this village is all actors'],
-  ],
-  claim: [
-    ['{n} bị chỉ kìa, nói gì đi', '{n} got named, say something'],
-    ['{n} đó mọi người', 'it is {n}, people'],
-    ['nghe chưa, {n}', 'you heard that, {n}'],
-    ['{n} giải quyết sao đây', 'what now, {n}'],
-  ],
-  shout: [
-    ['vote {n} nha', 'voting {n}'],
-    ['{n} nha mn', '{n}, people'],
-    ['ờ {n} đi', 'ok, {n}'],
-    ['chọn {n}', 'going {n}'],
-  ],
-  seerClaim: [
-    ['{t} là tiên tri nè, {n} là sói đó', 'i am the Seer, {n} is a Wolf'],
-    ['khỏi giấu nữa, {t} là tiên tri, soi {n} ra sói', 'no more hiding, i am the Seer and {n} came up Wolf'],
-    ['{t} tiên tri đây, soi {n} rồi, sói nha mn', 'Seer here, checked {n}: Wolf'],
-    ['thôi khai luôn: {t} là tiên tri, {n} là sói', 'fine, i will say it: i am the Seer and {n} is a Wolf'],
-    ['{n} là sói đó, {t} là tiên tri, soi rồi', '{n} is a Wolf, i am the Seer, i checked'],
-  ],
-  // {n} is the role claimed
-  roleClaim: [
-    ['{t} là {n} đó, đừng treo {t}', 'i am the {n}, do not hang me'],
-    ['khoan, {t} là {n} nha', 'wait, i am the {n}'],
-    ['thôi khai luôn, {t} là {n}', 'fine, i will say it: i am the {n}'],
-    ['{t} là {n} thiệt đó, tính đi', 'i really am the {n}, think about it'],
-  ],
-  // {n} is the one checked and found clean
-  goodClaim: [
-    ['{t} là tiên tri nè, soi {n} ra dân', 'i am the Seer, i checked {n}: Villager'],
-    ['khai luôn: {t} là tiên tri, {n} là dân', 'saying it now: i am the Seer and {n} is a Villager'],
-    ['{t} tiên tri đây, {n} là dân nha', 'Seer here, {n} is a Villager'],
-  ],
-  rally: [
-    ['dồn {n} đi', 'push {n}'],
-    ['hòa là phí ngày đó, {n} nha', 'a tie wastes the day, {n}'],
-    ['chốt {n} lẹ', 'lock in {n}'],
-    ['{t} theo {n}, ai theo', 'i am on {n}, who is with me'],
-  ],
-  rose: [
-    ['ui cảm ơn nha', 'aw thanks'],
-    ['tự nhiên tặng hoa, nghi ghê =))', 'flowers out of nowhere? suspicious lol'],
-    ['dễ thương ghê', 'that is sweet'],
-  ],
+};
+
+export type Voice = 'cut' | 'nong' | 'mem' | 'khia' | 'ky' | 'nghi';
+export const VOICE_OF: Record<string, Voice> = {
+  'Bảo Châu': 'cut', 'Đức Anh': 'cut', 'Lan Anh': 'cut', 'Nhật Minh': 'cut', // cụt lủn, 1-4 chữ
+  'Đức Huy': 'nong', 'Quốc Huy': 'nong', 'Kim Ngân': 'nong', 'Ngọc Ánh': 'nong', // nóng, câu gắt
+  'Thảo My': 'mem', 'Thiên Kim': 'mem', 'Trúc Lam': 'mem', 'Bích Ngọc': 'mem', 'Quỳnh Anh': 'mem', 'Gia Bảo': 'mem', 'Hữu Phước': 'mem', // mềm, kéo chữ
+  'Tuấn Kiệt': 'khia', 'Khánh Duy': 'khia', 'Thảo Vy': 'khia', 'Khánh Linh': 'khia', // cà khịa, viết tắt
+  'Minh Khôi': 'ky', 'Hải Đăng': 'ky', 'Anh Tuấn': 'ky', 'Minh Hoàng': 'ky', 'Hoàng Nam': 'ky', // kỹ, câu gọn đủ dấu
+  'Phương Linh': 'nghi', 'Thanh Trúc': 'nghi', 'Phương Thảo': 'nghi', 'Ngọc Hân': 'nghi', 'Bảo Trâm': 'nghi', // đa nghi, hỏi lại
+};
+
+export const VOICES: Record<Voice, Partial<Record<string, Array<[string, string]>>>> = {
+  cut: {
+    rule: [['{w}. v đó', '{w}. thats it']],
+    admit: [['đoán thôi', 'just guessing']],
+    pushedSnap: [['nói r', 'told you']],
+    pushedLaugh: [['=)) thua', 'lol i give up']],
+    pushedDodge: [['bỏ qua đi', 'drop it']],
+    pushedAskBack: [['còn {m}?', 'and you?']],
+    defend: [['k phải {t}', 'not me'], ['nhầm r', 'wrong one'], ['{t} dân', 'villager here']],
+    suspect: [['{n}. {w}', '{n}. {w}']],
+    hunch: [['{n} á', '{n} maybe'], ['nghi {n}', 'eyeing {n}']],
+    ack: [['ừ', 'k'], ['ờ', 'mm']],
+    answer: [['chưa biết', 'dunno'], ['k chắc', 'not sure']],
+    shout: [['{n}', '{n}']],
+    keep: [['k đổi', 'nope, staying']],
+    dawnDeath: [['{n}. haizz', 'damn. {n}']],
+    noIdea: [['chưa có', 'nothing yet']],
+  },
+  nong: {
+    rule: [['luật đó: {w}', 'rule is: {w}']],
+    admit: [['đoán đại đó, được chưa', 'its a guess, happy now']],
+    pushedSnap: [['hỏi mãi, {t} nói rồi còn gì', 'how many times, i told you']],
+    pushedLaugh: [['trời ơi tha {t} đi =))', 'omg leave me alone lol']],
+    pushedDodge: [['thôi dẹp, nói chuyện khác đi', 'enough, next topic']],
+    pushedAskBack: [['{m} giỏi thì nói xem nào', 'you tell me then']],
+    defend: [['gì v trời, {t} dân mà', 'bro what, im village'], ['liên quan gì {t}', 'how is this on me'], ['nhầm người rồi đó', 'u got the wrong guy']],
+    suspect: [['{t} nghi {n} đó, {w}', '{n}, straight up, {w}']],
+    hunch: [['thấy {n} kỳ kỳ', '{n} is off']],
+    ack: [['ừ', 'yeah yeah']],
+    answer: [['sao {t} biết', 'how would i know'], ['hỏi gì khó v', 'idk man']],
+    shout: [['{n} đi, khỏi bàn', '{n}. done talking']],
+    keep: [['{t} k đổi đâu', 'not moving']],
+    dawnDeath: [['trời, cắn {n} luôn', 'they really got {n}']],
+    noIdea: [['biết ai đâu', 'how am i supposed to know']],
+    smalltalk: [['chốt lẹ đi trời', 'can we hurry up']],
+  },
+  mem: {
+    rule: [['nè {m}, {w} á', 'here you go: {w}']],
+    admit: [['{t} đoán thôi á, đừng giận nha', 'just a guess, dont be mad']],
+    pushedSnap: [['{t} nói rồi mà, sao hỏi hoài vậy', 'i already told you, why keep asking']],
+    pushedLaugh: [['hihi {t} bí mất rồi', 'hehe i got nothing']],
+    pushedDodge: [['thôi mình nói chuyện khác nha', 'can we talk about something else pls']],
+    pushedAskBack: [['còn {m} thì thấy sao á', 'what about you though']],
+    defend: [['ơ {t} hiền mà', 'noo i didnt do anything'], ['đừng mà, {t} dân á', 'pls no im just a villager'], ['huhu sao lại {t}', 'why me :(']],
+    suspect: [['không biết nữa chứ {t} hơi nghi {n}, {w}', 'maybe {n}? {w}']],
+    hunch: [['hay là {n}?', 'is it {n}? idk']],
+    ack: [['dạ', 'ohh ok'], ['ừ á', 'mhm']],
+    answer: [['{t} cũng không biết nữa', 'i really dont know :('], ['khó quá á', 'aaa idk']],
+    shout: [['{t} chọn {n} á', 'going {n}, sorry']],
+    keep: [['{t} giữ á nha', 'keeping mine, sorry']],
+    dawnDeath: [['huhu {n} ơi', 'nooo {n}']],
+    noIdea: [['{t} chưa dám nghi ai', 'i dont wanna guess yet']],
+  },
+  khia: {
+    rule: [['nghe nè: {w}', 'listen up: {w}']],
+    admit: [['bằng chứng là linh tính =))', 'my evidence is vibes lol']],
+    pushedSnap: [['hỏi nữa tính phí á', 'next question costs money']],
+    pushedLaugh: [['=)) bị hỏi cung hả trời', 'am i on trial lol']],
+    pushedDodge: [['chuyện đó cũ rồi, có gì mới không', 'old news, got anything new']],
+    pushedAskBack: [['hỏi {t} kỹ v, {m} tính gì đó =))', 'so keen, what are you up to lol']],
+    defend: [['=)) chọn hay ghê', 'lol great pick guys'], ['{t} mà sói thì làng này xong lâu r', 'if i were a wolf yall be dead'], ['treo đi rồi tiếc', 'go on, cry later']],
+    suspect: [['{n} diễn hơi sâu, {w}', 'nice act {n}, {w}']],
+    hunch: [['{n} chứ ai =))', 'its {n} lol']],
+    ack: [['oke oke', 'sure buddy'], ['nghe hay đó', 'uh huh']],
+    answer: [['hỏi {t} thì {t} hỏi ai =))', 'why ask me lol']],
+    shout: [['{n} lên thớt =))', '{n} ur up']],
+    keep: [['k đổi nha =))', 'nah im good here']],
+    dawnDeath: [['rip {n}, đi sớm quá', 'rip {n}, speedrun']],
+    noIdea: [['đoán mò cả lũ =))', 'we are all guessing lol']],
+    smalltalk: [['làng này diễn giỏi ghê', 'oscar for this whole village']],
+  },
+  ky: {
+    rule: [['Luật thế này: {w}.', 'The rule: {w}.']],
+    admit: [['Nói thật là {t} đang đoán.', 'Honestly, it is a guess.']],
+    pushedSnap: [['{t} trả lời rồi.', 'I have answered that.']],
+    pushedLaugh: [['haha, {t} hết lý rồi.', 'haha, I am out of reasons.']],
+    pushedDodge: [['Để đó đã, nói chuyện khác.', 'Leave it, next point.']],
+    pushedAskBack: [['Còn {m} dựa vào đâu?', 'And what do you go on?']],
+    defend: [['Khoan. {t} là dân, treo {t} là mất người.', 'Wait. I am village, you lose one.'], ['Lý do đâu mà chọn {t}?', 'On what, exactly?']],
+    suspect: [['{t} nghi {n}: {w}.', '{n}. Reason: {w}.']],
+    hunch: [['Tạm để ý {n}.', 'Watching {n} for now.']],
+    ack: [['Ừ, ghi nhận.', 'Noted.']],
+    answer: [['Chưa đủ để nói.', 'Too early to say.']],
+    shout: [['{t} vote {n}.', 'My vote is {n}.']],
+    keep: [['{t} giữ phiếu.', 'Staying put.']],
+    dawnDeath: [['Mất {n} rồi.', 'We lost {n}.']],
+    noIdea: [['Chưa có gì chắc cả.', 'Nothing solid yet.']],
+  },
+  nghi: {
+    rule: [['{w}. hỏi chi vậy?', '{w}. why do you ask?']],
+    admit: [['chưa chắc gì đâu, {t} đoán thôi', 'nothing sure, only a guess']],
+    pushedSnap: [['sao gặng {t} mãi thế?', 'why keep grilling me?']],
+    pushedLaugh: [['=)) ép {t} dữ vậy, có ý gì', 'lol pushing hard, what for']],
+    pushedDodge: [['bỏ chuyện đó đi, coi người khác kìa', 'drop that, watch the others']],
+    pushedAskBack: [['{m} hỏi vậy là đang tính gì?', 'what are you getting at?']],
+    defend: [['sao tự nhiên quay qua {t}?', 'why me all of a sudden?'], ['ai đẩy {t} v? để ý đó', 'who is pushing this? noted'], ['{t} dân. ai gấp thế', 'village. whats the rush']],
+    suspect: [['để ý {n} nha, {w}', 'watch {n}, {w}']],
+    hunch: [['{n} hơi lạ á', 'something up with {n}']],
+    ack: [['ừm, để ý', 'hm. ok']],
+    answer: [['sao hỏi {t}?', 'why are you asking me?'], ['chưa chắc, đừng tin ai vội', 'not sure, trust no one yet']],
+    shout: [['{n}, thử xem sao', '{n}, lets see']],
+    keep: [['{t} chưa bị thuyết đâu', 'still not convinced']],
+    dawnDeath: [['cắn {n}… ai được lợi đây?', '{n}... so who gains?']],
+    noIdea: [['ai {t} cũng nghi nửa nửa', 'i half suspect everyone']],
+  },
 };
 
 export interface ScriptContext {
@@ -685,7 +847,15 @@ export interface ScriptContext {
   /** What this match has already heard: those lines and looks are not given again. */
   used?: string[];
   /** Votes are really on the speaker: only then may it speak of being piled on. */
-  onMe?: boolean;
+  /** The moment the line is said in. */
+  voting?: boolean;
+  votesOnMe?: number;
+  /** Nobody has died yet. */
+  noDeath?: boolean;
+  /** What is being answered reads as a question. */
+  asked?: boolean;
+  /** The speaker has already typed this reason. */
+  told?: boolean;
 }
 
 /** Words for a face or a feeling: the first one is a player, the tenth is a machine. */
@@ -696,7 +866,48 @@ export function looksIn(line: string): string[] {
   return [...(GIAN.test(low) ? ['look:gian'] : []), ...(NGO.test(low) ? ['look:ngờ'] : []), ...HUNCHES.filter(([vi]) => !GIAN.test(vi) && low.includes(vi)).map(([vi]) => `look:${vi}`)];
 }
 /** Lines that speak of votes on the speaker. */
-const PILED = ['treo {t} là phí phiếu đó', 'dồn lẹ v, ai rủ đó', 'oan quá trời'];
+/** A line said only when it is true. What the caller does not know counts as not so. */
+const WHEN: Record<string, (c: ScriptContext) => boolean> = {
+  'thôi bỏ qua đi, lo cái phiếu kìa': (c) => !!c.voting,
+  '{n} đi, {w}': (c) => !!c.voting,
+  'để ý {n} đi, {w}': (c) => c.voting === false,
+  'biết gì đâu mà đoán': (c) => (c.day ?? 1) === 1,
+  'nghe thêm đã': (c) => c.voting === false,
+  'sắp hết giờ kìa': (c) => !!c.voting,
+  'vote luôn đi': (c) => !!c.voting,
+  '{t} nói r mà, {w}': (c) => !!c.told,
+  'may quá, còn đủ cả làng': (c) => !!c.noDeath,
+  'ai biết, coi phiếu đi': (c) => !!c.asked && !!c.voting,
+  'chịu, {t} chưa biết luôn': (c) => !!c.asked,
+  'là sao': (c) => !c.asked,
+  'treo {t} phí phiếu á': (c) => !!c.voting && (c.votesOnMe ?? 0) > 0,
+  'treo đi rồi tiếc': (c) => !!c.voting && (c.votesOnMe ?? 0) > 0,
+  'dồn lẹ v, ai khơi đó': (c) => !!c.voting && (c.votesOnMe ?? 0) > 1,
+  'treo đại 1 đứa đi': (c) => (c.day ?? 1) === 1 && c.voting === false,
+  'ai có vai im nha': (c) => (c.day ?? 1) === 1 && c.voting === false,
+  'ván này mấy sói v': (c) => (c.day ?? 1) === 1 && c.voting === false && !c.recent?.some((r) => /mấy sói|how many wolves/i.test(r)),
+  '{t} dân nha khỏi soi': (c) => (c.day ?? 1) === 1 && c.voting === false,
+  'buồn ngủ r, chốt lẹ đi': (c) => !!c.voting,
+  'chốt lẹ đi trời': (c) => !!c.voting,
+};
+
+const IN_FULL: Record<string, string> = { r: 'rồi', k: 'không', ko: 'không', v: 'vậy', z: 'vậy', đc: 'được', mn: 'mọi người' };
+const SOUTHERN: Record<string, string> = { chả: 'chẳng', thế: 'vậy', nhé: 'nha', đấy: 'đó' };
+const swap = (s: string, words: Record<string, string>): string =>
+  s.replace(new RegExp(`(?<![\\p{L}\\p{N}])(?:${Object.keys(words).join('|')})(?![\\p{L}\\p{N}])`, 'giu'), (w) => {
+    const to = words[w.toLowerCase()];
+    return w[0] === w[0].toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to;
+  });
+
+/** A ready line the way this one would type it, the code's own reason in it included. */
+function inMouth(line: string, persona: Persona, voice: Voice | undefined): string {
+  let s = voice === 'ky' ? swap(line, IN_FULL) : line;
+  if (/giọng (?:Nam|miền Tây)/u.test(persona.noi)) s = swap(s, SOUTHERN);
+  if (!persona.tidy) return s;
+  // who types with capitals and full stops does so here too
+  s = s.replace(/(^|[.!?…]\s+)(\p{Ll})/gu, (_, before: string, first: string) => before + first.toUpperCase());
+  return /[\p{L}\p{N}]$/u.test(s) ? `${s}.` : s;
+}
 
 /** One canned line in this bot's voice, not one the table has just heard when there is any other. */
 export function scriptedLine(intent: Intent, c: ScriptContext & { used: string[] }): Line | null;
@@ -709,10 +920,18 @@ export function scriptedLine(intent: Intent, c: ScriptContext): Line | null {
       .replace(/\{m\}/g, c.persona.goi)
       .replace(/\{n\}/g, c.name ?? '?')
       .replace(/\{w\}/g, c.why ? (lang === 'vi' ? toSelf(c.why.vi, c.persona.xung) : c.why.en) : lang === 'vi' ? 'linh cảm thôi' : 'just a feeling');
-  const pool = POOLS[intent].filter(([vi]) => ((c.day ?? 1) === 1 || !vi.includes('ngày đầu')) && !(c.onMe === false && PILED.includes(vi)) && !c.used?.includes(vi));
-  const all = pool
-    .map(([vi, en]) => ({ vi: styleLine(fill(vi, 'vi'), c.persona, c.name ? [c.name] : []), en: fill(en, 'en'), key: vi }))
-    .filter((l) => !looksIn(l.vi).some((k) => c.used?.includes(k)));
+  const fits = (vi: string) => ((c.day ?? 1) === 1 || !vi.includes('ngày đầu')) && (intent !== 'ack' || !c.asked) && (WHEN[vi]?.(c) ?? true) && !c.used?.includes(vi);
+  const lines = (stock: Array<[string, string]>) =>
+    stock
+      .filter(([vi]) => fits(vi))
+      .map(([vi, en]) => ({ vi: styleLine(inMouth(fill(vi, 'vi'), c.persona, name ? VOICE_OF[name] : undefined), c.persona, c.name ? [c.name] : []), en: fill(en, 'en'), key: vi }))
+      .filter((l) => !looksIn(l.vi).some((k) => c.used?.includes(k)));
+  // two lines in three in the speaker's own way, one from the common stock, so neither wears thin
+  const name = Object.keys(PERSONAS).find((n) => PERSONAS[n] === c.persona);
+  const mine = (name && VOICES[VOICE_OF[name]]?.[intent]) || [];
+  const [first, second] = mine.length && rng() < 2 / 3 ? [mine, POOLS[intent]] : [POOLS[intent], mine];
+  let all = lines(first);
+  if (!all.length) all = lines(second);
   if (!all.length) return null;
   const recent = c.recent ?? [];
   const unsaid = (lines: string[]) => all.filter((l) => !lines.some((r) => r === l.vi || r === l.en));
@@ -724,35 +943,35 @@ export function scriptedLine(intent: Intent, c: ScriptContext): Line | null {
 
 /** First impressions: a look or a feeling about a seat, never something it would have had to say or do. */
 export const HUNCHES: ReadonlyArray<[string, string]> = [
-  ['nhìn gian gian', 'looks shady'],
-  ['cười kiểu khó hiểu', 'has an odd grin'],
+  ['cứ thấy gian gian', 'seems shady'],
+  ['đoán mò mà thấy hợp', 'a wild guess that fits'],
   ['cứ thấy cấn cấn', 'just rubs me wrong'],
-  ['mặt tỉnh quá', 'too calm'],
+  ['không tin được', 'dont buy it'],
   ['linh cảm không ưa', 'a bad feeling'],
-  ['nhìn hơi lấm lét', 'looks a bit shifty'],
-  ['nhìn hiền quá đâm nghi', 'so innocent it is suspicious'],
+  ['kiểu hơi đáng ngờ', 'a bit shifty'],
+  ['hiền quá đâm nghi', 'so innocent it is suspicious'],
   ['kiểu đang giấu gì đó', 'seems to be hiding something'],
-  ['nhìn né né sao á', 'seems to dodge your eyes'],
+  ['cứ thấy không hợp cạ', 'we just do not click'],
   ['vibe hơi sai sai', 'the vibe is off'],
-  ['cái mặt tỉnh bơ ghét ghê', 'that annoyingly blank face'],
+  ['tự dưng thấy ghét ghê', 'annoys me out of nowhere'],
   ['kiểu biết thừa mà giả ngơ', 'plays dumb but knows'],
-  ['nhìn là thấy không yên tâm', 'just not reassuring'],
+  ['không yên tâm nổi', 'just not reassuring'],
   ['hiền kiểu diễn', 'nice in an acted way'],
-  ['trông như đang tính gì', 'looks like they are plotting'],
-  ['ngồi mà cứ nhấp nhổm', 'fidgety'],
-  ['mắt đảo như rang lạc', 'eyes all over the place'],
-  ['tỏ ra vô tư quá đà', 'overdoing the carefree act'],
+  ['chắc đang tính gì đó', 'must be plotting something'],
+  ['đánh cược vào linh cảm', 'betting on a hunch'],
+  ['trực giác bảo vậy', 'my gut says so'],
+  ['linh tính thế', 'just a hunch'],
   ['có mùi mờ ám', 'smells fishy'],
-  ['nhìn gian từ trong trứng', 'born looking shady'],
+  ['gian từ trong trứng', 'born shady'],
   ['chả hiểu sao không ưa nổi', 'cannot say why, just no'],
   ['làm bộ ngây thơ', 'playing the innocent'],
-  ['nhìn mặt là biết có tật', 'guilty face'],
+  ['chắc có tật gì đó', 'has something to be guilty about'],
   ['giác quan thứ sáu mách vậy', 'my sixth sense says so'],
   ['thấy sao sao á', 'something feels weird'],
   ['cái nết hơi lươn', 'a bit slippery'],
-  ['tươi cười đáng ngờ', 'cheerful in a suspicious way'],
-  ['nhìn là thấy có biến', 'looks like trouble'],
-  ['kiểu người hay lật kèo', 'the type to flip on you'],
-  ['nghiêm trọng quá mức', 'way too serious'],
+  ['dễ thương quá mức cần thiết', 'nicer than called for'],
+  ['mùi drama đâu đây', 'smells like trouble'],
+  ['thấy ngờ ngợ', 'something off'],
+  ['chưa thấy yên tâm', 'not comfortable'],
 ];
 

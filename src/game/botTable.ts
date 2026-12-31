@@ -2,7 +2,8 @@
 // happened and hands back the jobs that are due (botRun.ts carries them out). Its state is plain data kept with the
 // match, so a room that slept picks up where it was.
 import { ASK_WHOM, shortNames } from './botVoice.ts';
-import { askedSeats } from './botAsked.ts';
+import { askedSeats, ASKS_THEM } from './botAsked.ts';
+import { ruleAsked } from './botRules.ts';
 import { oldTalkOnly, presentPart } from './oldFriends.ts';
 import { namedSeats } from './autoGM.ts';
 import { claimHead, mindOf, type BotMinds, type Claim } from './botMind.ts';
@@ -25,6 +26,8 @@ export type Why =
       /** The person's seat, and when this was first owed to them. */
       pid?: string;
       since?: number;
+      /** `text` answers a question this bot put: what it asked, how the answer reads, and whose it is. */
+      follow?: { q: string; about: string; last?: boolean };
       /** This bot was asked by name; `part` is what of the line was put to it, when the line says more than that. */
       asked?: boolean;
       part?: string;
@@ -73,6 +76,8 @@ export interface TableState {
   /** A big table: today's bots the model is asked for, and (Solo) the calls this match has made (bigTable.ts). */
   picked?: Partial<Record<'vote' | 'think', { day: number; ids: string[] }>>;
   spent?: number;
+  /** Of `spent`: what a person was waiting for, paid from a purse of its own (soloTable.ts). */
+  waited?: number;
   day: number;
   voting: boolean;
   /** Public lines already taken in (ids), newest last. */
@@ -118,12 +123,17 @@ export interface TableState {
   backed?: Array<{ day: number; by: string; at: string }>;
   /** Role claims, pinned for the whole match. */
   claims: Claim[];
+  /** A question a bot has put to a seat and not heard back on, by that seat; and how often each person was asked today. */
+  quiz?: Record<string, { by: string; q: string; at: number; day: number }>;
+  quizzed?: Record<string, { day: number; n: number }>;
+  /** What each bot has answered to each person or bot pushing it today. */
+  told?: Record<string, { day: number; lines: string[] }>;
   /** Bots that have already wavered out loud today, and those that have said aloud where their ballot stands. */
   wavered?: string[];
   stood?: string[];
-  /** When a ballot last moved with its line, and whether the one allowed concession was made today. */
+  /** When a ballot last moved with its line, and how many lines have granted the point today. */
   movedAt?: number;
-  conceded?: boolean;
+  conceded?: number;
   /** When the last bot let go of its ballot: the next waits a few seconds. */
   pulledAt?: number;
   /** A Wolf's lines whose private side was asked for, today. */
@@ -151,7 +161,7 @@ export interface TableState {
 
 export const newTable = (): TableState => ({
   key: '', day: 0, voting: false, seen: [], jobs: [], busy: {}, owed: {}, crosstalk: -1e15, spoke: {}, rethought: {}, pend: {},
-  dayAt: 0, lineAt: 0, nextTalk: 0, own: 0, nudges: 0, total: {}, today: {}, quiet: false, demanded: false, acts: [], intents: { drawn: [], aimed: {} }, defended: [], argued: [], switched: [], wavered: [], stood: [], conceded: false,
+  dayAt: 0, lineAt: 0, nextTalk: 0, own: 0, nudges: 0, total: {}, today: {}, quiet: false, demanded: false, acts: [], intents: { drawn: [], aimed: {} }, defended: [], argued: [], switched: [], wavered: [], stood: [], conceded: 0,
   claims: [], asides: {}, voteAt: 0, piled: false, allIn: false, hurried: false, shout: {}, cast: [], claimAt: {}, cap: 0, held: false,
 });
 
@@ -222,7 +232,9 @@ const GOES_AT = new RegExp(w('nghi|ngờ|vote|voting|voted|bầu|bỏ phiếu|tr
 const NOT_SO = new RegExp(`${w("không|ko|k|chưa|chả|chẳng|hông|not|don't|dont|never|hết|isn't|isnt|ain't")}\\s+(?:\\p{L}+\\s+)?${w('nghi|vote|treo|dồn|chốt|dí|sus|suspect|wolf|sói|tin|trust')}`, 'iu');
 // "dồn Anh hoài chi dữ vậy": asking them to stop, not joining in
 const PILING = /(?<![\p{L}])(?:dồn|dí)(?![\p{L}])(?:\s+\p{L}+){0,2}?\s+(?:chi|dữ vậy|dữ dị|dữ nha|lẹ dữ)(?![\p{L}])/iu;
-const STANDS_BY = new RegExp(`${w('đừng|bênh|binh|tin|dân|ổn|oan|tha|đúng(?! khi)|có lý|hiền|tốt|sạch|vô tội|leave|trust|innocent|clean')}|${w('không|ko|k|chưa|not')} (?:phải )?(?:là )?${w('sói|wolf')}|(?:isn't|isnt|ain't) (?:a )?(?:wolf)`, 'iu');
+const STANDS_BY = new RegExp(`${w('đừng|bênh|binh|tin|dân|ra dan|la dan|villager|ổn|oan|tha|đúng(?! khi)|có lý|hiền|tốt|sạch|vô tội|leave|trust|innocent|clean')}|${w('không|ko|k|chưa|not')} (?:phải )?(?:là )?${w('sói|wolf')}|(?:isn't|isnt|ain't) (?:a )?(?:wolf)`, 'iu');
+// "không phải dân", "not a villager": the word for clean, denied
+const NOT_CLEAN = /(?<![\p{L}])(?:không|ko|k|chưa|not|isn't|isnt|ain't)\s+(?:phải\s+|phai\s+)?(?:là\s+|la\s+|a\s+)?(?:dân|dan|villager)(?![\p{L}])/iu;
 // "không tin Kiệt", "đừng tin nó": distrust is a charge ("không tin Kiệt là sói" is not)
 const DISTRUST = /(?<![\p{L}])(?:đừng|dung|không|ko|k|chưa|chả|don't|dont|never)\s+(?:\p{L}+\s+)?(?:tin|trust)(?![\p{L}])/iu;
 // "t tin Huy là sói" stands by nobody
@@ -242,6 +254,9 @@ const THAT_ONE = new RegExp(w('bả|ổng|ông|bà|nó|m|mày|u|you'), 'iu');
 export function stances(text: string, seats: Seat[]): { against: Seat[]; backed: Seat[] } {
   const short = shortNames(seats.map((s) => s.name));
   const names = seats.flatMap((s) => [s.name, short.get(s.name)!]).map((n) => n.normalize('NFC').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  // typed without tones "soi" is also the Seer's verb: in front of a name it is looking at somebody, not calling a wolf
+  const bare = names.map((n) => n.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd'));
+  const looks = new RegExp(`(?<!(?:ra|la|là)\\s)${w('soi')}(?=\\s+(?:(?:ra|thử|thu|được|duoc)\\s+)?${w([...names, ...bare].join('|'))})`, 'giu');
   // "Huy vote", "ông cứ dí": somebody else is the one doing it
   const other = new RegExp(`${w([...names, 'ông|bà|anh|chị|bạn|cậu|m|mày|nó|hắn|you|u|he|she|they'].join('|'))}\\s+(?:${w('đã|mới|vừa|cũng|cứ|lại|từng|sao|hôm qua|nãy|giờ|hoài|just|also|still|been|keeps?')}\\s+)*$`, 'iu');
   const against: Seat[] = [];
@@ -277,8 +292,8 @@ export function stances(text: string, seats: Seat[]): { against: Seat[]; backed:
     }
     const shady = SHADY.test(clause);
     const distrust = DISTRUST.test(clause) && !CALLS_WOLF.test(clause);
-    const stands = !distrust && !CALLS_WOLF.test(clause) && STANDS_BY.test(clause) && !shady && !NOT_SO.test(clause.replace(/(?:không|ko|k|chưa|not|isn't|isnt|ain't) (?:phải )?(?:là |a |the )?(?:sói|wolf)/giu, ''));
-    const charges = distrust || !stands && !NOT_SO.test(clause.replace(/(?<![\p{L}])ai (?:còn )?chưa (?:vote|treo)(?![\p{L}])/iu, '')) && !(PILING.test(clause) && !atMe) && (asked ? shady && !YES_NO.test(clause) && !verb : shady || (WOLFISH.test(clause) && !report) || (Boolean(verb) && !report && !/(?<![\p{L}])bị (?:treo|vote|dồn)/iu.test(clause)));
+    const stands = !distrust && !CALLS_WOLF.test(clause) && !NOT_CLEAN.test(clause) && STANDS_BY.test(clause) && !shady && !NOT_SO.test(clause.replace(/(?:không|ko|k|chưa|not|isn't|isnt|ain't) (?:phải )?(?:là |a |the )?(?:sói|wolf)/giu, ''));
+    const charges = distrust || !stands && !NOT_SO.test(clause.replace(/(?<![\p{L}])ai (?:còn )?chưa (?:vote|treo)(?![\p{L}])/iu, '')) && !(PILING.test(clause) && !atMe) && (asked ? shady && !YES_NO.test(clause) && !verb : shady || (WOLFISH.test(clause.replace(looks, 'check')) && !report) || (Boolean(verb) && !report && !/(?<![\p{L}])bị (?:treo|vote|dồn)/iu.test(clause)));
     if (charges) add(against, them);
     if (stands && !asked) add(backed, them);
     if (asked || charges) carried = [];
@@ -287,6 +302,23 @@ export function stances(text: string, seats: Seat[]): { against: Seat[]; backed:
   return { against, backed };
 }
 export const SKIP_RALLY = /(?:bỏ|bo) (?:phiếu |phieu )?tr[ắa]ng|(?:đừng|dung|khỏi|khoi|không|khong|ko|k|hông|hong) treo(?![\p{L}\p{N}])(?=\s*(?:ai|nữa|nua|đi|di|nha|mn|$))|\bskip\b|\babstain\b|no lynch/iu;
+
+/** Pushing for a reason: why, what on, explain yourself. */
+export const PRESSES = new RegExp(
+  `${w('sao|vì sao|vi sao|tại sao|tai sao|why|how come')}[^?.!]{0,40}${w('vote|voted|nghi|nghĩ|treo|dí|dồn|chọn|chỉ|sus|suspect|accuse|hang')}|` +
+    w('cụ thể|cu the|chỗ nào|cho nao|căn cứ|can cu|bằng chứng|chứng cứ|giải thích|giai thich|nói rõ|noi ro|lý do|ly do|dựa (?:vô|vào|đâu)|dua vao|dua vo|(?:lạ|sai|gian|cấn|né) (?:chỗ|gì|sao|đâu)|làm gì (?:lạ|sai|gian)|thấy gì|explain|proof|based on what|what did (?:i|he|she|they)'),
+  'iu'
+);
+
+const toldKey = (botId: string, from: string) => `${botId}<${from}`;
+/** What this bot has already answered to the one pushing it today. Asked the first time, its reason is just said. */
+export function toldBefore(t: TableState, botId: string, from: string): string[] {
+  const had = t.told?.[toldKey(botId, from)];
+  return had && had.day === t.day ? had.lines : [];
+}
+export function noteTold(t: TableState, botId: string, from: string, line: string, before: string[]): void {
+  (t.told ??= {})[toldKey(botId, from)] = { day: t.day, lines: [...before, line].slice(-6) };
+}
 
 const isDay = (phase: string) => phase === 'day_discussion' || phase === 'day_voting';
 
@@ -303,7 +335,7 @@ const waits = (t: TableState, j: TableJob, now: number) => (humanAnswer(j) ? tal
 
 /** A bot holds one talk job at a time; a newer reason to speak replaces the older one. */
 /** What a waiting line is worth: a newer one of less worth does not push it out. */
-const worth = (w?: Why): number => (w?.t === 'answer' && w.human ? 3 : w?.t === 'accused' || w?.t === 'defend' ? 2 : w?.t === 'claim' || w?.t === 'rally' || w?.t === 'hit' ? 1 : 0);
+const worth = (w?: Why): number => (w?.t === 'answer' && w.human ? 3 : w?.t === 'accused' || w?.t === 'defend' ? 2 : w?.t === 'claim' || w?.t === 'rally' || w?.t === 'hit' || (w?.t === 'answer' && w.asked) ? 1 : 0);
 
 function queue(t: TableState, job: TableJob): void {
   // a scripted claim has a place of its own: merged with anything else, the Seer never spoke
@@ -370,17 +402,18 @@ const askedBots = (text: string, seats: Seat[], from: Seat) => askedSeats(text, 
 
 function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: number): void {
   // what they typed and nobody has started answering: still one answer, to all of it
-  const mine = t.jobs.filter((j) => humanAnswer(j) && owedTo(j).pid === from.id);
+  const mine = t.jobs.filter((j) => humanAnswer(j) && owedTo(j).pid === from.id && !following(j, from.id));
+  const reacting = new Set(t.jobs.filter((j) => following(j, from.id)).map((j) => j.botId));
   const before = mine.length ? owedTo(mine[0]) : undefined;
   const all = before ? [...before.text.split(' / '), text].slice(-BURST).join(' / ') : text;
-  let asked = askedBots(text, ctx.seats, from).map((a) => ({ seat: a.seat, part: a.part }));
+  let asked = askedBots(text, ctx.seats, from).filter((a) => !reacting.has(a.seat.id)).map((a) => ({ seat: a.seat, part: a.part }));
   // a line that asks nobody does not take the question away from whoever an earlier one asked
   if (!asked.length)
     asked = mine.flatMap((j) => {
       const seat = owedTo(j).asked ? ctx.seats.find((s) => s.id === j.botId && s.alive) : undefined;
       return seat ? [{ seat, part: owedTo(j).part ?? owedTo(j).text }] : [];
     });
-  let named = asked.length ? asked.map((a) => a.seat) : namedIn(text, ctx.seats).filter((s) => s.bot && s.alive && s.id !== from.id).slice(0, 3);
+  let named = asked.length ? asked.map((a) => a.seat) : namedIn(text, ctx.seats).filter((s) => s.bot && s.alive && s.id !== from.id && !reacting.has(s.id)).slice(0, 3);
   // "Khôi, t thấy m lạ": the one spoken to answers, not the one spoken about
   const to = asked.length ? asked[0].seat : named.find((s) => opensWith(text, s.name, ctx.seats.map((x) => x.name)));
   if (to && !asked.length) named = [to];
@@ -408,7 +441,8 @@ function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: 
   // People talking to each other are left alone until they fall silent, unless the line asks for a bot.
   const many = ctx.seats.filter((s) => !s.bot && s.alive).length > 1;
   const called = callsForBot(text, ctx.seats.filter((s) => s.bot && s.alive).map((s) => s.name));
-  const held = many && !called;
+  // (somebody asking how the game works is not people talking among themselves)
+  const held = many && !called && says !== 'rule';
   if (many) {
     t.crosstalk = ctx.now;
     count = 1;
@@ -419,7 +453,7 @@ function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: 
   }
   // one answer is owed per burst, per person: their newest line wins over their own answer not yet started. What
   // somebody else asked by name stays owed; their idle talk gives way.
-  t.jobs = t.jobs.filter((j) => !humanAnswer(j) || (owedTo(j).pid !== from.id && (owedTo(j).asked || !j.held)));
+  t.jobs = t.jobs.filter((j) => !humanAnswer(j) || following(j, from.id) || (owedTo(j).pid !== from.id && (owedTo(j).asked || !j.held)));
   for (;;) {
     const owed = t.jobs.filter(humanAnswer);
     if (new Set(owed.map((j) => owedTo(j).pid)).size < OWED_PEOPLE) break;
@@ -512,8 +546,14 @@ function claimed(t: TableState, ctx: TableCtx, from: Seat, line: TableLine): boo
   const c: Claim | undefined = newRole ? { by: from.id, role: newRole, day: t.day, wolves: [], goods: [], replies: [] } : had;
   if (!c) return false;
   const fresh = said.wolves.filter((id) => !c.wolves.includes(id));
+  const cleared = said.goods.filter((id) => !c.goods.includes(id));
   c.wolves.push(...fresh);
-  c.goods.push(...said.goods.filter((id) => !c.goods.includes(id)));
+  c.goods.push(...cleared);
+  // when it was last said (a bite that night proves it), and on which day each later check was told
+  if (t.day > c.day && (said.role || said.wolves.length || said.goods.length)) {
+    c.said = t.day;
+    for (const id of [...fresh, ...cleared]) (c.on ??= {})[id] = t.day;
+  }
   if (newRole) t.claims = [...t.claims.filter((x) => x.by !== from.id), c].slice(-4);
   const counter = Boolean(newRole && t.claims.some((x) => x.by !== from.id && x.role === newRole));
   if (!fresh.length && !counter) return false;
@@ -531,6 +571,73 @@ function claimed(t: TableState, ctx: TableCtx, from: Seat, line: TableLine): boo
   }
   if (t.voting) moveOnEvent(t, ctx);
   return true;
+}
+
+/** How a model reads an answer to its bot's question: fair enough, a dodge, or not adding up. */
+export type Verdict = 'xuoi' | 'ne' | 'vo_ly';
+/** How long an answer is still an answer. */
+const QUIZ_MS = 30_000;
+/** How many times in one day a person is pressed by the table's questions. */
+export const QUIZ_CAP = 2;
+/** A question answered is let go of or pushed once more this often. */
+const REACTS = 0.6;
+const YOU = /(?<![\p{L}])(?:m|mày|ông|bà|bạn|cậu|b|u|you)(?![\p{L}])/iu;
+const quizzedToday = (t: TableState, id: string) => (t.quizzed?.[id]?.day === t.day ? t.quizzed[id].n : 0);
+export const countQuiz = (t: TableState, id: string) => ((t.quizzed ??= {})[id] = { day: t.day, n: quizzedToday(t, id) + 1 });
+/** People the table has asked enough for one day. */
+export const askedOut = (t: TableState): string[] => Object.keys(t.quizzed ?? {}).filter((id) => quizzedToday(t, id) >= QUIZ_CAP);
+
+const following = (j: TableJob, pid: string) => j.why?.t === 'answer' && Boolean(j.why.follow) && j.why.follow!.about === pid;
+
+/**
+ * A line that answers a bot's question gets that bot one more word on it: that bot's id, so nobody answers in its place.
+ * A person's answer is everything they type until the asker speaks, so it waits for them as a reply to them would.
+ */
+function reaction(t: TableState, ctx: TableCtx, from: Seat, line: TableLine): string | undefined {
+  if (line.id.startsWith(RETHINK_LINE) || line.id.startsWith('bot_claim') || ruleAsked(line.text)) return;
+  const wait = () => ctx.now + pause(ctx, 2500 + ctx.rng() * 1500);
+  const pending = !from.bot ? t.jobs.find((j) => following(j, from.id)) : undefined;
+  if (pending) {
+    const why = owedTo(pending);
+    why.text = [...why.text.split(' / '), line.text].slice(-BURST).join(' / ');
+    pending.at = Math.max(pending.at, wait());
+    return pending.botId;
+  }
+  const q = t.quiz?.[from.id];
+  if (!q) return;
+  // a question of their own, put to anybody (the asker too), is not their answer: it gets the ordinary reply
+  if (ASKS_THEM.test(line.text) && askedSeats(line.text, ctx.seats.filter((s) => s.id !== from.id)).length) return;
+  delete t.quiz![from.id];
+  const asker = ctx.seats.find((s) => s.id === q.by && s.bot && s.alive);
+  // drawn whatever the answer is worth
+  const goes = ctx.rng() < REACTS;
+  if (!asker || !goes || q.day !== t.day || line.at - q.at > QUIZ_MS) return;
+  queue(t, {
+    at: from.bot ? ctx.now + pause(ctx, 1500 + ctx.rng() * 2000) : wait(),
+    botId: asker.id,
+    kind: 'talk',
+    why: {
+      t: 'answer', from: from.name, text: line.text, toMe: true,
+      follow: { q: q.q, about: from.id, ...(!from.bot && quizzedToday(t, from.id) >= QUIZ_CAP ? { last: true } : {}) },
+      ...(from.bot ? {} : { human: true, pid: from.id, since: ctx.now }),
+    },
+  });
+  t.nextTalk = Math.max(t.nextTalk, ctx.now + 8000);
+  return asker.id;
+}
+
+/** What a bot's line asks, and of whom: by name, or \"ông\" said straight back to the one before. One reaction each. */
+function noteQuiz(t: TableState, ctx: TableCtx, from: Seat, line: TableLine): void {
+  if (!from.bot || line.id.startsWith('bot_follow') || line.id.startsWith(RETHINK_LINE) || !ASKS_THEM.test(line.text)) return;
+  const others = ctx.seats.filter((s) => s.alive && s.id !== from.id);
+  let to: Seat | undefined = askedSeats(line.text, others)[0]?.seat;
+  if (!to && /^bot_(answer|reply)/.test(line.id) && asks(line.text) && YOU.test(line.text)) {
+    const before = [...ctx.chat].reverse().find((c) => c.at < line.at && c.senderId !== from.id);
+    to = others.find((s) => s.id === before?.senderId);
+  }
+  if (!to) return;
+  (t.quiz ??= {})[to.id] = { by: from.id, q: line.text, at: line.at, day: t.day };
+  if (!to.bot) countQuiz(t, to.id);
 }
 
 function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
@@ -554,6 +661,17 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
     for (const s of meant.backed) if (s.id !== from.id) t.backed = [...(t.backed ?? []), { day: t.day, by: from.id, at: s.id }].slice(-30);
   }
   const human = !from.bot;
+  const back = reaction(t, ctx, from, line);
+  // somebody else the answer names still gets a say; the one who asked has its follow-up
+  const others = back !== undefined && (human ? askedBots(line.text, ctx.seats, from).map((a) => a.seat) : named.filter((s) => s.bot)).some((s) => s.id !== back);
+  noteQuiz(t, ctx, from, line);
+  // a rules question argues nothing and accuses nobody: one bot answers it, and that is all
+  if (human && ruleAsked(line.text)) {
+    replies(t, ctx, from, line.text, 1);
+    t.thread = { by: [from.id], size: 1, at: line.at, off: true };
+    t.nextTalk = Math.max(t.nextTalk, ctx.now + 8000);
+    return;
+  }
   // the first of a day is banter like any other; from the second, one bot answers and nobody picks it up
   if (human && offTopic(line.text, ctx.seats)) t.offTalk = { day: t.day, n: (t.offTalk?.day === t.day ? t.offTalk.n : 0) + 1 };
   const aside = human && t.offTalk?.day === t.day && t.offTalk.n > 1 && offTopic(line.text, ctx.seats);
@@ -585,7 +703,7 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
       // whoever answers for the vote has answered; a second voice only now and then
       const calledOther = (asked.length ? asked : named).some((s) => s.bot && s.alive && !voters.includes(s));
       // a line read as news still put its question to somebody
-      if (news ? asked.length : !lead || calledOther || (!ASKS_VOTERS.test(line.text) && ctx.rng() < 0.3)) replies(t, ctx, from, line.text, 1);
+      if (back ? others : news ? asked.length : !lead || calledOther || (!ASKS_VOTERS.test(line.text) && ctx.rng() < 0.3)) replies(t, ctx, from, line.text, 1);
       if (aside) t.thread = { by: [from.id], size: 1, at: line.at, off: true };
       return;
     }
@@ -598,6 +716,8 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
     if (human && askedBots(line.text, ctx.seats, from).length) replies(t, ctx, from, line.text, 1);
     return;
   }
+
+  if (back && !others) return;
 
   if (human) {
     const r = ctx.rng();
@@ -614,7 +734,7 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
 /** The opening line and two or three after it. */
 const threadSize = (ctx: TableCtx) => 3 + Math.floor(ctx.rng() * 2);
 /** What kind of thing a person just typed, where the kind changes how one answers. */
-export type Says = 'greet' | 'learn' | 'tease' | 'rude' | 'clean' | 'ok';
+export type Says = 'greet' | 'learn' | 'tease' | 'rude' | 'clean' | 'ok' | 'rule';
 // only about oneself: "Khôi chơi kiểu gì vậy" is an accusation, not somebody asking for the rules
 const ME = '(?<![\\p{L}])(?:t|tui|tao|mình|em|tớ|tôi)(?![\\p{L}])';
 const NO_IDEA = '(?:kb|k biết|ko biết|không biết|chưa biết|chả biết|đéo biết) chơi(?! thì)|biết chơi đâu';
@@ -642,6 +762,8 @@ const CLEAN = /(?<![\p{L}])(?:k|ko|không|hông|chả) phải (?:là )?sói|(?<!
 const HOW = /dạy|(?<![\p{L}])chỉ (?:t|tui|tao|mình|em)(?![\p{L}])|cách chơi|chơi (?:sao|ntn|thế nào|kiểu gì|làm sao)|(?:kb|k biết|ko biết|không biết|chưa biết|chả biết|đéo biết) chơi|biết chơi đâu|how|teach/iu;
 export function saysOf(text: string, namesAnother = false): Says | undefined {
   const t = text.trim();
+  // how the game works, whoever asks: answered by the rules, never a plea or a swear to take up
+  if (ruleAsked(t)) return 'rule';
   if (PLEA.test(t) || (!t.includes('?') && CLEAN.test(t))) return 'clean';
   const body = t.replace(TAIL, '');
   if (RUDE.test(body || t)) return 'rude';
@@ -681,7 +803,9 @@ function follow(t: TableState, ctx: TableCtx, from: Seat, line: TableLine, named
   // two people do not go at each other for more than four lines
   const tail = th.by.slice(-4);
   const worn = (id: string) => tail.length === 4 && tail.every((x) => x === from.id || x === id);
-  const called = named.filter((s) => s.bot && s.alive && !worn(s.id));
+  // the same reading a person's line gets: whom it is put to, not whom it only talks about
+  const put = askedBots(line.text, ctx.seats, from).filter((a) => !worn(a.seat.id));
+  const called = put.length ? put.map((a) => a.seat) : named.filter((s) => s.bot && s.alive && !worn(s.id));
   let next: Seat | undefined = called[0];
   // "m nghi t là sao?": nobody is named, but it is put to the one just answered
   if (!next && !named.length && /^bot_(answer|reply)/.test(line.id) && asks(line.text) && /(?<![\p{L}])(?:m|mày|ông|bà|bạn|cậu)(?![\p{L}])/iu.test(line.text))
@@ -699,7 +823,8 @@ function follow(t: TableState, ctx: TableCtx, from: Seat, line: TableLine, named
     next = weighted(rest, (x) => weight(t, ctx, x) * view(x.id), ctx.rng)!;
     if (!next) return;
   }
-  queue(t, { at: ctx.now + pause(ctx, 900 + ctx.rng() * 2100), botId: next.id, kind: 'talk', why: { t: 'answer', from: from.name, text: line.text, toMe } });
+  const part = put.find((a) => a.seat.id === next!.id)?.part;
+  queue(t, { at: ctx.now + pause(ctx, 900 + ctx.rng() * 2100), botId: next.id, kind: 'talk', why: { t: 'answer', from: from.name, text: line.text, toMe, ...(part ? { asked: true, ...(part !== line.text.trim() ? { part } : {}) } : {}) } });
   t.nextTalk = Math.max(t.nextTalk, ctx.now + 9000);
 }
 
@@ -718,7 +843,7 @@ export function tableSync(t: TableState, ctx: TableCtx): boolean {
   const key = `${ctx.matchKey}:${ctx.day}`;
   if (t.key !== key) {
     const newMatch = t.key.split(':')[0] !== ctx.matchKey;
-    Object.assign(t, newTable(), newMatch ? {} : { total: t.total, argued: t.argued, backed: t.backed, switched: t.switched, seen: t.seen, claims: t.claims, cast: t.cast, claimAt: t.claimAt, newbie: t.newbie, taught: t.taught, used: t.used, spent: t.spent, intents: { drawn: [], aimed: t.intents?.aimed ?? {} } }, { key, day: ctx.day, dayAt: ctx.now, lineAt: ctx.now });
+    Object.assign(t, newTable(), newMatch ? {} : { total: t.total, argued: t.argued, backed: t.backed, switched: t.switched, seen: t.seen, claims: t.claims, cast: t.cast, claimAt: t.claimAt, newbie: t.newbie, taught: t.taught, used: t.used, spent: t.spent, waited: t.waited, intents: { drawn: [], aimed: t.intents?.aimed ?? {} } }, { key, day: ctx.day, dayAt: ctx.now, lineAt: ctx.now });
     ctx.seats.filter((s) => s.bot && s.alive).forEach((s, i) => t.jobs.push({ at: ctx.now + i * 120, botId: s.id, kind: 'think' }));
     t.nextTalk = ctx.now + 2500 + ctx.rng() * 2000;
   }

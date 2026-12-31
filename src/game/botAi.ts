@@ -7,7 +7,7 @@ import { aimedSeats, mentionsPlayer, namedSeats } from './autoGM.ts';
 import { roleClaims } from './claims.ts';
 export { parseClaim, roleClaims } from './claims.ts';
 import { witchCanPoison } from './rules.ts';
-import { isSilenceTalk, HUNCHES, shortNames } from './botVoice.ts';
+import { flat, insults, isSilenceTalk, HUNCHES, shortNames } from './botVoice.ts';
 import { claimsAbsentRole, givesSelfAway, steerOffMates } from './wolfTell.ts';
 import { personaOf, isWoman } from './botPersona.ts';
 import type { Says } from './botTable.ts';
@@ -49,7 +49,7 @@ export interface BotAiView {
   chat: Array<{ from: string; text: string; sys?: boolean }>;
   /** Chat only: a human just addressed the table; the bot must answer THAT message (defend if accused, answer if asked). */
   /** `bot`: said by another bot inside a thread; `stance`: what this head makes of the subject. */
-  replyTo?: { from: string; text: string; toMe: boolean; /** What of the line was put to this bot. */ part?: string; bot?: boolean; says?: Says; stance?: { as: 'join' | 'defend'; about: string } };
+  replyTo?: { from: string; text: string; toMe: boolean; /** What of the line was put to this bot. */ part?: string; bot?: boolean; says?: Says; stance?: { as: 'join' | 'defend'; about: string }; again?: Again; /** What this bot had asked, when `text` is the answer to it. */ follow?: { q: string; last?: boolean } };
   /** A player who said they are new to the game. */
   newbie?: string;
   /** Chat only: a player just threw a prop at this bot (react naturally to that prop). */
@@ -81,7 +81,7 @@ export interface BotAiView {
   history?: string[];
   /** Chat only: a couple of things to talk about, to take or leave. */
   /** Role claims made out loud, pinned for the whole match (botTable.ts). */
-  pinned?: Array<{ by: string; role: RoleId; day: number; wolves: string[]; goods: string[]; replies: Array<{ id: string; text: string }>; dead?: string }>;
+  pinned?: Array<{ by: string; role: RoleId; day: number; said?: number; on?: Record<string, number>; wolves: string[]; goods: string[]; replies: Array<{ id: string; text: string }>; dead?: string }>;
   /** Why this line is wanted now: named by a claim, a claim to react to, or the last call before the vote closes. */
   event?: { t: 'accused' | 'claim' | 'rally' | 'mustClaim' | 'voted' | 'moved'; by: string; at: string };
   /** What an unprompted line is about: drawn by the code, only worded by the model. */
@@ -147,21 +147,26 @@ export type HeardKind = (typeof HEARD_KINDS)[number];
 
 /** What a bot has already decided about the line it is now to write. Names are plain names. */
 export const SAY_ACTS = ['drop', 'move', 'keep', 'why', 'snap', 'banter', 'torn'] as const;
-export type SayTask = { act: (typeof SAY_ACTS)[number]; from: string; y: string; cur: string; to?: string; why?: string; told?: boolean; torn?: boolean; mixed?: boolean };
+import type { Pushed } from './botPersona.ts';
+export type SayTask = { act: (typeof SAY_ACTS)[number]; from: string; y: string; cur: string; to?: string; why?: string; told?: boolean; torn?: boolean; mixed?: boolean; again?: Again };
+
+/** Pushed on the same thing again: how often this bot has answered that one already, and what it said. */
+export type Again = { n: number; said: string[]; how: Pushed };
 
 export type BotAiDecision =
   | { kind: 'night'; step: BotAiStep; target?: string | null; second?: string | null; lovers?: [string, string]; heal?: string | null; poison?: string | null; think?: string; thinkEn?: string }
   /**
    * A first ballot carries its reason.
    */
-  | { kind: 'vote'; target: string; why?: string; sure?: number; think?: string; thinkEn?: string; }
+  | { kind: 'vote'; target: string; why?: string; sure?: number; think?: string; thinkEn?: string; moved?: boolean }
   /** What was just said, sorted: the code decides what to do about it. */
   | { kind: 'hear'; loai: HeardKind; trung: string[]; y: string }
   | { kind: 'think'; head: HeadIn }
   /** `torn`: asked of somebody about to let go, the sentence of doubt said before the closing one. */
-  | { kind: 'chat'; vi?: string; en?: string; act?: BotAct; torn?: { vi?: string; en?: string } };
+  | { kind: 'chat'; vi?: string; en?: string; act?: BotAct; torn?: { vi?: string; en?: string }; /** How the answer it asked for reads. */ doc?: 'xuoi' | 'ne' | 'vo_ly' };
 
 export const ABSTAIN = CAMPFIRE_ABSTAIN_ID;
+const againOf = (a: any): { again?: Again } => (Number(a?.n) > 0 ? { again: { n: Math.min(9, Math.floor(Number(a.n))), said: (Array.isArray(a.said) ? a.said : []).slice(-2).map((x: unknown) => clean(String(x), 160)), how: (['snap', 'laugh', 'dodge', 'askBack'] as const).find((x) => x === a.how) ?? 'laugh' } } : {});
 const MAX_PLAYERS = 24;
 // Smaller window = fewer input tokens per call (neurons are billed per token): enough for who died, the last vote and the live argument.
 const MAX_TALK = 8;
@@ -240,6 +245,19 @@ export function replyFrom(from: string, text: string, botName: string, table?: s
 export function mentionsName(text: string, name: string, table: string[] = [name]): boolean {
   const me = plainName(name);
   return namedSeats(text, table).seats.some((i) => plainName(table[i]) === me);
+}
+
+const DEATH_WORD = /(?<![a-z])(?:chet|die|died|dead|gone|di roi|bi can|mat roi|bay mau)(?![a-z])/;
+
+/** Whether a line speaks of this player, dead this morning, by any name friends would use. */
+export function namesDead(text: string, name: string, table: string[], en?: boolean): boolean {
+  // "anh" in passing is a pronoun, even with one Anh at the table: only the name in full will do
+  if (/(?<!\p{L})(?:anh|em)$/iu.test(name)) return flat(text).includes(flat(name));
+  const short = shortNames(table, en);
+  const given = short.get(name) ?? name;
+  if (mentionsName(text, name, table) || mentionsName(text, given, table.map((n) => short.get(n) ?? n))) return true;
+  // "vy chet r": two letters are too little to go on, until the line also says somebody died
+  return given !== name && DEATH_WORD.test(flat(text)) && new RegExp(`(?<![a-z])${flat(given).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z])`).test(flat(text));
 }
 
 /** Knowledge shared by every builder: self, public player list, chat. Callers add the private fields. */
@@ -391,6 +409,8 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
         ...(part ? { part } : {}),
         ...(r.replyTo.bot === true ? { bot: true } : {}),
         ...(SAYS.includes(r.replyTo.says) ? { says: r.replyTo.says as Says } : {}),
+        ...againOf(r.replyTo.again),
+        ...(r.replyTo.follow?.q ? { follow: { q: clean(stripBotTag(String(r.replyTo.follow.q)), 200), ...(r.replyTo.follow.last === true ? { last: true } : {}) } } : {}),
         ...((stance?.as === 'join' || stance?.as === 'defend') && ids.has(String(stance.about)) ? { stance: { as: stance.as, about: String(stance.about) } } : {}),
       };
   }
@@ -452,9 +472,10 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   const act = SAY_ACTS.find((a) => a === r.say?.act);
   if (kind === 'chat' && act) {
     const bit = (v: unknown, max: number) => clean(stripBotTag(String(v ?? '')), max);
-    view.say = { act, from: bit(r.say.from, 24), y: bit(r.say.y, 80), cur: bit(r.say.cur, 24), ...(r.say.to ? { to: bit(r.say.to, 24) } : {}), ...(r.say.why ? { why: bit(r.say.why, 100) } : {}), ...(r.say.told === true ? { told: true } : {}), ...(r.say.torn === true ? { torn: true } : {}), ...(r.say.mixed === true ? { mixed: true } : {}) };
+    view.say = { act, from: bit(r.say.from, 24), y: bit(r.say.y, 80), cur: bit(r.say.cur, 24), ...(r.say.to ? { to: bit(r.say.to, 24) } : {}), ...(r.say.why ? { why: bit(r.say.why, 100) } : {}), ...(r.say.told === true ? { told: true } : {}), ...(r.say.torn === true ? { torn: true } : {}), ...(r.say.mixed === true ? { mixed: true } : {}), ...againOf(r.say.again) };
   }
   if (Array.isArray(r.pinned)) {
+    const dayNo = (v: unknown): number | undefined => (Number(v) >= 1 ? Math.min(99, Math.floor(Number(v))) : undefined);
     const known = (v: unknown): string[] => (Array.isArray(v) ? v.map(String).filter((x) => ids.has(x)).slice(0, 4) : []);
     view.pinned = r.pinned
       .filter((c: any) => ids.has(String(c?.by)) && Object.hasOwn(ROLES, c?.role))
@@ -462,7 +483,9 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
       .map((c: any) => ({
         by: String(c.by),
         role: c.role as RoleId,
-        day: Math.max(1, Math.min(99, Math.floor(Number(c.day) || 1))),
+        day: dayNo(c.day) ?? 1,
+        ...(dayNo(c.said) ? { said: dayNo(c.said) } : {}),
+        ...(c.on && typeof c.on === 'object' ? { on: Object.fromEntries(Object.entries(c.on).filter(([id, d]) => ids.has(id) && dayNo(d)).map(([id, d]) => [id, dayNo(d)!])) } : {}),
         wolves: known(c.wolves),
         goods: known(c.goods),
         replies: (Array.isArray(c.replies) ? c.replies : []).filter((x: any) => ids.has(String(x?.id))).slice(0, 2).map((x: any) => ({ id: String(x.id), text: clean(x.text, 100) })),
@@ -562,9 +585,38 @@ const PRONOUN = /(?<!\p{L})(?:nó|ổng|bả|hắn|đứa đó|no)(?!\p{L})/u;
 const BARE = /^(?:\s|[^\p{L}]|(?:di|nha|nhe|nao|thoi|luon|a|u|ok|oke|ha|do|day|nghe|may|ong|ba|anh|em|chi|ban|tui|t|ae|oi|moi nguoi|ca nha|toi nay|dem nay|hom nay)(?![a-z]))*$/u;
 const toneless = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
 
+// "đừng tha X" is an order against X, the opposite of "tha X"; "chốt" is read by both the bite and the vote
+const NOT_SPARED = /(?<!\p{L})(?:(?:đừng|không|khong|ko|k|hông|hong|chẳng|chang|khỏi)\s+(?:(?:có|co|thể|the|nên|nen|được|duoc)\s+)?(?:tha|chừa)(?:\s+cho)?|(?:don'?t|do not|never)\s+spare)(?!\p{L})/giu;
+// "không cắn X thì cắn ai" asks for X
+const WHO_ELSE = /(?<!\p{L})(?:không|khong|ko|k)\s+(?=(cắn|can|giết|giet|thịt|thit|xử|treo|vote|chốt|chot)\s[^,.;!?]*(?:thì|thi)\s+\1\s+ai(?!\p{L}))/giu;
+// "chừa ai ra chứ Vy phải cắn": whoever one might spare, that names nobody
+const ANYBODY = /(?<!\p{L})(?:tha|chừa|né|trừ)\s+ai(?:\s+(?:ra|cũng được|thì tha))?(?!\p{L})/giu;
+const SWITCH = /(?<!\p{L})(?:(?:chuyển|chuyen|đổi|doi)\s+(?:qua|sang)|switch\s+to)(?!\p{L})/giu;
+const LEAVE_ALONE = /(?<!\p{L})leave\s+([^,.;!?]{1,30}?)\s+alone(?!\p{L})/giu;
+
+/** Turns of phrase that say the opposite of their words, or aim without a verb, put into the reader's words. */
+function plainOrders(line: string, names: string[]): string {
+  const forms = names.flatMap((n) => {
+    const full = plainName(n).normalize('NFC');
+    return [full, full.split(' ').pop()!];
+  });
+  const said = new Set([...forms, ...forms.map(toneless)].map((x) => x.toLowerCase()));
+  let text = line.normalize('NFC');
+  // typed without tones "dung tha" is "đừng tha", unless somebody at the table is called Dung
+  for (const [bare, name] of [['dung', 'dung'], ['khoi', 'khoi']]) {
+    if (!forms.some((x) => toneless(x.toLowerCase()) === name)) text = text.replace(new RegExp(`(?<!\\p{L})${bare}\\s+(?:(?:co|có)\\s+)?tha(?:\\s+cho)?(?!\\p{L})`, 'giu'), 'chốt');
+  }
+  text = text.replace(NOT_SPARED, 'chốt').replace(WHO_ELSE, '').replace(ANYBODY, '').replace(SWITCH, 'chốt').replace(LEAVE_ALONE, 'spare $1');
+  // "not Huy" leaves Huy out; "why not bite Huy" does not
+  return text.replace(/(?<!why )(?<!\p{L})not\s+(\p{L}+(?:\s+\p{L}+)?)/giu, (all, after: string) => {
+    const words = after.toLowerCase().split(/\s+/);
+    return said.has(words[0]) || said.has(words.join(' ')) ? `spare ${after}` : all;
+  });
+}
+
 /** One order to a clause: cut at punctuation, after "… nha|đi" before a new command, and at a second command. */
 function wishClauses(line: string, names: string[], w: WishWords): string[] {
-  const text = line.normalize('NFC').replace(NOT_PEOPLE, ' ').replace(HONORIFIC, '').replace(UNTONED_NO, 'dont');
+  const text = plainOrders(line, names).replace(NOT_PEOPLE, ' ').replace(HONORIFIC, '').replace(UNTONED_NO, 'dont');
   return text.split(/[,.;!?\n]| (?:mà|nhưng|but) /i).flatMap((clause) => {
     // names are blanked in `rest` at the same positions, so one called "Dung" cuts nothing
     const { rest } = namedSeats(clause, names);
@@ -658,8 +710,8 @@ export function packBallot(botId: string, round: number, pick: string, wish: Pac
 /** Said when a wolf bot changes its ballot after pack talk: it must not name anybody as the reason. */
 export function packSwitchLine(target: string | null): { vi: string; en: string } {
   return target
-    ? { vi: `Nghĩ lại thì mình chuyển sang ${target}.`, en: `On second thought, I'm switching to ${target}.` }
-    : { vi: 'Nghĩ lại thì mình bỏ phiếu trắng.', en: "On second thought, I'll abstain." };
+    ? { vi: `thôi qua ${target}`, en: `On second thought, I'm switching to ${target}.` }
+    : { vi: 'thôi bỏ trắng', en: "On second thought, I'll abstain." };
 }
 
 /** Longest a bot's LLM vote may take before the scripted pick votes instead (a normal vote slot). */
@@ -842,13 +894,13 @@ function quoted(v: BotAiView): BotAiView {
     chat: v.chat.map((c) => (c.sys ? { ...c, text: unquote(c.text) } : line(c))),
     ...(v.wolfTalk ? { wolfTalk: v.wolfTalk.map(line) } : {}),
     ...(v.ghostTalk ? { ghostTalk: v.ghostTalk.map(line) } : {}),
-    ...(v.replyTo ? { replyTo: { ...v.replyTo, ...line(v.replyTo), ...(v.replyTo.part ? { part: unquote(v.replyTo.part) } : {}) } } : {}),
+    ...(v.replyTo ? { replyTo: { ...v.replyTo, ...line(v.replyTo), ...(v.replyTo.part ? { part: unquote(v.replyTo.part) } : {}), ...(v.replyTo.again ? { again: { ...v.replyTo.again, said: v.replyTo.again.said.map(unquote) } } : {}), ...(v.replyTo.follow ? { follow: { ...v.replyTo.follow, q: unquote(v.replyTo.follow.q) } } : {}) } } : {}),
     ...(v.hitBy ? { hitBy: { ...v.hitBy, from: named(v.hitBy.from) } } : {}),
     ...(v.args ? { args: v.args.map(line) } : {}),
     ...(v.hear ? { hear: v.hear.map(why) } : {}),
     ...(v.record ? { record: v.record.map((x) => (x.last ? { ...x, last: unquote(x.last) } : x)) } : {}),
     ...(v.say
-      ? { say: { ...v.say, from: named(v.say.from), cur: v.say.cur && named(v.say.cur), y: unquote(v.say.y), ...(v.say.to ? { to: named(v.say.to) } : {}), ...(v.say.why ? { why: unquote(v.say.why) } : {}) } }
+      ? { say: { ...v.say, from: named(v.say.from), cur: v.say.cur && named(v.say.cur), y: unquote(v.say.y), ...(v.say.to ? { to: named(v.say.to) } : {}), ...(v.say.why ? { why: unquote(v.say.why) } : {}), ...(v.say.again ? { again: { ...v.say.again, said: v.say.again.said.map(unquote) } } : {}) } }
       : {}),
     ...(v.redo ? { redo: unquote(v.redo) } : {}),
     ...(v.aside ? { aside: unquote(v.aside) } : {}),
@@ -1067,7 +1119,8 @@ export function sanitizeChatLine(raw: unknown, view: BotAiView): string | null {
     .trim();
   const max = view.replyTo && JOKE_RE.test(view.replyTo.text) ? 240 : 160;
   s = truncateChatLine(s, max);
-  return s.length >= 2 ? s : null;
+  // every channel a model speaks in passes here
+  return s.length >= 2 && !insults(s) ? s : null;
 }
 
 /** Validates the optional body language of a chat answer: emote id, or a prop thrown at another LIVING player. */
@@ -1156,11 +1209,13 @@ function seeded(key: string, n: number): number {
 /** The reason this head holds against somebody; an everyday feeling when it holds none. */
 export function reasonFor(view: BotAiView, id: string): string {
   const held = view.mind?.suspects.find((x) => x.id === id)?.why ?? view.mind?.hunches.find((x) => x.id === id)?.why;
-  return held || HUNCHES[seeded(`${view.self.id}:${view.round}:${id}`, HUNCHES.length)][view.lang === 'en' ? 1 : 0];
+  // no two seats reach for the same words: seven apart each, the list being thirty long
+  const seat = Math.max(0, view.players.findIndex((p) => p.id === view.self.id));
+  return held || HUNCHES[(seat * 7 + seeded(`${view.round}:${id}`, HUNCHES.length)) % HUNCHES.length][view.lang === 'en' ? 1 : 0];
 }
 
 /** People this seat's ballot and suspicions never land on: the untouchable, and whom it checked and found good. */
-const SAYS: Says[] = ['greet', 'learn', 'tease', 'rude', 'clean', 'ok'];
+const SAYS: Says[] = ['greet', 'learn', 'tease', 'rude', 'clean', 'ok', 'rule'];
 const spares = (v: BotAiView): string[] => [...untouchable(v), ...(v.seen ?? []).filter((x) => !x.wolf).map((x) => x.id), ...(v.kind === 'vote' ? (v.holdout ?? []) : [])];
 
 /**
@@ -1244,8 +1299,10 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
     // the doubt goes through the same checks as anything said
     const first = view.say?.torn && typeof o.nghi === 'string' ? spokenWords(view, { say: o.nghi, vi: o.nghi, en: o.nghi_en }) : undefined;
     const torn = first && !first.dropped && (first.vi ?? first.en) ? { torn: view.lang === 'both' ? { vi: first.vi ?? first.en!, en: first.en ?? first.vi! } : { [view.lang]: first.vi! } } : {};
-    if (view.lang === 'both') return vi || en ? { kind: 'chat', vi: vi ?? en!, en: en ?? vi!, ...(act ? { act } : {}), ...torn } : null;
-    return vi ? { kind: 'chat', [view.lang]: vi, ...(act ? { act } : {}), ...torn } : null;
+    const read = view.replyTo?.follow ? (['xuoi', 'ne', 'vo_ly'] as const).find((x) => x === o.doc) : undefined;
+    const rest = { ...(act ? { act } : {}), ...torn, ...(read ? { doc: read } : {}) };
+    if (view.lang === 'both') return vi || en ? { kind: 'chat', vi: vi ?? en!, en: en ?? vi!, ...rest } : null;
+    return vi ? { kind: 'chat', [view.lang]: vi, ...rest } : null;
   }
 
   // A Wolf's head is the face it puts on: whatever in it names the pack or owns up is dropped.
@@ -1305,7 +1362,9 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
     const caught = view.seen?.filter((x) => x.wolf && alive.has(x.id) && !off.includes(x.id)).map((x) => x.id) ?? [];
     // asked as a villager it may fall on a packmate or its love: it moves at once, standing still would mark it
     const to = caught.length && !caught.includes(picked) ? caught[0] : off.includes(picked) ? offLimits(view) : picked;
-    const reason = to === picked ? why(o.vi) : reasonFor(view, to);
+    // a ballot moved off the seat the model named takes none of what it said or felt about that seat
+    if (to !== picked) return { kind: 'vote', target: to, moved: true };
+    const reason = why(o.vi);
     return { kind: 'vote', target: to, ...(reason ? { why: reason } : {}), ...(o.chac === undefined ? {} : { sure: sure(o.chac) }), ...(think ? { think } : {}), ...(thinkEn ? { thinkEn } : {}) };
   }
 

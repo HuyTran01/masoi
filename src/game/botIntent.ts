@@ -1,6 +1,6 @@
 // A line nobody asked for: the code draws what it is about (one intent, one person, one real fact) and the model only
 // writes the sentence. Left to choose, the model always took the loudest subject, so the whole table said one thing.
-import { ABSTAIN } from './botAi.ts';
+import { ABSTAIN, namesDead, plainName } from './botAi.ts';
 
 export type IntentKind =
   | 'tease'
@@ -145,7 +145,7 @@ export function drawIntent(log: IntentLog, c: IntentCtx, rng: () => number): Dra
   const dead = c.victim ? nm(c.victim) : undefined;
   const last = log.drawn[log.drawn.length - 1];
   const owed =
-    dead && dead !== ME && !c.nightDone && !(last && NIGHT_KINDS.includes(last.kind)) && !c.lines.some((l) => l.text.toLowerCase().includes(dead.toLowerCase()));
+    dead && dead !== ME && !c.nightDone && !(last && NIGHT_KINDS.includes(last.kind)) && !c.lines.some((l) => namesDead(l.text, dead, c.seats.map((s) => plainName(s.name))));
   // three recent kinds out of seven that need nothing: something is always open
   const pool = owed ? out.filter((d) => NIGHT_KINDS.includes(d.kind)) : open.length ? open : out.filter((d) => d.at === undefined);
   let at = rng() * pool.reduce((n, d) => n + d.w, 0);

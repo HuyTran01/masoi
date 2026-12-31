@@ -2,9 +2,10 @@
 // The role rules live in botAi.ts: by the time a view gets here, a line the village reads carries no wolf knowledge.
 import { ROLES } from './roles.ts';
 import { oldTalkOnly } from './oldFriends.ts';
-import { personaOf, type Persona } from './botPersona.ts';
+import { ruleAsked } from './botRules.ts';
+import { personaOf, type Persona, type Pushed } from './botPersona.ts';
 import { shortNames } from './botVoice.ts';
-import { ABSTAIN, JOKE_RE, goalFor, habitLine, type BotAiPrompt, type BotAiView } from './botAi.ts';
+import { ABSTAIN, JOKE_RE, goalFor, habitLine, type Again, type BotAiPrompt, type BotAiView } from './botAi.ts';
 import type { RoleId } from '../types/game.ts';
 
 /** Seats in an order of this bot's own: no seat (the person at the table least of all) is always first. */
@@ -19,7 +20,7 @@ export function seatOrder(view: Pick<BotAiView, 'players' | 'self' | 'seed'>): B
 }
 
 const VI_RULES =
-  'Gọi người khác bằng tên như trên (Khôi, Trâm) hay "ông", "bà", đừng mở câu kiểu gọi cả họ tên. Đừng đếm ai nói nhiều nói ít, đừng cứ đòi người ta nêu lý do. Nhắn như đang chat nhóm thật: đa số 1 tới 12 chữ, có khi 1 chữ, lâu lâu mới dài. Đời thường, cảm tính, không văn vẻ, đừng bịa chuyện không có thật trong ván (nghe tiếng động, thấy ai đi lại), không kiểu "theo mình nghĩ thì...", không giải thích cả đoạn. Không chửi tục. Đừng tự gọi tên mình.';
+  'Gọi người khác bằng tên như trên (Khôi, Trâm) hay "ông", "bà", đừng mở câu kiểu gọi cả họ tên. Đừng đếm ai nói nhiều nói ít, đừng cứ đòi người ta nêu lý do. Nhắn như đang chat nhóm thật: đa số 1 tới 12 chữ, có khi 1 chữ, lâu lâu mới dài. Đời thường, cảm tính, không văn vẻ, đừng bịa chuyện không có thật trong ván (nghe tiếng động, thấy ai đi lại), không kiểu "theo mình nghĩ thì...", không giải thích cả đoạn. Không chửi tục. Đừng tự gọi tên mình. Xưng và gọi đúng kiểu của bạn, đừng mượn cách xưng của người đang nói; người có "(nữ)" thì gọi là bà hoặc chị.';
 const EN_RULES =
   'Call people by the short names above. Do not count who talks a lot or little, do not keep asking for reasons. Type like a real group chat: mostly 1 to 12 words, sometimes one word. Casual and gut-driven, never essay-like, never invent things that did not happen (noises, people moving), no explaining at length. No swearing. Never use your own name.';
 
@@ -28,7 +29,7 @@ const SYSTEM_EN = 'You play one person in a game of Werewolf, chatting with frie
 
 /** Names as friends use them (the parser takes a short one back to its seat). */
 const nameOf = (v: BotAiView) => {
-  const short = shortNames(v.players.map((p) => p.name.replace(/[«»]/g, '')));
+  const short = shortNames(v.players.map((p) => p.name.replace(/[«»]/g, '')), v.lang === 'en');
   return (id: string) => {
     const full = v.players.find((p) => p.id === id)?.name.replace(/[«»]/g, '');
     return full ? `«${short.get(full)}»` : '?';
@@ -51,10 +52,19 @@ function claimLines(v: BotAiView, vi: boolean): string[] {
   const you = (id: string) => (id === me ? (vi ? 'bạn' : 'you') : nm(id));
   const lines = (v.pinned ?? []).map((c) => {
     const role = ROLES[c.role].name[vi ? 'vi' : 'en'];
-    const wolves = c.wolves.length ? (vi ? `, bảo soi ra ${c.wolves.map(you).join(', ')} là SÓI` : `, says ${c.wolves.map(you).join(', ')} is a WEREWOLF`) : '';
-    const goods = c.goods.length ? (vi ? `, bảo ${c.goods.map(you).join(', ')} là dân` : `, says ${c.goods.map(you).join(', ')} is clean`) : '';
+    // each check under the day it was told
+    const told = (d: number) => {
+      const wolves = c.wolves.filter((id) => (c.on?.[id] ?? c.day) === d);
+      const goods = c.goods.filter((id) => (c.on?.[id] ?? c.day) === d);
+      return [
+        wolves.length ? (vi ? `, bảo soi ra ${wolves.map(you).join(', ')} là SÓI` : `, says ${wolves.map(you).join(', ')} is a WEREWOLF`) : '',
+        goods.length ? (vi ? `, bảo ${goods.map(you).join(', ')} là dân` : `, says ${goods.map(you).join(', ')} is clean`) : '',
+      ].join('');
+    };
+    const days = [...new Set([...Object.values(c.on ?? {}), ...(c.said ? [c.said] : [])])].sort((a, b) => a - b);
+    const later = days.map((d) => ` ${vi ? 'Ngày' : 'Day'} ${d} ${you(c.by)} ${told(d) ? `${vi ? 'báo thêm' : 'added'}${told(d)}` : vi ? 'nhắc lại' : 'said it again'}.`).join('');
     const replies = c.replies.map((x) => ` ${you(x.id)} ${vi ? 'đáp' : 'answered'}: \"${x.text}\".`).join('');
-    return `- ${vi ? 'Ngày' : 'Day'} ${c.day}: ${you(c.by)} ${vi ? 'nhận là' : 'claimed'} ${role}${wolves}${goods}.${replies}${c.dead ? ` ${vi ? 'Sau đó' : 'Then'} ${you(c.by)} ${c.dead}.` : ''}`;
+    return `- ${vi ? 'Ngày' : 'Day'} ${c.day}: ${you(c.by)} ${vi ? 'nhận là' : 'claimed'} ${role}${told(c.day)}.${later}${replies}${c.dead ? ` ${vi ? 'Sau đó' : 'Then'} ${you(c.by)} ${c.dead}.` : ''}`;
   });
   // a rule about a case that has not happened gets told back as if it had: give only the ones that apply
   const claims = v.pinned ?? [];
@@ -103,6 +113,9 @@ function table(v: BotAiView, vi: boolean): string[] {
   const at = ring.findIndex((p) => p.id === v.self.id);
   if (at >= 0 && ring.length > 3) out.push(`${vi ? 'Ngồi cạnh bạn' : 'Sitting beside you'}: ${nm(ring[(at + 1) % ring.length].id)}, ${nm(ring[(at + ring.length - 1) % ring.length].id)}.`);
   if (v.acts?.length) out.push(`${vi ? 'Ở sân vừa thấy' : 'Seen in the yard'}: ${v.acts.join('; ')}.`);
+  // its own ballots, day by day: "hôm qua" and "ngày 1" were mixed up and a ballot the table saw was denied
+  const cast = (v.facts?.rounds ?? []).flatMap((r) => r.votes.filter((x) => x.voter === v.self.id).map((x) => `${vi ? 'ngày' : 'day'} ${r.round} → ${x.target === ABSTAIN ? (vi ? 'trắng' : 'blank') : nm(x.target)}`));
+  if (cast.length) out.push(`${vi ? 'Phiếu chính bạn đã bỏ (cả bàn thấy, đừng chối)' : 'Your own ballots (the table saw them, do not deny them)'}: ${cast.join('; ')}.`);
   if (v.history?.length) out.push(`${vi ? 'Mấy ngày trước' : 'Earlier days'}:\n${v.history.join('\n')}`);
   if (v.pinned?.length) out.push(...claimLines(v, vi));
   else if (f?.claims?.length) {
@@ -170,9 +183,12 @@ function secret(v: BotAiView, vi: boolean): string[] {
 /** Said next to a line about an earlier match, so no ballot is built on it. */
 const oldNote = (v: BotAiView, vi: boolean, text: string): string => (oldTalkOnly(text, v.round === 1) ? (vi ? ' (chuyện ván trước, không phải lý do vote)' : ' (about an earlier match, no reason to vote)') : '');
 
+/** Asking how the game works is no reason to doubt anybody, and the reader of the chat is told so. */
+const ruleNote = (vi: boolean, text: string): string => (ruleAsked(text) ? (vi ? ' (hỏi luật, không phải lý do nghi)' : ' (a rules question, no reason to suspect)') : '');
+
 function talk(v: BotAiView, vi: boolean): string[] {
   const lines = v.chat.filter((c) => !c.sys);
-  return lines.length ? [vi ? 'Chat gần đây:' : 'Recent chat:', ...lines.map((c) => `${c.from}: "${c.text}"${oldNote(v, vi, c.text)}`)] : [vi ? 'Hôm nay chưa ai nhắn gì.' : 'Nobody has typed anything today.'];
+  return lines.length ? [vi ? 'Chat gần đây:' : 'Recent chat:', ...lines.map((c) => `${c.from}: "${c.text}"${oldNote(v, vi, c.text)}${ruleNote(vi, c.text)}`)] : [vi ? 'Hôm nay chưa ai nhắn gì.' : 'Nobody has typed anything today.'];
 }
 
 /** What the people this line is about have really done today: the model may say that and nothing else about them. */
@@ -240,6 +256,7 @@ const SAID: Record<NonNullable<NonNullable<BotAiView['replyTo']>['says']>, [stri
   ],
   tease: ['{from} mới chơi, vừa nhờ dạy: {said}. Đứa khác đang dạy rồi: bạn chỉ chọc một câu cho vui. Không dạy lại, không hỏi họ nghi ai.', '{from} is new and asked to be taught: {said}. Somebody else is teaching: you only rib them in one friendly line. No second lesson, no asking whom they suspect.'],
   rude: ['{from} vừa chửi đùa: {said}. Đùa lại hoặc cà khịa một câu như bạn bè. Không dỗ dành kiểu tổng đài, không khuyên bảo, không hỏi họ nghi ai.', '{from} just swore for fun: {said}. Joke or jab back in one line like a friend. No soothing, no advice, no asking whom they suspect.'],
+  rule: ['{from} hỏi luật chơi: {said}. Trả lời ĐÚNG theo luật này, không thêm luật nào khác: {rule}. Nói lại bằng giọng bạn, một hai câu ngắn. Không nói chuyện ván này, không hỏi họ nghi ai.', '{from} asked how the game works: {said}. Answer by exactly this rule and add no other: {rule}. Say it your own way in one or two short lines. Nothing about this match, no asking whom they suspect.'],
   clean: ['{from} đang kêu oan: {said}. Đáp đúng chuyện kêu oan trong một câu, đúng giọng bạn: chưa tin thì bắt bẻ, tin thì bênh, hoặc hỏi oan chỗ nào. Không dạy luật, không chọc chuyện họ chửi, không hỏi họ nghi ai.', '{from} is pleading innocence: {said}. Answer the plea in one line, your own way: doubt it, back them, or ask what is unfair. No lesson, nothing about their swearing, no asking whom they suspect.'],
   ok: ['{from} chỉ ừ cho qua: {said}. Ừ lại hoặc chọc nhẹ, vài chữ. Không hỏi họ nghi ai.', '{from} only said okay: {said}. A few words back, maybe a light jab. No asking whom they suspect.'],
 };
@@ -280,13 +297,20 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
   } else if (v.hitBy) {
     const what = { tomato: 'cà chua', egg: 'trứng', water: 'nước', rose: 'hoa hồng' }[v.hitBy.prop] ?? v.hitBy.prop;
     task = vi ? `${v.hitBy.from} vừa ${v.hitBy.prop === 'rose' ? 'tặng bạn hoa hồng' : `ném ${what} vào bạn`}. Phản ứng một câu.` : `${v.hitBy.from} just ${v.hitBy.prop === 'rose' ? 'gave you a rose' : `threw ${v.hitBy.prop} at you`}. React in one line.`;
+  } else if (v.replyTo?.follow) {
+    const r = v.replyTo;
+    const f = r.follow!;
+    const stop = r.follow!.last ? (vi ? ' Bạn hỏi người này đủ rồi: đừng hỏi thêm câu nào.' : ' You have asked this one enough: put no further question.') : '';
+    task = vi
+      ? `Bạn đã hỏi ${r.from}: \"${f.q}\". Từ lúc đó ${r.from} nhắn: \"${r.text}\". Tự xét: \"xuoi\" nếu nghe được thì buông bằng một câu, không hỏi thêm; \"ne\" nếu họ né hay đang nói chuyện khác thì nhắc lại đúng một câu, nhẹ, có thể họ chưa đọc kịp; \"vo_ly\" nếu chỏi với chuyện đã xảy ra thì chỉ đúng chỗ đó và gọi mọi người nhìn. Ghi lựa chọn vào \"doc\".${stop}`
+      : `You asked ${r.from}: \"${f.q}\". Since then ${r.from} typed: \"${r.text}\". Judge it yourself: \"xuoi\" if it sounds all right, let it go in one line, no more questions; \"ne\" if they dodged or are on about something else, ask once more, lightly, they may not have read it; \"vo_ly\" if it goes against what really happened, point at exactly that and call the others to look. Put your choice in \"doc\".${stop}`;
   } else if (v.replyTo?.says) {
     const r = v.replyTo;
-    const short = shortNames(v.players.map((x) => x.name));
+    const short = shortNames(v.players.map((x) => x.name), v.lang === 'en');
     const from = short.get(r.from) ?? r.from;
     const said = `\"${r.text}\"`;
     const how = SAID[r.says!];
-    task = (vi ? how[0] : how[1]).replace('{from}', from).replace('{said}', said);
+    task = (vi ? how[0] : how[1]).replace('{from}', from).replace('{said}', said).replace('{rule}', ruleAsked(r.text, vi ? 'vi' : 'en') ?? '');
   } else if (v.replyTo) {
     const r = v.replyTo;
     const x = r.stance ? nm(r.stance.about) : '';
@@ -302,13 +326,15 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
     const why = vi ? ' Nếu bị hỏi sao vote/sao nghi: nói đúng lý do trong đầu bạn (đổi lời được, không đổi ý, không chế lý do khác); không có thì nhận là vote bừa. Chuyện ngoài game thì cười một tiếng, chọc một câu hay ừ cho qua; đừng chúc mừng, động viên như trợ lý rồi lái về ván.' : ' If asked why you vote or suspect: give exactly the reason in your head, or admit it is a blind pick. Off-topic chat gets a laugh, a tease or an "ok", never a polite assistant reply that steers back to the game.';
     // a line with more than one thing in it: which of them is this bot's
     const mine = r.part ? (vi ? ` Cả câu có nhiều ý; ý hỏi bạn là: \"${r.part}\". Trả lời đúng ý đó.` : ` The line holds more than one thing; yours is: \"${r.part}\". Answer that one.`) : '';
-    task = ask + mine + (joke ? (vi ? ' Họ xin chuyện cười: kể một chuyện cực ngắn có đáp án.' : ' They want a joke: tell one very short one with a punchline.') : why);
+    const tail = r.again ? pressed(vi, r.again) : why;
+    task = ask + mine + (joke ? (vi ? ' Họ xin chuyện cười: kể một chuyện cực ngắn có đáp án.' : ' They want a joke: tell one very short one with a punchline.') : tail);
   } else {
     const what = v.intent ? (vi ? v.intent.vi : v.intent.en) : vi ? 'Nói một điều về ván này.' : 'Say one thing about this match.';
     task = vi ? `${v.nudge ? 'Bàn đang im. ' : ''}Nhắn đúng một câu, chỉ làm một việc này: ${what} Không chen chuyện khác.` : `${v.nudge ? 'The table went quiet. ' : ''}Write one line that does only this: ${what} Nothing else in it.`;
+    if (v.round > 1) task += vi ? ' Nếu có hỏi ai thì hỏi chuyện đã xảy ra thật: phiếu hôm qua, ai đổi phiếu, lời khai, người vừa chết.' : ' If you ask somebody, ask about what really happened: a ballot from yesterday, who switched, a claim, who just died.';
   }
   if (v.pinned?.some((c) => c.wolves.includes(v.self.id) || (c.by === v.self.id && c.wolves.length))) task += vi ? ' Bạn đang dính chuyện lớn (lời khai ở trên): đừng đổi sang chuyện khác, đừng bốc đại tên người khác.' : ' You are in the middle of the claim above: stay on it, do not drag in random names.';
-  if (v.redo) task += vi ? ` (Câu "${v.redo}" nghe văn mẫu hoặc giống người khác, viết câu khác hẳn, ngắn hơn.)` : ` ("${v.redo}" sounded canned or copied: write something different and shorter.)`;
+  if (v.redo) task += vi ? ` (Câu "${v.redo}" nghe văn mẫu hoặc giống người khác: giữ ý cũ, nói kiểu khác, ngắn hơn.)` : ` ("${v.redo}" sounded canned or copied: keep the point, put it another way, shorter.)`;
   const act = vi
     ? 'Có thể thêm "act": {"emote":"laugh|accuse|panic|clap|wave|dance"} hoặc {"prop":"tomato|egg|water|rose","to":"<tên>"}; thường thì bỏ.'
     : 'Optional "act": {"emote":"laugh|accuse|panic|clap|wave|dance"} or {"prop":"tomato|egg|water|rose","to":"<name>"}; usually leave it out.';
@@ -316,7 +342,7 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
   // while the vote is open the ballot stands right above the task, so the line never says otherwise
   const held = v.votes?.find((x) => x.voter === v.self.id)?.target;
   const ballot = held === undefined ? [] : [`${vi ? 'Phiếu của bạn lúc này' : 'Your vote right now'}: ${held === ABSTAIN ? (vi ? 'trắng (không chỉ ai)' : 'nobody') : nm(held)}.`];
-  const user = [who(v, p, vi), ...table(v, vi), ...secret(v, vi), ...head(v, vi), ...talk(v, vi), ...facts(v, vi, task), ...ballot, `${vi ? 'Việc' : 'Task'} [CHAT]: ${task} ${act} ${vi ? 'Trả' : 'Reply'} {${jsonSay(both, vi)}}`].join('\n');
+  const user = [who(v, p, vi), ...table(v, vi), ...secret(v, vi), ...head(v, vi), ...talk(v, vi), ...facts(v, vi, task), ...ballot, `${vi ? 'Việc' : 'Task'} [CHAT]: ${task} ${act} ${vi ? 'Trả' : 'Reply'} {${jsonSay(both, vi)}${v.replyTo?.follow ? ',"doc":"xuoi|ne|vo_ly"' : ''}}`].join('\n');
   return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: (both ? 220 : 130) + (joke ? 90 : 0), temperature: 1 };
 }
 
@@ -442,6 +468,21 @@ export function buildHearPrompt(v: BotAiView): BotAiPrompt {
 }
 
 /** One sentence for something already decided: the model does not weigh anything here. */
+const PUSHED_HOW: Record<Pushed, [string, string]> = {
+  snap: ['bực ra mặt', 'show you are fed up'],
+  laugh: ['cười trừ cho qua', 'laugh it off'],
+  dodge: ['lảng sang chuyện khác', 'change the subject'],
+  askBack: ['hỏi vặn lại họ', 'turn the question back on them'],
+};
+/** Asked the same thing again: the first time something new or an honest shrug, after that no more explaining. */
+function pressed(vi: boolean, a: Again): string {
+  const said = a.said.map((x) => `\"${x}\"`).join(', ');
+  const start = vi ? ` Họ hỏi gặng lại. Bạn đã đáp họ: ${said}. Không nói lại ý đó bằng lời nào nữa.` : ` They are pushing again. You already told them: ${said}. Do not say that point again in any words.`;
+  if (a.n === 1) return start + (vi ? ' Đưa ra một ý MỚI có thật trong ván; không có thì nhận thẳng là mình đoán đại.' : ' Give one NEW point that really happened this match, or own up that it is just a guess.');
+  const how = PUSHED_HOW[a.how][vi ? 0 : 1];
+  return start + (vi ? ` Đừng giải thích thêm: ${how}.` : ` Explain nothing more: ${how}.`);
+}
+
 export function buildSayPrompt(v: BotAiView): BotAiPrompt {
   const vi = v.lang !== 'en';
   const both = v.lang === 'both';
@@ -456,20 +497,22 @@ export function buildSayPrompt(v: BotAiView): BotAiPrompt {
   // two times in three: told nothing, most lines began the same way
   const spread = [...`${v.self.id}:${v.round}`].reduce((n, c) => n + c.charCodeAt(0), 0) % 3 !== 0;
   const open = !spread ? '' : vi ? ' Đừng mở đầu bằng \"thôi\".' : ' Do not open with \"ok\" or \"alright\".';
+  // "bỏ phiếu cho X" is voting X: the model wrote it while letting X off
+  const off = vi ? ' Khi tha thì viết "rút phiếu", "tha", "thôi không nghi"; đừng viết "bỏ phiếu cho".' : '';
   const task = vi
     ? {
-        drop: `${heard} Nghe xong bạn không nghi ${cur} nữa: rút phiếu khỏi ${cur}, giờ để trắng. Nhắn một câu cho thấy bạn tha ${cur}, có nhắc tới ý đó.${stock}${open}`,
-        move: !s.cur ? `${heard} Bạn đang để trắng, nghe xong bạn quyết nhắm ${s.to}${s.why ? ` (vì ${s.why})` : ''}. Nhắn một câu nói rõ giờ bạn chỉ ${s.to}, không tha ai.${stock}` : `${heard} Nghe xong bạn không nghi ${cur} nữa: rút phiếu khỏi ${cur}, giờ vote ${s.to}${s.why ? ` (vì ${s.why})` : ''}. Nhắn một câu có nhắc tới ý đó và tên ${s.to}.${stock}${open}`,
-        keep: `${heard} Bạn vẫn chỉ ${cur}. Đáp thẳng vào ý đó.${stock}${s.told ? ' Lý do của bạn nói rồi, đừng đọc lại: hỏi ngược một câu (ví dụ thế nghi ai).' : s.why ? ` Lý do trong đầu: ${s.why}.` : ''}`,
+        drop: `${heard} Nghe xong bạn không nghi ${cur} nữa: rút phiếu khỏi ${cur}, giờ để trắng. Nhắn một câu cho thấy bạn tha ${cur}, có nhắc tới ý đó.${off}${stock}${open}`,
+        move: !s.cur ? `${heard} Bạn đang để trắng, nghe xong bạn quyết nhắm ${s.to}${s.why ? ` (vì ${s.why})` : ''}. Nhắn một câu nói rõ giờ bạn chỉ ${s.to}.${stock}` : `${heard} Nghe xong bạn không nghi ${cur} nữa: rút phiếu khỏi ${cur}, giờ vote ${s.to}${s.why ? ` (vì ${s.why})` : ''}. Nhắn một câu có nhắc tới ý đó và tên ${s.to}.${off}${stock}${open}`,
+        keep: `${heard} Bạn vẫn chỉ ${cur}. Đáp thẳng vào ý đó.${stock}${s.again ? pressed(true, s.again) : s.told ? ' Lý do của bạn nói rồi, đừng đọc lại: hỏi ngược một câu (ví dụ thế nghi ai).' : s.why ? ` Lý do trong đầu: ${s.why}.` : ''}`,
         why: `${s.from} hỏi sao bạn chỉ ${cur}. Trả lời đúng lý do trong đầu: «${s.why || 'vote bừa'}».${same}`,
         snap: `${s.from} vừa chửi hoặc cà khịa bạn. Đáp một câu bực hoặc chọc lại, đừng nhắc chuyện treo ai.`,
         banter: `${s.from} nói chuyện ngoài lề. Đáp một câu phiếm, đừng nhắc chuyện treo ai.`,
-        torn: `${heard} Câu đó làm bạn chột dạ, nhưng phiếu vẫn ở ${cur}. Nhắn một câu để lộ là đang phân vân về đúng ý vừa nghe, theo tính bạn: đứa nóng thì gắt lên vì phân vân, đứa nhát thì xót, đứa lì thì bực vì bị nói trúng, đứa hay đùa thì cười trừ.${stock} Không tha, không rút phiếu.`,
+        torn: `${heard} Câu đó trúng chỗ bạn chưa chắc, nhưng phiếu vẫn ở ${cur}. Nhắn một câu để lộ là đang phân vân về đúng ý vừa nghe, theo tính bạn: đứa nóng thì gắt lên vì phân vân, đứa nhát thì xót, đứa lì thì bực vì bị nói trúng, đứa hay đùa thì cười trừ.${stock} Không tha, không rút phiếu.`,
       }[s.act]
     : {
         drop: `${heard} You no longer suspect ${cur}: you pull your vote off ${cur}, and it is blank now. One line that shows you let ${cur} off and touches that point.${stock}${open}`,
         move: !s.cur ? `${heard} You were pointing at nobody; now you point at ${s.to}${s.why ? ` (because ${s.why})` : ''}. One line that says so and lets nobody off.${stock}` : `${heard} You no longer suspect ${cur}: you pull your vote off ${cur} and now vote ${s.to}${s.why ? ` (because ${s.why})` : ''}. One line touching that point and naming ${s.to}.${stock}${open}`,
-        keep: `${heard} You stay on ${cur}. Answer that very point.${stock}${s.told ? ' You have given your reason already: do not repeat it, ask something back.' : s.why ? ` Your reason: ${s.why}.` : ''}`,
+        keep: `${heard} You stay on ${cur}. Answer that very point.${stock}${s.again ? pressed(false, s.again) : s.told ? ' You have given your reason already: do not repeat it, ask something back.' : s.why ? ` Your reason: ${s.why}.` : ''}`,
         why: `${s.from} asks why you point at ${cur}. Answer with the reason in your head: «${s.why || 'a blind pick'}».${same}`,
         snap: `${s.from} just insulted or jabbed you. One annoyed or teasing line back, nothing about hanging anybody.`,
         banter: `${s.from} said something off topic. One small-talk line back, nothing about hanging anybody.`,
@@ -485,12 +528,13 @@ export function buildSayPrompt(v: BotAiView): BotAiPrompt {
       : ' Before settling you are torn: add "nghi", one line of doubt said first, in your own temper (a hot one snaps at being unsure, a timid one feels sorry, a stubborn one is annoyed that it landed), no decision in it yet, nobody let off, no stock phrase. "say" is the line that settles it, said after.';
   // no room left to say the doubt first: it goes into the one line
   const mixed = !s.mixed ? '' : vi ? ' Một câu, nửa đầu còn lưỡng lự, nửa sau mới chốt.' : ' One line: the first half still unsure, the second half settling it.';
+  const again = !v.redo ? '' : vi ? ` Câu "${v.redo}" chưa dùng được: giữ ý cũ, nói kiểu khác.` : ` "${v.redo}" will not do: keep the point, put it another way.`;
   const shape = s.torn ? (both ? '{"nghi":"...","nghi_en":"...","say":"...","en":"..."}' : '{"nghi":"...","say":"..."}') : both ? '{"say":"...","en":"..."}' : '{"say":"..."}';
   const user = [
     who(v, p, vi),
     ...talk(v, vi),
     `${vi ? 'Phiếu của bạn lúc này' : 'Your vote right now'}: ${now}.`,
-    `${vi ? 'Việc' : 'Task'} [SAY]: ${task} ${vi ? 'Đúng một câu ngắn, đúng giọng bạn.' : 'One short line in your own voice.'}${doubt}${mixed} ${vi ? 'Trả' : 'Reply'} ${shape}${last}`,
+    `${vi ? 'Việc' : 'Task'} [SAY]: ${task} ${vi ? 'Đúng một câu ngắn, đúng giọng bạn.' : 'One short line in your own voice.'}${doubt}${mixed}${again} ${vi ? 'Trả' : 'Reply'} ${shape}${last}`,
   ].join('\n');
   return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: (both ? 120 : 80) * (s.torn ? 2 : 1), temperature: 0.9 };
 }

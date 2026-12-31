@@ -43,7 +43,7 @@ const CALLED = re(`^\\s*(?:ơi|oi)(?![\\p{L}])`);
 const REQUEST = re(
   `${w('khai')}[^,.!?]{0,20}${w('đi|coi|lẹ')}|${w('đi|di|coi|xem|nha|nhé|thử|đừng|pls|please|say|tell|explain')}(?=\\s*(?:$|[,.!?…=):]|\\p{Extended_Pictographic}|${w('chứ|chu|em|nè|k|ko|rồi|roi')}))|${w('nói|noi|giải thích|giai thich|trả lời|tra loi|đưa|dua')}[^,.!?]{0,30}${w('đi|di|coi|xem')}|${w('đừng|cho (?:t|tui|tao|mình) |giùm|giúp|say smth|u|ur|bạn|cậu')}`
 );
-const QUESTION = re(`[?？]|${w('sao|gì|đâu|nào|hả|ai|why|what|how')}|${w('không|ko|k|chưa|chua|v|z|vậy|thế|ta|đấy|đó')}[\\s.!…=):]*$`);
+const QUESTION = re(`[?？]|${w('sao|gì|đâu|nào|hả|ai|why|what|how')}|${w('không|ko|k|chưa|chua|v|z|vậy|thế|ta|đấy|đó|à')}[\\s.!…=):]*$`);
 // the speaker back to talking of themself
 const SELF = re(`^\\s*(?:(?:nên|mà|nhưng|còn|thì|chứ)\\s+)?(?:t|tui|tao|mình)(?![\\p{L}])`);
 const JOIN = re(`^\\s*(?:với|và|voi|va|and|&|,)?\\s*$`);
@@ -145,3 +145,6 @@ export function askedSeats<S extends { name: string }>(text: string, seats: S[])
     .sort((a, b) => b[1].score - a[1].score || b[1].at - a[1].at)
     .map(([seat, f]) => ({ seat, part: [...f.parts].map((n) => typed.slice(...sentences[n]).trim()).join(' ') }));
 }
+
+/** A name in a line is not a question ("… dân hay sói đó Vy."): it has to ask, or tell them to speak up. */
+export const ASKS_THEM = /[?？]|(?<![\p{L}])(?:sao|gì|nào|đâu|ai|hả|why|what|who)(?![\p{L}])|(?<![\p{L}])(?:không|ko|k|chưa|à|vậy|thế|v|z)[\s.!…=):]*$|(?<![\p{L}])(?:nói|giải thích|trả lời)[^,.!?]{0,20}(?<![\p{L}])(?:đi|coi)(?![\p{L}])/iu;

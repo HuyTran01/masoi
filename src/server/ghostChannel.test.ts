@@ -9,6 +9,10 @@ import { startPast } from './testGate.ts';
 
 const MARK = 'GHOSTMARK-9';
 const settle = (ms = 8) => new Promise((r) => setTimeout(r, ms));
+/** A busy machine takes its time: wait for the thing itself, not for a fixed number of milliseconds. */
+const until = async (done: () => boolean, max = 2000) => {
+  for (const end = Date.now() + max; !done() && Date.now() < end; ) await settle();
+};
 
 function fakeAi(on: boolean) {
   const pending: Array<{ view: BotAiView; resolve: (d: unknown) => void }> = [];
@@ -108,7 +112,8 @@ test('bot ghosts answer the dead human in the ghost channel (AI on): <=2 replier
   kill('u_v', bots.bw, bots.bs, bots.bv);
   m().players.find((p) => p.id === bots.bv)!.roleId = 'villager';
   assert.ok(post('g1', 'u_v', { isGhost: true }, `${MARK} ai là sói vậy?`).ok);
-  await settle();
+  await until(() => ai.pending.filter((p) => p.view.ghostChannel).length >= GHOST_REPLIERS);
+  await settle(); // room for one too many to show itself
   const calls = ai.pending.filter((p) => p.view.ghostChannel);
   assert.equal(calls.length, GHOST_REPLIERS, 'at most 2 bots answer one line');
   for (const c of calls) {
@@ -120,7 +125,7 @@ test('bot ghosts answer the dead human in the ghost channel (AI on): <=2 replier
     assert.match(buildBotAiPrompt(c.view).user, /kênh Hồn Ma|Ghost channel/i);
   }
   calls[0].resolve({ kind: 'chat', vi: 'Tôi đoán là Wendy, thấy rõ vai rồi.', en: 'I guess Wendy, I can see the roles.' });
-  await settle();
+  await until(() => sent.some((s) => s.isGhost));
   const line = sent.find((s) => s.isGhost);
   assert.ok(line && line.senderName.startsWith('👻'));
   assert.equal(Boolean(line!.isWolf), false);
@@ -137,7 +142,7 @@ test('AI off: scripted ghost reply appears; AI answer that fails falls back to s
   m().phase = 'day_discussion';
   kill('u_v', bots.bs, bots.bv, bots.bv2, bots.bv3);
   assert.ok(post('s1', 'u_v', { isGhost: true }, 'xin chào hồn ma?').ok);
-  await settle(4200);
+  await until(() => sent.some((s) => s.isGhost), 8000);
   assert.ok(sent.filter((s) => s.isGhost).length >= 1, 'a scripted reply is posted');
   assert.ok(sent.every((s) => !s.isWolf), 'the village may talk meanwhile, the pack not');
   assert.ok(scriptedGhostReply('?').vi.length > 5 && scriptedGhostReply('hi').en.length > 5);

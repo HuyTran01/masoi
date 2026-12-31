@@ -123,23 +123,19 @@ export function pickOldFriends(list: readonly PastMatch[], botNames: readonly st
 const READY: Record<MemoryCode, Array<[string, string]>> = {
   player_lynched_me: [
     ['ván trước {p} vote treo {me}, {me} chưa quên đâu nha =))', 'you voted me out last game, {p}, I have not forgotten =))'],
-    ['{p} nhớ ván bữa hổm không, phiếu của {p} tiễn {me} đi đó', 'remember last game, {p}? your vote sent me out'],
+    ['{p}, bữa hổm tiễn {me} đó nha', '{p} u voted me out last time'],
   ],
   i_lynched_player: [
-    ['ván trước {me} vote treo {p}, ván này đừng thù nha =))', 'I voted you out last game, {p}, no hard feelings =))'],
-    ['{p} ơi, bữa hổm {me} tiễn {p} đi, hông buồn chứ', '{p}, I sent you off last time, we good?'],
+    ['bữa hổm {me} lỡ treo {p}, đừng thù =))', 'sorry i voted you out last game {p} lol'],
   ],
   player_won_as_wolf: [
-    ['ván trước {p} làm Sói mà cả làng tin sái cổ, phục thiệt =))', 'last game you were the Wolf and we all bought it, {p} =))'],
-    ['bữa hổm {p} làm Sói diễn ngọt ghê, {me} còn nhớ', 'that Wolf act of yours last time, {p}, I still remember it'],
+    ['ván trước {p} làm sói diễn ghê thiệt', '{p} ur wolf act last game, wow'],
   ],
   won_together: [
-    ['ván trước {me} với {p} cùng phe thắng đó, nhớ hông', 'we won on the same side last game, {p}, remember?'],
-    ['bữa hổm {me} với {p} thắng đẹp ghê, ván này ráng tiếp nha', 'that win we had together last time, {p}, let us do it again'],
+    ['bữa hổm mình thắng chung á {p}', 'we won last time {p}'],
   ],
   lost_together: [
-    ['ván trước {me} với {p} thua chung, nay gỡ nha', 'we lost together last game, {p}, time to make it up'],
-    ['bữa hổm {me} với {p} thua đau ghê, ráng lên nha {p}', 'that loss we shared last time still hurts, {p}'],
+    ['ván trước thua chung, gỡ nha {p}', 'we lost last game {p}, comeback time'],
   ],
 };
 
