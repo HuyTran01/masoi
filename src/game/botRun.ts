@@ -870,6 +870,9 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     }
     return scriptedLine(why.t === 'defend' ? 'defend' : (pushed() ?? shortWord(why)), { persona: prep.ready.persona, recent: r.rules.recent, rng: () => room.rng(), used: s.table.used ?? [], ...moment(s, job.botId, why) });
   };
+  // it called for a packmate's rope and somebody is waiting: written again once, the second draft judged as usual
+  const redone = d?.kind === 'chat' && d.refused && what === 'owed' ? d.refused : undefined;
+  if (redone) d = await askSoon(room, { ...prep.view, redo: redone, holdOff: d?.kind === 'chat' ? d.holdOff : undefined }, what, owed);
   let own = spoken(d);
   const night = prep.view.facts?.deaths.find((x) => x.how === 'night' && x.round === prep.view.round)?.id;
   const victim = prep.view.players.find((p) => p.id === night)?.name;
@@ -927,7 +930,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
         if (!called) return;
         own = null;
       } else {
-        d = await askSoon(room, { ...prep.view, redo: own.vi }, what, owed);
+        if (!redone) d = await askSoon(room, { ...prep.view, redo: own.vi }, what, owed);
         own = spoken(d);
         // (the same point once more is not judged here: said as written it still beats a ready-made line)
         const again = own && lineFault(own.vi, rules);
