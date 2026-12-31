@@ -3,7 +3,7 @@
 import { ASKERS, askers, ballotAsks, dayLimit, headBallot, isBigTable } from './bigTable.ts';
 import type { AskFor } from './botRun.ts';
 import { buildSoloView, soloAiOn } from './soloAi.ts';
-import { plainName, type BotAct, type BotAiDecision, type BotAiView } from './botAi.ts';
+import { plainName, saidWolves, type BotAct, type BotAiDecision, type BotAiView } from './botAi.ts';
 import { casualNames, scriptedLine, shortNames, styleLine, typingMs } from './botVoice.ts';
 import { parseClaim } from './claims.ts';
 import { ROLES } from './roles.ts';
@@ -420,7 +420,8 @@ export function createSoloTable(h: SoloHost) {
       const bot = players.find((p) => p.id === botId)!;
       const seen = checks(botId);
       if (seen?.some((c) => c.wolf && players.some((p) => p.id === c.id && p.isAlive))) return { ask: false };
-      const pack = bot.roleId === 'werewolf' || bot.roleId === 'wolf_pup' ? players.filter((p) => p.roleId === 'werewolf' || p.roleId === 'wolf_pup').map((p) => p.id) : [];
+      const said = saidWolves({ self: { id: botId }, pinned: table.claims } as never);
+      const pack = bot.roleId === 'werewolf' || bot.roleId === 'wolf_pup' ? players.filter((p) => (p.roleId === 'werewolf' || p.roleId === 'wolf_pup') && !said.includes(p.id)).map((p) => p.id) : [];
       return { ask: false, head: headBallot(minds.minds[botId], botId, players.filter((p) => p.isAlive).map((p) => p.id), [bot.loverId ?? '', ...pack, ...(seen?.filter((c) => !c.wolf).map((c) => c.id) ?? [])]) };
     },
     /** Something the whole yard saw (a tomato, a dance). */

@@ -2,7 +2,7 @@
 // type it, post it, change the vote. Solo and Online differ only in the two objects they hand in.
 import { askedSeats } from './botAsked.ts';
 import { askers, isBigTable, leftOut } from './bigTable.ts';
-import { ABSTAIN, hasSecret, mentionsName, namesDead, packVoteWish, plainName, reasonFor, type BotAct, type BotAiDecision, type BotAiView, type SayTask } from './botAi.ts';
+import { ABSTAIN, hasSecret, mentionsName, namesDead, packVoteWish, covered, saidWolves, plainName, reasonFor, type BotAct, type BotAiDecision, type BotAiView, type SayTask } from './botAi.ts';
 import { doomedMate, addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, pinDays, sway, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
 import { ROLES } from './roles.ts';
 import { personaOf, pushedOf, type Persona, type Pushed, honorific } from './botPersona.ts';
@@ -1120,7 +1120,7 @@ async function pile(room: BotRoom, job: TableJob): Promise<void> {
     const may = (id: string) =>
       id !== job.botId &&
       id !== view.lover &&
-      !view.pack?.includes(id) &&
+      !covered(view).includes(id) &&
       !view.seen?.some((x) => x.id === id && !x.wolf) &&
       !view.holdout?.includes(id) &&
       s.seats.some((p) => p.id === id && p.alive);
@@ -1134,7 +1134,8 @@ async function pile(room: BotRoom, job: TableJob): Promise<void> {
     if (!bus && !job.again && view.pack?.some((x) => x !== job.botId && targets[0] === x))
       s.table.jobs.push({ at: Math.max(room.now() + 500, (s.endsAt || room.now() + 8000) - 2000 - room.rng() * 3000), botId: job.botId, kind: 'pile', targets, again: true });
     // a Wolf it checked itself: its vote goes there and stays there
-    const own = view.seen?.filter((x) => x.wolf && may(x.id)).map((x) => x.id) ?? [];
+    // the same for whoever has named a Wolf out loud, true claim or false
+    const own = [...new Set([...saidWolves(view), ...(view.seen?.filter((x) => x.wolf).map((x) => x.id) ?? [])])].filter(may);
     // cornered, or the village about to hang somebody else: the code opens the claim (the morning's may have been lost)
     const on = (id: string) => s.votes.filter((v) => v.targetId === id).length;
     if (own.length && !s.table.claims.some((c) => c.by === job.botId) && (on(job.botId) >= 2 || s.seats.some((p) => !own.includes(p.id) && on(p.id) >= 2))) {
@@ -1263,9 +1264,9 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     const skip = texts.some((t) => SKIP_RALLY.test(t));
     const may = (id?: string): id is string =>
       Boolean(id) && id !== current && id !== job.botId && s.seats.some((p) => p.id === id && p.alive) && !mind.eased?.includes(id!) &&
-      !view.pack?.includes(id!) && view.lover !== id && !view.seen?.some((x) => x.id === id && !x.wolf) && !view.holdout?.includes(id!);
+      !covered(view).includes(id!) && view.lover !== id && !view.seen?.some((x) => x.id === id && !x.wolf) && !view.holdout?.includes(id!);
     // its own check, or a claim proven by a death, is proof; a lone Seer claim holds until somebody breaks it
-    const proof = (mind.suspects.find((x) => x.id === current)?.level ?? 0) >= 5 || view.seen?.some((x) => x.id === current && x.wolf);
+    const proof = (mind.suspects.find((x) => x.id === current)?.level ?? 0) >= 5 || saidWolves(view).includes(current) || view.seen?.some((x) => x.id === current && x.wolf);
     const nailed = Boolean(nailedBy(s.table.claims, mind, job.botId, current));
     // a ballot for nobody only goes somewhere when somebody is asking it to
     const kind = current === ABSTAIN ? (wish ? 'ly' : undefined) : d?.loai;

@@ -1008,8 +1008,20 @@ const writesForVillage = (v: BotAiView): boolean => aloud(v) || v.kind === 'vote
 /** Holds something a villager does not: a role, or a love. */
 export const hasSecret = (v: Pick<BotAiView, 'self' | 'lover'>): boolean => v.self.roleId !== 'villager' || Boolean(v.lover);
 
+/** The Wolves this seat has named out loud as a claimed Seer: at the table they are what it saw, whatever its card is. */
+export const saidWolves = (v: Pick<BotAiView, 'self' | 'pinned'>): string[] => v.pinned?.filter((c) => c.by === v.self.id && c.role === 'seer').flatMap((c) => c.wolves) ?? [];
+
+/**
+ * The packmates this seat covers for. One it has itself called a Wolf is not among them: a liar that doubted it less than
+ * a real Seer would, or withdrew its ballot sooner, would be told apart.
+ */
+export const covered = (v: Pick<BotAiView, 'self' | 'pinned' | 'pack'>): string[] => {
+  const said = saidWolves(v);
+  return (v.pack ?? []).filter((id) => id !== v.self.id && !said.includes(id));
+};
+
 /** Whom this seat never votes for or pushes. A Traitor or a freshly turned Cursed has no list of the pack. */
-const untouchable = (v: BotAiView): string[] => [...new Set([...(v.pack ?? []), ...(v.lover ? [v.lover] : [])])].filter((id) => id !== v.self.id);
+const untouchable = (v: BotAiView): string[] => [...new Set([...covered(v), ...(v.lover && v.lover !== v.self.id ? [v.lover] : [])])];
 
 /**
  * The same seat as a plain villager sees the match. At the table the untouchable are a habit of this character; where
@@ -1352,7 +1364,7 @@ function spokenWords(view: BotAiView, o: Record<string, any>): { vi: string | nu
   const tells = (x: string | null) => x !== null && (HABIT_TELL.test(x) || spares(x) || givesSelfAway(x, names, view.replyTo?.text) || claimsAbsentRole(x, absent));
   if (tells(vi) || tells(en)) return { vi: null, en: null, dropped: true };
   if (!wolfSide(view)) return { vi, en, dropped: false };
-  const mate = (id: string) => id !== view.self.id && Boolean(view.pack?.includes(id));
+  const mate = (id: string) => covered(view).includes(id);
   const seats = view.players.map((p, i) => ({ id: p.id, name: p.name, seat: i + 1, alive: p.alive }));
   const mates = seats.filter((p) => mate(p.id));
   const free = seats.filter((p) => p.alive && p.id !== view.self.id && !mate(p.id));
@@ -1471,7 +1483,7 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
 
   // A Wolf's head is the face it puts on: whatever in it names the pack or owns up is dropped.
   const names = view.players.map((p) => p.name);
-  const mate = (x: string) => x !== me && Boolean(view.pack?.includes(x));
+  const mate = (x: string) => covered(view).includes(x);
   const why = (v: unknown): string => {
     // "im re", "im im": on a short clock everybody is quiet, so it singles nobody out
     if (isSilenceTalk(String(v ?? ''))) return '';
@@ -1522,7 +1534,7 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
     const picked = target(o.ai ?? o.target);
     if (!picked) return null;
     // a Seer holding a living Wolf does not vote elsewhere, whatever the model wandered to
-    const caught = view.seen?.filter((x) => x.wolf && alive.has(x.id) && !off.includes(x.id)).map((x) => x.id) ?? [];
+    const caught = [...saidWolves(view), ...(view.seen?.filter((x) => x.wolf).map((x) => x.id) ?? [])].filter((id) => alive.has(id) && !off.includes(id));
     // asked as a villager it may fall on a packmate or its love: it moves at once, standing still would mark it
     const to = caught.length && !caught.includes(picked) ? caught[0] : off.includes(picked) ? offLimits(view) : picked;
     // a ballot moved off the seat the model named takes none of what it said or felt about that seat
