@@ -1064,7 +1064,7 @@ export function computeSmartBotDayVotes(
     } else {
       // 1. The Seer acts on its own results; everyone else only on what was claimed out loud.
       const side = bot.roleId === 'seer' ? null : believedClaim(seerClaims);
-      const knownWolvesAlive = preferredPool.filter((p) => (bot.roleId === 'seer' ? knownSet.has(p.id) : side?.wolves.includes(p.id)));
+      const knownWolvesAlive = preferredPool.filter((p) => (bot.roleId === 'seer' ? knownSet.has(p.id) : side?.wolves.includes(p.id) || side?.liars?.includes(p.id)));
       if (knownWolvesAlive.length > 0 && (bot.roleId === 'seer' || side?.contested || Math.random() < FOLLOW_CLAIM)) {
         return { voterId: bot.id, targetId: knownWolvesAlive[Math.floor(Math.random() * knownWolvesAlive.length)].id };
       }
