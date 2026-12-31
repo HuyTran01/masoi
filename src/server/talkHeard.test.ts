@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseBotAiDecision, retold, type BotAiView } from '../game/botAi.ts';
-import { offCourse } from '../game/botVoice.ts';
+import { falseAccount, lineFault, offCourse, stillOn } from '../game/botVoice.ts';
 import { newTable, tableDue, tableSync, type TableCtx } from '../game/botTable.ts';
 import { emptyMinds } from '../game/botMind.ts';
 import { runTableJob, type BotRoom, type LiveTable } from '../game/botRun.ts';
@@ -139,4 +139,32 @@ test('a line that lets a seat off may not go on doubting it, and a moved ballot 
   // moved: asking the new seat is fine, even about the one let off
   assert.ok(!off('ủa Gia Bảo, ông vote Cyan rồi mà sao im re vậy, ông nghe ổng nói treo là mất dân hả?', ['Gia Bảo', 'Bảo']));
   assert.ok(!off('ừ k chắc, nhưng nãy t cũng thấy Khánh Duy im hoài', ['Khánh Duy', 'Duy']));
+});
+
+// the lead's read of round 6: good lines thrown away for a ready-made one, and one read back as the bot's own
+test('a remark about hanging is not a call to hang, and another seat\'s call is not this one\'s ballot', () => {
+  for (const line of [
+    'treo Cyan lỡ nhầm thì mất thêm dân, tớ bỏ nghi Cyan rồi',
+    'ừ thôi tui hết nghi Cyan rồi, treo Cyan đúng là phí ngày',
+    't thấy cũng đúng, treo Cyan lúc này thì đêm nay Sói cắn ai là người đó chết luôn, t thôi nghi Cyan rồi.',
+    'mình thấy vote Cyan hơi vội rồi huhu, giờ mình để trống phiếu nha',
+  ]) assert.ok(!stillOn(line, ['Cyan']), line);
+  for (const line of ['thôi chỉ Cyan', 'chốt Cyan đi', 'mn vote Cyan luôn', 't vẫn treo Cyan', 'ừ, treo Cyan nha']) assert.ok(stillOn(line, ['Cyan']), line);
+  const names = ['Cyan', 'Thảo My', 'Tuấn Kiệt', 'Đức Huy'];
+  const truth = { names, self: 'Thảo My', mine: 'Tuấn Kiệt', voted: [], claimed: [], now: [['Thảo My', 'Tuấn Kiệt']] as Array<[string, string]> };
+  assert.ok(!falseAccount('ông Tuấn Kiệt đòi chốt Cyan ngay mình thấy vội quá, nên mình vote ông nha', truth));
+  assert.ok(!falseAccount('chị ấy cứ đòi chốt Cyan hoài', truth));
+  assert.ok(falseAccount('thôi mình chốt Cyan nha', truth), 'its own call, on a seat its ballot is not on');
+});
+
+test('the person\'s "t" is not read back as a bot\'s own when no ballot is on it', () => {
+  const truth = { names: ['Cyan', 'Đức Huy'], self: 'Đức Huy', mine: 'Cyan', voted: [], claimed: [], now: [['Đức Huy', 'Cyan']] as Array<[string, string]> };
+  const rules = { recent: [], self: 'Đức Huy', xung: 't', spoke: [], truth };
+  assert.equal(lineFault('bốn đứa vote t mà chưa đứa nào nêu được lý do, thôi t tha', rules), 'self');
+  assert.equal(lineFault('treo t là mất một dân, thôi t tha', rules), 'self');
+  for (const line of ['không ai vote t đâu ha', 'ông nghi t hả?', 't nghi Cyan thiệt']) assert.notEqual(lineFault(line, rules), 'self', line);
+  assert.notEqual(lineFault('mấy người vote t hoài', { ...rules, truth: { ...truth, now: [['Cyan', 'Đức Huy']] } }), 'self');
+  const view: BotAiView = { kind: 'chat', lang: 'vi', round: 1, self: { id: 'p0', name: 'Đức Huy', roleId: 'villager' }, players: [{ id: 'p0', name: 'Đức Huy', alive: true }], chat: [] };
+  const got = parseBotAiDecision(view, '{"say":"thôi mình tin t·ự nhận đó"}');
+  assert.equal(got?.kind === 'chat' && got.vi, 'thôi mình tin tự nhận đó');
 });

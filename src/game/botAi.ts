@@ -212,6 +212,7 @@ const clean = (s: unknown, max: number): string =>
   String(s ?? '')
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/(?<=\p{L})\u00b7(?=\p{L})/gu, '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, max);
@@ -1265,6 +1266,7 @@ export function sanitizeChatLine(raw: unknown, view: BotAiView): string | null {
   s = s.replace(/\bP(\d+)\b/g, (m) => byLabel.get(m) ?? m);
   s = s
     .replace(/[\u00ad\u200b-\u200f\u2060-\u2064\ufeff]/g, '')
+    .replace(/(?<=\p{L})\u00b7(?=\p{L})/gu, '')
     .replace(LINK_RE, '')
     .replace(/^#+\s+/gm, '')
     .replace(/[*_`~>\[\]{}|\\«»]/g, '')
