@@ -73,6 +73,8 @@ export interface TableState {
   pend: Record<string, Array<{ from: string; text: string }>>;
   dayAt: number;
   lineAt: number;
+  /** Bots whose morning thought is still out: they start nothing of their own, but a person is still answered. */
+  musing?: Record<string, number>;
   nextTalk: number;
   /** Unprompted bot lines, and nudges, so far today. */
   own: number;
@@ -195,7 +197,16 @@ export const SKIP_RALLY = /(?:bỏ|bo) (?:phiếu |phieu )?tr[ắa]ng|(?:đừng
 
 const isDay = (phase: string) => phase === 'day_discussion' || phase === 'day_voting';
 
-const busy = (t: TableState, id: string, now: number) => now - (t.busy[id] ?? -Infinity) < BUSY_MS;
+/** Mid-line or re-thinking a ballot. */
+const talking = (t: TableState, id: string, now: number) => now - (t.busy[id] ?? -Infinity) < BUSY_MS;
+const busy = (t: TableState, id: string, now: number) => talking(t, id, now) || now - (t.musing?.[id] ?? -Infinity) < BUSY_MS;
+/** A thought and a line are held apart, so one finishing does not free the other. */
+const hold = (t: TableState, j: TableJob, now: number) => {
+  if (j.kind === 'think') (t.musing ??= {})[j.botId] = now;
+  else t.busy[j.botId] = now;
+};
+/** Whether this job has to wait: an answer to a person waits only for a line or a ballot already under way. */
+const waits = (t: TableState, j: TableJob, now: number) => (humanAnswer(j) ? talking : busy)(t, j.botId, now);
 
 /** A bot holds one talk job at a time; a newer reason to speak replaces the older one. */
 /** What a waiting line is worth: a newer one of less worth does not push it out. */
@@ -666,15 +677,19 @@ function lastCall(t: TableState, ctx: TableCtx): void {
 // `again` is a Wolf's second look at a packmate: a vote that stayed open for it would say so
 const owes = (j: TableJob) => (j.kind === 'pile' && !j.again) || j.kind === 'rethink' || (j.kind === 'talk' && j.why?.t === 'answer' && Boolean(j.why.human));
 
+/** One answer to a person at a time: this one waits for the one under way. */
+const queued = (t: TableState, j: TableJob, now: number) =>
+  humanAnswer(j) && !j.lead && Object.entries(t.owed).some(([id, k]) => k === 'talk' && talking(t, id, now));
+
 /** The jobs whose time has come, each bot holding at most one. */
 export function tableDue(t: TableState, now: number): TableJob[] {
   const out: TableJob[] = [];
   t.jobs.sort((a, b) => a.at - b.at);
   t.jobs = t.jobs.filter((j) => {
-    if (j.at > now || busy(t, j.botId, now)) return true;
+    if (j.at > now || waits(t, j, now)) return true;
     // one answer to a person at a time: what they type meanwhile joins the next one
-    if (humanAnswer(j) && !j.lead && Object.entries(t.owed).some(([id, k]) => k === 'talk' && busy(t, id, now)) && !out.some(humanAnswer)) return true;
-    t.busy[j.botId] = now;
+    if (queued(t, j, now) && !out.some(humanAnswer)) return true;
+    hold(t, j, now);
     if (owes(j)) t.owed[j.botId] = j.kind === 'talk' ? 'talk' : 'rethink';
     if (j.kind === 'rethink') {
       j.args = t.pend[j.botId] ?? [];
@@ -687,7 +702,9 @@ export function tableDue(t: TableState, now: number): TableJob[] {
   return out;
 }
 
-export function tableDone(t: TableState, botId: string): void {
+export function tableDone(t: TableState, botId: string, kind?: TableJob['kind']): void {
+  if (kind === 'think' || !kind) delete t.musing?.[botId];
+  if (kind === 'think') return;
   delete t.busy[botId];
   delete t.owed[botId];
 }
@@ -702,11 +719,12 @@ export function tableNextAt(t: TableState, now: number, endsAt = 0): number | nu
   // A silence is only worth waking for while it can still make somebody speak: nobody mid-turn (their turn coming
   // back wakes the table), and an impatience or a line left for it. Else its moment stays in the past for good.
   const speaks = t.held ? t.own < t.cap + MORE_LINES : t.nudges < 4 || (t.own < t.cap && now - t.dayAt <= 20_000);
-  if (speaks && !Object.keys(t.busy).some((id) => busy(t, id, now))) at = Math.min(at, t.lineAt + SILENCE_MS + 1);
+  // (a bot still on its morning thought holds the silence too: no waking over and over until it is back)
+  if (speaks && !Object.keys({ ...t.busy, ...t.musing }).some((id) => busy(t, id, now))) at = Math.min(at, t.lineAt + SILENCE_MS + 1);
   // real work is woken for when it is due, however soon
   let due = Infinity;
   for (const j of t.jobs) {
-    if (busy(t, j.botId, now)) at = Math.min(at, now + 1000);
+    if (waits(t, j, now) || queued(t, j, now)) at = Math.min(at, now + 1000);
     else due = Math.min(due, j.at);
   }
   if (t.voting && !t.piled) {

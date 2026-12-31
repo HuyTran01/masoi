@@ -9,7 +9,7 @@ import { againstBallot, bareStock, casualNames, copies, looksIn, meant, ownSelf,
 import { aboutNight, drawIntent, NIGHT_KINDS, NIGHT_LINES } from './botIntent.ts';
 import { namedSeats } from './autoGM.ts';
 import { parseClaim } from './claims.ts';
-import { dayHistory, RETHINK_LINE, SKIP_RALLY, tableAsk, tableDone, type TableJob, type TableState, type Why, type Says } from './botTable.ts';
+import { dayHistory, RETHINK_LINE, SKIP_RALLY, tableAsk, tableDone, type TableJob, type TableState, type Why, type Says, SILENCE_MS } from './botTable.ts';
 
 export type BotSay = { vi: string; en?: string };
 
@@ -304,7 +304,7 @@ function ready(s: LiveTable, botId: string, now: number): Ready {
 const ASKS_WHY = /sao|vì|vi sao|why|how come|lý do|ly do/i;
 
 /** The ready-made line that fits what a person typed. */
-const SAYS_LINE: Partial<Record<Says, Intent>> = { greet: 'greet', learn: 'teach', rude: 'ribbed', tease: 'ribbed', clean: 'nitpick' };
+const SAYS_LINE: Partial<Record<Says, Intent>> = { greet: 'greet', learn: 'teach', rude: 'ribbed', clean: 'nitpick' };
 
 /** A person who asked something gets an admission or a question back, never a grunt. */
 const shortWord = (why: Why): Intent => {
@@ -347,6 +347,8 @@ function fallbackLine(s: LiveTable, botId: string, why: Why, r: Ready, rng: () =
         if (top) return say('suspect', nameIn(s, top.id), top.why);
       }
       // to a person something is always said; between bots the line has to fit what was said, or there is none
+      // nothing ready-made ribs a newcomer kindly: that one is the model's, or nobody's
+      if (why.says === 'tease') return null;
       const intent = why.says && SAYS_LINE[why.says];
       if (intent) return say(intent);
       // out of fitting grunts, a person still hears something: an admission
@@ -578,7 +580,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
       return true;
     });
     if (spared) budget = 'rethink';
-    else if (room.live((s) => room.now() - (s.chat.at(-1)?.at ?? s.dayStartedAt) < QUIET_MS)) {
+    else if (room.live((s) => room.now() - (s.chat.at(-1)?.at ?? s.dayStartedAt) < SILENCE_MS)) {
       // nothing was said, so it does not count against the lines the table starts by itself today
       room.live((s) => (why.t === 'nudge' ? s.table.nudges-- : why.t === 'answer' ? 0 : s.table.own--));
       return;
@@ -753,9 +755,6 @@ const RETHINK_MIN_MS = 6000;
 const SHORT_VOTE_MS = 30_000;
 /** Idle lines a day still gets once chatter has no calls left of its own. */
 const SPARED_A_DAY = 3;
-/** Past this much silence a table out of calls says a ready-made line. */
-const QUIET_MS = 12_000;
-
 /** What was just heard, sorted once for the whole table: bots voting the same seat wait on one answer. */
 const hearing = new WeakMap<TableState, Map<string, Promise<BotAiDecision | null>>>();
 function heardOnce(room: BotRoom, table: TableState, key: string, view: BotAiView): Promise<BotAiDecision | null> {
@@ -986,6 +985,6 @@ export async function runTableJob(room: BotRoom, job: TableJob): Promise<void> {
   try {
     await (job.kind === 'think' ? think(room, job) : job.kind === 'talk' ? talk(room, job) : job.kind === 'pile' ? pile(room, job) : rethink(room, job));
   } finally {
-    room.live((s) => tableDone(s.table, job.botId));
+    room.live((s) => tableDone(s.table, job.botId, job.kind));
   }
 }
