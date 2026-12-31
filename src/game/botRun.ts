@@ -587,7 +587,8 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   const stale = (line: string) => told.length > 0 && restates(line, reason ? [...told, reason] : told, prep?.ready.names ?? []);
   // the ready-made words for a turn that has its own job to do
   const pushed = () => (why.t === 'answer' && why.follow ? FOLLOW_INTENT[why.follow.verdict] : told.length ? pressIntent(told.length, temper) : undefined);
-  const answered = (line: string) => pushedBy && room.live((s) => noteTold(s.table, job.botId, pushedBy, line, told));
+  // (an English room reads the English of a line, so that is what was told)
+  const answered = (line: BotSay) => pushedBy && room.live((s) => noteTold(s.table, job.botId, pushedBy, s.en ? line.en || line.vi : line.vi, told));
   if (!prep) {
     if (owed) room.late();
     return;
@@ -708,7 +709,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
         // nothing usable: a short word instead
         if (!own) {
           const short = ruleLine(why, prep.ready.persona, () => room.rng()) ?? room.live((s) => scriptedLine(why.t === 'defend' ? 'defend' : (pushed() ?? shortWord(why)), { persona: prep.ready.persona, recent: ready(s, job.botId, room.now()).rules.recent, rng: () => room.rng(), used: s.table.used ?? [] }));
-          if (short && (await send(room, job.botId, short, why.t === 'answer' && why.follow ? 'bot_follow_can' : owed ? 'bot_reply' : 'bot_ack', { when: 'dawn' }))) answered(short.vi);
+          if (short && (await send(room, job.botId, short, why.t === 'answer' && why.follow ? 'bot_follow_can' : owed ? 'bot_reply' : 'bot_ack', { when: 'dawn' }))) answered(short);
           return;
         }
       }
@@ -741,7 +742,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   // "_dead": a ready-made word on a death waits its turn where other ready-made openers are dropped
   if (line && (await send(room, job.botId, line, `bot_${why.t === 'answer' && why.follow ? 'follow' : owed ? 'reply' : why.t}${opener ? '_dead' : ''}${own ? '' : '_can'}`, { when }))) {
     if (own) room.act?.(job.botId, own.act, line.vi);
-    answered(line.vi);
+    answered(line);
   } else if (owed) room.late();
   // refused (a person had just typed, say): the dead are still unspoken of, so the draw is given back to be drawn again
   else if (opener)
@@ -1190,7 +1191,7 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
   const post = (l: BotSay, idHead: string) =>
     send(room, job.botId, l, idHead, { when: 'revote', apart: moved && !voiced, crowded: () => (crowded = true), along: (s) => (move(s), moved && (s.table.movedAt = room.now()), (s.table.stood = [...new Set([...(s.table.stood ?? []), job.botId])])) });
   if (line && (await post(line, head))) {
-    if (plan.pushing) room.live((s) => noteTold(s.table, job.botId, plan.pushing!, line.vi, plan.told));
+    if (plan.pushing) room.live((s) => noteTold(s.table, job.botId, plan.pushing!, s.en ? line.en || line.vi : line.vi, plan.told));
     return;
   }
   // refused for being somebody else's very words, say: a ready-made one goes with the ballot instead
