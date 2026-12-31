@@ -1235,7 +1235,6 @@ export const HUNCHES: ReadonlyArray<[string, string]> = [
   ['giác quan thứ sáu mách vậy', 'my sixth sense says so'],
   ['thấy sao sao á', 'something feels weird'],
   ['cái nết hơi lươn', 'a bit slippery'],
-  ['chưa thấy lập trường gì rõ', 'no clear stance yet'],
   ['mùi drama đâu đây', 'smells like trouble'],
   ['thấy ngờ ngợ', 'something off'],
   ['chưa thấy yên tâm', 'not comfortable'],

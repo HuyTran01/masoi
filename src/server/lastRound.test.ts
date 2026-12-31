@@ -556,6 +556,11 @@ test('"ê" is a habit like the others: not on two lines running', () => {
 
 test('a reason from the code is dealt to one head only, and none of them is about a face nobody can see', () => {
   for (const [vi] of HUNCHES) assert.doesNotMatch(vi, /mặt|mắt|cười|nhìn|nhấp nhổm|né/, vi);
+  // nor one that is only true of somebody who has not spoken: it would pile the votes on the quiet ones
+  for (const [vi, en] of HUNCHES) {
+    assert.doesNotMatch(vi, /(?<!\p{L})(?:nói|lập trường|im|ít|trả lời)(?!\p{L})/u, vi);
+    assert.doesNotMatch(en, /\b(?:stance|quiet|silent|talks?|answers?)\b/, en);
+  }
   assert.equal(new Set(HUNCHES.map(([vi]) => vi)).size, HUNCHES.length);
   for (let seed = 1; seed <= 30; seed++) {
     let x = seed * 7919 + 1;
