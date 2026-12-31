@@ -7,7 +7,7 @@ import type { Persona } from './botPersona.ts';
 /** Form-letter phrases nobody types in a group chat. */
 const BOILERPLATE =
   /chưa có (?:đủ )?căn cứ|lập luận|giải thích (?:cho )?(?:cụ thể|rõ ràng)|lý do cụ thể|cũng có lý,? (?:nên|cho nên)|cũng có lý,? mình|tiếc (?:cho|quá)|từ đầu (?:tới|đến) giờ|thuyết phục|quan sát thêm|để mọi người cùng|as an ai|makes a fair point|solid argument|concrete (?:reason|evidence)/i;
-const VULGAR = /(?<!\p{L})(đm|đmm|dm|dmm|vcl|vl|vkl|cl|cmm|đcm|dcm|đéo|đếch|địt|lồn|cặc|đĩ|fuck\w*|shit)(?!\p{L})/iu;
+const VULGAR = /(?<!\p{L})(đụ|đkm|dkm|đm|đmm|dm|dmm|vcl|vl|vkl|cl|cmm|đcm|dcm|đéo|đếch|địt|lồn|cặc|đĩ|fuck\w*|shit)(?!\p{L})/iu;
 /** Talk about somebody keeping quiet. */
 /** Asking others to justify themselves: once a day is plenty. */
 const DEMAND = /lý do|giải thích|dựa vào (?:đâu|gì)|căn cứ (?:vào )?(?:đâu|gì)|why (?:did|do) you|explain yourself|what'?s your reason/i;

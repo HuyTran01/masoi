@@ -604,7 +604,9 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
       rules.recent = rules.recent.filter((x) => x !== why.text);
       rules.own = [...(rules.own ?? []), why.text];
     }
-    let fault = lineFault(own.vi, rules);
+    // most of the line being their words is reading it out, however the echo rule was eased
+    const readOut = why.t === 'answer' && why.human ? why.text : undefined;
+    let fault = readOut && copies(own.vi, [readOut]) ? 'echo' : lineFault(own.vi, rules);
     // somebody called out keeps what is new in their answer instead of falling back to a grunt
     if (called && (fault === 'echo' || fault === 'repeat')) {
       const rest = unworn(own.vi, rules);
@@ -623,7 +625,8 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
         d = await askSoon(room, { ...prep.view, redo: own.vi }, what);
         own = spoken(d);
         const again = own && lineFault(own.vi, rules);
-        if (own && again) {
+        if (own && readOut && copies(own.vi, [readOut])) own = null;
+        else if (own && again) {
           // a second draft that only sounds like something already said still beats a ready-made line: cut the worn
           // part if enough is left. Anything else wrong with it, or one of its own lines over again, and it goes.
           const rest = again === 'echo' || again === 'repeat' ? unworn(own.vi, rules) : '';
