@@ -990,3 +990,19 @@ test('a reply is told what to say about a vote only when it was asked about one'
   }
   assert.match(task('why did you vote me?', true, 'en'), /asked why you vote/);
 });
+
+withClock('Online: a bot saying it never did that gets no second bot denying something back', async () => {
+  const t = day();
+  await run(2000);
+  const after = async (text: string) => {
+    t.m().botMinds!.table!.jobs = [];
+    t.m().botMinds!.table!.thread = undefined;
+    t.views.length = 0;
+    t.say('Lan Anh', text);
+    await run(12_000);
+    return t.views.filter((v) => v.replyTo?.text === text).length;
+  };
+  assert.equal(await after('Đức Anh nói nghe sai sai á'), 1);
+  for (const text of ['ủa Huy, t có giả ngơ đâu', 'ơ tui có nghi Đức Anh đâu, tui chỉ thấy ông Huy lạ thôi', 'mình có nghi ông đâu. ông thấy mình vote ai đâu?', 'ủa em loạn hồi nào đâu ta', 'em đâu có nói gì v đâu'])
+    assert.equal(await after(text), 0, text);
+});

@@ -805,6 +805,8 @@ export function saysOf(text: string, namesAnother = false): Says | undefined {
 
 export const asks = (text: string): boolean => /\?|(?<![\p{L}])(?:sao|hả)(?![\p{L}])/iu.test(text);
 const GESTURES = ['cười', 'chỉ tay', 'hoảng', 'vỗ tay', 'vẫy', 'nhảy'];
+/** A bot saying it never did that. */
+const DENIES = /(?<![\p{L}])(?:t|tui|tao|mình|tớ|em|anh|chị)\s+(?:(?:đâu\s+)?có\s+[^,.?!]{1,30}đâu|\p{L}+\s+hồi nào)(?![\p{L}])/iu;
 /** No thread runs longer; chiming in stops earlier, at the size drawn for it. */
 const THREAD_MAX = 5;
 /** A thread that has been quiet this long is over. */
@@ -832,6 +834,9 @@ function follow(t: TableState, ctx: TableCtx, from: Seat, line: TableLine, named
   if (th.by.length < th.size) t.nextTalk = Math.max(t.nextTalk, ctx.now + 7000);
   const bots = ctx.seats.filter((s) => s.bot && s.alive);
   // two people do not go at each other for more than four lines
+  // "t có nghi ông đâu": whoever it is said to may answer; a second bot only denies something back
+  // (a real question beside the denial is still a question: "m nghi t là sao? t có làm gì đâu")
+  if (from.bot && DENIES.test(line.text) && !asks(line.text.split(/(?<=[.?!,])\s+/).filter((s) => !/(?<![\p{L}])đâu(?![\p{L}])/iu.test(s)).join(' '))) return;
   const tail = th.by.slice(-4);
   const worn = (id: string) => tail.length === 4 && tail.every((x) => x === from.id || x === id);
   // the same reading a person's line gets: whom it is put to, not whom it only talks about
