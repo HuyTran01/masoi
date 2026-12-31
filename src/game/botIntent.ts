@@ -33,6 +33,8 @@ export interface IntentLog {
   drawn: Array<{ kind: IntentKind; at?: string }>;
   /** Lines drawn at each seat. */
   aimed: Record<string, number>;
+  /** Angles already taken this match ("sigh:2"): no two lines of a match are asked for the same way. */
+  angles?: string[];
 }
 
 export interface IntentCtx {
@@ -62,10 +64,15 @@ export interface IntentCtx {
   nightDone: boolean;
   /** The persona's pull towards some kinds. */
   likes?: Partial<Record<IntentKind, number>>;
+  /** The bots have been tossing this about: the line has to be about something else. */
+  looped?: string;
 }
 
 /** Talk about last night, whoever starts it: at most this many lines a morning. */
 export const NIGHT_LINES = 2;
+type Angle = [vi: string, en: string];
+/** Kinds that go after nobody and answer nothing. */
+const FILLERS: IntentKind[] = ['deck', 'sigh', 'offtopic', 'waitSeer', 'iAmVillager', 'blind'];
 export const NIGHT_KINDS: IntentKind[] = ['mourn', 'whyBitten', 'whoGains', 'quiet'];
 
 /** True when a line is about the night just gone. */
@@ -78,10 +85,12 @@ export function drawIntent(log: IntentLog, c: IntentCtx, rng: () => number): Dra
   const ME = '\u0001';
   const mine = c.seats.find((s) => s.id === c.me)?.name ?? ME;
   const nm = (id: string) => (id === c.me ? ME : (c.seats.find((s) => s.id === id)?.name ?? '?'));
-  const out: Array<Draw & { w: number }> = [];
+  const out: Array<Draw & { w: number; angles?: Angle[] }> = [];
   const add = (kind: IntentKind, w: number, vi: string, en: string, at?: string) => {
     if (at === undefined || alive.has(at)) out.push({ kind, ...(at ? { at } : {}), vi, en, w: w * (c.likes?.[kind] ?? 1) });
   };
+  // several different things to do under one kind: asked one way only, the model wrote one sentence match after match
+  const ways = (kind: IntentKind, w: number, angles: Angle[]) => out.push({ kind, vi: '', en: '', w: w * (c.likes?.[kind] ?? 1), angles });
 
   for (const s of c.switched.slice(-3)) {
     const [from, to] = [s.from, s.to].map((id) => (id === ABSTAIN ? 'trắng' : nm(id)));
@@ -109,25 +118,73 @@ export function drawIntent(log: IntentLog, c: IntentCtx, rng: () => number): Dra
 
   if (!c.nightDone && c.victim) {
     const dead = nm(c.victim);
-    add('mourn', 1.5, `Tiếc ${dead}, người chết đêm qua.`, `Feel sorry for ${dead}, who died last night.`);
     // on the first morning nobody has said or done anything yet: without this the model makes it up
     const [novi, noen] = c.day === 1 ? [' Chưa ai kịp nói hay làm gì, đừng bịa.', ' Nobody has said or done anything yet: make nothing up.'] : ['', ''];
-    add('whyBitten', 2, `Đoán vì sao Sói cắn ${dead}.${novi}`, `Guess why the wolves bit ${dead}.${noen}`);
-    add('whoGains', 1.5, `Nói ${dead} chết thì ai được lợi.${novi}`, `Say who gains from ${dead} dying.${noen}`);
+    // equal weights: these open the morning, and no one way of opening should turn up in more than a match in ten
+    ways('mourn', 1.5, [
+      [`Tiếc ${dead}, người chết đêm qua.`, `Feel sorry for ${dead}, who died last night.`],
+      [`Báo cho cả bàn ${dead} mất rồi và hỏi có ai biết gì không.`, `Tell the table ${dead} is gone and ask whether anybody knows anything.`],
+      [`${dead} đi sớm quá: nói bạn hơi rén cho đêm tới.`, `${dead} went early: say you are a bit nervous about tonight.`],
+      [`Đùa nhẹ một câu tiễn ${dead}.`, `See ${dead} off with a light joke.`],
+    ]);
+    ways('whyBitten', 1.5, [
+      [`Đoán vì sao Sói cắn ${dead}.${novi}`, `Guess why the wolves bit ${dead}.${noen}`],
+      [`Bảo một cái chết chưa nói lên được gì, khuyên đừng suy diễn từ chuyện ${dead}.`, `Say one death tells nothing yet and nobody should read into ${dead}.`],
+      [`Hỏi cả bàn: theo mọi người Sói chọn mục tiêu kiểu gì.`, `Ask the table how they think the wolves choose whom to bite.`],
+      [`Nhắc rằng cắn ${dead} thì Sói đỡ bị để ý, nên khó lần ra.`, `Point out that biting ${dead} draws little attention, so it will be hard to trace.`],
+    ]);
+    ways('whoGains', 1.5, [
+      [`Nói ${dead} chết thì ai được lợi.${novi}`, `Say who gains from ${dead} dying.${noen}`],
+      [`${dead} chết rồi: rủ mỗi người nói một câu để nghe giọng nhau.`, `${dead} is dead: get everybody to say one thing so you can hear them.`],
+      [`${dead} chết rồi: bảo hôm nay đừng vội treo ai, mất thêm dân là căng.`, `${dead} is dead: say not to rush a hanging, the village cannot lose many more.`],
+      [`${dead} chết rồi: nói bạn sẽ để ý xem ai phản ứng lạ.`, `${dead} is dead: say you will watch who reacts oddly.`],
+    ]);
   } else if (!c.nightDone && c.day > 1) add('quiet', 2, 'Đoán vì sao đêm qua không ai chết.', 'Guess why nobody died last night.');
 
   if (c.claim) add('claim', c.claim.today ? 5 : 1, `${c.claim.by === c.me ? 'Bạn đã khai vai' : `${nm(c.claim.by)}${alive.has(c.claim.by) ? ' (vẫn đang sống)' : ''} đã khai vai`}${c.claim.at ? ` và chỉ ${c.claim.at === c.me ? 'bạn' : nm(c.claim.at)}` : ''}. Nói một câu về lời khai đó: tin, ngờ, hoặc hỏi người trong cuộc.`, `A role was claimed${c.claim.at ? ` naming ${c.claim.at === c.me ? 'you' : nm(c.claim.at)}` : ''}. Say whether you buy it, or question somebody in it.`);
 
-  add('blind', 0.7, 'Nói kiểu vote đại cho xong, ai cũng được.', 'Say you will just vote anybody and be done.');
-  if (c.seerInDeck && !c.claim) add('waitSeer', 0.8, 'Kêu chờ Tiên Tri lên tiếng rồi hãy treo.', 'Say to wait for the Seer before hanging anybody.');
-  add('iAmVillager', 0.5, 'Tự khai bạn là dân, dù chẳng ai hỏi.', 'Say you are a plain villager, unasked.');
-  add('deck', c.day === 1 ? 1 : 0.4, 'Đoán xem ván này mấy Sói, có những vai gì.', 'Guess how many wolves and which roles are in this game.');
+  ways('blind', 0.7, [
+    ['Kêu chưa có manh mối gì, chắc phải đoán mò.', 'Say there is nothing to go on and it will have to be a guess.'],
+    ['Đề nghị hôm nay bỏ phiếu trắng.', 'Suggest a blank vote today.'],
+    ['Hỏi một người xem họ định bỏ cho ai, vì bạn chưa có ý gì.', 'Ask somebody where their vote is going, you have no idea yourself.'],
+    ['Giục mọi người đừng để tới phút chót mới bỏ phiếu.', 'Tell people not to leave their votes to the last minute.'],
+  ]);
+  if (c.seerInDeck && !c.claim)
+    ways('waitSeer', 0.8, [
+      ['Kêu chờ Tiên Tri lên tiếng rồi hãy treo.', 'Say to wait for the Seer before hanging anybody.'],
+      ['Dặn Tiên Tri đừng khai vội kẻo Sói cắn.', 'Tell the Seer not to claim too early or the wolves will take them.'],
+      ['Nói chưa có thông tin thì dễ treo nhầm, nên cẩn thận.', 'Say that without information it is easy to hang the wrong one.'],
+      ['Hỏi ai cầm vai biết thông tin thì gợi ý nhẹ cho làng.', 'Ask whoever holds an information role to drop the village a hint.'],
+    ]);
+  ways('iAmVillager', 0.5, [
+    ['Tự khai bạn là dân, dù chẳng ai hỏi.', 'Say you are a plain villager, unasked.'],
+    ['Bảo ai nghi bạn thì cứ hỏi thẳng, bạn không giấu gì.', 'Tell whoever doubts you to ask straight out, you hide nothing.'],
+    ['Kể là đêm qua bạn ngủ một mạch, chẳng biết gì.', 'Say you slept right through the night and know nothing.'],
+    ['Than là cầm bài dân chán, chỉ biết ngồi đoán.', 'Grumble that a plain card only lets you guess.'],
+  ]);
+  ways('deck', c.day === 1 ? 1 : 0.4, [
+    ['Đoán xem ván này mấy Sói, có những vai gì.', 'Guess how many wolves and which roles are in this game.'],
+    ['Hỏi cả bàn ván này có những vai nào.', 'Ask the table which roles are in this game.'],
+    ['Đoán xem ván này xong nhanh hay còn dây dưa.', 'Guess whether this match ends fast or drags on.'],
+    ['Nói bàn cỡ này thì Sói dễ hay khó trốn.', 'Say whether a table this size makes hiding easy or hard for a wolf.'],
+  ]);
   // a slip, a dodge, a lazy argument: anybody does one now and then, somebody who wants to be hanged far more often
   const lure = c.lure ? 8 : 1;
   if (c.lines.some((l) => l.from === c.me)) add('slip', 0.15 * lure, 'Lỡ miệng nói trái với câu bạn vừa nhắn.', 'Slip up: say something that contradicts your last line.');
   add('dodge', 0.2 * lure, 'Né tránh: trả lời lấp lửng, như đang giấu gì đó.', 'Be evasive, as if you were hiding something.');
-  add('sigh', 0.7, 'Than một câu về ván này (mệt, rối, oan, chán).', 'Grumble about this match (tired, confused, unfair, bored).');
-  add('offtopic', 0.4, 'Nói một chuyện ngoài lề (buồn ngủ, đói, mạng lag).', 'Say something off topic (sleepy, hungry, lag).');
+  ways('sigh', 0.7, [
+    ['Than là ván này rối quá.', 'Grumble that this match is a muddle.'],
+    ['Than là nãy giờ toàn nói chung chung, chẳng ai đưa được gì.', 'Grumble that everybody talks in generalities.'],
+    ['Than là nghĩ mãi không ra ai.', 'Grumble that you have thought and thought and got nobody.'],
+    ['Than là lúc nào cũng phải đề phòng, mệt.', 'Grumble that having to watch everyone is tiring.'],
+  ]);
+  ways('offtopic', 0.4, [
+    ['Nói một chuyện ngoài lề: đang đói bụng.', 'Say something off topic: you are hungry.'],
+    ['Nói một chuyện ngoài lề: mạng bên bạn đang lag.', 'Say something off topic: your connection is lagging.'],
+    ['Nói một chuyện ngoài lề: vừa đi lấy nước quay lại.', 'Say something off topic: you just got back with a drink.'],
+    ['Nói một chuyện ngoài lề về đống lửa hay trời tối ngoài sân.', 'Say something off topic about the campfire or the dark yard.'],
+    ['Nói một chuyện ngoài lề: buồn ngủ quá.', 'Say something off topic: you are sleepy.'],
+  ]);
 
   // no kind twice in four lines; the stock remarks once a day; nobody a third line in a row; the person is nobody's
   // favourite target
@@ -147,12 +204,22 @@ export function drawIntent(log: IntentLog, c: IntentCtx, rng: () => number): Dra
   const owed =
     dead && dead !== ME && !c.nightDone && !(last && NIGHT_KINDS.includes(last.kind)) && !c.lines.some((l) => namesDead(l.text, dead, c.seats.map((s) => plainName(s.name))));
   // three recent kinds out of seven that need nothing: something is always open
-  const pool = owed ? out.filter((d) => NIGHT_KINDS.includes(d.kind)) : open.length ? open : out.filter((d) => d.at === undefined);
+  // the bots have gone round one subject long enough: something that needs nobody and nothing said
+  const other = c.looped ? out.filter((d) => FILLERS.includes(d.kind)) : [];
+  const pool = owed ? out.filter((d) => NIGHT_KINDS.includes(d.kind)) : other.length ? other : open.length ? open : out.filter((d) => d.at === undefined);
   let at = rng() * pool.reduce((n, d) => n + d.w, 0);
   const picked = pool.find((d) => (at -= d.w) <= 0) ?? pool[pool.length - 1];
   log.drawn = [...log.drawn, { kind: picked.kind, ...(picked.at ? { at: picked.at } : {}) }].slice(-8);
   if (picked.at) log.aimed[picked.at] = (log.aimed[picked.at] ?? 0) + 1;
-  const { w: _w, ...draw } = picked;
+  const { w: _w, angles, ...draw } = picked;
+  if (angles) {
+    const used = log.angles ?? [];
+    const fresh = angles.map((_, i) => i).filter((i) => !used.includes(`${picked.kind}:${i}`));
+    const from = fresh.length ? fresh : angles.map((_, i) => i);
+    const i = from[Math.floor(rng() * from.length) % from.length];
+    [draw.vi, draw.en] = angles[i];
+    log.angles = [...used, `${picked.kind}:${i}`].slice(-60);
+  }
   const out_ = { ...draw, vi: draw.vi.split(ME).join('bạn'), en: draw.en.split(ME).join('you') };
   return owed ? { ...out_, vi: `${out_.vi} Gọi đúng tên ${dead}.`, en: `${out_.en} Say the name ${dead}.`, dead } : out_;
 }

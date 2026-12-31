@@ -1,14 +1,14 @@
 // Carries out one job of the table (botTable.ts): build this bot's view, ask the model, fall back to a line of its own,
 // type it, post it, change the vote. Solo and Online differ only in the two objects they hand in.
-import { keepTrue, recallOf, type Recall } from './botRecall.ts';
+import { deniesSelf, keepTrue, recallOf, type Recall } from './botRecall.ts';
 import { escapeRe } from './escapeRe.ts';
 import { askedSeats } from './botAsked.ts';
 import { askers, isBigTable, leftOut } from './bigTable.ts';
 import { ABSTAIN, hasSecret, mentionsName, namesDead, packVoteWish, covered, saidWolves, plainName, reasonFor, type BotAct, type BotAiDecision, type BotAiView, type SayTask } from './botAi.ts';
 import { doomedMate, addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, pinDays, sway, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
 import { ROLES } from './roles.ts';
-import { personaOf, pushedOf, type Persona, type Pushed, honorific } from './botPersona.ts';
-import { isGrunt, isProof, sansProof, sansResult, offBook, ASK_WHOM, againstBallot, saysBlank, stillOn, asksBack, CONCEDE, type LineRules, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, inFull, mostly, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent, ownPronouns, restates, ballotLie, toSelf, offCourse } from './botVoice.ts';
+import { personaOf, pushedOf, type Persona, type Pushed, honorific, wornHabits } from './botPersona.ts';
+import { isGrunt, isProof, sansProof, sansResult, offBook, ASK_WHOM, againstBallot, saysBlank, stillOn, asksBack, CONCEDE, type LineRules, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, inFull, mostly, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent, ownPronouns, restates, ballotLie, toSelf, offCourse, parroting, dropHabits, bareName } from './botVoice.ts';
 import { aboutNight, drawIntent, NIGHT_KINDS, NIGHT_LINES } from './botIntent.ts';
 import { namedSeats } from './autoGM.ts';
 import { ruleAsked } from './botRules.ts';
@@ -122,9 +122,9 @@ export const personaIn = (s: Pick<LiveTable, 'seats'>, id: string): Persona => p
  * are what it was shown. A false claim's are what it has said, and on every other night a seat outside its pack found
  * "villager", the same one however often it is asked. `opening`: whom the claim it is about to make names a Wolf.
  */
-export function seerBook(view: BotAiView, s: Pick<LiveTable, 'table' | 'matchKey'> & Partial<Pick<LiveTable, 'day'>>, botId: string, opening?: string): NonNullable<BotAiView['looks']> | undefined {
+export function seerBook(view: BotAiView, s: Pick<LiveTable, 'table' | 'matchKey'> & Partial<Pick<LiveTable, 'day'>>, botId: string, opening?: string, starting?: boolean): NonNullable<BotAiView['looks']> | undefined {
   const claim = s.table.claims.find((c) => c.by === botId && c.role === 'seer');
-  if (!claim && !opening) return;
+  if (!claim && !opening && !starting) return;
   if (view.self.roleId === 'seer') return (view.seen ?? []).map((x, i) => ({ ...x, night: x.night ?? i + 1 })).sort((a, b) => a.night - b.night);
   // no night looks at anybody once the powers are gone, so a false claim has nothing new either
   const day = Math.min(s.day ?? view.round, (s.table.sealedDay ?? Infinity) - 1);
@@ -168,6 +168,8 @@ export function dressView(view: BotAiView, s: Pick<LiveTable, 'minds' | 'table' 
   const mind = s.minds.minds[botId];
   if (mind) view.mind = mind;
   view.seed = s.matchKey;
+  const me = view.players.find((p) => p.id === botId);
+  if (me && s.chat) view.worn = wornHabits(personaOf(plainName(me.name)), s.chat.filter((c) => c.senderId === botId).map((c) => c.text));
   if (s.table.newbie) view.newbie = s.table.newbie;
   const short = shortNames(view.players.map((p) => p.name), view.lang === 'en');
   const name = (id: string) => {
@@ -228,6 +230,22 @@ export function blindBallot(view: BotAiView): BotAiView {
   return view;
 }
 
+// words that any line may hold: two of them together are not a subject
+const PLAIN_WORDS = new Set('t tui tao tôi tớ mình em anh chị ông bà m mày nó bả ổng bạn mn ai gì sao nghi vote mà là thì cũng không k ko đâu đó á nha thôi hả v vậy cái chưa rồi đi có bị cho nói chi đừng còn hay với này nãy giờ quá thấy hỏi biết để coi i you u the a to is it and of that not just so me my we'.split(' '));
+
+/** A subject the bots have tossed between themselves for more than four lines: "đoán bừa", "mùi drama". */
+export function looped(s: Pick<LiveTable, 'chat' | 'seats' | 'dayStartedAt'>): string | undefined {
+  const names = new Set(s.seats.flatMap((p) => plainName(p.name).toLowerCase().split(' ')));
+  const bots = new Set(s.seats.filter((p) => p.bot).map((p) => p.id));
+  const counts = new Map<string, number>();
+  for (const c of s.chat.filter((x) => x.at >= s.dayStartedAt && bots.has(x.senderId)).slice(-7)) {
+    const w = c.text.normalize('NFC').toLowerCase().match(/\p{L}+/gu) ?? [];
+    const pairs = w.slice(1).map((x, i) => [w[i], x]).filter((p) => p.every((x) => !PLAIN_WORDS.has(x) && !names.has(x)));
+    for (const pair of new Set(pairs.map((p) => p.join(' ')))) counts.set(pair, (counts.get(pair) ?? 0) + 1);
+  }
+  return [...counts].find(([, n]) => n > 4)?.[0];
+}
+
 /** What this unprompted line is about; the table remembers it, so the next one is about something else. */
 function intentFor(view: BotAiView, s: LiveTable, botId: string, rng: () => number): { vi: string; en: string; dead?: string } {
   const found = view.facts?.deaths.filter((d) => d.how === 'night' && d.round === view.round) ?? [];
@@ -257,6 +275,7 @@ function intentFor(view: BotAiView, s: LiveTable, botId: string, rng: () => numb
       ...(claim ? { claim: { by: claim.by, today: claim.day === s.day, ...(claim.wolves[0] ? { at: claim.wolves[0] } : {}) } } : {}),
       nightDone: (s.table.night ?? 0) >= NIGHT_LINES,
       likes: personaIn(s, botId).likes,
+      looped: looped(s),
     },
     rng
   );
@@ -564,7 +583,7 @@ function honest(s: LiveTable, botId: string, line: { vi: string; en: string | un
   return { vi: styleLine(vi, persona, said), en: s.en ? en : styleLine(vi, persona, said) };
 }
 
-async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, opts: { when: 'dawn' | 'vote' | 'revote'; along?: (s: LiveTable) => void; apart?: boolean; crowded?: () => void }): Promise<boolean> {
+async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, opts: { when: 'dawn' | 'vote' | 'revote'; along?: (s: LiveTable) => void; apart?: boolean; crowded?: () => void; beaten?: (s: LiveTable, vi: string) => boolean }): Promise<boolean> {
   const plan = room.live((s) => {
     if (!s.seats.some((p) => p.id === botId && p.alive && p.bot)) return null;
     const persona = personaIn(s, botId);
@@ -577,10 +596,12 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
       const person = [...s.chat].reverse().map((c) => s.seats.find((p) => p.id === c.senderId)).find((p) => p && !p.bot);
       if (person) typed = meant(typed, plainName(person.name), names);
     }
-    const vi = styleLine(trimTics(typed, own, s.chat[s.chat.length - 1]?.text ?? ''), persona, said);
+    const before = s.chat[s.chat.length - 1]?.text ?? '';
+    const worn = wornHabits(persona, own);
+    const vi = styleLine(dropHabits(trimTics(typed, own, before), worn), persona, said);
     // a phase about to end gets the line at once, without the typing
-    const ms = s.endsAt && s.endsAt - room.now() < 3500 ? 0 : typingMs(vi, persona);
-    return { line: { vi, en: line.en && styleLine(casualNames(line.en, names, undefined, true), persona, said) }, ms };
+    const ms = s.endsAt && s.endsAt - room.now() < 3500 ? 0 : Math.min(typingMs(vi, persona), idHead.startsWith('bot_claim') ? 2500 : Infinity);
+    return { line: { vi, en: line.en && styleLine(dropHabits(trimTics(casualNames(line.en, names, undefined, true), own, before), worn), persona, said) }, ms };
   });
   if (!plan || !plan.line.vi) return false;
   const key = (line as { key?: string }).key;
@@ -622,7 +643,9 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
       if (!OWED_LINE.test(idHead) && room.now() - (s.table.spoke[botId] ?? -Infinity) < RUSHED_MS) return false;
       if (READY_MADE.test(idHead) && !STILL_SAID.test(idHead) && s.chat.some((c) => room.now() - c.at < AFTER_PERSON_MS && s.seats.some((p) => p.id === c.senderId && !p.bot))) return false;
       // somebody else typed the very same words while this one was typing
-      if (s.chat.slice(-3).some((c) => c.text === plan.line.vi)) return false;
+      // (a word or two is what anybody types: only right on top of it)
+      if (s.chat.slice(plan.line.vi.trim().split(/\s+/).length <= 2 ? -1 : -3).some((c) => c.text === plan.line.vi)) return false;
+      if (opts.beaten?.(s, plan.line.vi)) return false;
       // the count is the match's own: the same match gives the same ids
       // a ballot that goes with a line moves in the same step as the line
       opts.along?.(s);
@@ -686,6 +709,22 @@ function holdClaims(s: Pick<LiveTable, 'minds' | 'table' | 'seats' | 'matchKey'>
   view.holdout = Object.keys(mind.holds ?? {}).filter((x) => mind.holds![x] && (mind.suspects.find((y) => y.id === x)?.level ?? 0) < 5);
 }
 
+/**
+ * With nothing to go on the scripted pick is a draw, one per bot, and draws bunch up on a seat. So it is drawn once per
+ * living seat and the one fewest others took this morning is kept. A pick with a reason comes out the same every time.
+ */
+function spreadLean(s: LiveTable, botId: string, living: string[]): string | undefined {
+  const taken = (id: string) => living.filter((b) => b !== botId && s.minds.minds[b]?.leant === `${s.day}:${id}`).length;
+  let best: string | undefined;
+  // a seat nobody has taken cannot be beaten: stop there, each draw works out every bot's ballot
+  for (let i = 0; i < living.length && (!best || taken(best)); i++) {
+    const id = s.lean?.(botId);
+    if (id && living.includes(id) && (!best || taken(id) < taken(best))) best = id;
+  }
+  if (best) mindOf(s.minds, botId).leant = `${s.day}:${best}`;
+  return best;
+}
+
 const strictNames = (names: string[]) => shortNames(names, false, true);
 
 function trueHead(head: HeadIn, rec: Recall, mind: BotMind): HeadIn {
@@ -722,8 +761,8 @@ async function think(room: BotRoom, job: TableJob): Promise<void> {
     const living = s.seats.filter((p) => p.alive).map((p) => p.id);
     const secret = hasSecret(view);
     mind.think = mind.thinkEn = undefined; // yesterday's thought is not today's
-    const lean = s.lean?.(job.botId);
-    if (lean && living.includes(lean)) mind.hunches = [{ id: lean, why: HUNCHES[Math.floor(room.rng() * HUNCHES.length) % HUNCHES.length][s.en ? 1 : 0] }, ...mind.hunches.filter((h) => h.id !== lean)].slice(0, 2);
+    const lean = spreadLean(s, job.botId, living);
+    if (lean) mind.hunches = [{ id: lean, why: HUNCHES[Math.floor(room.rng() * HUNCHES.length) % HUNCHES.length][s.en ? 1 : 0] }, ...mind.hunches.filter((h) => h.id !== lean)].slice(0, 2);
     const script = scriptedHead(view, mind);
     // with a secret, the code's head is what the bot shows: only a model's own private words count as what it thinks
     if (secret) delete script.think;
@@ -764,6 +803,8 @@ function followUp(s: LiveTable, botId: string, about: string, read: Verdict): vo
 
 async function talk(room: BotRoom, job: TableJob): Promise<void> {
   const why = job.why ?? { t: 'chat' };
+  // bots that have been at one subject that long leave it there; a person asking is still answered
+  if (why.t === 'answer' && !why.human && room.live((s) => { const x = looped(s); return Boolean(x && why.text.toLowerCase().includes(x)); })) return;
   let opener: string | undefined;
   // somebody asking this bot: what it answers is remembered, so that pushing on it is known for what it is
   const pushedBy = why.t === 'answer' && why.toMe && !why.follow && why.says !== 'rule' && (PRESSES.test(why.text) || asks(why.text)) ? why.from : undefined;
@@ -842,7 +883,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   if (why.t === 'seed') {
     if (why.report) return reportLook(room, job);
     // already claimed: the morning report says what is new, and the script's older result is not said again
-    if (room.live((s) => s.table.claims.some((c) => c.by === job.botId && c.role === 'seer') && (why.claim ?? parseClaim(why.vi, job.botId, s.seats).role) === 'seer')) return;
+    if (room.live((s) => (s.table.claiming?.[job.botId] === s.day || s.table.claims.some((c) => c.by === job.botId && c.role === 'seer')) && (why.claim ?? parseClaim(why.vi, job.botId, s.seats).role) === 'seer')) return;
     if (room.claim?.(job.botId, why) === false) return;
     // a Seer's claim is the loudest line of the match: the bot says it in its own words
     const target = room.live((s) => {
@@ -882,6 +923,32 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     } else free = true;
   }
   let d = free ? null : await askSoon(room, prep.view, budget, owed);
+  // the line's bones against what the others just said and all this bot has said; its own claim may be told again
+  const apes = (vi: string, rules: LineRules, own: boolean) =>
+    Boolean(
+      room.live((s) => {
+        if (s.table.claims.some((c) => c.by === job.botId && c.role === 'seer') && /(?<!\p{L})(?:soi|tiên tri|seer|checked)(?!\p{L})/iu.test(vi)) return false;
+        const said = s.chat.filter((c) => s.seats.some((p) => p.id === c.senderId));
+        const others = said.filter((c) => c.senderId !== job.botId).slice(-8);
+        const mine = own ? said.filter((c) => c.senderId === job.botId) : [];
+        return parroting(sansProof(vi, rules), [...others, ...mine].map((c) => c.text), s.seats.map((p) => plainName(p.name)));
+      })
+    );
+  // what it typed today and where its ballot is: a line may not deny either
+  const denies = (vi: string) =>
+    room.live((s) =>
+      deniesSelf(vi, {
+        own: s.chat.filter((c) => c.senderId === job.botId && c.at >= s.dayStartedAt).map((c) => c.text),
+        voted: s.votes.filter((v) => v.voterId === job.botId).flatMap((v) => s.seats.filter((p) => p.id === v.targetId).map((p) => plainName(p.name))),
+        to: why.t === 'answer' ? plainName(why.from) : undefined,
+        names: s.seats.map((p) => plainName(p.name)),
+      })
+    ) ?? null;
+  /** A claimed Seer's result read out again nearly word for word. */
+  const readAgain = (vi: string) =>
+    Boolean(room.live((s) => s.table.claims.some((c) => c.by === job.botId && c.role === 'seer') && parroting(vi, s.chat.filter((c) => c.senderId === job.botId).map((c) => c.text), s.seats.map((p) => plainName(p.name)), 0.8)));
+  // two bots asked at once never saw each other's draft: compared again with what went up since, as the line goes out
+  let beaten: ((s: LiveTable, vi: string) => boolean) | undefined;
   const spoken = (x: BotAiDecision | null) => (x?.kind === 'chat' && said(x) ? { ...said(x)!, vi: ownSelf(said(x)!.vi, prep.ready.persona.xung), act: x.act } : null);
   /** Somebody is waiting and there is no line of its own: the name in its head if they asked whom, else a short word. */
   const shortLine = (s: LiveTable) => {
@@ -892,6 +959,10 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     }
     return scriptedLine(why.t === 'defend' ? 'defend' : (pushed() ?? shortWord(why)), { persona: prep.ready.persona, recent: r.rules.recent, rng: () => room.rng(), used: s.table.used ?? [], ...moment(s, job.botId, why) });
   };
+  // it called for a packmate's rope and somebody is waiting: written again once, the second draft judged as usual
+  const redone = d?.kind === 'chat' && d.refused && what === 'owed' ? d.refused : undefined;
+  // with the very instruction a copied line gets: words of its own for a refused line would mark who got them
+  if (redone) d = await askSoon(room, { ...prep.view, redo: redone, aped: true }, what, owed);
   let own = spoken(d);
   const night = prep.view.facts?.deaths.find((x) => x.how === 'night' && x.round === prep.view.round)?.id;
   const victim = prep.view.players.find((p) => p.id === night)?.name;
@@ -933,30 +1004,48 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     const readOut = typed.length ? [...typed, typed.join(' ')] : undefined;
     // another bot's line said back to it: whoever wrote what is being answered, it is not this one's to say again
     const aped = (vi: string) => why.t === 'answer' && mostly(vi, [why.text]);
-    let fault = (readOut && copies(sansResult(own.vi, rules), readOut)) || aped(sansProof(own.vi, rules)) ? 'echo' : (lineFault(own.vi, rules) ?? (stale(own.vi) ? 'repeat' : null));
+    const nameOnly = (vi: string) => why.t === 'answer' && Boolean(why.human) && asks(why.text) && bareName(vi, why.text, prep.ready.names);
+    // asked for a reason, its own again is what a person says
+    const again_why = why.t === 'answer' && ASKS_WHY.test(why.text);
+    const parrot = (vi: string) => apes(vi, rules, !again_why);
+    let fault: import('./botVoice.ts').LineFault | 'parrot' | 'denial' | null = (readOut && copies(sansResult(own.vi, rules), readOut)) || aped(sansProof(own.vi, rules)) ? 'echo' : (lineFault(own.vi, rules) ?? (nameOnly(own.vi) ? 'who' : stale(own.vi) ? 'repeat' : null));
+    // a copy, however else it was caught, is put right with another idea
+    if ((!fault || fault === 'echo' || fault === 'repeat') && parrot(own.vi)) fault = 'parrot';
+    if (!fault && readAgain(own.vi)) fault = 'repeat';
+    // denying its own line or ballot is worse than any fault of manner
+    const denied = denies(own.vi);
+    if (denied) fault = 'denial';
     // somebody called out keeps what is new in their answer instead of falling back to a grunt
-    if (called && (fault === 'echo' || fault === 'repeat')) {
+    if (called && (fault === 'echo' || fault === 'repeat' || fault === 'parrot')) {
       const rest = cut(own.vi);
-      if (rest && !lineFault(rest, rules) && !stale(rest)) {
+      if (rest && !lineFault(rest, rules) && !stale(rest) && !parrot(rest)) {
         own = { ...own, vi: rest };
         fault = null;
       }
     }
     if (fault) {
       dropped.on?.(prep.view.self.name, fault, own.vi);
-      // a second call only for words somebody is waiting for; whoever was called out says the ready-made one
-      if (what !== 'owed') {
-        if (!called) return;
+      const aping = fault === 'parrot';
+      const anew = aping || fault === 'denial';
+      // a second call only for words somebody is waiting for, or a copy that another idea can replace; whoever was
+      // called out says the ready-made one
+      if (what !== 'owed' && !(anew && !room.dry?.(what))) {
+        if (!called || anew) return;
         own = null;
       } else {
-        d = await askSoon(room, { ...prep.view, redo: own.vi }, what, owed);
+        if (!redone) d = await askSoon(room, { ...prep.view, redo: own.vi, ...(aping ? { aped: true } : {}), ...(denied ? { denied } : {}) }, what, owed);
         own = spoken(d);
+        // bots among themselves can simply keep quiet
+        if (own && what !== 'owed' && (parrot(own.vi) || denies(own.vi))) return;
+        if (own && denies(own.vi)) own = null;
         // (the same point once more is not judged here: said as written it still beats a ready-made line)
         const again = own && lineFault(own.vi, rules);
-        if (own && ((readOut && copies(sansResult(own.vi, rules), readOut)) || aped(sansProof(own.vi, rules)))) own = null;
+        if (own && ((readOut && copies(sansResult(own.vi, rules), readOut)) || aped(sansProof(own.vi, rules)) || nameOnly(own.vi))) own = null;
         // a second draft that only sounds like something already said still beats a ready-made line, as written.
         // Anything else wrong with it, or one of its own lines over again, and it goes.
         else if (own && again && !((again === 'echo' || again === 'repeat') && !lineFault(own.vi, { ...rules, recent: [], said: undefined, looks: undefined }))) own = null;
+        // chatter nobody waits for is dropped; a bot the table is on still says something
+        if (!own && what !== 'owed' && !called) return;
         // nothing usable: a short word instead (whom it looked at has its own true answer, below)
         if (!own && !(askedLook && room.live((s) => bookOf(s, job.botId)))) {
           const short = ruleLine(why, prep.ready.persona, () => room.rng()) ?? room.live(shortLine);
@@ -965,6 +1054,10 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
           return;
         }
       }
+    }
+    if (own && what !== 'owed') {
+      const seen = new Set(room.live((s) => s.chat.map((c) => c.id)) ?? []);
+      beaten = (s, vi) => parroting(sansProof(vi, rules), s.chat.filter((c) => !seen.has(c.id) && c.senderId !== job.botId).map((c) => c.text), s.seats.map((p) => plainName(p.name)));
     }
   }
   const canned = (s: LiveTable) => {
@@ -1004,7 +1097,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   const when = room.live((s) => (s.phase === 'day_voting' ? ('vote' as const) : ('dawn' as const))) ?? 'dawn';
   // "_can": a line of its own argues nothing, so nobody spends a call weighing it
   // "_dead": a ready-made word on a death waits its turn where other ready-made openers are dropped
-  if (line && (await send(room, job.botId, line, `bot_${why.t === 'answer' && why.follow ? 'follow' : owed ? 'reply' : why.t}${opener ? '_dead' : ''}${own ? '' : '_can'}`, { when }))) {
+  if (line && (await send(room, job.botId, line, `bot_${why.t === 'answer' && why.follow ? 'follow' : owed ? 'reply' : why.t}${opener ? '_dead' : ''}${own ? '' : '_can'}`, { when, beaten: own ? beaten : undefined }))) {
     if (own) room.act?.(job.botId, own.act, line.vi);
     answered(line);
     // the model that wrote the reaction is the one that read the answer; a ready-made line has read nothing
@@ -1107,22 +1200,91 @@ const HERD_FOLLOW = 0.6;
 
 /** The last call, or a solid reason heard mid-vote: close ranks on one of the names in front, or not. No model call. */
 /** The claim in the bot's own voice; a canned one of the same voice when the model gives nothing usable. */
-async function claimLine(room: BotRoom, job: TableJob, prep: { view: BotAiView; ready: Ready }, target: string): Promise<void> {
-  const to = room.live((s) => ({ name: nameIn(s, target), full: plainName(s.seats.find((p) => p.id === target)?.name ?? ''), day: s.day }));
+/** The longest a claim from the gallows waits for its words, and the time it leaves on the clock. */
+const CLAIM_WAIT_MS = 6000;
+const CLAIM_ROOM_MS = 10_000;
+/**
+ * A Seer's claim in the bot's own words, a ready line if they will not do. `target`: the Wolf it names. `plea`: the
+ * book told from the gallows, during the vote, where the line has to land before the ballots close.
+ */
+async function claimLine(room: BotRoom, job: TableJob, prep: { view: BotAiView; ready: Ready }, target: string | undefined, plea?: NonNullable<BotAiView['looks']>): Promise<void> {
+  const to = room.live((s) => ({ name: target ? nameIn(s, target) : '', full: plainName(s.seats.find((p) => p.id === target)?.name ?? ''), day: s.day }));
   if (!to) return;
   prep.view.event = { t: 'mustClaim', by: '', at: to.name };
-  const looks = room.live((s) => bookOf(s, job.botId, target));
+  const looks = plea ?? room.live((s) => bookOf(s, job.botId, target));
   if (looks?.length) prep.view.looks = looks;
-  const d = await askSoon(room, prep.view, 'owed');
+  room.live((s) => void (s.table.claiming = { ...s.table.claiming, [job.botId]: s.day }));
+  const left = (plea && room.live((s) => (s.endsAt ? s.endsAt - room.now() : undefined))) || Infinity;
+  // the village needs time to think again: a slow model is not waited for, the ready line goes up instead
+  const wait = Math.min(CLAIM_WAIT_MS, left - CLAIM_ROOM_MS);
+  const d = !Number.isFinite(left) ? await askSoon(room, prep.view, 'owed') : wait < 1500 ? null : await Promise.race([askSoon(room, prep.view, 'owed'), room.sleep(wait).then(() => null)]);
   let line = d?.kind === 'chat' ? said(d) : null;
-  // it has to name the one it caught
-  if (line && (!namedSeats(line.vi, [to.full]).seats.length || lineFault(line.vi, { ...prep.ready.rules, said: undefined, truth: { ...prep.ready.rules.truth!, seer: true, book: room.live((s) => bookOf(s, job.botId, target)?.map((x) => ({ name: plainName(s.seats.find((p) => p.id === x.id)?.name ?? ''), wolf: x.wolf }))) } }))) line = null;
+  const book = room.live((s) => (plea ?? bookOf(s, job.botId, target))?.map((x) => ({ name: plainName(s.seats.find((p) => p.id === x.id)?.name ?? ''), wolf: x.wolf })));
+  // it has to name the one it caught, or with nobody caught say what it is and whom it looked at
+  const names = target ? [to.full] : (book ?? []).map((x) => x.name);
+  if (line && (!namedSeats(line.vi, names).seats.length || (!target && room.live((s) => parseClaim(line!.vi, job.botId, s.seats).role) !== 'seer') || lineFault(line.vi, { ...prep.ready.rules, said: undefined, truth: { ...prep.ready.rules.truth!, seer: true, book } }))) line = null;
   const own = line;
   const final = room.live((s) => {
-    s.table.claimAt = { ...s.table.claimAt, [job.botId]: target };
-    return own ?? scriptedLine('seerClaim', { persona: prep.ready.persona, name: to.name, rng: () => room.rng() });
+    const { [job.botId]: _at, ...at } = s.table.claimAt ?? {};
+    const { [job.botId]: _goods, ...goods } = s.table.claimGoods ?? {};
+    s.table.claimAt = target ? { ...at, [job.botId]: target } : at;
+    s.table.claimGoods = plea ? { ...goods, [job.botId]: plea.filter((x) => !x.wolf).map((x) => x.id) } : goods;
+    const clean = plea?.filter((x) => !x.wolf).slice(-3).map((x) => nameIn(s, x.id)) ?? [];
+    const canned = () => {
+      const line = scriptedLine(target ? 'seerClaim' : 'pleaClaim', { persona: prep.ready.persona, name: target ? to.name : clean.join(' với '), rng: () => room.rng() });
+      return target ? line : { ...line, en: line.en.replaceAll(' với ', ' and ') };
+    };
+    return own ?? canned();
   });
-  if (final) await send(room, job.botId, final, `bot_claim${own ? '' : '_can'}`, { when: 'dawn' });
+  if (final) await send(room, job.botId, final, `bot_claim${own ? '' : '_can'}`, { when: plea ? 'vote' : 'dawn' });
+}
+
+/**
+ * How often a cornered Wolf makes the Seer's claim up. If only the true one ever spoke up from the gallows, the claim
+ * would be proof. ponytail: one rate for every table, fitted on 01/01; measure with cham-nhanh/linh-cam/tt.sh.
+ */
+const WOLF_PLEA = 0.2;
+
+/** Leading the gallows vote: a Seer says what it has looked at, and now and then a Wolf says the same kind of thing. */
+async function plead(room: BotRoom, job: TableJob): Promise<void> {
+  const prep = room.live((s) => {
+    if (s.phase !== 'day_voting' || (s.endsAt && s.endsAt <= room.now())) return null;
+    const on = (id: string) => s.votes.filter((v) => v.targetId === id).length;
+    if (on(job.botId) < 2 || s.seats.some((p) => on(p.id) > on(job.botId))) {
+      // off the lead again: asked anew if it comes back
+      delete s.table.cornered?.[job.botId];
+      return null;
+    }
+    const claimers = s.table.claims.filter((c) => c.role === 'seer').map((c) => c.by);
+    if (s.table.claiming?.[job.botId] === s.day || claimers.includes(job.botId)) return null;
+    const view = s.view('chat', job.botId);
+    if (!view) return null;
+    const alive = (id: string) => s.seats.some((p) => p.id === id && p.alive);
+    let target: string | undefined;
+    let book: NonNullable<BotAiView['looks']> | undefined;
+    if (view.self.roleId === 'seer') {
+      target = view.seen?.find((x) => x.wolf && alive(x.id))?.id;
+      book = view.seen?.map((x, i) => ({ ...x, night: x.night ?? i + 1 })).sort((a, b) => a.night - b.night);
+    } else {
+      if (view.self.roleId !== 'werewolf' && view.self.roleId !== 'wolf_pup') return null;
+      // one of the pack claiming is enough, and it is drawn once a day
+      if (view.pack?.some((id) => claimers.includes(id) || s.table.claiming?.[id] === s.day) || s.table.plea?.[job.botId] === s.day) return null;
+      s.table.plea = { ...s.table.plea, [job.botId]: s.day };
+      if (room.rng() >= WOLF_PLEA) return null;
+      // as often as a true Seer that many nights in would have caught one
+      if (room.rng() < 1 - 0.75 ** s.day) {
+        const marks = s.seats.filter((p) => p.alive && p.id !== job.botId && p.id !== view.lover && !view.pack?.includes(p.id) && !claimers.includes(p.id));
+        target = marks[Math.floor(room.rng() * marks.length)]?.id;
+      }
+      book = seerBook(view, s, job.botId, target, true);
+    }
+    if (!book?.length) return null;
+    // whatever it was about to say in its own defence gives way
+    s.table.jobs = s.table.jobs.filter((j) => !(j.botId === job.botId && j.kind === 'talk' && (j.why?.t === 'defend' || j.why?.t === 'seed')));
+    dressView(view, s, job.botId);
+    return { view, ready: ready(s, job.botId, room.now()), target, book };
+  });
+  if (prep) await claimLine(room, job, prep, prep.target, prep.book);
 }
 
 const JUST_SAID_MS = 10_000;
@@ -1246,7 +1408,7 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     const left = s.endsAt - room.now();
     if (s.phase !== 'day_voting' || (left > 0 && left < RETHINK_MIN_MS)) return null;
     // left out of today's asks: only a person arguing is still worth a call
-    if (leftOut(s.table, s.day, job.botId) && !job.args!.some((a) => s.seats.some((p) => !p.bot && plainName(p.name) === a.from))) return null;
+    if (leftOut(s.table, s.day, job.botId) && !job.args!.some((a) => a.plea || s.seats.some((p) => !p.bot && plainName(p.name) === a.from))) return null;
     const current = s.votes.find((v) => v.voterId === job.botId)?.targetId;
     const v = current ? s.view('vote', job.botId) : null;
     if (!v || !current) return null;
@@ -1297,7 +1459,7 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     const aimed = d?.trung.length ? d.trung.includes(job.botId) : undefined;
     // under a rally a bot moves once: asked again, the ones that could not go there would be the ones still moving
     // said by a person, at some length, with the vote about to close
-    const short = Boolean(s.endsAt) && s.endsAt - room.now() < SHORT_VOTE_MS && args.some((a) => a.text.trim().split(/\s+/).length >= 4 && s.seats.some((p) => !p.bot && plainName(p.name) === a.from));
+    const short = Boolean(s.endsAt) && s.endsAt - room.now() < SHORT_VOTE_MS && args.some((a) => a.plea || (a.text.trim().split(/\s+/).length >= 4 && s.seats.some((p) => !p.bot && plainName(p.name) === a.from)));
     const doubted = vote.doubt;
     const moved = !proof && !nailed && !(wish && mind.eased?.length) && sway(vote, texts, kind, persona.lay, () => room.rng(), aimed, short, last.from);
     // nearly let go: the doubt grew and stopped just short
@@ -1550,7 +1712,7 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
 
 export async function runTableJob(room: BotRoom, job: TableJob): Promise<void> {
   try {
-    await (job.kind === 'think' ? think(room, job) : job.kind === 'talk' ? talk(room, job) : job.kind === 'pile' ? pile(room, job) : rethink(room, job));
+    await (job.kind === 'think' ? think(room, job) : job.kind === 'talk' ? talk(room, job) : job.kind === 'pile' ? pile(room, job) : job.kind === 'claim' ? plead(room, job) : rethink(room, job));
   } finally {
     room.live((s) => tableDone(s.table, job.botId, job.kind));
   }

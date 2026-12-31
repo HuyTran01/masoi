@@ -556,6 +556,11 @@ test('"ê" is a habit like the others: not on two lines running', () => {
 
 test('a reason from the code is dealt to one head only, and none of them is about a face nobody can see', () => {
   for (const [vi] of HUNCHES) assert.doesNotMatch(vi, /mặt|mắt|cười|nhìn|nhấp nhổm|né/, vi);
+  // nor one that is only true of somebody who has not spoken: it would pile the votes on the quiet ones
+  for (const [vi, en] of HUNCHES) {
+    assert.doesNotMatch(vi, /(?<!\p{L})(?:nói|lập trường|im|ít|trả lời)(?!\p{L})/u, vi);
+    assert.doesNotMatch(en, /\b(?:stance|quiet|silent|talks?|answers?)\b/, en);
+  }
   assert.equal(new Set(HUNCHES.map(([vi]) => vi)).size, HUNCHES.length);
   for (let seed = 1; seed <= 30; seed++) {
     let x = seed * 7919 + 1;
@@ -796,14 +801,15 @@ test('every ready line, in every voice and both tongues, passes the readers the 
             if (lang === 'vi' && lineFault(text, { recent: [], self: name, xung: p.xung, spoke: [] })) bad(String(lineFault(text, { recent: [], self: name, xung: p.xung, spoke: [] })));
             const c = parseClaim(text, 'p1', seats);
             if (intent === 'seerClaim') (c.role === 'seer' && c.wolves.includes('p0')) || bad('claim not heard');
-            else if (intent === 'goodClaim') (c.role === 'seer' && c.goods.includes('p0') && !c.wolves.length) || bad('clean check not heard');
+            // said from the gallows: a claim of clean checks, and meant to be heard as one
+            else if (intent === 'goodClaim' || intent === 'pleaClaim') (c.role === 'seer' && c.goods.includes('p0') && !c.wolves.length) || bad('clean check not heard');
             // said by a bot that has already claimed, so it is read with the role known
             else if (intent === 'proofWolf' || intent === 'proofGood') { const r = parseClaim(text, 'p1', seats, 'seer'); (intent === 'proofWolf' ? r.wolves : r.goods).includes('p0') || bad('check not heard'); }
             else if (intent === 'roleClaim') c.role === 'hunter' || bad('role not heard');
             else if (c.role || c.wolves.length) bad('reads as a claim');
             const at = stances(text, seats);
             if (['suspect', 'hunch', 'switch', 'shout', 'rally', 'seerClaim', 'proofWolf'].includes(intent)) at.backed.some((x) => x.id === 'p0') && bad('stands up for the one it names');
-            else if (['dawnDeath', 'goodClaim', 'proofGood', 'greet', 'rose'].includes(intent)) at.against.length && bad('accuses');
+            else if (['dawnDeath', 'goodClaim', 'pleaClaim', 'proofGood', 'greet', 'rose'].includes(intent)) at.against.length && bad('accuses');
             for (const held of voting.includes(intent) ? ['Tùng'] : intent === 'blank' ? [null] : ['Cyan', null, undefined])
               if (ballotLie(text, held, names, true)) bad(`lies about the ballot held on ${held}`);
           }
@@ -827,7 +833,7 @@ test('a ready line is said only when it is true of the moment', () => {
   never(drawn('nudge', { voting: false }), /hết giờ|vote luôn/);
 });
 
-test('a careful mouth writes the words out, a Southern one keeps its own, a tidy one its capitals and stops', () => {
+test('a careful mouth writes the words out, a Southern one keeps its own, a tidy one its capitals', () => {
   const intents = [...new Set([...Object.keys(POOLS), ...Object.values(VOICES).flatMap((v) => Object.keys(v))])] as Array<Parameters<typeof scriptedLine>[0]>;
   const short = /(?<![\p{L}])(?:r|k|ko|v|z|đc|mn)(?![\p{L}])/iu;
   const north = /(?<![\p{L}])(?:chả|thế|nhé|đấy)(?![\p{L}])/iu;
@@ -841,7 +847,7 @@ test('a careful mouth writes the words out, a Southern one keeps its own, a tidy
           if (!line) continue;
           if (VOICE_OF[who] === 'ky' && short.test(line.vi)) bad.push(`${who} short: ${line.vi}`);
           if (/Minh Hoàng|Hữu Phước/.test(who) && north.test(line.vi)) bad.push(`${who} north: ${line.vi}`);
-          if (persona.tidy && (/(^|[.!?…]\s+)\p{Ll}/u.test(line.vi) || /[\p{L}\p{N}]$/u.test(line.vi))) bad.push(`${who} untidy: ${line.vi}`);
+          if (persona.tidy && (/(^|[.!?…]\s+)\p{Ll}/u.test(line.vi) || /(?<![.…])\.$/.test(line.vi))) bad.push(`${who} untidy: ${line.vi}`);
         }
   }
   assert.deepEqual([...new Set(bad)].slice(0, 8), []);

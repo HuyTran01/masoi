@@ -195,6 +195,8 @@ export function projectLabels(
   const blocked = [...hudRects(cW, cH, st.phase), ...(keepClear ? [keepClear] : []), ...lanterns];
   const res = layoutNameplates(items, { w: cW, h: cH }, blocked, memory, bodies, faces);
   memory = res.memory;
+  // the thin line from a lifted plate down to its owner: a spoken line keeps off it too
+  const leaders: Rect[] = [];
   const placed = new Map(res.placed.map((p) => [p.id, p]));
   for (const item of items) {
     const el = shown.get(item.id)!;
@@ -214,6 +216,12 @@ export function projectLabels(
       line.style.display = p.leader ? 'block' : 'none';
       line.style.width = `${Math.hypot(dx, dy)}px`;
       line.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+      // small boxes along it: one box round a slanting line would wall off everything beside it
+      const steps = p.leader ? Math.ceil(Math.hypot(dx, dy) / 16) : 0;
+      for (let k = 0; k < steps; k++) {
+        const [x, y] = [p.x + p.w / 2 + (dx * (dx < 0 ? k + 1 : k)) / steps, p.y + p.h + (dy * (dy < 0 ? k + 1 : k)) / steps];
+        leaders.push({ x, y, w: Math.abs(dx) / steps + 1, h: Math.abs(dy) / steps });
+      }
     }
   }
 
@@ -227,7 +235,7 @@ export function projectLabels(
   // except that a sentence with no clean spot lies over those before it is cut. Dots go first (small, and they say who
   // is typing), then the newest sentence.
   // ponytail: not `keepClear`: plates stand there all match, a line passes over the lantern cord for a few seconds
-  const clear: Rect[] = [...hudRects(cW, cH, st.phase), ...lanterns, ...faces, ...bodies, ...res.placed];
+  const clear: Rect[] = [...hudRects(cW, cH, st.phase), ...lanterns, ...faces, ...bodies, ...res.placed, ...leaders];
   const scenery = new Set<Rect>([...lanterns, ...bodies]);
   const talking = res.placed.flatMap((p) => {
     const el = shown.get(p.id)!;

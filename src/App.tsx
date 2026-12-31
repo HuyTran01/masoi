@@ -36,6 +36,7 @@ import { loadOldFriends, matchMemory, pickOldFriends, saveOldFriends } from './g
 import { useTypingFeed } from './utils/botTyping';
 import { ballotWords, recordVote, shoutsVote } from './game/botRun';
 import { createSoloTable } from './game/soloTable';
+import { tableReload } from './game/botTable';
 import { nightBot } from './game/bigTable';
 import { doomedMate } from './game/botMind';
 import { readFinishedSolo, writeFinishedSolo } from './components/story/finishedSolo';
@@ -1179,6 +1180,14 @@ export default function App() {
   // Solo bots' turn-taking and second thoughts: the same table as Online (game/botTable.ts), fed from this tab.
   /** The same table, for callbacks declared before it. */
   const soloTableRef = useRef<ReturnType<typeof createSoloTable> | null>(null);
+  const soloHeard = useRef<{ chat: ChatMessage[]; players: Player[]; signals: ReturnType<typeof extractChatVoteSignals> } | null>(null);
+  /** The chat read once however often a morning asks whom a bot leans to. */
+  const soloSignals = () => {
+    const chat = messagesRef.current;
+    const players = playersRef.current;
+    if (soloHeard.current?.chat !== chat || soloHeard.current.players !== players) soloHeard.current = { chat, players, signals: extractChatVoteSignals(chat, players) };
+    return soloHeard.current.signals;
+  };
   const [soloTable] = useState(() =>
     createSoloTable({
       matchId: () => matchInstanceIdRef.current,
@@ -1191,7 +1200,7 @@ export default function App() {
       brain: () => aiBrainRef.current,
       mayorId: () => aiCtxRef.current.mayorId,
       lean: (botId) =>
-        computeSmartBotDayVotes(botEyes(playersRef.current, aiCtxRef.current.round), [], null, extractChatVoteSignals(messagesRef.current, playersRef.current), aiBrainRef.current, {
+        computeSmartBotDayVotes(botEyes(playersRef.current, aiCtxRef.current.round), [], null, soloSignals(), aiBrainRef.current, {
           currentVotes: [],
           mayorId: aiCtxRef.current.mayorId,
           round: aiCtxRef.current.round,
@@ -6249,6 +6258,7 @@ export default function App() {
     setTutorialTips(Boolean(savedMatchSnapshot.tutorial));
     storyRef.current = savedMatchSnapshot.story ?? null;
     botMindsRef.current = savedMatchSnapshot.botMinds ?? emptyMinds();
+    if (botMindsRef.current.table) tableReload(botMindsRef.current.table);
     gallowsDefenseScheduledRoundRef.current = -1;
     setGameMode('ai_practice');
     setOnlineMatchView(null);

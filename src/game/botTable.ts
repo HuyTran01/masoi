@@ -54,11 +54,12 @@ export const ASKS_LOOK = /(?<![\p{L}])(?:soi|check)\s+(?:(?:được|đc|trúng)
 export interface TableJob {
   at: number;
   botId: string;
-  kind: 'think' | 'talk' | 'rethink' | 'pile';
+  /** `claim`: this seat leads the gallows vote; botRun decides by its card whether it claims Seer. */
+  kind: 'think' | 'talk' | 'rethink' | 'pile' | 'claim';
   /** Pile: the names the vote is closing on; `calls` = the one about to call the first of them out. */
   targets?: string[];
   calls?: boolean;
-  /** Pile: a second look near the end, for a ballot that waits to see where the village goes. */
+  /** Pile or claim: a second look near the end, for a ballot that waits to see where the village goes. */
   again?: boolean;
   why?: Why;
   /** The one voter that answers the person at once; the others think it over at their own pace. */
@@ -66,7 +67,7 @@ export interface TableJob {
   /** An answer that waits for people to stop talking among themselves. */
   held?: boolean;
   /** Re-think: what was said, filled in when the job is handed out. */
-  args?: Array<{ from: string; text: string; /** A call to move there or let off, from anybody. */ rally?: boolean }>;
+  args?: Array<{ from: string; text: string; /** A call to move there or let off, from anybody. */ rally?: boolean; /** A claim from the gallows: weighed at once. */ plea?: boolean }>;
 }
 
 export interface TableState {
@@ -123,6 +124,12 @@ export interface TableState {
   /** Lines about the night just gone, today. */
   night?: number;
   defended: string[];
+  /** Seats seen leading the vote today (`sure`: asked to claim by now). */
+  cornered?: Record<string, { day: number; sure?: boolean }>;
+  /** The day a seat began a claim from the table, the checks it tells with it, and a Wolf's one draw a day. */
+  claiming?: Record<string, number>;
+  claimGoods?: Record<string, string[]>;
+  plea?: Record<string, number>;
   argued: Array<{ day: number; by: string; at: string }>;
   /** Who has spoken up for whom. */
   backed?: Array<{ day: number; by: string; at: string }>;
@@ -175,6 +182,16 @@ export const newTable = (): TableState => ({
   dayAt: 0, lineAt: 0, nextTalk: 0, own: 0, nudges: 0, total: {}, today: {}, quiet: false, demanded: false, acts: [], intents: { drawn: [], aimed: {} }, defended: [], argued: [], switched: [], wavered: [], stood: [], conceded: 0,
   claims: [], asides: {}, voteAt: 0, piled: false, allIn: false, hurried: false, shout: {}, cast: [], claimAt: {}, cap: 0, held: false,
 });
+
+/** A table read back from storage has no call running for it: what it waited on went with the page or the server. */
+export function tableReload(t: TableState): void {
+  t.busy = {};
+  t.owed = {};
+  delete t.musing;
+  // a claim still being written is written again
+  delete t.claiming;
+  delete t.cornered;
+}
 
 export interface Seat {
   id: string;
@@ -352,7 +369,7 @@ const hold = (t: TableState, j: TableJob, now: number) => {
   else t.busy[j.botId] = now;
 };
 /** Whether this job has to wait: an answer to a person waits only for a line or a ballot already under way. */
-const waits = (t: TableState, j: TableJob, now: number) => (humanAnswer(j) ? talking : busy)(t, j.botId, now);
+const waits = (t: TableState, j: TableJob, now: number) => j.kind !== 'claim' && (humanAnswer(j) ? talking : busy)(t, j.botId, now);
 
 /** A bot holds one talk job at a time; a newer reason to speak replaces the older one. */
 /** What a waiting line is worth: a newer one of less worth does not push it out. */
@@ -550,11 +567,29 @@ function moveOnEvent(t: TableState, ctx: TableCtx, only?: string[]): void {
   }
 }
 
+const CORNER_SHORT_MS = 20_000;
+/**
+ * A bot leading the gallows vote is asked to claim: at three votes (two at a table of eight or fewer), or at two once
+ * under 20 s are left or every ballot is in; two votes with time to spare are a coin toss. Asked whatever its card is.
+ */
+function corner(t: TableState, ctx: TableCtx, id: string, votes: number): void {
+  const had = t.cornered?.[id]?.day === t.day ? t.cornered[id] : undefined;
+  if (had?.sure) return;
+  const allIn = ctx.seats.every((s) => !s.alive || ctx.votes.some((v) => v.voterId === s.id && v.targetId));
+  const short = Boolean(ctx.endsAt) && ctx.endsAt - ctx.now < CORNER_SHORT_MS;
+  const sure = votes >= 3 || ctx.seats.length <= 8 || short || allIn || Boolean(t.hurried) || (!had && ctx.rng() < 0.5);
+  (t.cornered ??= {})[id] = { day: t.day, sure };
+  if (sure) t.jobs.push({ at: ctx.now, botId: id, kind: 'claim' });
+  else if (!had && ctx.endsAt) t.jobs.push({ at: ctx.endsAt - CORNER_SHORT_MS + 1000, botId: id, kind: 'claim', again: true });
+}
+
 /** Pins what a line claims. True when it is news the whole table has to react to. */
 function claimed(t: TableState, ctx: TableCtx, from: Seat, line: TableLine): boolean {
   const had = t.claims.find((c) => c.by === from.id);
   const fixed = line.id.startsWith('bot_claim') ? t.claimAt?.[from.id] : undefined;
-  let said = fixed ? { role: 'seer' as const, wolves: [fixed], goods: [] } : parseClaim(line.text, from.id, ctx.seats, had?.role);
+  // a claim the table made for a bot says what its book says, however the model worded it
+  const told = line.id.startsWith('bot_claim') ? t.claimGoods?.[from.id] : undefined;
+  let said = fixed || told ? { role: 'seer' as const, wolves: fixed ? [fixed] : [], goods: told ?? [] } : parseClaim(line.text, from.id, ctx.seats, had?.role);
   const real = from.bot ? ctx.checks?.(from.id) : undefined;
   if (real && (said.role === 'seer' || had?.role === 'seer')) {
     // its own claim holds only what it really checked
@@ -704,7 +739,9 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
 
   // Voting: whoever is voting the speaker weighs what they said, a person's words or a bot's.
   // (a bot's grunt is not an argument)
-  if (t.voting && !old && !line.id.startsWith(RETHINK_LINE) && (human || (words >= 3 && !line.id.includes('_can_')))) {
+  // somebody claiming Seer from the gallows is heard like a person doing it, ready-made line or not
+  const plea = line.id.startsWith('bot_claim') && t.claiming?.[from.id] === t.day;
+  if (t.voting && !old && !line.id.startsWith(RETHINK_LINE) && (human || plea || (words >= 3 && !line.id.includes('_can_')))) {
     const voting = (id: string) => ctx.votes.find((v) => v.voterId === id)?.targetId;
     const bots = ctx.seats.filter((s) => s.bot && s.alive && s.id !== from.id && voting(s.id));
     const voters = bots.filter((s) => voting(s.id) === from.id);
@@ -717,11 +754,11 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
     const rested = voters.filter((s) => line.at - (t.spoke[s.id] ?? -Infinity) > LEAD_REST_MS);
     // whoever is asked by name answers, not another voter in their place
     const asked = human ? askedBots(line.text, ctx.seats, from).map((a) => a.seat) : [];
-    const lead = !human ? undefined : asked.length ? rested.find((s) => asked.includes(s)) : (rested.find((s) => named.includes(s)) ?? [...rested].sort((a, b) => (t.rethought[a.id] ?? 0) - (t.rethought[b.id] ?? 0) || ctx.rng() - 0.5)[0]);
+    const lead = !human && !plea ? undefined : asked.length ? rested.find((s) => asked.includes(s)) : (rested.find((s) => named.includes(s)) ?? [...rested].sort((a, b) => (t.rethought[a.id] ?? 0) - (t.rethought[b.id] ?? 0) || ctx.rng() - 0.5)[0]);
     for (const s of [...voters, ...rally]) {
-      (t.pend[s.id] ??= []).push({ from: from.name, text: now, ...(wish || SKIP_RALLY.test(said) ? { rally: true } : {}) });
+      (t.pend[s.id] ??= []).push({ from: from.name, text: now, ...(wish || SKIP_RALLY.test(said) ? { rally: true } : {}), ...(plea ? { plea } : {}) });
       t.pend[s.id] = t.pend[s.id].slice(-6);
-      rethinkSoon(t, ctx, s.id, s === lead, human);
+      rethinkSoon(t, ctx, s.id, s === lead, human || plea);
     }
     if (human) {
       // whoever answers for the vote has answered; a second voice only now and then
@@ -867,7 +904,7 @@ export function tableSync(t: TableState, ctx: TableCtx): boolean {
   const key = `${ctx.matchKey}:${ctx.day}`;
   if (t.key !== key) {
     const newMatch = t.key.split(':')[0] !== ctx.matchKey;
-    Object.assign(t, newTable(), newMatch ? {} : { total: t.total, argued: t.argued, backed: t.backed, switched: t.switched, seen: t.seen, claims: t.claims, cast: t.cast, claimAt: t.claimAt, sealedDay: t.sealedDay, newbie: t.newbie, taught: t.taught, used: t.used, spent: t.spent, waited: t.waited, intents: { drawn: [], aimed: t.intents?.aimed ?? {} } }, { key, day: ctx.day, dayAt: ctx.now, lineAt: ctx.now });
+    Object.assign(t, newTable(), newMatch ? {} : { total: t.total, argued: t.argued, backed: t.backed, switched: t.switched, seen: t.seen, claims: t.claims, cast: t.cast, claimAt: t.claimAt, sealedDay: t.sealedDay, newbie: t.newbie, taught: t.taught, used: t.used, spent: t.spent, waited: t.waited, intents: { drawn: [], aimed: t.intents?.aimed ?? {}, angles: t.intents?.angles } }, { key, day: ctx.day, dayAt: ctx.now, lineAt: ctx.now });
     ctx.seats.filter((s) => s.bot && s.alive).forEach((s, i) => t.jobs.push({ at: ctx.now + i * 120, botId: s.id, kind: 'think' }));
     t.nextTalk = ctx.now + 2500 + ctx.rng() * 2000;
     if (ctx.sealed && !newMatch) t.sealedDay ??= ctx.day;
@@ -905,6 +942,7 @@ export function tableSync(t: TableState, ctx: TableCtx): boolean {
     for (const v of ctx.votes) if (v.targetId !== ABSTAIN) tally.set(v.targetId, [...(tally.get(v.targetId) ?? []), v.voterId]);
     for (const [id, by] of tally) {
       const s = ctx.seats.find((x) => x.id === id && x.bot && x.alive);
+      if (s && by.length >= 2 && [...tally.values()].every((x) => x.length <= by.length)) corner(t, ctx, id, by.length);
       if (!s || by.length < 2 || t.defended.includes(id) || t.defended.length >= 2) continue;
       t.defended.push(id);
       queue(t, { at: ctx.now + pause(ctx, 1200 + ctx.rng() * 1500), botId: id, kind: 'talk', why: { t: 'defend', by: by.filter((x) => x !== id), votes: by.length } });
@@ -982,7 +1020,7 @@ function lastCall(t: TableState, ctx: TableCtx): void {
 }
 
 // `again` is a Wolf's second look at a packmate: a vote that stayed open for it would say so
-const owes = (j: TableJob) => (j.kind === 'pile' && !j.again) || j.kind === 'rethink' || (j.kind === 'talk' && j.why?.t === 'answer' && Boolean(j.why.human));
+const owes = (j: TableJob) => ((j.kind === 'pile' || j.kind === 'claim') && !j.again) || j.kind === 'rethink' || (j.kind === 'talk' && j.why?.t === 'answer' && Boolean(j.why.human));
 
 /** One answer to a person at a time: this one waits for the one under way. */
 const queued = (t: TableState, j: TableJob, now: number) =>
@@ -1003,7 +1041,7 @@ export function tableDue(t: TableState, now: number): TableJob[] {
     // one answer to a person at a time: what they type meanwhile joins the next one
     if (queued(t, j, now) && !out.some(humanAnswer)) return true;
     hold(t, j, now);
-    if (owes(j)) t.owed[j.botId] = j.kind === 'talk' ? 'talk' : 'rethink';
+    if (owes(j)) t.owed[j.botId] = j.kind === 'talk' || j.kind === 'claim' ? 'talk' : 'rethink';
     if (j.kind === 'rethink') {
       j.args = t.pend[j.botId] ?? [];
       delete t.pend[j.botId];

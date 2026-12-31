@@ -4,17 +4,19 @@ import assert from 'node:assert/strict';
 import { RealtimeRoomManager, type RealtimeChatMessage } from './realtimeRooms.ts';
 import { createOnlineBotAi, buildOnlineBotView } from './onlineBotAi.ts';
 import { startPast } from './testGate.ts';
-import { buildBotAiPrompt, sanitizeBotAiView, ABSTAIN, type BotAiView } from '../game/botAi.ts';
+import { buildBotAiPrompt, sanitizeBotAiView, ABSTAIN, type BotAiDecision, type BotAiView } from '../game/botAi.ts';
 import { mindOf, onSoloTyping, type BotMinds } from '../game/botMind.ts';
 import { lineFault, scriptedLine } from '../game/botVoice.ts';
 import { personaOf } from '../game/botPersona.ts';
 import { personaIn } from '../game/botRun.ts';
 import { parseClaim } from '../game/claims.ts';
-import { newTable, stances, tableAsk, tableDone, tableDue, tableNextAt, tableSync, type TableCtx } from '../game/botTable.ts';
+import { newTable, stances, tableAsk, tableDone, tableDue, tableNextAt, tableReload, tableSync, type TableCtx } from '../game/botTable.ts';
 import { emptyMinds } from '../game/botMind.ts';
 import { claimHead, claimProven, nailedBy, sway } from '../game/botMind.ts';
 import { createSoloTable } from '../game/soloTable.ts';
-import { createAIMatchBrain } from '../game/smartAI.ts';
+import { refreshSoloAi } from '../game/soloAi.ts';
+import { createAIMatchBrain, recordBotSeerInspection } from '../game/smartAI.ts';
+import { computeSmartBotDayVotes } from '../game/autoGM.ts';
 import type { ChatMessage, Player, RoleId } from '../types/game.ts';
 
 const flush = async () => {
@@ -30,9 +32,15 @@ const run = async (ms: number) => {
 const withClock = (name: string, fn: () => Promise<void>) =>
   test(name, async () => {
     mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
+    // Node 22: reset() drops the pending timers but leaves each its place in the queue, so an older test's table that
+    // clears one later removes a timer of the test then running, and a bot never gets its turn. Clear them ourselves.
+    const made: Array<ReturnType<typeof setTimeout>> = [];
+    const set = globalThis.setTimeout;
+    globalThis.setTimeout = ((...a: Parameters<typeof set>) => (made.push(set(...a)), made[made.length - 1])) as typeof set;
     try {
       await fn();
     } finally {
+      made.forEach(clearTimeout);
       mock.timers.reset();
     }
   });
@@ -125,6 +133,25 @@ withClock('twenty seats on the usual cap of 120 calls: a person still gets an an
   assert.ok(mgr.postChat('BIG', { id: 'h1', senderId: 'u_c', senderName: 'Cyan', text: 'hello ae', timestamp: Date.now(), isSystem: false, isGhost: false }).ok);
   await run(8000);
   assert.ok(answered.length >= 1, `no answer asked; calls kept back: ${[...new Set(kept)].join(', ')}`);
+});
+
+withClock('the morning of day 1: with nothing said, no seat is picked on by more than two bots', async () => {
+  const random = Math.random;
+  let seed = 7;
+  Math.random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  try {
+    for (let match = 0; match < 25; match++) {
+      const t = day(() => null, false);
+      t.mgr.botAi!.poke(t.code);
+      await run(20_000);
+      const heads = Object.values(t.id).filter((id) => id !== t.id.Cyan).map((id) => t.m().botMinds?.minds[id]?.hunches[0]?.id);
+      assert.ok(heads.every(Boolean), 'every bot has had its morning');
+      const on = Object.entries(t.id).map(([name, id]) => [name, heads.filter((x) => x === id).length] as const);
+      assert.ok(on.every(([, n]) => n <= 2), `match ${match}: ${on.filter(([, n]) => n > 2).join(' ')}`);
+    }
+  } finally {
+    Math.random = random;
+  }
 });
 
 const VILLAGE = ['Lan Anh', 'Hoàng Nam', 'Tuấn Kiệt', 'Gia Bảo', 'Thảo Vy', 'Quỳnh Anh'];
@@ -285,6 +312,57 @@ withClock('Online: a bot Seer claims in its own words, and only its real check i
   await run(40_000);
   assert.ok(t.chat().some((c) => c.senderId === seer && /hết giấu/i.test(c.text)), 'said in its own words');
   assert.deepEqual(m.botMinds!.table!.claims.map((c) => [c.by, c.role, c.wolves]), [[seer, 'seer', [t.id['Minh Khôi']]]]);
+});
+
+/** Six ballots on one seat: whoever holds it is going to the gallows. */
+const cornered = async (t: ReturnType<typeof day>, who: string) => {
+  t.toVote(60_000);
+  t.m().dayVotes = ['Lan Anh', 'Hoàng Nam', 'Tuấn Kiệt', 'Gia Bảo', 'Thảo Vy', 'Quỳnh Anh'].map((n) => ({ voterId: t.id[n], targetId: t.id[who] }));
+  t.mgr.botAi!.poke(t.code);
+  await t.wait(8_000);
+  return t.chat().filter((c) => c.senderId === t.id[who]).map((c) => c.text);
+};
+
+withClock('Online, AI off: a Seer that caught nobody still claims from the gallows and reads out what it checked', async () => {
+  const t = day(() => null, false);
+  const seer = t.id['Bảo Trâm'];
+  const checked = [t.id['Lan Anh'], t.id['Hoàng Nam']];
+  Object.assign(t.m(), { botSeerId: seer, checkedIdsByBotSeer: checked, knownWolfIdsByBotSeer: [] });
+  const said = await cornered(t, 'Bảo Trâm');
+  assert.ok(said.some((x) => /tiên tri/i.test(x) && /Anh|Nam/.test(x)), `claimed with its book: ${said.join(' | ')}`);
+  assert.deepEqual(t.m().botMinds!.table!.claims.map((c) => [c.by, c.role, c.wolves, c.goods]), [[seer, 'seer', [], checked]]);
+});
+
+withClock('Online: a claim from the gallows does not wait long for a slow model', async () => {
+  const t = day((v) => (v.event?.t === 'mustClaim' ? new Promise(() => {}) : null));
+  const seer = t.id['Bảo Trâm'];
+  Object.assign(t.m(), { botSeerId: seer, checkedIdsByBotSeer: [t.id['Lan Anh']], knownWolfIdsByBotSeer: [] });
+  await cornered(t, 'Bảo Trâm');
+  await t.wait(2_000);
+  assert.ok(t.chat().some((c) => c.senderId === seer && c.id.startsWith('bot_claim_can') && /tiên tri/i.test(c.text)), 'the ready line is up in under ten seconds');
+});
+
+withClock('Online: a Wolf on the gallows now and then claims the Seer the same way', async () => {
+  for (const [draw, claims] of [[0.05, 1], [0.95, 0]] as const) {
+    const t = day(() => null, false);
+    t.mgr.rng = () => draw;
+    await cornered(t, 'Minh Khôi');
+    const made = t.m().botMinds!.table!.claims.filter((c) => c.by === t.id['Minh Khôi'] && c.role === 'seer');
+    assert.equal(made.length, claims, `draw ${draw}`);
+    t.mgr.botAi = null;
+  }
+});
+
+test('the scripted ballot never puts the Seer on somebody it found clean', () => {
+  const players = ['seer', 'villager', 'villager', 'werewolf'].map((roleId, i) => ({ id: `p${i}`, name: `P${i}`, avatar: '🙂', roleId: roleId as RoleId, isAlive: true, isBot: true, seatIndex: i }));
+  const brain = createAIMatchBrain(players, 'random_dramatic', 'none');
+  recordBotSeerInspection(brain, 'p0', 'p1', false);
+  for (let n = 0; n < 200; n++) {
+    for (const votes of [
+      computeSmartBotDayVotes(players, [], null, null, brain, {}),
+      computeSmartBotDayVotes(players, [], null, null, null, { cleared: ['p1'] }),
+    ]) assert.notEqual(votes.find((v) => v.voterId === 'p0')!.targetId, 'p1');
+  }
 });
 
 withClock('Online: with every person dead the vote closes once the bots are done; a living one who dropped is waited for', async () => {
@@ -840,4 +918,114 @@ test('who a line goes at and who it stands by: typed without tones, a check that
     const s = stances(line, seats);
     assert.deepEqual([s.against.map((x) => x.name).join(), s.backed.map((x) => x.name).join()], [against, backed], line);
   }
+});
+
+let fromAnotherTest: ReturnType<typeof setTimeout>;
+withClock('a timer left pending by one test', async () => void (fromAnotherTest = setTimeout(() => {}, 1000)));
+withClock('... cannot cancel a timer of the next one', async () => {
+  let ran = false;
+  setTimeout(() => (ran = true), 100);
+  clearTimeout(fromAnotherTest);
+  mock.timers.tick(500);
+  assert.ok(ran, 'own timer ran');
+});
+
+// A reload (Solo) and a restarted server (Online) keep the saved table and lose every call that was running for it.
+function reloadable(ask: (view: BotAiView, reloaded: boolean) => Promise<BotAiDecision | null>) {
+  const players = CAST.map(([name, roleId], i) => ({ id: `p${i}`, name, roleId, isAlive: true, isBot: i > 0, avatar: '' })) as Player[];
+  const id = Object.fromEntries(players.map((p) => [p.name, p.id]));
+  const messages: ChatMessage[] = [];
+  let minds: BotMinds = { seq: 0, minds: {}, thoughts: [] };
+  let reloaded = false;
+  let page = 0;
+  const dayAt = Date.now();
+  const brain = { dawnDeathHistory: [], voteHistory: [], publicClaims: [], spokenCounts: {}, seerChecksByBot: { [id['Bảo Trâm']]: { [id['Minh Khôi']]: 'wolf' } } };
+  const open = () => {
+    const mine = ++page;
+    const own = () => minds;
+    let kept = own();
+    return createSoloTable({
+      matchId: () => 1,
+      round: () => 2,
+      lang: () => 'vi',
+      phase: () => 'day_discussion',
+      players: () => players,
+      messages: () => messages,
+      votes: () => [],
+      brain: () => brain as never,
+      mayorId: () => null,
+      mem: () => undefined,
+      dayStartedAt: () => dayAt,
+      endsAt: () => 0,
+      // a page that is gone writes nowhere
+      minds: () => (mine === page ? (kept = own()) : kept),
+      post: (msg) => void (mine === page && messages.push(msg)),
+      vote: () => true,
+      ask: (view) => ask(view, reloaded),
+      replyNth: () => 0,
+      act: () => {},
+      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    });
+  };
+  let table = open();
+  return {
+    claim: (delayMs: number) => table.seeds([{ delayMs, speakerId: id['Bảo Trâm'], speakerName: 'Bảo Trâm', text: '', claimedRole: 'seer', targetId: id['Minh Khôi'], checkResult: 'wolf' }], 0),
+    claims: () => messages.filter((m) => m.senderId === id['Bảo Trâm'] && m.id.startsWith('bot_claim')),
+    async ticks(ms: number) {
+      for (let at = 0; at < ms; at += 500) {
+        table.tick();
+        await flush();
+        mock.timers.tick(500);
+      }
+      await flush();
+    },
+    /** As App resumes a saved match: the minds come back as JSON, the table of the tab is new. */
+    reload() {
+      minds = JSON.parse(JSON.stringify(minds));
+      if (minds.table) tableReload(minds.table);
+      table = open();
+      reloaded = true;
+    },
+  };
+}
+const never = new Promise<null>(() => {});
+
+for (const [when, hang, delayMs] of [
+  ['not yet due', () => false, 20_000],
+  ['queued behind a bot still busy thinking', () => true, 500],
+  ['being written', (v: BotAiView) => v.kind === 'chat', 500],
+] as Array<[string, (v: BotAiView) => boolean, number]>) {
+  withClock(`Solo: a Seer's claim ${when} at a reload is still said, once`, async () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => ({ ok: true, json: async () => ({ solo: true }) })) as never;
+    await refreshSoloAi(true);
+    globalThis.fetch = real;
+    const t = reloadable((v, reloaded) => (!reloaded && hang(v) ? never : Promise.resolve(null)));
+    t.claim(delayMs);
+    await t.ticks(3000);
+    assert.equal(t.claims().length, 0);
+    t.reload();
+    await t.ticks(40_000);
+    assert.equal(t.claims().length, 1);
+    assert.match(t.claims()[0].text, /Khôi/);
+    t.reload();
+    await t.ticks(20_000);
+    assert.equal(t.claims().length, 1);
+    globalThis.fetch = (async () => ({ ok: false })) as never;
+    await refreshSoloAi(true);
+    globalThis.fetch = real;
+  });
+}
+
+test('Online: a room read back after a restart has no bot left marked as writing', () => {
+  const mgr = new RealtimeRoomManager();
+  mgr.createOrJoinRoom('COLD', { id: 'u1', name: 'Cyan', avatar: '🙂', elo: 1500 }, { villageSize: 8 });
+  mgr.fillBots('COLD', 'u1');
+  assert.ok(startPast(mgr, 'COLD', 'u1').ok);
+  const table = { ...newTable(), busy: { bot_a: Date.now() }, owed: { bot_a: 'talk' as const }, musing: { bot_b: Date.now() } };
+  mgr.getMatchState('COLD')!.botMinds = { seq: 0, minds: {}, thoughts: [], table };
+  const cold = new RealtimeRoomManager();
+  assert.equal(cold.importAllSnapshots(mgr.exportAllSnapshots()), 1);
+  const back = cold.getMatchState('COLD')!.botMinds!.table!;
+  assert.deepEqual([back.busy, back.owed, back.musing], [{}, {}, undefined]);
 });
