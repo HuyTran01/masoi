@@ -994,3 +994,66 @@ test('my turn arriving while a jump waits for the bots frees the buttons and dro
   await page.waitForTimeout(8000); // past the moment the dropped jump would have run, still inside my turn
   await expect(mine).toContainText('Cắn');
 });
+
+/** Changes the saved match as the next load reads it, once. */
+async function rigNextLoad(page: Page, flag: string, change: string) {
+  await page.addInitScript(
+    ([flag, change]) => {
+      if (!sessionStorage.getItem(flag)) return;
+      sessionStorage.removeItem(flag);
+      const key = 'werewolf_active_match_v1';
+      const match = JSON.parse(sessionStorage.getItem(key)!);
+      new Function('match', change)(match);
+      sessionStorage.setItem(key, JSON.stringify(match));
+    },
+    [flag, change]
+  );
+  await page.evaluate((f) => sessionStorage.setItem(f, '1'), flag);
+}
+type Saved = { phase: string; players: { id: string; roleId: string; isAlive: boolean }[]; messages: { id: string; senderId: string }[]; botMinds?: { table?: Record<string, Record<string, unknown> | undefined> } };
+const whole = async (page: Page) => (await saved(page)) as unknown as Saved;
+
+test("reload right after daybreak: the Seer's claim is still said", async ({ page }) => {
+  await startSolo(page, 'villager');
+  await expect.poll(async () => (await saved(page))?.phase).toBe('night');
+  // night 2, a bot Seer that has found a Wolf: it claims that morning (the pack may take it first: deal that night again)
+  const night = await page.evaluate(() => sessionStorage.getItem('werewolf_active_match_v1')!);
+  let seer = '';
+  for (let deal = 1; !seer; deal++) {
+    expect(deal, 'the pack took the Seer five nights in a row').toBeLessThan(6);
+    await rigNextLoad(
+      page,
+      'e2e_seer',
+      `Object.assign(match, JSON.parse(${JSON.stringify(night)}));
+       const bots = match.players.filter((p) => p.isBot);
+       bots.forEach((p, i) => Object.assign(p, { roleId: ['seer', 'werewolf', 'werewolf'][i] ?? 'villager', isAlive: true, loverId: undefined }));
+       Object.assign(match.players.find((p) => !p.isBot), { roleId: 'villager', isAlive: true, loverId: undefined });
+       match.aiBrain.seerChecksByBot = { [bots[0].id]: { [bots[1].id]: 'wolf' } };
+       Object.assign(match, { roleDeck: match.players.map((p) => p.roleId), phase: 'night', round: 2, nightStepIndex: 0, cupidLovers: null, tonightWolfVictimId: null, dawnBoard: undefined, roleCardUnread: undefined, nightConfirmed: undefined });`
+    );
+    await resume(page);
+    await clickThrough(page, () => seen(page, 'day-discussion-console'));
+    await expect.poll(async () => (await whole(page)).phase).toBe('day_discussion');
+    const found = (await whole(page)).players.find((p) => p.roleId === 'seer')!;
+    if (found.isAlive) seer = found.id;
+  }
+  const claimed = async () => (await whole(page)).messages.some((m) => m.senderId === seer && m.id.startsWith('bot_claim'));
+  expect(await claimed()).toBe(false);
+  await resume(page);
+  await expect.poll(claimed, { timeout: 75_000, intervals: [1000] }).toBe(true);
+});
+
+test('a resumed match has no bot left marked as writing', async ({ page }) => {
+  await startSolo(page, 'villager');
+  await clickThrough(page, () => seen(page, 'day-discussion-console'));
+  await expect.poll(async () => Boolean((await whole(page)).botMinds?.table), { timeout: 30_000 }).toBe(true);
+  // what a reload leaves behind when it lands while a bot is writing: no call runs for these seats any more
+  await rigNextLoad(page, 'e2e_busy', `const t = match.botMinds.table; t.busy.gone = Date.now(); t.owed.gone = 'talk'; t.musing = { ...t.musing, gone: Date.now() };`);
+  await resume(page);
+  await expect
+    .poll(async () => {
+      const table = (await whole(page)).botMinds?.table;
+      return ['busy', 'owed', 'musing'].filter((k) => table?.[k]?.gone);
+    }, { timeout: 45_000 })
+    .toEqual([]);
+});

@@ -173,6 +173,13 @@ export const newTable = (): TableState => ({
   claims: [], asides: {}, voteAt: 0, piled: false, allIn: false, hurried: false, shout: {}, cast: [], claimAt: {}, cap: 0, held: false,
 });
 
+/** A table read back from storage has no call running for it: what it waited on went with the page or the server. */
+export function tableReload(t: TableState): void {
+  t.busy = {};
+  t.owed = {};
+  delete t.musing;
+}
+
 export interface Seat {
   id: string;
   name: string;

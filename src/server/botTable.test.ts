@@ -4,16 +4,17 @@ import assert from 'node:assert/strict';
 import { RealtimeRoomManager, type RealtimeChatMessage } from './realtimeRooms.ts';
 import { createOnlineBotAi, buildOnlineBotView } from './onlineBotAi.ts';
 import { startPast } from './testGate.ts';
-import { buildBotAiPrompt, sanitizeBotAiView, ABSTAIN, type BotAiView } from '../game/botAi.ts';
+import { buildBotAiPrompt, sanitizeBotAiView, ABSTAIN, type BotAiDecision, type BotAiView } from '../game/botAi.ts';
 import { mindOf, onSoloTyping, type BotMinds } from '../game/botMind.ts';
 import { lineFault, scriptedLine } from '../game/botVoice.ts';
 import { personaOf } from '../game/botPersona.ts';
 import { personaIn } from '../game/botRun.ts';
 import { parseClaim } from '../game/claims.ts';
-import { newTable, stances, tableAsk, tableDone, tableDue, tableNextAt, tableSync, type TableCtx } from '../game/botTable.ts';
+import { newTable, stances, tableAsk, tableDone, tableDue, tableNextAt, tableReload, tableSync, type TableCtx } from '../game/botTable.ts';
 import { emptyMinds } from '../game/botMind.ts';
 import { claimHead, claimProven, nailedBy, sway } from '../game/botMind.ts';
 import { createSoloTable } from '../game/soloTable.ts';
+import { refreshSoloAi } from '../game/soloAi.ts';
 import { createAIMatchBrain } from '../game/smartAI.ts';
 import type { ChatMessage, Player, RoleId } from '../types/game.ts';
 
@@ -840,4 +841,104 @@ test('who a line goes at and who it stands by: typed without tones, a check that
     const s = stances(line, seats);
     assert.deepEqual([s.against.map((x) => x.name).join(), s.backed.map((x) => x.name).join()], [against, backed], line);
   }
+});
+
+// A reload (Solo) and a restarted server (Online) keep the saved table and lose every call that was running for it.
+function reloadable(ask: (view: BotAiView, reloaded: boolean) => Promise<BotAiDecision | null>) {
+  const players = CAST.map(([name, roleId], i) => ({ id: `p${i}`, name, roleId, isAlive: true, isBot: i > 0, avatar: '' })) as Player[];
+  const id = Object.fromEntries(players.map((p) => [p.name, p.id]));
+  const messages: ChatMessage[] = [];
+  let minds: BotMinds = { seq: 0, minds: {}, thoughts: [] };
+  let reloaded = false;
+  let page = 0;
+  const dayAt = Date.now();
+  const brain = { dawnDeathHistory: [], voteHistory: [], publicClaims: [], spokenCounts: {}, seerChecksByBot: { [id['Bảo Trâm']]: { [id['Minh Khôi']]: 'wolf' } } };
+  const open = () => {
+    const mine = ++page;
+    const own = () => minds;
+    let kept = own();
+    return createSoloTable({
+      matchId: () => 1,
+      round: () => 2,
+      lang: () => 'vi',
+      phase: () => 'day_discussion',
+      players: () => players,
+      messages: () => messages,
+      votes: () => [],
+      brain: () => brain as never,
+      mayorId: () => null,
+      mem: () => undefined,
+      dayStartedAt: () => dayAt,
+      endsAt: () => 0,
+      // a page that is gone writes nowhere
+      minds: () => (mine === page ? (kept = own()) : kept),
+      post: (msg) => void (mine === page && messages.push(msg)),
+      vote: () => true,
+      ask: (view) => ask(view, reloaded),
+      replyNth: () => 0,
+      act: () => {},
+      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    });
+  };
+  let table = open();
+  return {
+    claim: (delayMs: number) => table.seeds([{ delayMs, speakerId: id['Bảo Trâm'], speakerName: 'Bảo Trâm', text: '', claimedRole: 'seer', targetId: id['Minh Khôi'], checkResult: 'wolf' }], 0),
+    claims: () => messages.filter((m) => m.senderId === id['Bảo Trâm'] && m.id.startsWith('bot_claim')),
+    async ticks(ms: number) {
+      for (let at = 0; at < ms; at += 500) {
+        table.tick();
+        await flush();
+        mock.timers.tick(500);
+      }
+      await flush();
+    },
+    /** As App resumes a saved match: the minds come back as JSON, the table of the tab is new. */
+    reload() {
+      minds = JSON.parse(JSON.stringify(minds));
+      if (minds.table) tableReload(minds.table);
+      table = open();
+      reloaded = true;
+    },
+  };
+}
+const never = new Promise<null>(() => {});
+
+for (const [when, hang, delayMs] of [
+  ['not yet due', () => false, 20_000],
+  ['queued behind a bot still busy thinking', () => true, 500],
+  ['being written', (v: BotAiView) => v.kind === 'chat', 500],
+] as Array<[string, (v: BotAiView) => boolean, number]>) {
+  withClock(`Solo: a Seer's claim ${when} at a reload is still said, once`, async () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => ({ ok: true, json: async () => ({ solo: true }) })) as never;
+    await refreshSoloAi(true);
+    globalThis.fetch = real;
+    const t = reloadable((v, reloaded) => (!reloaded && hang(v) ? never : Promise.resolve(null)));
+    t.claim(delayMs);
+    await t.ticks(3000);
+    assert.equal(t.claims().length, 0);
+    t.reload();
+    await t.ticks(40_000);
+    assert.equal(t.claims().length, 1);
+    assert.match(t.claims()[0].text, /Khôi/);
+    t.reload();
+    await t.ticks(20_000);
+    assert.equal(t.claims().length, 1);
+    globalThis.fetch = (async () => ({ ok: false })) as never;
+    await refreshSoloAi(true);
+    globalThis.fetch = real;
+  });
+}
+
+test('Online: a room read back after a restart has no bot left marked as writing', () => {
+  const mgr = new RealtimeRoomManager();
+  mgr.createOrJoinRoom('COLD', { id: 'u1', name: 'Cyan', avatar: '🙂', elo: 1500 }, { villageSize: 8 });
+  mgr.fillBots('COLD', 'u1');
+  assert.ok(startPast(mgr, 'COLD', 'u1').ok);
+  const table = { ...newTable(), busy: { bot_a: Date.now() }, owed: { bot_a: 'talk' as const }, musing: { bot_b: Date.now() } };
+  mgr.getMatchState('COLD')!.botMinds = { seq: 0, minds: {}, thoughts: [], table };
+  const cold = new RealtimeRoomManager();
+  assert.equal(cold.importAllSnapshots(mgr.exportAllSnapshots()), 1);
+  const back = cold.getMatchState('COLD')!.botMinds!.table!;
+  assert.deepEqual([back.busy, back.owed, back.musing], [{}, {}, undefined]);
 });

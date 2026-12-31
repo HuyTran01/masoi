@@ -36,6 +36,7 @@ import { loadOldFriends, matchMemory, pickOldFriends, saveOldFriends } from './g
 import { useTypingFeed } from './utils/botTyping';
 import { ballotWords, recordVote, shoutsVote } from './game/botRun';
 import { createSoloTable } from './game/soloTable';
+import { tableReload } from './game/botTable';
 import { nightBot } from './game/bigTable';
 import { doomedMate } from './game/botMind';
 import { readFinishedSolo, writeFinishedSolo } from './components/story/finishedSolo';
@@ -6249,6 +6250,7 @@ export default function App() {
     setTutorialTips(Boolean(savedMatchSnapshot.tutorial));
     storyRef.current = savedMatchSnapshot.story ?? null;
     botMindsRef.current = savedMatchSnapshot.botMinds ?? emptyMinds();
+    if (botMindsRef.current.table) tableReload(botMindsRef.current.table);
     gallowsDefenseScheduledRoundRef.current = -1;
     setGameMode('ai_practice');
     setOnlineMatchView(null);
