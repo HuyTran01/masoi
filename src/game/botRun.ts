@@ -273,6 +273,7 @@ function ready(s: LiveTable, botId: string, now: number): Ready {
         ),
         claimed: s.table.claims.filter((c) => c.role === 'seer').map((c) => plainName(s.seats.find((p) => p.id === c.by)?.name ?? '')),
         dead: s.seats.filter((p) => !p.alive).map((p) => plainName(p.name)),
+        now: pairs(s.votes.map((v) => [v.voterId, v.targetId] as const)),
         mine: s.phase === 'day_voting' ? plainName(s.seats.find((p) => p.id === s.votes.find((v) => v.voterId === botId)?.targetId)?.name ?? '') : undefined,
         against: pairs([...s.table.argued.map((x) => [x.by, x.at] as const), ...s.table.claims.flatMap((c) => c.wolves.map((w) => [c.by, w] as const))]),
         backed: pairs((s.table.backed ?? []).map((x) => [x.by, x.at] as const)),

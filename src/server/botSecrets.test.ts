@@ -1,4 +1,4 @@
-import { againstBallot, bareStock, casualNames, copies, lineFault, ownSelf, sameReason, scriptedLine, touches, wrongSelf } from '../game/botVoice.ts';
+import { againstBallot, bareStock, casualNames, copies, falseAccount, lineFault, ownSelf, sameReason, scriptedLine, touches, wrongSelf } from '../game/botVoice.ts';
 import { sway } from '../game/botMind.ts';
 import { PERSONAS } from '../game/botPersona.ts';
 import { wornOut } from '../game/botVoice.ts';
@@ -498,4 +498,14 @@ test('with the vote about to close one fair sentence is enough for the soft and 
   assert.equal(sway(vote(2), ['nghĩ lại đi mà'], 'xin', 'stubborn', () => 0.99, undefined, true), false);
   assert.equal(sway(vote(3), ['nghĩ lại đi mà'], 'xin', 'normal', () => 0.99, undefined, true), false);
   assert.equal(sway(vote(2), ['đồ điên'], 'chui', 'easy', () => 0, undefined, true), false);
+});
+
+test('nobody complains of a pile-on that is not there, or follows somebody whose ballot is elsewhere', () => {
+  const truth = { names: ['Cyan', 'Gia Bảo', 'Kim Ngân'], self: 'Gia Bảo', claimed: [], seer: false, voted: [] as Array<[string, string]>, against: [] as Array<[string, string]>, backed: [], moved: [], to: ['Cyan'], mine: '', now: [['Kim Ngân', 'Cyan']] as Array<[string, string]> };
+  assert.equal(falseAccount('sao dồn em v ạ', truth), true);
+  assert.equal(falseAccount('có ai dồn em đâu', truth), false);
+  assert.equal(falseAccount('sao dồn em v ạ', { ...truth, voted: [['Cyan', 'Gia Bảo']] }), false);
+  assert.equal(falseAccount('em theo chị Ngân á', truth), true);
+  assert.equal(falseAccount('em theo chị Ngân á', { ...truth, now: [['Kim Ngân', 'Cyan'], ['Gia Bảo', 'Cyan']] }), false);
+  assert.equal(falseAccount('em không theo chị Ngân đâu', truth), false);
 });

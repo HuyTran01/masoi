@@ -54,7 +54,7 @@ export interface LineRules {
   said?: string[];
   /** What really happened, to hold a line's account of it against. */
   truth?: {
-    names: string[]; self: string; voted: Array<[string, string]>; claimed: string[]; dead?: string[]; mine?: string; seer?: boolean;
+    names: string[]; self: string; voted: Array<[string, string]>; claimed: string[]; dead?: string[]; mine?: string; seer?: boolean; now?: Array<[string, string]>;
     /** Who has gone at whom, and stood up for whom, out loud. */
     against?: Array<[string, string]>; backed?: Array<[string, string]>; moved?: string[];
     /** Whom "ông", "bà" may mean: the last three others to speak. */
