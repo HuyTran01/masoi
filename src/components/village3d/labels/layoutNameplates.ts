@@ -91,6 +91,7 @@ const TALK_LIFTS = [0, 8, 16, 24];
  * `tail` = where the pointer sits under the bubble.
  */
 export function placeTalk(plate: Rect, size: { w: number; h: number }, viewport: { w: number; h: number }, taken: readonly Rect[]): (Rect & { tail: number }) | null {
+  if (size.w > viewport.w - 2 * MARGIN) return null; // the wide shapes of a long line do not fit a phone held upright
   const centre = plate.x + plate.w / 2;
   const onScreen = (x: number) => Math.max(MARGIN, Math.min(viewport.w - MARGIN - size.w, x));
   const home = onScreen(centre - size.w / 2);

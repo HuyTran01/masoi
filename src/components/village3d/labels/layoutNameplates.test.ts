@@ -242,6 +242,13 @@ for (const [where, x, y] of [['top', 640, 20], ['left', 4, 400], ['right', 1276,
   });
 }
 
+test('a line wider than the screen has no spot: it would be cut by the edge', () => {
+  const view = { w: 360, h: 640 };
+  const plate = { x: 150, y: 300, w: 80, h: 24 };
+  assert.equal(placeTalk(plate, { w: 384, h: 40 }, view, []), null);
+  assert.ok(placeTalk(plate, { w: 340, h: 40 }, view, []));
+});
+
 test('a line and its dots sit centred above the plate, or slide and rise just enough to cover nothing', () => {
   const view = { w: 390, h: 844 };
   const plate = { x: 150, y: 300, w: 80, h: 24 };
