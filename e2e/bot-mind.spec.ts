@@ -143,18 +143,23 @@ test('a sideways phone keeps the marks, drops the teaser, and every card stays w
   }
 });
 
-/** Where a bubble sits against its owner's plate: centre offset and the gap above. */
-const anchor = (page: Page, testid: string) =>
-  page.getByTestId(testid).evaluate((bubble) => {
-    const b = bubble.getBoundingClientRect();
-    const p = bubble.closest('[data-testid="player-nameplate"]')!.getBoundingClientRect();
-    return { off: Math.abs(b.left + b.width / 2 - (p.left + p.width / 2)), gap: p.top - b.bottom, edge: b.left <= 7 || b.right >= innerWidth - 7 };
-  });
+/**
+ * A line or its dots sit over their owner, the pointer on the plate: slid aside or a little higher when something is in
+ * the way. With no clear spot they are not drawn and the plate carries the speaking mark.
+ */
 const above = async (page: Page, testid: string) =>
   expect
     .poll(async () => {
-      const a = await anchor(page, testid);
-      return (a.off <= 3 || a.edge) && a.gap >= 2 && a.gap <= 12;
+      const plate = page.locator('[data-testid="player-nameplate"]').filter({ has: page.getByTestId(testid) });
+      if (!(await page.getByTestId(testid).isVisible())) return plate.locator('[data-talk-mark]').isVisible();
+      return page.getByTestId(testid).evaluate((bubble) => {
+        const b = bubble.getBoundingClientRect();
+        const p = bubble.closest('[data-testid="player-nameplate"]')!.getBoundingClientRect();
+        const centre = p.left + p.width / 2;
+        const points = (centre >= b.left + 8 && centre <= b.right - 8) || b.left <= 7 || b.right >= innerWidth - 7;
+        const gap = p.top - b.bottom;
+        return points && gap >= 2 && gap <= 32;
+      });
     }, { message: testid })
     .toBe(true);
 
@@ -302,7 +307,7 @@ test('Online: typing marks, then host and guest read the heads only after the ma
   await above(guest, 'character-typing-bubble');
   await shot(guest, 'online-phone-dau-go');
   said(guest, 'm2', chatty.id, 'ơ t làm gì mà vote t');
-  await expect(guest.getByTestId('character-speech-bubble')).toBeVisible();
+  await expect(guest.getByTestId('character-speech-bubble')).toHaveText('ơ t làm gì mà vote t');
   await above(guest, 'character-speech-bubble');
   await shot(guest, 'online-phone-noi');
 
@@ -363,7 +368,7 @@ async function fakeModel(page: Page) {
     const prey = view.players.find((p: any) => p.alive && p.id !== person.id && p.id !== view.self.id && !view.pack?.includes(p.id));
     let decision: unknown = null;
     if (view.kind === 'night') decision = { kind: 'night', step: view.step, target: prey.id, think: `NGHĨ-ĐÊM cắn ${prey.name}, để ${person.name} sống đã` };
-    else if (view.kind === 'think') decision = { kind: 'think', head: { think: view.aside ? `NGHĨ-LÉN ${person.name} mà im là t dí` : 'NGHĨ-SÁNG chưa chắc ai' } };
+    else if (view.kind === 'think') decision = { kind: 'think', head: { think: view.aside ? `NGHĨ-LÉN, làm bộ hiền thôi, ${person.name} mà im là t dí` : 'NGHĨ-SÁNG chưa chắc ai' } };
     else if (view.kind === 'vote') {
       // the whole table goes for the first Wolf seat; the Wolf itself for a villager
       const target = view.self.roleId === 'werewolf' ? prey.id : (view.players.find((p: any) => p.id === wolfSeat) ?? prey).id;
@@ -372,7 +377,7 @@ async function fakeModel(page: Page) {
       // a line naming itself would be refused, and two alike are an echo
       const n = asked.filter((v) => v.kind === 'chat').length;
       const words = ['ai nghi ai nói nghe coi', 'đêm qua im ắng ghê ha', 'thôi đừng úp mở nữa', 'tui thấy lạ lạ á', 'khoan vote vội nha', 'ủa sao im re vậy', 'nói gì đi mấy bà', 'căng rồi nha', 'để tui coi đã', 'kỳ cục thiệt chứ'];
-      decision = { kind: 'chat', vi: view.after ? `SAU-VÁN ${words[n % words.length]}` : `CÂU-NÓI oan quá ${words[n % words.length]}` };
+      decision = { kind: 'chat', vi: view.after ? `SAU-VÁN ${words[n % words.length]}` : `CÂU-NÓI ${words[n % words.length]}` };
     }
     await r.fulfill({ json: { ok: true, decision } });
   });
@@ -426,7 +431,12 @@ test('Solo from the first night to the result, the bots answered by a stand-in m
   await expect(page.getByTestId('chat-typing')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId('chat-drawer')).toContainText('CÂU-NÓI', { timeout: 45_000, ignoreCase: true });
   await shot(page, 'solo-ai-chat');
-  await expect.poll(() => model.asked.some((v) => v.aside), { timeout: 45_000 }).toBe(true);
+  // the Wolf may sit out a whole short day: asked by name it answers, and the private half of that line is asked for
+  const wolfName = await page.evaluate(([k, id]) => JSON.parse(sessionStorage.getItem(k)!).players.find((p: any) => p.id === id).name.replace(/\s*\(bot\)$/i, ''), [KEY, wolf]);
+  await page.getByTestId('chat-message-input').fill(`${wolfName} nghĩ sao`);
+  await page.getByTestId('chat-send-btn').tap();
+  // the private half of one of the Wolf's own lines (there is no other bot with a secret at this table)
+  await expect.poll(() => model.asked.some((v) => /câu-nói/i.test(v.aside ?? '')), { timeout: 45_000 }).toBe(true);
   await page.keyboard.press('Escape');
 
   // the day runs out by itself and the bots' ballots hang the Wolf

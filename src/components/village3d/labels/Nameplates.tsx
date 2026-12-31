@@ -188,8 +188,9 @@ export function Nameplates({
                 {isMe && <span className="hidden sm:inline group-data-[mode=pill]:!hidden text-[#f5c879]">{t.youSuffix}</span>}
                 {isSpeaking && <span aria-hidden className="group-data-[mode=pill]:hidden">🔊</span>}
               </div>
-              {/* A line or its dots with nowhere clear to go: the speaking mark, pinned so the plate keeps its size. */}
-              <span aria-hidden data-talk-mark className="absolute -top-3 -right-3 hidden h-[22px] w-[22px] place-items-center rounded-full border-2 border-[#1E1A17] bg-[#E0A526] text-[13px] leading-none group-data-[hushed=true]:grid">🔊</span>
+              {/* A line or its dots with nowhere clear to go: the speaking mark, pinned so the plate keeps its size.
+                  A plate already lit as speaking shows its own (a number chip has no room for that one). */}
+              <span aria-hidden data-talk-mark className="absolute -top-3 -right-3 hidden h-[22px] w-[22px] place-items-center rounded-full border-2 border-[#1E1A17] bg-[#E0A526] text-[13px] leading-none group-data-[hushed=true]:grid [[data-speaking=true]:not([data-mode=pill])_&]:!hidden">🔊</span>
               {showRole && (
                 <div className="group-data-[mode=name]:hidden group-data-[mode=pill]:hidden text-[11px] font-mono text-[#fcd34d] font-semibold leading-tight whitespace-nowrap flex items-center gap-1">
                   <span className="truncate">{ROLES[p.roleId].name[lang]}</span>

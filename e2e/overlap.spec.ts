@@ -252,8 +252,8 @@ async function talkAround(page: Page, tag: string) {
           shown = await bubble.isVisible();
           if (shown || (await plate.getAttribute('data-hushed')) === 'true') break;
         }
-        // where no bubble is drawn, the plate says who is talking
-        if (!shown) await expect.soft(plate.locator('[data-talk-mark]'), `${tag} ${w}x${h} ${kind} ${id}`).toBeVisible();
+        // where no bubble is drawn, the plate says who is talking: the mark, or the one a lit plate already has
+        if (!shown && ((await plate.getAttribute('data-speaking')) !== 'true' || (await plate.getAttribute('data-mode')) === 'pill')) await expect.soft(plate.locator('[data-talk-mark]'), `${tag} ${w}x${h} ${kind} ${id}`).toBeVisible();
         const t = (tally[kind] ??= [0, 0]);
         t[1]++;
         if (!shown) continue;
