@@ -244,7 +244,7 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
     const ask = r.toMe
       ? vi ? `${r.from} vừa nhắn cho bạn: "${r.text}". Trả lời ${r.from}.` : `${r.from} just said to you: "${r.text}". Answer ${r.from}.`
       : vi ? `${r.from} vừa nhắn: "${r.text}". Phản ứng theo kiểu bạn (đồng tình, chọc, cãi, hỏi lại hay ừ cho qua).` : `${r.from} just said: "${r.text}". React your way (agree, tease, push back, ask, or just "ok").`;
-    const why = vi ? ' Nếu bị hỏi sao vote/sao nghi: nói đúng lý do trong đầu bạn; không có thì nhận là vote bừa. Chuyện ngoài game thì cười một tiếng, chọc một câu hay ừ cho qua; đừng chúc mừng, động viên như trợ lý rồi lái về ván.' : ' If asked why you vote or suspect: give exactly the reason in your head, or admit it is a blind pick. Off-topic chat gets a laugh, a tease or an "ok", never a polite assistant reply that steers back to the game.';
+    const why = vi ? ' Nếu bị hỏi sao vote/sao nghi: nói đúng lý do trong đầu bạn (đổi lời được, không đổi ý, không chế lý do khác); không có thì nhận là vote bừa. Chuyện ngoài game thì cười một tiếng, chọc một câu hay ừ cho qua; đừng chúc mừng, động viên như trợ lý rồi lái về ván.' : ' If asked why you vote or suspect: give exactly the reason in your head, or admit it is a blind pick. Off-topic chat gets a laugh, a tease or an "ok", never a polite assistant reply that steers back to the game.';
     task = ask + (joke ? (vi ? ' Họ xin chuyện cười: kể một chuyện cực ngắn có đáp án.' : ' They want a joke: tell one very short one with a punchline.') : why);
   } else {
     const what = v.intent ? (vi ? v.intent.vi : v.intent.en) : vi ? 'Nói một điều về ván này.' : 'Say one thing about this match.';
@@ -391,8 +391,8 @@ export function buildHearPrompt(v: BotAiView): BotAiPrompt {
   const said = (v.args ?? []).map((a) => `${a.from}: "${a.text}"`).join('\n');
   const shape = '{"loai":"hoi|ly|xin|chui|lac","trung":["<name>"],"y":"<...>"}';
   const user = vi
-    ? `Bàn Ma Sói đang bỏ phiếu. Đang chỉ ${cur}: ${voters}.\nVừa nghe:\n${said}\nĐừng chấm điểm, chỉ xếp loại cả đoạn vừa nghe.\n"loai": "hoi" = hỏi vì sao hoặc hỏi ngược, chưa đưa lý lẽ; "ly" = đưa lý lẽ (chỉ chỗ vô lý, cái hại nếu treo, chuyện đã xảy ra, ai đáng nghi hơn); "xin" = xin, thề, than, kể khổ, kêu mọi người tin; "chui" = chửi, cà khịa, dỗi, "kệ mấy người"; "lac" = chuyện ngoài lề, không dính tới ván.\n"trung": tên những người đang chỉ ${cur} mà lý do của họ bị đoạn đó bẻ trúng (không ai thì []).\n"y": mẩu đắt nhất trong đoạn đó, chép nguyên văn, tối đa 8 chữ.\nViệc [HEAR]: Trả ${shape}`
-    : `A Werewolf table is voting. Pointing at ${cur}: ${voters}.\nJust heard:\n${said}\nDo not score it, only sort what was just heard.\n"loai": "hoi" = asks why or asks back, no argument yet; "ly" = argues (a hole in the case, the cost of hanging, something that happened, somebody more suspicious); "xin" = begs, swears, sulks, asks to be trusted; "chui" = insults, jabs, "whatever"; "lac" = off topic.\n"trung": the ones pointing at ${cur} whose own reason this knocks down ([] if none).\n"y": the strongest bit of what was heard, copied word for word, at most 8 words.\nTask [HEAR]: Reply ${shape}`;
+    ? `Bàn Ma Sói đang bỏ phiếu. Đang chỉ ${cur}: ${voters}.\nVừa nghe:\n${said}\nĐừng chấm điểm, chỉ xếp loại cả đoạn vừa nghe.\n"loai": "hoi" = hỏi vì sao hoặc hỏi ngược, chưa đưa lý lẽ; "ly" = đưa lý lẽ (chỉ chỗ vô lý, cái hại nếu treo, chuyện đã xảy ra, ai đáng nghi hơn); "xin" = xin, thề, than, kể khổ, kêu mọi người tin; "chui" = chửi, cà khịa, dỗi, "kệ mấy người"; "lac" = chuyện ngoài lề, không dính tới ván.\n"trung": tên những người đang chỉ ${cur} mà lý do của họ bị đoạn đó bẻ trúng (không ai thì []).\n"y": kể lại ý đắt nhất bằng ngôi thứ ba, gọi người nói bằng tên, tối đa 12 chữ, không chép nguyên câu, không viết "t", "tui", "mình" (ví dụ "Huy bảo treo Huy là mất một dân").\nViệc [HEAR]: Trả ${shape}`
+    : `A Werewolf table is voting. Pointing at ${cur}: ${voters}.\nJust heard:\n${said}\nDo not score it, only sort what was just heard.\n"loai": "hoi" = asks why or asks back, no argument yet; "ly" = argues (a hole in the case, the cost of hanging, something that happened, somebody more suspicious); "xin" = begs, swears, sulks, asks to be trusted; "chui" = insults, jabs, "whatever"; "lac" = off topic.\n"trung": the ones pointing at ${cur} whose own reason this knocks down ([] if none).\n"y": the strongest point retold in the third person, naming the speaker, at most 12 words, never copied, never "I" or "me" (for example "Huy says hanging Huy costs a villager").\nTask [HEAR]: Reply ${shape}`;
   return { system: 'Return only one JSON object.', user, maxTokens: 120, temperature: 0, quick: true };
 }
 
@@ -402,26 +402,28 @@ export function buildSayPrompt(v: BotAiView): BotAiPrompt {
   const both = v.lang === 'both';
   const p = personaOf(v.self.name.replace(/[«»]/g, ''));
   const s = v.say!;
-  const y = s.y ? `«${s.y}»` : vi ? 'điều vừa nghe' : 'what you just heard';
-  const stock = vi ? ' Cấm viết "cũng có lý", "nghe cũng xuôi", "cũng đúng".' : ' Never write "fair point", "makes sense" or "you have a point".';
+  // the heard point comes retold by name, so nothing of the speaker's "t" is there to read back as one's own
+  const heard = s.y ? `${vi ? 'Ý vừa nghe' : 'What you just heard'}: ${s.y}.` : vi ? `${s.from} vừa nói chuyện đó.` : `${s.from} just made that point.`;
+  const stock = vi ? ' Nói bằng lời của bạn, đừng đọc lại câu của họ. Cấm viết "cũng có lý", "nghe cũng xuôi", "cũng đúng".' : ' Use your own words, never read theirs back. Never write "fair point", "makes sense" or "you have a point".';
+  const same = vi ? ' Được đổi lời nhưng đúng ý đó, không thêm lý do khác.' : ' Put it your way, but it is that reason and no other.';
   const cur = s.cur || (vi ? 'trắng' : 'nobody');
   const now = s.act === 'drop' ? (vi ? 'trắng (không chỉ ai)' : 'nobody') : s.act === 'move' ? s.to! : cur;
   const task = vi
     ? {
-        drop: `${s.from} vừa nói ${y} và nghe xong bạn xuôi: thôi chỉ ${cur}, giờ để trắng. Nhắn một câu cho thấy bạn đã xuôi và tha, nhắc tới chính mẩu ${y}.${stock}`,
-        move: `${s.from} vừa nói ${y} và nghe xong bạn xuôi: thôi chỉ ${cur}, chuyển sang ${s.to}${s.why ? ` (vì ${s.why})` : ''}. Nhắn một câu, nhắc mẩu ${y} và tên ${s.to}.${stock}`,
-        keep: `${s.from} vừa nói ${y} nhưng bạn vẫn chỉ ${cur}. Đáp thẳng vào điều đó.${s.told ? ' Lý do của bạn nói rồi, đừng đọc lại: hỏi ngược một câu (ví dụ thế nghi ai).' : s.why ? ` Lý do trong đầu: ${s.why}.` : ''}`,
-        why: `${s.from} hỏi sao bạn chỉ ${cur}. Trả lời bằng lý do trong đầu: ${s.why || 'vote bừa'}.`,
-        snap: `${s.from} vừa chửi hoặc cà khịa: ${y}. Đáp một câu bực hoặc chọc lại, đừng nhắc chuyện treo ai.`,
-        banter: `${s.from} nói chuyện ngoài lề: ${y}. Đáp một câu phiếm, đừng nhắc chuyện treo ai.`,
+        drop: `${heard} Nghe xong bạn xuôi: thôi chỉ ${cur}, giờ để trắng. Nhắn một câu cho thấy bạn đã xuôi và tha, có nhắc tới ý đó.${stock}`,
+        move: `${heard} Nghe xong bạn xuôi: thôi chỉ ${cur}, chuyển sang ${s.to}${s.why ? ` (vì ${s.why})` : ''}. Nhắn một câu, có nhắc tới ý đó và tên ${s.to}.${stock}`,
+        keep: `${heard} Bạn vẫn chỉ ${cur}. Đáp thẳng vào ý đó.${stock}${s.told ? ' Lý do của bạn nói rồi, đừng đọc lại: hỏi ngược một câu (ví dụ thế nghi ai).' : s.why ? ` Lý do trong đầu: ${s.why}.` : ''}`,
+        why: `${s.from} hỏi sao bạn chỉ ${cur}. Trả lời đúng lý do trong đầu: «${s.why || 'vote bừa'}».${same}`,
+        snap: `${s.from} vừa chửi hoặc cà khịa bạn. Đáp một câu bực hoặc chọc lại, đừng nhắc chuyện treo ai.`,
+        banter: `${s.from} nói chuyện ngoài lề. Đáp một câu phiếm, đừng nhắc chuyện treo ai.`,
       }[s.act]
     : {
-        drop: `${s.from} just said ${y} and it won you over: you stop pointing at ${cur} and point at nobody. One line that shows you let them off, using that very bit ${y}.${stock}`,
-        move: `${s.from} just said ${y} and you have decided to leave ${cur} for ${s.to}${s.why ? ` (because ${s.why})` : ''}. One line naming ${s.to} and using ${y}.${stock}`,
-        keep: `${s.from} just said ${y} but you stay on ${cur}. Answer that very point.${s.told ? ' You have given your reason already: do not repeat it, ask something back.' : s.why ? ` Your reason: ${s.why}.` : ''}`,
-        why: `${s.from} asks why you point at ${cur}. Answer with your reason: ${s.why || 'a blind pick'}.`,
-        snap: `${s.from} just insulted or jabbed: ${y}. One annoyed or teasing line back, nothing about hanging anybody.`,
-        banter: `${s.from} said something off topic: ${y}. One small-talk line back, nothing about hanging anybody.`,
+        drop: `${heard} It won you over: you stop pointing at ${cur} and point at nobody. One line that shows you let them off and touches that point.${stock}`,
+        move: `${heard} It won you over: you leave ${cur} for ${s.to}${s.why ? ` (because ${s.why})` : ''}. One line touching that point and naming ${s.to}.${stock}`,
+        keep: `${heard} You stay on ${cur}. Answer that very point.${stock}${s.told ? ' You have given your reason already: do not repeat it, ask something back.' : s.why ? ` Your reason: ${s.why}.` : ''}`,
+        why: `${s.from} asks why you point at ${cur}. Answer with the reason in your head: «${s.why || 'a blind pick'}».${same}`,
+        snap: `${s.from} just insulted or jabbed you. One annoyed or teasing line back, nothing about hanging anybody.`,
+        banter: `${s.from} said something off topic. One small-talk line back, nothing about hanging anybody.`,
       }[s.act];
   const shape = both ? '{"say":"...","en":"..."}' : '{"say":"..."}';
   const user = [

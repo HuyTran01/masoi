@@ -1,3 +1,4 @@
+import { copies, lineFault, sameReason, wrongSelf } from '../game/botVoice.ts';
 import { wornOut } from '../game/botVoice.ts';
 import { runAfterTalk } from '../game/afterMatch.ts';
 import { falseAccount } from '../game/botVoice.ts';
@@ -453,4 +454,17 @@ test('after the match: a line that gets the ballots wrong is not posted, and one
   assert.equal(posted.length, 1);
   assert.equal(wornOut('=)) ông Phước cười kiểu khó hiểu quá', ['ông Phước cười kiểu khó hiểu, tui nghi ông ấy á']), true);
   assert.equal(wornOut('đêm qua yên ghê ha', ['đêm qua ai chết vậy']), false);
+});
+
+test("the listener's words are never read back as one's own, and a reason asked for stays the reason held", () => {
+  // from real scenes: speakers who call themselves mình or tui repeating the player's \"t\"
+  for (const bad of ['ừ thôi, mình tin t dân thật huhu, tha cho t đó', 'thôi mình tha ông Cyan, treo t mất 1 dân nghe tội quá']) assert.equal(wrongSelf(bad, 'mình'), true, bad);
+  assert.equal(wrongSelf('=)) t k lừa ai hết thì tui tha', 'tui'), true);
+  assert.equal(wrongSelf('t vẫn thế', 't'), false);
+  assert.equal(wrongSelf('ờ thì «treo t là mất dân», thôi tui tha', 'tui'), false);
+  assert.equal(lineFault('tha cho t đó', { recent: [], self: 'Thảo My', xung: 'mình', spoke: [] }), 'self');
+  assert.equal(copies('ừ 4 người vote mà chả ai nói gì', ['4 người vote t mà k ai nói được t làm gì sai']), false);
+  assert.equal(copies('mà k ai nói được t thiệt', ['4 người vote t mà k ai nói được t làm gì sai']), true);
+  assert.equal(sameReason('tại ông né né hoài á', 'né né sao ấy'), true);
+  assert.equal(sameReason('tại t thấy ông nói sớm quá', 'né né sao ấy'), false);
 });

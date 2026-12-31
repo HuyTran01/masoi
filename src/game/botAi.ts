@@ -1176,10 +1176,9 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
     const loai = HEARD_KINDS.find((k) => k === String(o.loai ?? '').trim().toLowerCase());
     if (!loai) return null;
     const trung = [...new Set((Array.isArray(o.trung) ? o.trung : []).map(id))].filter((x): x is string => Boolean(x) && view.hear!.some((h) => h.id === x));
-    // the bit quoted back has to be the speaker's own words
-    const y = clean(o.y, 80).replace(/^["«]+|["»]+$/g, '');
-    const low = (t: string) => t.normalize('NFC').toLowerCase();
-    return { kind: 'hear', loai, trung, y: y && (view.args ?? []).some((a) => low(a.text).includes(low(y))) ? y : '' };
+    // retold by name: a bit that still says "t" or "mình" would be read out as the listener's own
+    const y = clean(o.y, 100).replace(/^["«]+|["»]+$/g, '');
+    return { kind: 'hear', loai, trung, y: /(?<![\p{L}\p{N}'])(?:t|tao|tui|tớ|tôi|mình|em|i|me)(?![\p{L}\p{N}'])/iu.test(y) ? '' : y };
   }
 
   if (view.kind === 'vote') {

@@ -40,6 +40,8 @@ export interface LineRules {
   recent: string[];
   /** The speaker's own name: nobody talks about themself by name. */
   self: string;
+  /** How this speaker calls itself: no other first person in its lines. */
+  xung?: string;
   /** Names of those who have said something this match: "chưa nói gì" may not be said of them. */
   spoke: string[];
   /** No remark about silence now: the day has barely started, or one was already made today. */
@@ -187,7 +189,34 @@ const hasName = (line: string, name: string): boolean => {
 const PAST = /(?:ván|lần) (?:trước|bữa|hôm|hổm|rồi)|bữa (?:hổm|trước)|hôm bữa|last (?:game|match)/iu;
 const WAIT_SEER = /(?:chờ|đợi) (?:cho )?tiên tri|tiên tri (?:đâu|có gì thì)|seer, speak up|wait for the seer/iu;
 
+/** How somebody may call themself. \"mình\", \"em\", \"anh\" also mean other people, so they prove nothing. */
+const SELF = ['t', 'tao', 'tui', 'tớ', 'tôi'];
+const says = (line: string, word: string): boolean => new RegExp(`(?<![\\p{L}\\p{N}'])${word}(?![\\p{L}\\p{N}'])`, 'iu').test(line);
+
+/** \"tha cho t\" from somebody who calls themself \"mình\": the listener's words read back as their own. Quotes are theirs. */
+export function wrongSelf(line: string, own: string): boolean {
+  const mine = line.normalize('NFC').replace(/\"[^\"]*\"|«[^»]*»|“[^”]*”/g, ' ');
+  return SELF.some((w) => w !== own && says(mine, w));
+}
+
+/** Five words in a row out of somebody else's line: read back, not answered. */
+export const copies = (line: string, theirs: string[]): boolean => {
+  const w = words(line);
+  const heard = theirs.map((s) => ` ${words(s).join(' ')} `);
+  return w.some((_, i) => i + 5 <= w.length && heard.some((h) => h.includes(` ${w.slice(i, i + 5).join(' ')} `)));
+};
+
+/** Words that do not make two reasons the same one. */
+const VAGUE = new Set('sao ấy kiểu cứ thấy quá ghê hơi nói gì cũng như nghe làm cho mà thì là á đó v vậy ông bà nó'.split(' '));
+/** Put another way is fine; another reason is not: at least one word that carries it is still there. */
+export const sameReason = (line: string, why: string): boolean => {
+  const carry = words(why).filter((w) => !VAGUE.has(w));
+  const said = new Set(words(line));
+  return !carry.length || carry.some((w) => said.has(w));
+};
+
 export function lineFault(line: string, r: LineRules): LineFault | null {
+  if (r.xung && wrongSelf(line, r.xung)) return 'self';
   if (VULGAR.test(line)) return 'vulgar';
   if (BOILERPLATE.test(line)) return 'boilerplate';
   if (hasName(line, r.self)) return 'self';

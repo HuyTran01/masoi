@@ -515,10 +515,10 @@ test('online: a human accusing a bot gets an LLM answer from THAT bot, to that m
   assert.deepEqual(call.view.replyTo, { from: 'Human', text: `${botName(a2)} ơi, tao nghi mày là sói, sao đêm qua mày im thế?`, toMe: true });
   assert.equal(call.view.lang, 'vi'); // the one language this table reads
   assert.ok(call.view.players.every((p) => !p.name.includes('(Bot)')) && !call.view.self.name.includes('(Bot)'), 'the model never sees the "(Bot)" lobby suffix');
-  call.resolve({ kind: 'chat', vi: 'Tôi ngủ say cả đêm, bạn có bằng chứng gì không?', en: 'I slept all night, got any proof?' });
+  call.resolve({ kind: 'chat', vi: 'Ngủ say cả đêm mà, có bằng chứng gì không?', en: 'I slept all night, got any proof?' });
   await settle();
   const posted = mgr.getRoom('AI-REPLY')!.chatMessages.filter((x) => x.senderId === a2).pop()!;
-  assert.equal(posted.text.toLowerCase(), 'tôi ngủ say cả đêm, bạn có bằng chứng gì không?');
+  assert.equal(posted.text.toLowerCase(), 'ngủ say cả đêm mà, có bằng chứng gì không?');
   assert.equal(posted.textEn, 'I slept all night, got any proof?');
 
   // the bot's own line does not trigger another answer
@@ -905,7 +905,7 @@ test('online: bot hit by a human-thrown prop replies via AI (once per bot per ro
   const call = ai.pending.find((p) => p.view.kind === 'chat' && p.view.hitBy?.prop === 'tomato');
   assert.ok(call, 'bot hit by tomato asks AI to reply');
   assert.equal(call!.view.self.id, target);
-  call!.resolve({ kind: 'chat', vi: 'Sao ném cà chua vào tôi vậy!', en: 'Why throw a tomato at me!' });
+  call!.resolve({ kind: 'chat', vi: 'Sao ném cà chua vậy trời!', en: 'Why throw a tomato at me!' });
   await settle();
   assert.ok(chats.some((x) => x.senderId === target && x.text.includes('cà chua')));
   // Second throw at the SAME bot in the SAME round does not trigger a second AI reply.

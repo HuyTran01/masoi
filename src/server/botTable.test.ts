@@ -412,7 +412,7 @@ for (const roleId of ['seer'] as const) {
 
 withClock('Online: the line a moved bot writes may quote the speaker back, and it is the line posted', async () => {
   const bit = 'treo mình là mất một dân đó mọi người';
-  const t = day((v) => (v.hear ? { kind: 'hear', loai: 'ly', trung: [], y: bit } : v.say ? { kind: 'chat', vi: `${v.say.y} ha, thôi ${v.say.act === 'move' ? v.say.to : 'tha'}` } : null));
+  const t = day((v) => (v.hear ? { kind: 'hear', loai: 'ly', trung: [], y: 'Cyan bảo treo Cyan là mất một dân' } : v.say ? { kind: 'chat', vi: `treo Cyan là mất một dân ha, thôi ${v.say.act === 'move' ? v.say.to : 'tha'}` } : null));
   t.mgr.rng = () => 0;
   t.toVote(600_000);
   await t.wait(30_000);

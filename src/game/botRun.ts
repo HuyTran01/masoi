@@ -4,7 +4,7 @@ import { ABSTAIN, hasSecret, mentionsName, packVoteWish, plainName, reasonFor, t
 import { addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, sway, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
 import { ROLES } from './roles.ts';
 import { personaOf, type Persona } from './botPersona.ts';
-import { casualNames, isDemandTalk, isSilenceTalk, HUNCHES, lineFault, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent } from './botVoice.ts';
+import { casualNames, copies, isDemandTalk, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent } from './botVoice.ts';
 import { aboutNight, drawIntent, NIGHT_KINDS, NIGHT_LINES } from './botIntent.ts';
 import { namedSeats } from './autoGM.ts';
 import { parseClaim } from './claims.ts';
@@ -258,6 +258,7 @@ function ready(s: LiveTable, botId: string, now: number): Ready {
       own: [...s.chat.filter((c) => c.senderId === botId).map((c) => c.text), ...persona.mau],
       said: s.chat.filter((c) => c.senderId === botId).map((c) => c.text),
       self,
+      xung: persona.xung,
       spoke: s.seats.filter((p) => (s.table.total[p.id] ?? 0) > 0).map((p) => plainName(p.name)),
       // nobody is called quiet seconds after daybreak, and only once a day
       noSilence: s.table.quiet || now - s.dayStartedAt < 20_000,
@@ -741,7 +742,7 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     const say: SayTask | undefined = act && {
       act,
       from: last.from,
-      y: rally && !d?.y ? last.text.slice(0, 60) : d?.y || (act === 'why' ? '' : last.text.slice(0, 60)),
+      y: d?.y ?? '',
       cur: current === ABSTAIN ? '' : full(current),
       ...(act === 'move' ? { to: full(target) } : {}),
       ...((act === 'move' ? reason : vote.why) ? { why: act === 'move' ? reason : vote.why } : {}),
@@ -774,7 +775,8 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
       mind.suspects = mind.suspects.map((x) => (x.id === current ? { ...x, level: Math.min(x.level, 2) } : x));
       s.table.switched = [...s.table.switched, { day: s.day, by: job.botId, from: current, to: plan.target }].slice(-30);
       const who = plan.target === ABSTAIN ? 'trắng' : nameIn(s, plan.target);
-      const heard = `nghe ${last.from} nói "${plan.say?.y || last.text.slice(0, 60)}"`;
+      // what was heard, retold by name; without that, the words themselves in quotes so their "t" stays theirs
+      const heard = plan.say?.y ? `nghe ra là ${plan.say.y}` : `nghe ${last.from} nói "${last.text.slice(0, 60)}"`;
       mind.vote = { target: plan.target, why: plan.reason || heard, sure: 2, ...(mind.vote?.lines ? { lines: mind.vote.lines } : {}) };
       mind.memo = [...mind.memo.filter((m) => !m.startsWith(`ngày ${s.day} t vote`)), `ngày ${s.day} t vote ${who} (đổi vì ${mind.vote.why})`].slice(-4);
       // the same sentence for any role: what a bot with a secret really thinks only comes from its own private turn
@@ -789,6 +791,9 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     const fits =
       written &&
       !lineFault(written.vi, rules) &&
+      // answering is not reading their words back, and a reason asked for is the one really held
+      !copies(written.vi, texts) &&
+      (plan.say.act !== 'why' || !plan.say.why || sameReason(written.vi, plan.say.why)) &&
       (!moved || (!STOCK_LINE.test(written.vi) && fitsBallot(written.vi, plan.target, s.seats.map((p) => ({ id: p.id, name: p.name })), [last.from, plan.say.cur])));
     if (fits) return written;
     const canned = (intent: Intent, about?: string, why?: string) =>
