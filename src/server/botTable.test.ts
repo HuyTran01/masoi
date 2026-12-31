@@ -10,11 +10,10 @@ import { lineFault, scriptedLine } from '../game/botVoice.ts';
 import { personaOf } from '../game/botPersona.ts';
 import { personaIn } from '../game/botRun.ts';
 import { parseClaim } from '../game/claims.ts';
-import { newTable, tableAsk, tableSync } from '../game/botTable.ts';
+import { newTable, tableAsk, tableDone, tableDue, tableNextAt, tableSync, type TableCtx } from '../game/botTable.ts';
 import { emptyMinds } from '../game/botMind.ts';
 import { nailedBy, weighPlea } from '../game/botMind.ts';
 import { createSoloTable } from '../game/soloTable.ts';
-import { newTable, tableDone, tableDue, tableNextAt, tableSync, type TableCtx } from '../game/botTable.ts';
 import type { ChatMessage, Player, RoleId } from '../types/game.ts';
 
 const flush = async () => {

@@ -1862,8 +1862,11 @@ export default function App() {
     ref.calls.set(stepKey, pr);
     return pr;
   };
-  /** At night start: one call per bot step, in parallel (the witch waits for the wolves' victim). No extra calls vs. asking step by step. */
-  const prefetchNightAi = () => {
+  /**
+   * At night start: one call per bot step, in parallel (the witch waits for the wolves' victim). No extra calls vs. asking step by step.
+   * `from`: a night resumed after a reload asks only for the step on screen and those to come; the earlier ones are played.
+   */
+  const prefetchNightAi = (from = 0) => {
     const key = `${matchInstanceIdRef.current}:${round}`;
     if (nightAiRef.current.key === key) return;
     nightAiRef.current = { key, calls: new Map(), done: new Map(), settled: new Set() };
@@ -1871,14 +1874,17 @@ export default function App() {
     nightAiWaitingRef.current = false;
     setNightAiWaiting(false);
     const base = { lang, round, players, messages: messagesRef.current, brain: aiBrainRef.current, mayorId, wolfPupFrenzy };
-    for (const st of nightSchedule) {
+    const ahead = nightSchedule.slice(from);
+    for (const st of ahead) {
       if (st.key === 'witch' || isPlayerAwakeForNightStep(me, st.key, round)) continue; // the human plays that step
       const bot = players.find((p) => p.isBot && isPlayerAwakeForNightStep(p, st.key, round));
       if (bot) void requestNightAi(st.key, buildSoloView('night', { ...base, bot, actions: {} }, st.key));
     }
     const witch = players.find((p) => p.isBot && isPlayerAwakeForNightStep(p, 'witch', round));
-    const wolfCall = nightAiRef.current.calls.get('werewolf');
-    if (witch && wolfCall && nightSchedule.some((st) => st.key === 'witch')) {
+    const wolfCall =
+      nightAiRef.current.calls.get('werewolf') ??
+      (ahead.some((st) => st.key === 'werewolf') ? undefined : Promise.resolve<BotAiDecision>({ kind: 'night', step: 'werewolf', target: tonightWolfVictimId, second: secondWolfTargetId }));
+    if (witch && wolfCall && ahead.some((st) => st.key === 'witch')) {
       const ref = nightAiRef.current;
       const pr = wolfCall
         .then((wd) =>
@@ -1948,6 +1954,8 @@ export default function App() {
     if (resumingNightRef.current) {
       resumingNightRef.current = false;
       lastNightStepRunRef.current = nightStepRunKey;
+      // the reload threw away what the bots had answered for tonight
+      if (soloAiOn()) prefetchNightAi(nightStepIndex);
       return;
     }
     // Pause/resume or tour close re-runs this effect; run each night step only once

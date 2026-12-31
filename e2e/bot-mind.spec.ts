@@ -446,3 +446,27 @@ test('Solo from the first night to the result, the bots answered by a stand-in m
   await shot(page, 'solo-ai-dau');
   expect(page.errors).toEqual([]);
 });
+
+test('a reload in the middle of the night: the bots are still asked about that night', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const page = await open(browser, PHONE);
+  const model = await fakeModel(page);
+  await page.addInitScript(() => {
+    localStorage.setItem('werewolf_pref_village_size', '8');
+    localStorage.setItem('werewolf_pref_role', 'villager');
+    localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 30, botStepSec: 10, dayDiscussSec: 60, dayVoteSec: 40 }));
+  });
+  await page.goto('/');
+  await page.getByTestId('title-quick-play-ai-btn').tap();
+  await page.getByTestId('role-card').tap();
+  await page.getByTestId('role-card-enter-match-btn').tap();
+  const nightAsks = () => model.asked.filter((v) => v.kind === 'night').length;
+  await expect.poll(nightAsks, { timeout: 30_000 }).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('werewolf_active_match_v1') ?? 'null')?.phase)).toBe('night');
+  const before = nightAsks();
+  await page.reload();
+  await page.getByTestId('resume-match-btn').tap();
+  // every bot step of the night, the one being resumed included, asked again: the page lost the first answers
+  await expect.poll(nightAsks, { timeout: 8_000 }).toBe(before * 2);
+  expect(page.errors).toEqual([]);
+});
