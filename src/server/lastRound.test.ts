@@ -596,14 +596,15 @@ test('words put in a mouth do not get out with a ballot either', async () => {
   }
 });
 
-test('the first time somebody presses, a reason already said is not held back; a ballot merely asked about is', async () => {
+test('the first time somebody presses, a reason already said is not held back; a line that asks nothing is not a press', async () => {
   const heard = async (line: string) => {
     const says: boolean[] = [];
     for (let seed = 1; seed < 6; seed++) await pleadAtVote(seed, false, true, { kind: 'hoi', told: true, says, say: () => line });
     return says;
   };
   const pressed = await heard('sao mấy người vote t, giải thích coi');
-  const plain = await heard('mấy người vote t hả');
+  // no question in it
+  const plain = await heard('mấy người vote t kìa');
   assert.ok(pressed.length && plain.length, `${pressed.length} ${plain.length}`);
   assert.ok(pressed.every((x) => !x), 'first press: say it again');
   assert.ok(plain.some((x) => x), 'told stays told otherwise');

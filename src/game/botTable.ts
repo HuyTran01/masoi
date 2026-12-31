@@ -61,7 +61,7 @@ export interface TableJob {
   /** An answer that waits for people to stop talking among themselves. */
   held?: boolean;
   /** Re-think: what was said, filled in when the job is handed out. */
-  args?: Array<{ from: string; text: string }>;
+  args?: Array<{ from: string; text: string; /** A call to move there or let off, from anybody. */ rally?: boolean }>;
 }
 
 export interface TableState {
@@ -90,7 +90,7 @@ export interface TableState {
   crosstalk: number;
   spoke: Record<string, number>;
   rethought: Record<string, number>;
-  pend: Record<string, Array<{ from: string; text: string }>>;
+  pend: Record<string, NonNullable<TableJob['args']>>;
   dayAt: number;
   lineAt: number;
   /** Bots whose morning thought is still out: they start nothing of their own, but a person is still answered. */
@@ -127,7 +127,7 @@ export interface TableState {
   quiz?: Record<string, { by: string; q: string; at: number; day: number }>;
   quizzed?: Record<string, { day: number; n: number }>;
   /** What each bot has answered to each person or bot pushing it today. */
-  told?: Record<string, { day: number; lines: string[] }>;
+  told?: Record<string, { day: number; voting?: boolean; lines: string[] }>;
   /** Bots that have already wavered out loud today, and those that have said aloud where their ballot stands. */
   wavered?: string[];
   stood?: string[];
@@ -310,14 +310,22 @@ export const PRESSES = new RegExp(
   'iu'
 );
 
+const EMPTY_WORDS = /(?<![\p{L}])(?:t|tao|tui|tớ|tôi|mình|em|m|mày|bạn|ông|bà|cậu|b|á|à|ạ|ơ|ủa|ê|hả|hở|hử|là|sao|gì|thế|vậy|v|z|cơ|chứ|đâu|nha|nhỉ|ta|what|huh|why|me|i|you|so)(?![\p{L}])/giu;
+/** A question with nothing of its own (\"t á?\", \"là sao?\") can only be about what was just said to it. */
+export const bareAsk = (text: string, name: string): boolean =>
+  asks(text) && !/\p{L}/u.test(name.split(' ').reduce((s, part) => s.replace(new RegExp(`(?<![\\p{L}])${part}(?![\\p{L}])`, 'giu'), ' '), text).replace(EMPTY_WORDS, ' '));
+
 const toldKey = (botId: string, from: string) => `${botId}<${from}`;
-/** What this bot has already answered to the one pushing it today. Asked the first time, its reason is just said. */
-export function toldBefore(t: TableState, botId: string, from: string): string[] {
+/**
+ * What this bot has already answered to the one asking it, today, or in this phase only (`now`): a plain \"t á?\" pushes
+ * on what was just said, not on this morning's. Asked the first time, its reason is just said.
+ */
+export function toldBefore(t: TableState, botId: string, from: string, now = false): string[] {
   const had = t.told?.[toldKey(botId, from)];
-  return had && had.day === t.day ? had.lines : [];
+  return had && had.day === t.day && (!now || had.voting === t.voting) ? had.lines : [];
 }
 export function noteTold(t: TableState, botId: string, from: string, line: string, before: string[]): void {
-  (t.told ??= {})[toldKey(botId, from)] = { day: t.day, lines: [...before, line].slice(-6) };
+  (t.told ??= {})[toldKey(botId, from)] = { day: t.day, voting: t.voting, lines: [...before, line].slice(-6) };
 }
 
 const isDay = (phase: string) => phase === 'day_discussion' || phase === 'day_voting';
@@ -696,7 +704,7 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
     const asked = human ? askedBots(line.text, ctx.seats, from).map((a) => a.seat) : [];
     const lead = !human ? undefined : asked.length ? rested.find((s) => asked.includes(s)) : (rested.find((s) => named.includes(s)) ?? [...rested].sort((a, b) => (t.rethought[a.id] ?? 0) - (t.rethought[b.id] ?? 0) || ctx.rng() - 0.5)[0]);
     for (const s of [...voters, ...rally]) {
-      (t.pend[s.id] ??= []).push({ from: from.name, text: now });
+      (t.pend[s.id] ??= []).push({ from: from.name, text: now, ...(wish || SKIP_RALLY.test(said) ? { rally: true } : {}) });
       t.pend[s.id] = t.pend[s.id].slice(-6);
       rethinkSoon(t, ctx, s.id, s === lead, human);
     }
@@ -773,7 +781,7 @@ export function saysOf(text: string, namesAnother = false): Says | undefined {
   if (/^(?:ok|oke|okie|okay|ừ|uh|um|dạ|vâng)(?![\p{L}]).{0,8}$/iu.test(t)) return 'ok';
 }
 
-const asks = (text: string): boolean => /\?|(?<![\p{L}])(?:sao|hả)(?![\p{L}])/iu.test(text);
+export const asks = (text: string): boolean => /\?|(?<![\p{L}])(?:sao|hả)(?![\p{L}])/iu.test(text);
 const GESTURES = ['cười', 'chỉ tay', 'hoảng', 'vỗ tay', 'vẫy', 'nhảy'];
 /** No thread runs longer; chiming in stops earlier, at the size drawn for it. */
 const THREAD_MAX = 5;

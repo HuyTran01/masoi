@@ -11,7 +11,7 @@ import { aboutNight, drawIntent, NIGHT_KINDS, NIGHT_LINES } from './botIntent.ts
 import { namedSeats } from './autoGM.ts';
 import { ruleAsked } from './botRules.ts';
 import { parseClaim } from './claims.ts';
-import { dayHistory, RETHINK_LINE, SKIP_RALLY, tableAsk, tableDone, toldBefore, noteTold, askedOut, countQuiz, PRESSES, type Verdict, type TableJob, type TableState, type Why, type Says, SILENCE_MS } from './botTable.ts';
+import { dayHistory, RETHINK_LINE, SKIP_RALLY, tableAsk, tableDone, toldBefore, noteTold, askedOut, countQuiz, asks, bareAsk, PRESSES, type Verdict, type TableJob, type TableState, type Why, type Says, SILENCE_MS } from './botTable.ts';
 
 export type BotSay = { vi: string; en?: string };
 
@@ -622,8 +622,8 @@ function followUp(s: LiveTable, botId: string, about: string, read: Verdict): vo
 async function talk(room: BotRoom, job: TableJob): Promise<void> {
   const why = job.why ?? { t: 'chat' };
   let opener: string | undefined;
-  // somebody pushing this bot for a reason, and what it has answered them already
-  const pushedBy = why.t === 'answer' && why.toMe && PRESSES.test(why.text) ? why.from : undefined;
+  // somebody asking this bot: what it answers is remembered, so that pushing on it is known for what it is
+  const pushedBy = why.t === 'answer' && why.toMe && !why.follow && why.says !== 'rule' && (PRESSES.test(why.text) || asks(why.text)) ? why.from : undefined;
   let told: string[] = [];
   let temper: Pushed = 'laugh';
   let reason: string | undefined;
@@ -641,7 +641,9 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
       const as = !about ? undefined : mind?.suspects.some((x) => x.id === about.id) ? ('join' as const) : mind?.trusts.includes(about.id) ? ('defend' as const) : undefined;
       if (pushedBy) {
         reason = mind?.vote?.why;
-        told = toldBefore(s.table, job.botId, pushedBy);
+        // a new question gets its own answer: only pressing for the reason, or a bare \"t á?\", pushes on the last one
+        const bare = bareAsk(why.text, s.seats.find((p) => p.id === job.botId)?.name ?? '');
+        told = bare || PRESSES.test(why.text) ? toldBefore(s.table, job.botId, pushedBy, !PRESSES.test(why.text)) : [];
         temper = pushedOf(s.seats.find((p) => p.id === job.botId)?.name ?? '');
       }
       v.replyTo = { from: why.from, text: why.text, toMe: why.toMe, ...(why.part ? { part: why.part } : {}), ...(why.says ? { says: why.says } : {}), ...(why.human ? {} : { bot: true }), ...(as ? { stance: { as, about: about!.id } } : {}), ...(told.length ? { again: { n: told.length, said: told.slice(-2), how: temper } } : {}), ...(why.follow ? { follow: { q: why.follow.q, ...(why.follow.last ? { last: true } : {}) } } : {}) };
@@ -1066,17 +1068,20 @@ const clean = (line: string, rules: Parameters<typeof lineFault>[1]): boolean =>
 
 /** Heard out: the model sorts what was said, the code decides, then the model writes the one line that says so. */
 async function rethink(room: BotRoom, job: TableJob): Promise<void> {
-  const args = job.args ?? [];
-  if (!args.length) return;
+  if (!job.args?.length) return;
   const prep = room.live((s) => {
     // it takes some seconds: on a short clock, one asked at the very end is only a call thrown away
     const left = s.endsAt - room.now();
     if (s.phase !== 'day_voting' || (left > 0 && left < RETHINK_MIN_MS)) return null;
     // left out of today's asks: only a person arguing is still worth a call
-    if (leftOut(s.table, s.day, job.botId) && !args.some((a) => s.seats.some((p) => !p.bot && plainName(p.name) === a.from))) return null;
+    if (leftOut(s.table, s.day, job.botId) && !job.args!.some((a) => s.seats.some((p) => !p.bot && plainName(p.name) === a.from))) return null;
     const current = s.votes.find((v) => v.voterId === job.botId)?.targetId;
     const v = current ? s.view('vote', job.botId) : null;
     if (!v || !current) return null;
+    // asked while the ballot was on somebody else, their words say nothing about where it is now
+    const on = plainName(s.seats.find((p) => p.id === current)?.name ?? '');
+    const args = job.args!.filter((a) => a.rally || a.from === on);
+    if (!args.length) return null;
     dressView(v, s, job.botId);
     delete v.wolfTalk;
     const mind = mindOf(s.minds, job.botId);
@@ -1090,10 +1095,10 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
         const held = mindOf(s.minds, x.voterId).vote;
         return { id: x.voterId, why: held?.target === current ? held.why : '' };
       });
-    return { view: v, current, table: s.table, key: `${s.day}:${current}:${args.map((a) => `${a.from}:${a.text}`).join('|')}` };
+    return { view: v, args, current, table: s.table, key: `${s.day}:${current}:${args.map((a) => `${a.from}:${a.text}`).join('|')}` };
   });
   if (!prep) return;
-  const { view, current } = prep;
+  const { view, args, current } = prep;
   const answer = current === ABSTAIN ? null : await heardOnce(room, prep.table, prep.key, view);
   const d = answer?.kind === 'hear' ? answer : null;
   const texts = args.map((a) => a.text);
@@ -1175,8 +1180,8 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     else if (d?.loai === 'lac') act = room.rng() < 0.5 ? 'banter' : undefined;
     else act = 'keep';
     // pushed for the reason once more: it is not read out again, whoever does the asking
-    const pushing = (act === 'why' || act === 'keep') && PRESSES.test(last.text) ? last.from : undefined;
-    const told = pushing ? toldBefore(s.table, job.botId, pushing) : [];
+    const pushing = (act === 'why' || act === 'keep') && (PRESSES.test(last.text) || asks(last.text)) ? last.from : undefined;
+    const told = pushing ? toldBefore(s.table, job.botId, pushing, !PRESSES.test(last.text)) : [];
     if (act === 'why' && told.length) act = 'keep';
     const full = (id: string) => plainName(s.seats.find((p) => p.id === id)?.name ?? '');
     const say: SayTask | undefined = act && {
