@@ -694,7 +694,7 @@ test('a quiet table never wakes more than 120 times a minute, spent or not', () 
 let seedAt = 7;
 const seededRng = () => (seedAt = (seedAt * 48271) % 2147483647) / 2147483647;
 
-const morning = async (dead: number[]) => {
+const morning = async (dead: number[], o: { cut?: number } = {}) => {
   const players = CAST.slice(0, 7).map(([name, roleId], i) => ({ id: `p${i}`, name, roleId, isAlive: !dead.includes(i), isBot: i > 0, avatar: '' })) as Player[];
   const brain = createAIMatchBrain(players, 'classic_deduction', 'p0', () => 0.5);
   brain.dawnDeathHistory = [{ round: 2, victimIds: dead.map((i) => `p${i}`) }] as never;
@@ -702,6 +702,13 @@ const morning = async (dead: number[]) => {
   const minds: BotMinds = { seq: 0, minds: {}, thoughts: [] };
   const dayAt = Date.now();
   let said = 0;
+  // the person's line lands while a bot is typing, the first `cut` times before anybody has named the dead
+  let cut = o.cut ?? 0;
+  const off = onSoloTyping(() => {
+    if (cut <= 0 || messages.some((m) => m.senderId !== 'p0' && m.text.includes(players[dead[0]].name))) return;
+    cut--;
+    messages.push({ id: `h${cut}_${Date.now()}`, senderId: 'p0', senderName: players[0].name, text: 'mạng lag ghê', timestamp: Date.now() });
+  });
   const table = createSoloTable({
     matchId: () => 1,
     round: () => 2,
@@ -729,7 +736,8 @@ const morning = async (dead: number[]) => {
     await flush();
     mock.timers.tick(500);
   }
-  return { players, lines: messages.map((m) => m.text) };
+  off();
+  return { players, lines: messages.map((m) => m.text), messages };
 };
 
 withClock('the first thing the table says on a morning with a death is about the dead, by name', async () => {
@@ -740,6 +748,22 @@ withClock('the first thing the table says on a morning with a death is about the
     assert.ok(lines.length > 1, 'the table talks');
     assert.ok(lines[0].includes(name), `${name}: ${lines.join(' | ')}`);
     assert.ok(lines.filter((l) => l.includes(name)).length <= 2, lines.join(' | '));
+  }
+});
+
+withClock('a word on a death cut off by a person typing is said later, not lost', async () => {
+  // refused twice, it used to use up both night turns and never come back
+  for (let seed = 1; seed <= 8; seed++) {
+    let x = seed * 7919 + 1;
+    const real = Math.random;
+    Math.random = () => (x = (x * 48271) % 2147483647) / 2147483647;
+    try {
+      const { players, messages } = await morning([3], { cut: 12 });
+      const bots = messages.filter((m) => m.senderId !== 'p0');
+      assert.ok(bots.some((m) => m.text.includes(players[3].name)), `seed ${seed}: ` + bots.map((m) => `${m.id.slice(0, 16)}: ${m.text}`).join(' | '));
+    } finally {
+      Math.random = real;
+    }
   }
 });
 

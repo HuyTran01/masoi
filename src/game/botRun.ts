@@ -688,6 +688,15 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   if (line && (await send(room, job.botId, line, `bot_${owed ? 'reply' : why.t}${opener ? '_dead' : ''}${own ? '' : '_can'}`, { when }))) {
     if (own) room.act?.(job.botId, own.act, line.vi);
   } else if (owed) room.late();
+  // refused (a person had just typed, say): the dead are still unspoken of, so the draw is given back to be drawn again
+  else if (opener)
+    room.live((s) => {
+      const drawn = s.table.intents.drawn;
+      const i = drawn.map((d) => NIGHT_KINDS.includes(d.kind)).lastIndexOf(true);
+      if (i < 0) return;
+      s.table.intents.drawn = drawn.filter((_, k) => k !== i);
+      s.table.night = Math.max(0, (s.table.night ?? 0) - 1);
+    });
 }
 
 /** The small answer of whoever is left, after dark or for a speaker who died: it claims nothing. */
