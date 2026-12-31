@@ -349,8 +349,13 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     let posted: RealtimeChatMessage | null = null;
     rooms.withLive(code, (room, m, bridge) => {
       const bots = m.players.filter((p) => p.isAlive && speaksFor(m, p));
-      if (m.matchId !== matchId || m.phase === 'game_over' || !bots.length) return false;
-      const { at, line } = lateLine(bots.map((b) => b.name), room.chatMessages.slice(-10).map((c) => c.text), Math.random);
+      // a word on top of a verdict being read out is noise
+      if (m.matchId !== matchId || m.phase === 'game_over' || m.gate || !bots.length) return false;
+      const table = m.botMinds?.table;
+      const late = lateLine(bots.map((b) => b.name), room.chatMessages.slice(-10).map((c) => c.text), Math.random, table?.used ?? []);
+      if (!late) return false;
+      const { at, line } = late;
+      if (table) table.used = [...(table.used ?? []), (line as { key?: string }).key ?? line.vi];
       posted = { id: `bot_reply_late_${Date.now().toString(36)}_${bots[at].id}`, senderId: bots[at].id, senderName: bots[at].name, text: line.vi, textEn: line.en, timestamp: Date.now(), isSystem: false, isGhost: false };
       bridge.appendChat(posted);
       return true;
@@ -751,6 +756,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       if (!live) return null;
       const lastBot = [...room.chatMessages].reverse().find((c) => c.senderId.startsWith('bot_') && channelOfMessage(c) === channel)?.text;
       const own = said && live.id === j.bot.id ? said : null;
+      if (!own && channel === 'main' && m.phase === 'game_over' && room.chatMessages.some((c) => c.id.startsWith('bot_after_'))) return null;
       const line =
         own ??
         (channel === 'wolf' ? packLine(j, live, m.phase, lastBot) : channel === 'ghost' ? scriptedGhostReply(j.humanText, Math.random, lastBot) : scriptedAfterMatchReply(lastBot));

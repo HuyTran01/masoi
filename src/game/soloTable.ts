@@ -112,7 +112,11 @@ export function createSoloTable(h: SoloHost) {
   const answerLate = (): void => {
     const bots = h.players().filter((p) => p.isBot && p.isAlive);
     if (!bots.length || h.phase() === 'game_over') return;
-    const { at, line } = lateLine(bots.map((b) => b.name), h.messages().slice(-10).map((m) => m.text), Math.random);
+    const table = h.minds().table;
+    const late = lateLine(bots.map((b) => b.name), h.messages().slice(-10).map((m) => m.text), Math.random, table?.used ?? []);
+    if (!late) return;
+    const { at, line } = late;
+    if (table) table.used = [...(table.used ?? []), (line as { key?: string }).key ?? line.vi];
     h.post({ id: `bot_reply_late_${Date.now().toString(36)}_${bots[at].id}`, senderId: bots[at].id, senderName: bots[at].name, text: h.lang() === 'en' ? line.en ?? line.vi : line.vi, timestamp: Date.now() });
   };
 

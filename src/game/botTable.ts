@@ -52,6 +52,9 @@ export interface TableState {
   newbie?: string;
   /** The day a person was last asked whom they suspect. */
   asked?: number;
+  /** The lesson has been given; ready-made lines and first-impression words already used this match. */
+  taught?: boolean;
+  used?: string[];
   /** A big table: today's bots the model is asked for, and (Solo) the calls this match has made (bigTable.ts). */
   picked?: Partial<Record<'vote' | 'think', { day: number; ids: string[] }>>;
   spent?: number;
@@ -263,7 +266,12 @@ function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: 
     }
   }
   const another = namedIn(text, ctx.seats).some((s) => s.id !== from.id);
-  const says = saysOf(text, another);
+  let says = saysOf(text, another);
+  // one lesson a match
+  if (says === 'learn') {
+    if (t.taught) says = undefined;
+    t.taught = true;
+  }
   if (isNewToIt(text, another)) t.newbie = from.id;
   // a newcomer asking to be taught gets the lesson and somebody ribbing them; a hello gets one or two back
   if (says === 'learn') count = 2;
@@ -461,13 +469,20 @@ const NEW_TO_IT = new RegExp(
 const NOT_A_PLEA = /(?<![\p{L}])(?:gian|nghi|vote|sói|wolf|sus)(?![\p{L}])/iu;
 /** Somebody saying they are new or asking to be taught; a line about somebody else or about the hunt is neither. */
 export const isNewToIt = (text: string, namesAnother = false): boolean => !namesAnother && !NOT_A_PLEA.test(text) && NEW_TO_IT.test(text.trim());
-const RUDE = /(?<![\p{L}])(?:loz|lồn|vl|vcl|vãi|đm|đkm|clm|cc|cặc|đéo|đếch|cmm|wtf|fuck\w*|shit)(?![\p{L}])/iu;
+const SWEAR = '(?:loz|lồn|vl|vcl|vãi|đm|đkm|clm|cc|cặc|đéo|đếch|cmm|wtf|fuck\\w*|shit)';
+const RUDE = new RegExp(`(?<![\\p{L}])${SWEAR}(?![\\p{L}])`, 'iu');
+// "... t k phải sói loz bro": a word thrown in at the end is how they talk, not a jab at anybody
+const TAIL = new RegExp(`(?:\\s+(?:${SWEAR}|bro|vậy|z|v)(?![\\p{L}])|[\\s.!?…=):(]|\\p{Extended_Pictographic})+$`, 'iu');
+const PLEA = /(?<![\p{L}])oan(?![\p{L}])|sao (?:lại|cứ) (?:(?:vote|treo|nghi|chọn) )?(?:t|tui|tao|mình|em)(?![\p{L}])/iu;
+const CLEAN = /(?<![\p{L}])(?:k|ko|không|hông|chả) phải (?:là )?sói|(?<![\p{L}])(?:t|tui|tao|mình|tớ|em|tôi) (?:là )?dân(?![\p{L}])|i(?:'| a)m (?:not (?:a )?wolf|(?:a |just a )?villager)/iu;
+const HOW = /dạy|(?<![\p{L}])chỉ (?:t|tui|tao|mình|em)(?![\p{L}])|cách chơi|chơi (?:sao|ntn|thế nào|kiểu gì|làm sao)|(?:kb|k biết|ko biết|không biết|chưa biết|chả biết|đéo biết) chơi|biết chơi đâu|how|teach/iu;
 export function saysOf(text: string, namesAnother = false): Says | undefined {
   const t = text.trim();
-  if (RUDE.test(t)) return 'rude';
-  if (isNewToIt(t, namesAnother)) return 'learn';
+  if (PLEA.test(t) || (!t.includes('?') && CLEAN.test(t))) return 'clean';
+  const body = t.replace(TAIL, '');
+  if (RUDE.test(body || t)) return 'rude';
+  if (isNewToIt(t, namesAnother) && HOW.test(t)) return 'learn';
   if (/^(?:hello|helo|hi+|chào|alo|yo|hey|hế lô)(?![\p{L}])/iu.test(t) && t.split(/\s+/).length <= 5) return 'greet';
-  if (!t.includes('?') && /(?<![\p{L}])(?:k|ko|không|hông|chả) phải (?:là )?sói|(?<![\p{L}])(?:t|tui|tao|mình|tớ|em|tôi) (?:là )?dân(?![\p{L}])|i(?:'| a)m (?:not (?:a )?wolf|(?:a |just a )?villager)/iu.test(t)) return 'clean';
   if (/^(?:ok|oke|okie|okay|ừ|uh|um|dạ|vâng)(?![\p{L}]).{0,8}$/iu.test(t)) return 'ok';
 }
 
@@ -538,7 +553,7 @@ export function tableSync(t: TableState, ctx: TableCtx): boolean {
   const key = `${ctx.matchKey}:${ctx.day}`;
   if (t.key !== key) {
     const newMatch = t.key.split(':')[0] !== ctx.matchKey;
-    Object.assign(t, newTable(), newMatch ? {} : { total: t.total, argued: t.argued, backed: t.backed, switched: t.switched, seen: t.seen, claims: t.claims, cast: t.cast, claimAt: t.claimAt, newbie: t.newbie, spent: t.spent, intents: { drawn: [], aimed: t.intents?.aimed ?? {} } }, { key, day: ctx.day, dayAt: ctx.now, lineAt: ctx.now });
+    Object.assign(t, newTable(), newMatch ? {} : { total: t.total, argued: t.argued, backed: t.backed, switched: t.switched, seen: t.seen, claims: t.claims, cast: t.cast, claimAt: t.claimAt, newbie: t.newbie, taught: t.taught, used: t.used, spent: t.spent, intents: { drawn: [], aimed: t.intents?.aimed ?? {} } }, { key, day: ctx.day, dayAt: ctx.now, lineAt: ctx.now });
     ctx.seats.filter((s) => s.bot && s.alive).forEach((s, i) => t.jobs.push({ at: ctx.now + i * 120, botId: s.id, kind: 'think' }));
     t.nextTalk = ctx.now + 2500 + ctx.rng() * 2000;
   }
@@ -648,7 +663,8 @@ function lastCall(t: TableState, ctx: TableCtx): void {
   }
 }
 
-const owes = (j: TableJob) => j.kind === 'pile' || j.kind === 'rethink' || (j.kind === 'talk' && j.why?.t === 'answer' && Boolean(j.why.human));
+// `again` is a Wolf's second look at a packmate: a vote that stayed open for it would say so
+const owes = (j: TableJob) => (j.kind === 'pile' && !j.again) || j.kind === 'rethink' || (j.kind === 'talk' && j.why?.t === 'answer' && Boolean(j.why.human));
 
 /** The jobs whose time has come, each bot holding at most one. */
 export function tableDue(t: TableState, now: number): TableJob[] {

@@ -5,7 +5,7 @@ import { ABSTAIN, hasSecret, mentionsName, packVoteWish, plainName, reasonFor, t
 import { doomedMate, addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, sway, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
 import { ROLES } from './roles.ts';
 import { personaOf, type Persona, honorific } from './botPersona.ts';
-import { againstBallot, bareStock, casualNames, copies, meant, ownSelf, touches, unworn, isDemandTalk, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent } from './botVoice.ts';
+import { againstBallot, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent } from './botVoice.ts';
 import { aboutNight, drawIntent, NIGHT_KINDS, NIGHT_LINES } from './botIntent.ts';
 import { namedSeats } from './autoGM.ts';
 import { parseClaim } from './claims.ts';
@@ -273,6 +273,7 @@ function ready(s: LiveTable, botId: string, now: number): Ready {
       self,
       xung: persona.xung,
       spoke: s.seats.filter((p) => (s.table.total[p.id] ?? 0) > 0).map((p) => plainName(p.name)),
+      looks: s.table.used,
       ...(s.seats.filter((p) => / Anh$/.test(plainName(p.name))).length > 1 ? { anhs: s.seats.map((p) => plainName(p.name)) } : {}),
       // nobody is called quiet seconds after daybreak, and only once a day
       noSilence: s.table.quiet || now - s.dayStartedAt < 20_000,
@@ -305,11 +306,17 @@ const ASKS_WHY = /sao|vì|vi sao|why|how come|lý do|ly do/i;
 /** The ready-made line that fits what a person typed. */
 const SAYS_LINE: Partial<Record<Says, Intent>> = { greet: 'greet', learn: 'teach', rude: 'ribbed', tease: 'ribbed', clean: 'nitpick' };
 
+/** A person who asked something gets an admission or a question back, never a grunt. */
+const shortWord = (why: Why): Intent => {
+  if (why.t !== 'answer') return 'ack';
+  return (why.says && SAYS_LINE[why.says]) || (/\?|(?<![\p{L}])(?:sao|ai|gì|nào|hả|hở|không|who|why|what)(?![\p{L}])/iu.test(why.text) ? 'answer' : 'ack');
+};
+
 /** The canned line for a reason to speak, from this bot's own head. */
 function fallbackLine(s: LiveTable, botId: string, why: Why, r: Ready, rng: () => number, victim?: string): BotSay | null {
   const mind = mindOf(s.minds, botId);
   const say = (intent: Intent, about?: string, reason?: string) =>
-    scriptedLine(intent, { persona: r.persona, name: about, why: reason ? { vi: reason, en: reason } : undefined, recent: r.rules.recent, rng, day: s.day });
+    scriptedLine(intent, { persona: r.persona, name: about, why: reason ? { vi: reason, en: reason } : undefined, recent: r.rules.recent, rng, day: s.day, used: s.table.used ?? [], onMe: why.t === 'accused' || s.votes.some((v) => v.targetId === botId) });
   const vote = s.votes.find((v) => v.voterId === botId)?.targetId;
   const top = mind.suspects.find((x) => s.seats.some((p) => p.id === x.id && p.alive));
   switch (why.t) {
@@ -342,7 +349,8 @@ function fallbackLine(s: LiveTable, botId: string, why: Why, r: Ready, rng: () =
       // to a person something is always said; between bots the line has to fit what was said, or there is none
       const intent = why.says && SAYS_LINE[why.says];
       if (intent) return say(intent);
-      if (why.human) return say(/\?|sao|ai|gì|nào|who|why|what/i.test(why.text) ? 'answer' : 'ack');
+      // out of fitting grunts, a person still hears something: an admission
+      if (why.human) return say(shortWord(why)) ?? say('answer');
       if (why.toMe && /(?<![\p{L}])(?:nghi|vote|treo|sói|gian|ngờ|im re|suspect|wolf)(?![\p{L}])/iu.test(why.text)) return say('defend');
       if (/=\)\)|haha|hihi|:\)/i.test(why.text)) return say('teased');
       return /\?|(?<![\p{L}])(?:sao|ai|gì|nào|hả|who|why|what)(?![\p{L}])/iu.test(why.text) ? say('answer') : null;
@@ -378,6 +386,7 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
     return { line: { vi, en: line.en && styleLine(casualNames(line.en, names), persona, said) }, ms };
   });
   if (!plan || !plan.line.vi) return false;
+  const key = (line as { key?: string }).key;
   if (plan.ms) {
     room.typing({ playerId: botId, channel: 'main', ms: plan.ms });
     const wait = room.pace?.(plan.ms) ?? plan.ms;
@@ -402,6 +411,7 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
   const posted = Boolean(
     room.live((s) => {
       if (!s.seats.some((p) => p.id === botId && p.alive && p.bot)) return false;
+      if (key && s.table.used?.includes(key)) return false;
       // two of its lines on top of each other read as a machine: a throwaway one gives way (not an answer or a claim)
       if (!OWED_LINE.test(idHead) && room.now() - (s.table.spoke[botId] ?? -Infinity) < RUSHED_MS) return false;
       // somebody else typed the very same words while this one was typing
@@ -411,6 +421,7 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
       s.table.spoke[botId] = room.now();
       if (isSilenceTalk(plan.line.vi)) s.table.quiet = true;
       if (isDemandTalk(plan.line.vi)) s.table.demanded = true;
+      s.table.used = [...(s.table.used ?? []), ...(key ? [key] : []), ...looksIn(plan.line.vi)];
       const entry = noteSaid(s.minds, botId, s.day, opts.when, plan.line.vi, plan.line.en !== plan.line.vi ? plan.line.en : undefined);
       const table = (s.table.asides ??= {});
       if (entry && !entry.think && (table[botId] ?? 0) < ASIDES_PER_DAY) {
@@ -528,7 +539,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
       // "bỏ Nam" reads as taking the vote off Nam
       const names = r.names.flatMap((n) => [n, n.split(' ').pop()!]).join('|');
       if (own && !lineFault(own.vi, r.rules) && !new RegExp(`(?<![\\p{L}])bỏ\\s+(?:${names})(?![\\p{L}])`, 'iu').test(own.vi)) return { text: own, head: 'shout' };
-      const canned = scriptedLine(why.moved ? 'switch' : 'shout', { persona: r.persona, name: why.at, recent: r.rules.recent, rng: () => room.rng() });
+      const canned = scriptedLine(why.moved ? 'switch' : 'shout', { persona: r.persona, name: why.at, recent: r.rules.recent, rng: () => room.rng(), used: s.table.used ?? [] });
       return canned ? { text: canned, head: 'shout_can' } : null;
     });
     if (line) await send(room, job.botId, line.text, `${RETHINK_LINE}${line.head}`, { when: 'vote' });
@@ -605,7 +616,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
         if (own && lineFault(own.vi, rules)) own = null;
         // twice the same thing: a short word instead
         if (!own) {
-          const short = room.live((s) => scriptedLine(why.t === 'defend' ? 'defend' : ((why.t === 'answer' && why.says && SAYS_LINE[why.says]) || 'ack'), { persona: prep.ready.persona, recent: ready(s, job.botId, room.now()).rules.recent, rng: () => room.rng() }));
+          const short = room.live((s) => scriptedLine(why.t === 'defend' ? 'defend' : shortWord(why), { persona: prep.ready.persona, recent: ready(s, job.botId, room.now()).rules.recent, rng: () => room.rng(), used: s.table.used ?? [] }));
           if (short) await send(room, job.botId, short, owed ? 'bot_reply' : 'bot_ack', { when: 'dawn' });
           return;
         }
@@ -626,7 +637,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   // the canned lines pass the same checks: no third time for a reason, no second remark about silence
   if (!own && !owed && line && why.t !== 'rally' && why.t !== 'accused' && room.live((s) => lineFault(line!.vi, ready(s, job.botId, room.now()).rules))) return;
   // somebody is waiting: they still get an answer, never one that would not pass as a written line
-  if (!own && owed && line && room.live((s) => !clean(line!.vi, ready(s, job.botId, room.now()).rules))) line = room.live((s) => scriptedLine('ack', { persona: prep.ready.persona, recent: ready(s, job.botId, room.now()).rules.recent, rng: () => room.rng() }));
+  if (!own && owed && line && room.live((s) => !clean(line!.vi, ready(s, job.botId, room.now()).rules))) line = room.live((s) => scriptedLine(shortWord(why), { persona: prep.ready.persona, recent: ready(s, job.botId, room.now()).rules.recent, rng: () => room.rng(), used: s.table.used ?? [] }));
   if (!line) return;
   const when = room.live((s) => (s.phase === 'day_voting' ? ('vote' as const) : ('dawn' as const))) ?? 'dawn';
   // "_can": a line of its own argues nothing, so nobody spends a call weighing it
@@ -636,9 +647,10 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
 }
 
 /** The small answer of whoever is left, after dark or for a speaker who died: it claims nothing. */
-export function lateLine(names: string[], recent: string[], rng: () => number): { at: number; line: BotSay } {
+export function lateLine(names: string[], recent: string[], rng: () => number, used: string[] = []): { at: number; line: BotSay } | null {
   const at = Math.floor(rng() * names.length) % names.length;
-  return { at, line: scriptedLine('ack', { persona: personaOf(plainName(names[at])), recent, rng }) };
+  const line = scriptedLine('answer', { persona: personaOf(plainName(names[at])), recent, rng, used });
+  return line && { at, line };
 }
 
 /** A line that goes with a new ballot names that ballot or nobody. */
@@ -949,8 +961,8 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     if (checked.line) return checked.line;
     const r = checked.r;
     const canned = (intent: Intent, about?: string, why?: string) => {
-      const l = scriptedLine(intent, { persona: r.persona, name: about, why: why ? { vi: why, en: why } : undefined, recent: r.rules.recent, rng: () => room.rng() });
-      return clean(l.vi, r.rules) ? l : null;
+      const l = scriptedLine(intent, { persona: r.persona, name: about, why: why ? { vi: why, en: why } : undefined, recent: r.rules.recent, rng: () => room.rng(), used: s.table.used ?? [] });
+      return l && clean(l.vi, r.rules) ? l : null;
     };
     switch (plan.say.act) {
       case 'drop':
@@ -960,7 +972,7 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
       case 'why':
         return (plan.say.why ? canned('why', undefined, plan.say.why) : null) ?? canned('whyRandom');
       case 'keep':
-        return canned(d ? 'keep' : 'ack');
+        return canned('keep');
       case 'snap':
         return canned('ack');
       default:

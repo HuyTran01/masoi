@@ -48,6 +48,8 @@ export interface LineRules {
   anhs?: string[];
   /** The people already asked whom they suspect today; `toOne` when this line answers one of them. */
   noAsk?: { names: string[]; toOne: boolean };
+  /** First-impression words the table has already heard this match. */
+  looks?: string[];
   /** No remark about silence now: the day has barely started, or one was already made today. */
   noSilence?: boolean;
   /** Somebody has already asked for reasons today, and nobody asked this speaker why. */
@@ -104,6 +106,15 @@ export function falseAccount(line: string, truth: NonNullable<LineRules['truth']
     if (off && !/(?<![\p{L}])(?:không|k|ko|chưa|chẳng|chả|đâu|sao)\s+(?:\p{L}+\s+)?$/u.test(low.slice(0, off.index))) return true;
     if (/(?<![\p{L}])(?:chưa|k|ko|không) (?:nghĩ ra|biết (?:vote|bầu|chọn|treo)) ai(?![\p{L}])/u.test(low)) return true;
   }
+  // "Khôi chết đêm nên tui tin" while Khôi sits there; and a claimer's death that never happened
+  const gone = new Set((truth.dead ?? []).map((d) => d.toLowerCase()));
+  const alive = [...who.keys()].filter((n) => !gone.has(who.get(n)!.toLowerCase())).sort((a, b) => b.length - a.length).map(esc).join('|');
+  const died = '(?:đã )?(?:bị cắn(?: chết)?|chết|tử trận)(?:\\s+(?:ngay\\s+)?(?:đêm(?!\\s+(?:nay|nào))|hôm|rồi))';
+  const guess = /(?<![\p{L}])(?:nếu|lỡ|chắc|sợ|sẽ|đừng|không|chưa|k|ko)(?![\p{L}])/u;
+  const said = alive ? new RegExp(`(?<![\\p{L}])(?:${alive})\\s+${died}`, 'u').exec(low) : null;
+  if (said && !guess.test(low.slice(Math.max(0, said.index - 12), said.index))) return true;
+  const after = /khai[^.?!]{0,30}chết (?:ngay )?đêm(?! (?:nay|nào))/u.exec(low);
+  if (after && !guess.test(low.slice(0, after.index + after[0].length)) && !(truth.claimed ?? []).some((c) => gone.has(c.toLowerCase()))) return true;
   // nobody piles onto, or pleads for, somebody already dead
   for (const d of truth.dead ?? []) {
     const names = [d, short.get(d) ?? d].map((n) => esc(n)).join('|');
@@ -290,6 +301,7 @@ export const unworn = (line: string, r: LineRules): string =>
 
 export function lineFault(line: string, r: LineRules): LineFault | null {
   if (r.anhs && anhAlone(r.anhs).test(line)) return 'who';
+  if (r.looks && looksIn(line).some((k) => r.looks!.includes(k))) return 'repeat';
   if (r.noAsk && ASK_WHOM.test(line) && (r.noAsk.toOne || r.noAsk.names.some((n) => line.toLowerCase().includes(n.toLowerCase())))) return 'demand';
   if (r.xung && wrongSelf(line, r.xung)) return 'self';
   if (VULGAR.test(line)) return 'vulgar';
@@ -509,6 +521,9 @@ const POOLS: Record<Intent, Array<[string, string]>> = {
     ['ai chả nói thế =))', 'that is what they all say =))'],
     ['sói nó cũng nói y chang vậy á', 'a wolf would say the very same'],
     ['câu đó sói cũng thuộc =))', 'wolves know that line too =))'],
+    ['oan thì nói coi oan chỗ nào', 'then say what is unfair about it'],
+    ['ừ thì cãi đi, {t} nghe', 'go on then, make your case'],
+    ['nghe cũng tội mà chưa tin', 'poor thing, still not convinced'],
   ],
   teased: [
     ['=)) thôi đi', 'lol come on'],
@@ -523,6 +538,10 @@ const POOLS: Record<Intent, Array<[string, string]>> = {
     ['ai biết, coi phiếu đã', 'who knows, watch the votes'],
     ['để {t} nghĩ đã', 'let me think'],
     ['không rõ nữa', 'no idea'],
+    ['chịu, {t} chưa biết thiệt', 'honestly i do not know'],
+    ['cái này {t} chưa chắc', 'i am not sure about that one'],
+    ['ý {m} là sao', 'what do you mean'],
+    ['bí quá, để coi phiếu đã', 'stumped, let the votes show'],
   ],
   keep: [
     ['{t} vẫn giữ nha', 'keeping mine'],
@@ -572,7 +591,6 @@ const POOLS: Record<Intent, Array<[string, string]>> = {
     ['ván này mấy sói nhỉ', 'how many wolves this game?'],
     ['{t} dân nha khỏi soi', 'i am a villager, do not bother checking'],
     ['buồn ngủ r, chốt lẹ đi', 'getting sleepy, decide already'],
-    ['ai vừa ném đồ {t} đấy', 'who just threw stuff at me'],
     ['đêm nay chắc tới {t}', 'bet i am next tonight'],
     ['làng này toàn diễn viên', 'this village is all actors'],
   ],
@@ -629,10 +647,26 @@ export interface ScriptContext {
   rng?: () => number;
   /** Lines about "the first day" are not said on a later one. */
   day?: number;
+  /** What this match has already heard: those lines and looks are not given again. */
+  used?: string[];
+  /** Votes are really on the speaker: only then may it speak of being piled on. */
+  onMe?: boolean;
 }
 
+/** Words for a face or a feeling: the first one is a player, the tenth is a machine. */
+const GIAN = /gian (?:gian|lắm|từ trong)|mặt gian/u;
+const NGO = /ngờ (?:ngợ|ngờ)/u;
+export function looksIn(line: string): string[] {
+  const low = line.toLowerCase();
+  return [...(GIAN.test(low) ? ['look:gian'] : []), ...(NGO.test(low) ? ['look:ngờ'] : []), ...HUNCHES.filter(([vi]) => !GIAN.test(vi) && low.includes(vi)).map(([vi]) => `look:${vi}`)];
+}
+/** Lines that speak of votes on the speaker. */
+const PILED = ['treo {t} là phí phiếu đó', 'dồn lẹ v, ai rủ đó', 'oan quá trời'];
+
 /** One canned line in this bot's voice, not one the table has just heard when there is any other. */
-export function scriptedLine(intent: Intent, c: ScriptContext): Line {
+export function scriptedLine(intent: Intent, c: ScriptContext & { used: string[] }): Line | null;
+export function scriptedLine(intent: Intent, c: ScriptContext): Line;
+export function scriptedLine(intent: Intent, c: ScriptContext): Line | null {
   const rng = c.rng ?? Math.random;
   const fill = (s: string, lang: 'vi' | 'en') =>
     s
@@ -640,8 +674,11 @@ export function scriptedLine(intent: Intent, c: ScriptContext): Line {
       .replace(/\{m\}/g, c.persona.goi)
       .replace(/\{n\}/g, c.name ?? '?')
       .replace(/\{w\}/g, c.why ? (lang === 'vi' ? toSelf(c.why.vi, c.persona.xung) : c.why.en) : lang === 'vi' ? 'linh cảm thôi' : 'just a feeling');
-  const pool = (c.day ?? 1) > 1 ? POOLS[intent].filter(([vi]) => !vi.includes('ngày đầu')) : POOLS[intent];
-  const all = pool.map(([vi, en]) => ({ vi: styleLine(fill(vi, 'vi'), c.persona, c.name ? [c.name] : []), en: fill(en, 'en') }));
+  const pool = POOLS[intent].filter(([vi]) => ((c.day ?? 1) === 1 || !vi.includes('ngày đầu')) && !(c.onMe === false && PILED.includes(vi)) && !c.used?.includes(vi));
+  const all = pool
+    .map(([vi, en]) => ({ vi: styleLine(fill(vi, 'vi'), c.persona, c.name ? [c.name] : []), en: fill(en, 'en'), key: vi }))
+    .filter((l) => !looksIn(l.vi).some((k) => c.used?.includes(k)));
+  if (!all.length) return null;
   const recent = c.recent ?? [];
   const unsaid = (lines: string[]) => all.filter((l) => !lines.some((r) => r === l.vi || r === l.en));
   const fresh = unsaid(recent);
