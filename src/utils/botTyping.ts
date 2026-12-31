@@ -20,8 +20,12 @@ const LAG_MS = 4000;
 export const readMs = (text: string): number => Math.min(LAG_MS, Math.max(2000, 500 + text.trim().split(/\s+/).length * 250));
 /** How long it stays when nothing waits behind it. */
 const stayMs = (text: string): number => Math.max(readMs(text), Math.min(3000 + text.length * 30, 6000));
-// 2: an answer to a person, never dropped. 0: a vote call or a ready-made line, first to go. 1: the rest.
-const weightOf = (id: string): number => (/^bot_(reply|wolf_|ghost)/.test(id) ? 2 : /_can(_|$)|^bot_(ack|day|rally|rv_shout)(_|$)/.test(id) ? 0 : 1);
+// What the player has to read, ready-made or not. 3, never dropped: an answer to a person, a ballot torn or moved and
+// the word with it, a claim, a defence, the pack and the dead. 2: one bot answering another, which waits behind those
+// and goes only when it is far behind. 0: a vote call or other ready-made line, first to go. 1: the rest.
+const weightOf = (id: string): number =>
+  /^bot_(reply|rv_said|rv_torn|rv_moved|claim|defend|wolf_|ghost)/.test(id) ? 3 : /^bot_answer/.test(id) ? 2 : /_can(_|$)|^bot_(ack|day|rally|rv_shout)(_|$)/.test(id) ? 0 : 1;
+const ANSWER_LAG_MS = 6000;
 /** A phone holds one sentence over the table, a wider screen two (the same cut as projectLabels). */
 const room = (): number => (typeof innerWidth === 'number' && Math.min(innerWidth, innerHeight) < 500 ? 1 : 2);
 
@@ -99,11 +103,14 @@ export function botSaid(playerId: string, channel: TypingChannel, text: string, 
   if (dots.get(playerId)?.talk.channel !== channel) return;
   unDot(playerId);
   const entry = { line: { playerId, channel, said: text }, weight: weightOf(id) } as (typeof waiting)[number];
-  if (entry.weight < 2)
-    entry.timer = setTimeout(() => {
-      waiting = waiting.filter((w) => w !== entry);
-      // a little over: a line whose turn comes at exactly four seconds still gets it
-    }, LAG_MS + 200);
+  if (entry.weight < 3)
+    entry.timer = setTimeout(
+      () => {
+        waiting = waiting.filter((w) => w !== entry);
+      },
+      // a little over: a line whose turn comes at exactly the limit still gets it
+      (entry.weight === 2 ? ANSWER_LAG_MS : LAG_MS) + 200
+    );
   waiting.push(entry);
   fill();
 }

@@ -95,6 +95,39 @@ test('an answer to a person is never dropped, however long it has to wait', () =
   });
 });
 
+test('what a player has to read is kept even when ready-made; calls and openers go first', () => {
+  onPhone((tick) => {
+    const kept = ['bot_reply_x_', 'bot_rv_torn_x_', 'bot_rv_moved_can_x_', 'bot_rv_said_x_', 'bot_claim_can_x_', 'bot_defend_x_'];
+    say('z', 'câu đang hiện');
+    ['bot_rally_x_', 'bot_rv_shout_x_', 'bot_nudge_can_x_', 'bot_open_can_x_', 'bot_ack_x_', ...kept].forEach((head, i) => say(`p${i}`, head, `${head}${i}`));
+    const read: string[] = [];
+    for (let i = 0; i < kept.length + 3; i++) {
+      tick(2000);
+      read.push(...(lines().filter((l) => l !== 'câu đang hiện' && !read.includes(l!)) as string[]));
+    }
+    assert.deepEqual(read, kept);
+  });
+});
+
+test('a bot answering a bot waits behind the answer to a person, and goes once it is six seconds behind', () => {
+  onPhone((tick) => {
+    say('z', 'câu đang hiện');
+    say('a', 'bot đáp bot một', 'bot_answer_x_a');
+    say('b', 'bot đáp bot hai', 'bot_answer_can_x_b');
+    say('c', 'đáp người', 'bot_reply_x_c');
+    tick(2000);
+    assert.deepEqual(lines(), ['đáp người'], 'the answer to the person first, though it came last');
+    tick(2000);
+    assert.deepEqual(lines(), ['bot đáp bot một']);
+    tick(2000);
+    assert.deepEqual(lines(), ['bot đáp bot hai'], 'six seconds behind is still in time');
+    say('d', 'đáp bot nữa', 'bot_answer_x_d');
+    for (const id of ['e', 'f', 'g', 'h']) say(id, `đáp người ${id}`, `bot_reply_x_${id}`);
+    for (let i = 0; i < 6; i++) tick(2000);
+    assert.equal(typingNow().some((l) => l.said === 'đáp bot nữa'), false, 'eight seconds of answers to the person: it is let go');
+  });
+});
+
 test('a head typing again keeps its line until it is read; a new phase empties the queue', () => {
   onPhone((tick) => {
     say('a', 'câu một');
