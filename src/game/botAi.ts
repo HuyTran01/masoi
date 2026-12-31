@@ -141,6 +141,20 @@ export const BOT_PROPS = ['tomato', 'egg', 'rose', 'water'] as const;
 export type BotAct = { kind: 'emote'; emote: AgrouEmoteId } | { kind: 'prop'; prop: (typeof BOT_PROPS)[number]; to: string };
 
 
+const FIRST_PERSON = /(?<![\p{L}\p{N}'])(?<!(?:một|anh|chị) )(?:t|tao|tui|tớ|tôi|mình|em|i|me|my)(?![\p{L}\p{N}'])/giu;
+/**
+ * A point is retold in the third person, and still says \"mình\" for whoever made it: \"Cyan xin mọi người tin mình\". Their
+ * name goes there, so the listener cannot read it as its own; a point that still says \"I\" after that is dropped.
+ */
+export function retold(y: string, names: string[], from: string): string {
+  const who = names.flatMap((n) => [n, n.split(' ').pop()!]).find((n) => y.startsWith(`${n} `)) ?? from;
+  const out = y
+    .replace(/(?<![\p{L}])(?:tụi|bọn|chúng) (?:mình|t|tao|tui|tớ|tôi|em)(?![\p{L}])/giu, 'mọi người')
+    .replace(/\bI(?:'m| am)\b/g, () => `${who} is`)
+    .replace(FIRST_PERSON, (word) => (!who ? word : word.toLowerCase() === 'my' ? `${who}'s` : who));
+  return out.search(FIRST_PERSON) < 0 ? out : '';
+}
+
 /** Asking why, an argument, a plea, an insult, something off topic. */
 export const HEARD_KINDS = ['hoi', 'ly', 'xin', 'chui', 'lac'] as const;
 export type HeardKind = (typeof HEARD_KINDS)[number];
@@ -1350,9 +1364,8 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
     const loai = HEARD_KINDS.find((k) => k === String(o.loai ?? '').trim().toLowerCase());
     if (!loai) return null;
     const trung = [...new Set((Array.isArray(o.trung) ? o.trung : []).map(id))].filter((x): x is string => Boolean(x) && view.hear!.some((h) => h.id === x));
-    // retold by name: a bit that still says "t" or "mình" would be read out as the listener's own
-    const y = clean(o.y, 100).replace(/^["«]+|["»]+$/g, '');
-    return { kind: 'hear', loai, trung, y: /(?<![\p{L}\p{N}'])(?:t|tao|tui|tớ|tôi|mình|em|i|me)(?![\p{L}\p{N}'])/iu.test(y) ? '' : y };
+    const y = retold(clean(o.y, 100).replace(/^["«]+|["»]+$/g, ''), view.players.map((p) => p.name), view.args?.[view.args.length - 1]?.from ?? '');
+    return { kind: 'hear', loai, trung, y };
   }
 
   if (view.kind === 'vote') {
