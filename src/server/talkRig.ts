@@ -18,12 +18,14 @@ export interface Turn {
   pack?: string[];
   /** Ballots in, voter then target. */
   votes?: Array<[string, string]>;
+  /** A line that goes up while this bot is still typing. */
+  meanwhile?: [string, string];
 }
 
 /** The line posted ('' when none) and the views the model was asked with. */
 export async function turn(t: Turn) {
   const chat = t.chat ?? [[t.asker, t.asked]];
-  const names = [...new Set([t.who, t.asker, ...chat.map((x) => x[0]), ...(t.votes ?? []).flat(), ...(t.pack ?? [])])];
+  const names = [...new Set([t.who, t.asker, ...chat.map((x) => x[0]), ...(t.votes ?? []).flat(), ...(t.pack ?? []), ...(t.meanwhile ? [t.meanwhile[0]] : [])])];
   const id = (name: string) => `p${names.indexOf(name)}`;
   const posted: string[] = [];
   const asked: BotAiView[] = [];
@@ -41,7 +43,7 @@ export async function turn(t: Turn) {
       const say = t.write[Math.min(asked.push(v), t.write.length) - 1];
       return t.pack ? parseBotAiDecision(v, JSON.stringify({ say })) : { kind: 'chat', vi: say };
     },
-    typing: () => {}, sleep: () => Promise.resolve(), pace: () => 0, now: () => 100_000, rng: () => 0.4, late: () => void late++,
+    typing: () => void (t.meanwhile && live.chat.push({ id: 'meanwhile', senderId: id(t.meanwhile[0]), text: t.meanwhile[1], at: 99_000 })), sleep: () => Promise.resolve(), pace: () => 0, now: () => 100_000, rng: () => 0.4, late: () => void late++,
   };
   const human = (t.people ?? ['Tèo']).includes(t.asker);
   const says = human ? saysOf(t.asked) : undefined;

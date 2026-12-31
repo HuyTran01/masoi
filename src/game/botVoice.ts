@@ -46,6 +46,27 @@ export function echoes(line: string, recent: string[]): boolean {
   return recent.slice(-4).some((r) => words(r).slice(0, 3).join(' ') === open);
 }
 
+/** Filler, and who is speaking to whom: swapping these is all it takes to get a copied line past a word for word test. */
+const BONELESS = new Set('ủa ừ ờ ê ơ á à ạ nha nhé v vậy z dz thế đó đấy hả hở haha hihi hehe lol quá luôn thì mà là cũng còn vẫn đã đang sẽ rồi r nè nữa thôi hoài đúng t tui tôi mình tao tớ em anh chị ông bà ổng bả m mày cậu bạn ae mn mọi người nó con thằng bác cô chú'.split(' '));
+const SPELLED: Record<string, string> = { ko: 'không', k: 'không', hok: 'không', hông: 'không', chẳng: 'không', chả: 'không', j: 'gì', dc: 'được', đc: 'được' };
+
+/**
+ * Most of the line's pairs of meaning words are in one of those lines: somebody else's said back as one's own, or
+ * one's own turned round. Under four such words says too little to tell (a yes, a name and a vote).
+ */
+export function parroting(line: string, before: string[], names: string[]): boolean {
+  const skip = new Set(names.flatMap((n) => words(n.normalize('NFC'))));
+  const bones = (s: string) => words(s.normalize('NFC')).filter((w) => !BONELESS.has(w) && !skip.has(w)).map((w) => SPELLED[w] ?? w);
+  const pairs = (w: string[]) => new Set(w.slice(1).map((x, i) => `${w[i]} ${x}`));
+  const carried = bones(line);
+  if (carried.length < 4) return false;
+  const mine = [...pairs(carried)];
+  return before.some((b) => {
+    const theirs = pairs(bones(b));
+    return mine.filter((p) => theirs.has(p)).length * 2 >= mine.length;
+  });
+}
+
 /** Words that move a ballot: everybody moving one says them. */
 const VOTE_TALK = /(?<![\p{L}])(?:(?:rút|bỏ|giữ|chuyển|đổi|dồn)\s+)?(?:phiếu|vote)(?:\s+(?:khỏi|cho|qua|sang))?(?![\p{L}])|(?<![\p{L}])(?:giờ\s+)?(?:t|tui|tao|mình|em|tớ)\s+(?:vote|chốt|chỉ|bỏ)(?![\p{L}])|(?<![\p{L}])(?:để|bỏ) trắng(?![\p{L}])/giu;
 
