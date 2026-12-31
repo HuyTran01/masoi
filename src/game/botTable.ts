@@ -509,8 +509,14 @@ function claimed(t: TableState, ctx: TableCtx, from: Seat, line: TableLine): boo
   const c: Claim | undefined = newRole ? { by: from.id, role: newRole, day: t.day, wolves: [], goods: [], replies: [] } : had;
   if (!c) return false;
   const fresh = said.wolves.filter((id) => !c.wolves.includes(id));
+  const cleared = said.goods.filter((id) => !c.goods.includes(id));
   c.wolves.push(...fresh);
-  c.goods.push(...said.goods.filter((id) => !c.goods.includes(id)));
+  c.goods.push(...cleared);
+  // when it was last said (a bite that night proves it), and on which day each later check was told
+  if (t.day > c.day && (said.role || said.wolves.length || said.goods.length)) {
+    c.said = t.day;
+    for (const id of [...fresh, ...cleared]) (c.on ??= {})[id] = t.day;
+  }
   if (newRole) t.claims = [...t.claims.filter((x) => x.by !== from.id), c].slice(-4);
   const counter = Boolean(newRole && t.claims.some((x) => x.by !== from.id && x.role === newRole));
   if (!fresh.length && !counter) return false;
