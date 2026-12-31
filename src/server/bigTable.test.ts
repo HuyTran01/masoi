@@ -1,7 +1,7 @@
 // Tables over twelve seats: ten bots a day are asked, chosen by public things only, and the calls last the match.
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { askers, ballotAsks, dayLimit, headBallot, leftOut, nightAsker, type Room } from '../game/bigTable.ts';
+import { askers, ballotAsks, dayLimit, headBallot, leftOut, nightAsker, nightBot, type Room } from '../game/bigTable.ts';
 import { newTable } from '../game/botTable.ts';
 import { emptyMinds } from '../game/botMind.ts';
 import { createSoloTable } from '../game/soloTable.ts';
@@ -42,6 +42,13 @@ test('a night step the pack shares asks each Wolf in turn on a big table, and th
   const pack = ['a', 'b', 'c'];
   assert.deepEqual([1, 2, 3, 4].map((round) => nightAsker(pack, round, 20)), ['a', 'b', 'c', 'a']);
   assert.deepEqual([1, 2, 3, 4].map((round) => nightAsker(pack, round, 12)), ['a', 'a', 'a', 'a']);
+});
+
+test('the bot asked ahead of the night is the one the step asks, with a dead Wolf or a person among the Wolves', () => {
+  const table = (o: { dead?: number; person?: number }) => names.map((name, i) => ({ id: `p${i}`, name, isAlive: i !== o.dead, isBot: i !== (o.person ?? 0), roleId: i >= 1 && i <= 3 ? 'werewolf' : 'villager' })) as unknown as Player[];
+  const asked = (players: Player[]) => [1, 2, 3, 4].map((round) => nightBot(players, 'werewolf', round)?.id);
+  assert.deepEqual(asked(table({ dead: 2 })), ['p1', 'p3', 'p1', 'p3']);
+  assert.deepEqual(asked(table({ person: 1 })), ['p2', 'p3', 'p2', 'p3']);
 });
 
 test('on a big table a Wolf gets its first two private thoughts above idle talk, later ones from what is left', async () => {

@@ -1,9 +1,10 @@
 // A table over twelve seats cannot ask the model for everybody: ten a day are asked, chosen by what everybody can see,
 // and the match's cap is handed out a day at a time. Nothing here reads a role.
-import { namedSeats } from './autoGM.ts';
+import { isPlayerAwakeForNightStep, namedSeats, type NightStepKey } from './autoGM.ts';
 import type { BotMind } from './botMind.ts';
 import type { TableState } from './botTable.ts';
 import type { AskFor } from './botRun.ts';
+import type { Player } from '../types/game.ts';
 
 export const isBigTable = (seats: number): boolean => seats > 12;
 /**
@@ -11,6 +12,9 @@ export const isBigTable = (seats: number): boolean => seats > 12;
  * thought for the result screen; the answer still moves the whole pack, so nobody outside sees who was asked.
  */
 export const nightAsker = <T>(actors: T[], round: number, seats: number): T | undefined => actors[isBigTable(seats) ? (round - 1) % actors.length : 0];
+/** The one bot asked for a shared night step. The question asked ahead and the step itself both take it from here. */
+export const nightBot = (players: Player[], step: NightStepKey, round: number): Player | undefined =>
+  nightAsker(players.filter((p) => p.isBot && isPlayerAwakeForNightStep(p, step, round)), round, players.length);
 /** Bots a day that get a ballot from the model, and as many a morning thought. */
 export const ASKERS = 10;
 /** About what one day of a big table costs: night moves, ballots, a dozen lines. */
