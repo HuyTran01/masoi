@@ -89,7 +89,7 @@ const SWAY = {
 } as const;
 
 /** Something did happen behind the ballot: it gives way less than one on a feeling (and less the surer it is). */
-const BACKED = 0.7;
+const BACKED = 0.8;
 
 /** The same on a clock too short to be worn down: likelier, and still not certain. */
 const QUICK_SWAY = {
