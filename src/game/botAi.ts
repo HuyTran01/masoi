@@ -569,6 +569,8 @@ const WHO_DID = /(?<!\p{L})(?:ai\s+(?:(?:đã|da|vừa|vua|mới|moi|lại|lai|�
 // "đừng để làng treo Vy" spares Vy; "làng đang treo Vy kìa" only reports
 const NOT_LET = /(?<!\p{L})(?:đừng|dung|không|khong|ko|k)\s+(?:để|de)\s+(?:(?:làng|lang|tụi nó|họ)\s+)?(?:treo|vote)\s+/giu;
 const VILLAGE_DOES = /(?<!\p{L})(?:làng|lang|tụi nó|họ)\s+(?:đang|dang|vừa|mới)\s+(?:treo|vote|dồn)(?!\p{L})[^,.;!?\n]*/giu;
+// "ủa sao m vote Vy" and "why vote Vy" ask for a reason; "sao không vote Vy" still puts it forward
+const WHY_ASKED = /(?<!\p{L})(?:vì sao|vi sao|tại sao|tai sao|sao(?!\s+(?:cũng|cung))|mắc gì|mac gi|how come|why)(?:\s+(?!(?:không|khong|ko|k|hông|hong|chẳng|chang|not|don'?t|cũng|cung)(?!\p{L}))[^\s,.;!?]+){0,5}?\s+(?:vot\p{L}*|treo|dồn|bầu|bau|chốt|chot|bỏ phiếu|bo phieu|lynch\p{L}*|hang\p{L}*|cắn|can|giết|giet|thịt|thit|bit\p{L}*|kill\p{L}*|tha|chừa|spar\p{L}*)(?!\p{L})(?:(?!\s+(?:vote|treo|dồn|chốt|cắn|thịt|đổi|chuyển)(?!\p{L}))[^,.;!?\n])*/giu;
 const SWITCH = /(?<!\p{L})(?:(?:chuyển|chuyen|đổi|doi)\s+(?:qua|sang)|switch\s+to)(?!\p{L})/giu;
 const LEAVE_ALONE = /(?<!\p{L})leave\s+([^,.;!?]{1,30}?)\s+alone(?!\p{L})/giu;
 
@@ -584,7 +586,7 @@ function plainOrders(line: string, names: string[]): string {
   for (const [bare, name] of [['dung', 'dung'], ['khoi', 'khoi']]) {
     if (!forms.some((x) => toneless(x.toLowerCase()) === name)) text = text.replace(new RegExp(`(?<!\\p{L})${bare}\\s+(?:(?:co|có)\\s+)?tha(?:\\s+cho)?(?!\\p{L})`, 'giu'), 'chốt');
   }
-  text = text.replace(NOT_SPARED, 'chốt').replace(WHO_ELSE, '').replace(ANYBODY, '').replace(NOT_LET, 'tha ').replace(VILLAGE_DOES, '').replace(WHO_DID, '').replace(SWITCH, 'chốt').replace(LEAVE_ALONE, 'spare $1');
+  text = text.replace(NOT_SPARED, 'chốt').replace(WHO_ELSE, '').replace(WHY_ASKED, '').replace(ANYBODY, '').replace(NOT_LET, 'tha ').replace(VILLAGE_DOES, '').replace(WHO_DID, '').replace(SWITCH, 'chốt').replace(LEAVE_ALONE, 'spare $1');
   // "not Huy" leaves Huy out; "why not bite Huy" does not
   return text.replace(/(?<!why )(?<!\p{L})not\s+(\p{L}+(?:\s+\p{L}+)?)/giu, (all, after: string) => {
     const words = after.toLowerCase().split(/\s+/);

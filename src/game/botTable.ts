@@ -22,7 +22,7 @@ export type Why =
   | { t: 'accused'; by: string; at: string }
   | { t: 'claim'; by: string; at: string }
   /** Said along with a ballot. */
-  | { t: 'voted'; at: string; id: string; moved?: boolean }
+  | { t: 'voted'; at: string; id: string; moved?: boolean; must?: boolean }
   /** The vote is closing: somebody calls the table onto one name. */
   | { t: 'rally'; at: string; id: string }
   /** A line the rule-based bots prepared (a Seer's claim): the model writes its own, this one stands in. */
@@ -214,8 +214,9 @@ const waits = (t: TableState, j: TableJob, now: number) => (humanAnswer(j) ? tal
 const worth = (w?: Why): number => (w?.t === 'answer' && w.human ? 3 : w?.t === 'accused' || w?.t === 'defend' ? 2 : w?.t === 'claim' || w?.t === 'rally' || w?.t === 'hit' ? 1 : 0);
 
 function queue(t: TableState, job: TableJob): void {
-  // a scripted claim has a place of its own: merged with anything else, the Seer never spoke
-  const seed = (j: TableJob) => j.why?.t === 'seed';
+  // a scripted claim, and word of a ballot that left what was said, each have a place of their own: merged with
+  // anything else they were never said
+  const seed = (j: TableJob) => j.why?.t === 'seed' || (j.why?.t === 'voted' && Boolean(j.why.must));
   const i = t.jobs.findIndex((j) => j.botId === job.botId && j.kind === job.kind && seed(j) === seed(job));
   if (i < 0 || seed(job)) return void t.jobs.push(job);
   const old = t.jobs[i];

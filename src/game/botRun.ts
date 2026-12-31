@@ -501,7 +501,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   const prep = room.live((s) => {
     // a big table is loud enough: whoever got no ballot call says nothing while the vote runs, unless a person or a
     // claim is waiting for it
-    if (s.phase === 'day_voting' && leftOut(s.table, s.day, job.botId) && !(why.t === 'answer' && why.human) && !['accused', 'claim', 'defend', 'seed'].includes(why.t)) return null;
+    if (s.phase === 'day_voting' && leftOut(s.table, s.day, job.botId) && !(why.t === 'answer' && why.human) && !['accused', 'claim', 'defend', 'seed'].includes(why.t) && !(why.t === 'voted' && why.must)) return null;
     const v = s.view('chat', job.botId);
     if (!v) return null;
     dressView(v, s, job.botId);
@@ -541,9 +541,12 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
       const own = d?.kind === 'chat' ? said(d) : undefined;
       // "bỏ Nam" reads as taking the vote off Nam
       const names = r.names.flatMap((n) => [n, n.split(' ').pop()!]).join('|');
-      if (own && !lineFault(own.vi, r.rules) && !new RegExp(`(?<![\\p{L}])bỏ\\s+(?:${names})(?![\\p{L}])`, 'iu').test(own.vi)) return { text: own, head: 'shout' };
+      // a line that has to tell of a move names where it went
+      if (own && (!why.must || own.vi.includes(why.at.split(' ').pop()!)) && !lineFault(own.vi, r.rules) && !new RegExp(`(?<![\\p{L}])bỏ\\s+(?:${names})(?![\\p{L}])`, 'iu').test(own.vi)) return { text: own, head: 'shout' };
       const canned = scriptedLine(why.moved ? 'switch' : 'shout', { persona: r.persona, name: why.at, recent: r.rules.recent, rng: () => room.rng(), used: s.table.used ?? [] });
-      return canned ? { text: canned, head: 'shout_can' } : null;
+      if (canned) return { text: canned, head: 'shout_can' };
+      // a move that has to be told is told, whatever is left in the pool
+      return why.must ? { text: { vi: `t đổi qua ${why.at} nha`, en: `switching to ${why.at}` }, head: 'shout_can' } : null;
     });
     if (line) await send(room, job.botId, line.text, `${RETHINK_LINE}${line.head}`, { when: 'vote' });
     return;
@@ -702,6 +705,12 @@ async function claimLine(room: BotRoom, job: TableJob, prep: { view: BotAiView; 
   if (final) await send(room, job.botId, final, `bot_claim${own ? '' : '_can'}`, { when: 'dawn' });
 }
 
+const JUST_SAID_MS = 10_000;
+/** A village line about the speaker's own ballot; "đừng vote t" is about everybody else's. */
+const saysBallot = (c: { id: string; text: string }): boolean =>
+  c.id.includes(`${RETHINK_LINE}shout`) ||
+  /(?<!\p{L})(?:vote|voting|voted|phiếu|phieu|treo|bầu|dồn|chốt|skip)(?!\p{L})/iu.test(c.text.normalize('NFC').replace(/(?<!\p{L})(?:vote|treo)\s+(?:t|tui|tôi|mình|tao|em|me)(?!\p{L})/giu, ''));
+
 async function pile(room: BotRoom, job: TableJob): Promise<void> {
   room.live((s) => {
     if (s.phase !== 'day_voting') return null;
@@ -753,6 +762,9 @@ async function pile(room: BotRoom, job: TableJob): Promise<void> {
       if (!target) return null;
     }
     const claimed = s.table.claims.some((c) => c.by === job.botId && c.role === 'seer');
+    // what it has said about its own ballot today: fresh words hold it (proof does not wait), older ones need a follow-up
+    const spoken = s.chat.filter((c) => c.senderId === job.botId && c.at >= s.dayStartedAt && saysBallot(c));
+    if (!own.length && spoken.some((c) => room.now() - c.at < JUST_SAID_MS)) return null;
     if (target === current || !s.vote(job.botId, target)) return null;
     const who = nameIn(s, target);
     const why = own.length ? (claimed ? (s.en ? 'I checked' : 't soi ra') : reasonFor(view, target)) : ((bus ? mind.suspects.find((x) => x.id === bus)?.why : solid?.why) ?? (s.en ? 'rallying so it does not tie' : 'dồn phiếu cho khỏi hòa'));
@@ -762,7 +774,7 @@ async function pile(room: BotRoom, job: TableJob): Promise<void> {
     // closing ranks to break a tie says nothing the ballot does not
     const told = !wolfSide(view) && (own.length || solid);
     addThought(s.minds, { playerId: job.botId, day: s.day, when: 'revote', think: told ? (s.en ? `rallying on ${who}, ${why}` : `dồn ${who}, ${why}`) : '', aboutId: target });
-    if (room.rng() < 0.3) tableAsk(s.table, job.botId, { t: 'voted', at: who, id: target, moved: true }, room.now() + 600);
+    if (spoken.length || room.rng() < 0.3) tableAsk(s.table, job.botId, { t: 'voted', at: who, id: target, moved: true, ...(spoken.length ? { must: true } : {}) }, room.now() + 600);
     return null;
   });
 }
