@@ -5,7 +5,7 @@ import { ROLES } from './roles.ts';
 import { oldTalkOnly } from './oldFriends.ts';
 import { ruleAsked } from './botRules.ts';
 import { withoutHabits, personaOf, type Persona, type Pushed } from './botPersona.ts';
-import { shortNames } from './botVoice.ts';
+import { callsDead, shortNames } from './botVoice.ts';
 import { ABSTAIN, JOKE_RE, goalFor, habitLine, mentionsName, plainName, type Again, type BotAiPrompt, type BotAiView, type SayTask } from './botAi.ts';
 import type { RoleId } from '../types/game.ts';
 
@@ -46,12 +46,28 @@ Tính: ${p.tinh}. Hay để ý: ${p.deY}. Kiểu nhắn: ${p.noi}.
 ${samples ? `Vài câu đúng giọng bạn (chỉ để bắt giọng, đừng chép lại): ${p.mau.map((m) => `"${m}"`).join(' ')}\n` : ''}${VI_RULES}`;
 }
 
+/** "Kim (đã chết)" wherever the code writes a dead player's name: a bot went on arguing with one hanged days ago. */
+export function markDead(v: Pick<BotAiView, 'players' | 'lang'>, text: string): string {
+  const full = v.players.map((p) => p.name.replace(/[«»]/g, ''));
+  const short = shortNames(full, v.lang === 'en', true);
+  const typed = shortNames(full);
+  const forms = v.players
+    .flatMap((p, i) => [...new Set([full[i], short.get(full[i]) ?? full[i], typed.get(full[i]) ?? full[i]])].map((form) => ({ form, alive: p.alive })))
+    .sort((a, b) => b.form.length - a.form.length);
+  if (forms.every((f) => f.alive)) return text;
+  // longest first, the living too: "Tuấn Kiệt" is not the dead "Tuấn"
+  const names = new RegExp(`(?<![\\p{L}])(?:${forms.map((f) => f.form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}])»?`, 'gu');
+  const tag = v.lang === 'en' ? ' (dead)' : ' (đã chết)';
+  return text.replace(names, (found, at: number) => (forms.find((f) => f.form === found.replace('»', ''))?.alive !== false || /^\s*(?:\(|chết|died)/.test(text.slice(at + found.length)) ? found : found + tag));
+}
+
 /** The claims, in full and for the whole match, with what every player of this game knows about them. */
 function claimLines(v: BotAiView, vi: boolean): string[] {
   const nm = nameOf(v);
   const me = v.self.id;
-  const you = (id: string) => (id === me ? (vi ? 'bạn' : 'you') : nm(id));
   const lines = (v.pinned ?? []).map((c) => {
+    // the claimant's own death is told at the end of the line; anybody else it names carries the mark
+    const you = (id: string) => (id === me ? (vi ? 'bạn' : 'you') : id === c.by ? nm(id) : markDead(v, nm(id)));
     const role = ROLES[c.role].name[vi ? 'vi' : 'en'];
     // each check under the day it was told
     const told = (d: number) => {
@@ -103,7 +119,8 @@ function table(v: BotAiView, vi: boolean): string[] {
   });
   const events = v.chat.filter((c) => c.sys).slice(-3);
   if (events.length) out.push(`${vi ? 'Quản trò báo (đúng sự thật)' : 'Game master (true)'}: ${events.map((c) => `\"${c.text}\"`).join(' ')}`);
-  out.push(dead.length ? `${vi ? 'Đã chết' : 'Dead'}: ${dead.join('; ')}.` : vi ? 'Chưa ai chết.' : 'Nobody has died.');
+  const gone = vi ? ' Họ không còn chơi: đừng rủ vote, đừng hỏi hay gọi họ như người đang ngồi đây; nhắc chuyện đã qua của họ thì được.' : ' They are out of the game: do not call a vote on them, ask them or talk to them as if they sat here; what they did before may be mentioned.';
+  out.push(dead.length ? `${vi ? 'Đã chết' : 'Dead'}: ${dead.join('; ')}.${gone}` : vi ? 'Chưa ai chết.' : 'Nobody has died.');
   if (v.deck?.length) {
     // in a fixed order: listed by seat it told who holds what
     const deck = [...v.deck].sort().map((r) => ROLES[r].name[vi ? 'vi' : 'en']).join(', ');
@@ -116,8 +133,8 @@ function table(v: BotAiView, vi: boolean): string[] {
   if (v.acts?.length) out.push(`${vi ? 'Ở sân vừa thấy' : 'Seen in the yard'}: ${v.acts.join('; ')}.`);
   // its own ballots, day by day: "hôm qua" and "ngày 1" were mixed up and a ballot the table saw was denied
   const cast = (v.facts?.rounds ?? []).flatMap((r) => r.votes.filter((x) => x.voter === v.self.id).map((x) => `${vi ? 'ngày' : 'day'} ${r.round} → ${x.target === ABSTAIN ? (vi ? 'trắng' : 'blank') : nm(x.target)}`));
-  if (cast.length) out.push(`${vi ? 'Phiếu chính bạn đã bỏ (cả bàn thấy, đừng chối)' : 'Your own ballots (the table saw them, do not deny them)'}: ${cast.join('; ')}.`);
-  if (v.history?.length) out.push(`${vi ? 'Mấy ngày trước' : 'Earlier days'}:\n${v.history.join('\n')}`);
+  if (cast.length) out.push(`${vi ? 'Phiếu chính bạn đã bỏ (cả bàn thấy, đừng chối)' : 'Your own ballots (the table saw them, do not deny them)'}: ${markDead(v, cast.join('; '))}.`);
+  if (v.history?.length) out.push(`${vi ? 'Mấy ngày trước' : 'Earlier days'}:\n${markDead(v, v.history.join('\n'))}`);
   if (v.pinned?.length) out.push(...claimLines(v, vi));
   else if (f?.claims?.length) {
     const claims = f.claims.map((c) => `${nm(c.by)} ${vi ? 'nhận là' : 'claims'} ${ROLES[c.role].name[vi ? 'vi' : 'en']}${c.wolves.length ? `${vi ? ', nói soi ra Sói:' : ', says Werewolf:'} ${c.wolves.map(nm).join(', ')}` : ''}`);
@@ -159,8 +176,8 @@ function head(v: BotAiView, vi: boolean): string[] {
     );
   }
   if (m.mood) out.push(`${vi ? 'Tâm trạng' : 'Mood'}: ${m.mood}.`);
-  if (m.plan) out.push(`${vi ? 'Định' : 'Plan'}: ${m.plan}.`);
-  if (m.memo.length) out.push(`${vi ? 'Bạn nhớ' : 'You remember'}: ${m.memo.join('; ')}.`);
+  if (m.plan) out.push(`${vi ? 'Định' : 'Plan'}: ${markDead(v, m.plan)}.`);
+  if (m.memo.length) out.push(`${vi ? 'Bạn nhớ' : 'You remember'}: ${markDead(v, m.memo.join('; '))}.`);
   return out.length ? [vi ? 'Trong đầu bạn:' : 'In your head:', ...out] : out;
 }
 
@@ -351,12 +368,14 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
     const tail = r.again ? pressed(vi, r.again, true) : why;
     task = ask + mine + (joke ? (vi ? ' Họ xin chuyện cười: kể một chuyện cực ngắn có đáp án.' : ' They want a joke: tell one very short one with a punchline.') : tail);
   } else {
-    const what = v.intent ? (vi ? v.intent.vi : v.intent.en) : vi ? 'Nói một điều về ván này.' : 'Say one thing about this match.';
+    const what = v.intent ? markDead(v, vi ? v.intent.vi : v.intent.en) : vi ? 'Nói một điều về ván này.' : 'Say one thing about this match.';
     task = vi ? `${v.nudge ? 'Bàn đang im. ' : ''}Nhắn đúng một câu, chỉ làm một việc này: ${what} Không chen chuyện khác.` : `${v.nudge ? 'The table went quiet. ' : ''}Write one line that does only this: ${what} Nothing else in it.`;
     if (v.round > 1) task += vi ? ' Nếu có hỏi ai thì hỏi chuyện đã xảy ra thật: phiếu hôm qua, ai đổi phiếu, lời khai, người vừa chết.' : ' If you ask somebody, ask about what really happened: a ballot from yesterday, who switched, a claim, who just died.';
   }
   if (v.pinned?.some((c) => c.wolves.includes(v.self.id) || (c.by === v.self.id && c.wolves.length))) task += vi ? ' Bạn đang dính chuyện lớn (lời khai ở trên): đừng đổi sang chuyện khác, đừng bốc đại tên người khác.' : ' You are in the middle of the claim above: stay on it, do not drag in random names.';
-  if (v.redo && v.aped) task += vi ? ` (Câu "${v.redo}" nhại lại lời vừa nói trên bàn. Bỏ hẳn ý đó, nói một ý khác hẳn của riêng bạn, chỉ một trong ba: hỏi một người cụ thể về một việc cụ thể vừa xảy ra, bắt bẻ một chỗ lệch, hoặc rủ phiếu. Câu mới không mở đầu như câu đó, không dùng lại cụm chữ nào của nó, không thêm chuyện chưa hề xảy ra. Đang có người hỏi bạn thì vẫn đáp đúng câu họ hỏi, bằng chữ của bạn.)` : ` ("${v.redo}" said the table's words back. Drop that point and bring a clearly different one of your own, just one of: ask one person about one thing that just happened, pick at something that does not add up, or call for a vote. Do not open the way that line did, reuse none of its phrases, and add nothing that never happened. If somebody asked you, still answer what they asked, in your own words.)`;
+  const late = v.redo && callsDead(v.redo, v.players.filter((p) => !p.alive).map((p) => p.name.replace(/[«»]/g, '')), v.players.map((p) => p.name.replace(/[«»]/g, '')));
+  if (late) task += vi ? ` (Câu \"${v.redo}\" gọi hay rủ vote một người đã chết. Viết lại: chỉ nói với và nói về việc làm tiếp với người còn sống.)` : ` (\"${v.redo}\" calls on somebody who is dead, or votes them. Write it again: only the living can be asked or voted.)`;
+  else if (v.redo && v.aped) task += vi ? ` (Câu "${v.redo}" nhại lại lời vừa nói trên bàn. Bỏ hẳn ý đó, nói một ý khác hẳn của riêng bạn, chỉ một trong ba: hỏi một người cụ thể về một việc cụ thể vừa xảy ra, bắt bẻ một chỗ lệch, hoặc rủ phiếu. Câu mới không mở đầu như câu đó, không dùng lại cụm chữ nào của nó, không thêm chuyện chưa hề xảy ra. Đang có người hỏi bạn thì vẫn đáp đúng câu họ hỏi, bằng chữ của bạn.)` : ` ("${v.redo}" said the table's words back. Drop that point and bring a clearly different one of your own, just one of: ask one person about one thing that just happened, pick at something that does not add up, or call for a vote. Do not open the way that line did, reuse none of its phrases, and add nothing that never happened. If somebody asked you, still answer what they asked, in your own words.)`;
   else if (v.redo) task += vi ? ` (Câu "${v.redo}" nghe văn mẫu hoặc giống người khác: giữ ý cũ, nói kiểu khác, ngắn hơn.)` : ` ("${v.redo}" sounded canned or copied: keep the point, put it another way, shorter.)`;
   const act = vi
     ? 'Có thể thêm "act": {"emote":"laugh|accuse|panic|clap|wave|dance"} hoặc {"prop":"tomato|egg|water|rose","to":"<tên>"}; thường thì bỏ.'

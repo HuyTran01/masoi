@@ -1009,7 +1009,8 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
       const aping = fault === 'parrot';
       // a second call only for words somebody is waiting for, or a copy that another idea can replace; whoever was
       // called out says the ready-made one
-      if (what !== 'owed' && !(aping && !room.dry?.(what))) {
+      // (a line that called on the dead is worth writing again too)
+      if (what !== 'owed' && !((aping || fault === 'dead') && !room.dry?.(what))) {
         if (!called || aping) return;
         own = null;
       } else {
