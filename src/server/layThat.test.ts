@@ -10,13 +10,13 @@ import { ABSTAIN } from '../game/botAi.ts';
 
 const NOW = 100_000;
 /** Huy (a person) is being voted by one bot; it weighs `text`. Returns where its ballot ends up. */
-async function weighs(o: { who: string; text: string; heard: 'ly' | 'xin' | 'chui' | 'hoi'; sure: number; claimed?: boolean; from?: string; on?: string; rally?: boolean; plea?: string }) {
+async function weighs(o: { who: string; text: string; heard: 'ly' | 'xin' | 'chui' | 'hoi' | null; sure: number; claimed?: boolean; from?: string; on?: string; rally?: boolean; plea?: string }) {
   const names = ['Huy', o.who, 'Vy', 'Nam'];
   const votes = [{ voterId: 'p1', targetId: o.on ?? 'p0' }];
   const minds = emptyMinds();
   mindOf(minds, 'p1').vote = { target: votes[0].targetId, why: 'đoán mò mà thấy hợp', sure: o.sure };
   const table = newTable();
-  if (o.plea) table.plea = { p0: o.plea };
+  if (o.plea) table.answered = { p0: o.plea };
   if (o.claimed) for (const [by, wolves] of [['p2', ['p0']], ['p3', []]] as const) table.claims.push({ by, role: 'seer', day: 2, wolves: [...wolves], goods: [], replies: [] });
   const live: LiveTable = {
     matchKey: 'm', day: 2, phase: 'day_voting', endsAt: NOW + 20_000, dayStartedAt: 0, minds, table, votes, chat: [],
@@ -27,7 +27,7 @@ async function weighs(o: { who: string; text: string; heard: 'ly' | 'xin' | 'chu
   };
   const room: BotRoom = {
     live: (fn) => fn(live), keep: (fn) => fn(live.minds),
-    ask: async (v) => (v.hear ? { kind: 'hear', loai: o.heard, trung: [], y: 'Huy kêu oan' } : { kind: 'chat', vi: 'thôi t không chỉ Huy nữa, để trống', en: 'ok' }),
+    ask: async (v) => (v.hear && !o.heard ? null : v.hear ? { kind: 'hear', loai: o.heard!, trung: [], y: 'Huy kêu oan' } : { kind: 'chat', vi: 'thôi t không chỉ Huy nữa, để trống', en: 'ok' }),
     typing: () => {}, sleep: () => Promise.resolve(), pace: () => 0, now: () => NOW, rng: () => 0.25, late: () => {},
   };
   await runTableJob(room, { at: 0, botId: 'p1', kind: 'rethink', lead: true, args: [{ from: o.from ?? 'Huy', text: o.text, ...(o.from ? { rally: true } : {}) }] });
@@ -56,7 +56,7 @@ test('a new ballot reads the answer beside the name, the same for a Wolf and a v
   const names = ['Huy', 'Vy', 'Nam'];
   const seats = names.map((name, i) => ({ id: `p${i}`, name, alive: true, bot: i > 0 }));
   const table = newTable();
-  table.plea = { p0: 't dân mà, vote Vy đi' };
+  table.answered = { p0: 't dân mà, vote Vy đi' };
   const line = (roleId: 'villager' | 'werewolf') => {
     const view = dressView({ kind: 'vote', lang: 'vi', round: 1, self: { id: 'p2', name: 'Nam', roleId }, players: seats.map((p) => ({ id: p.id, name: p.name, alive: true })), chat: [] }, { minds: emptyMinds(), table, seats, votes: [{ voterId: 'p1', targetId: 'p0' }], matchKey: 'm' }, 'p2');
     return buildVotePrompt(sanitizeBotAiView(JSON.parse(JSON.stringify(blindBallot(view))))!, ['p0', 'p1']).user.split('[VOTE]')[1];
@@ -69,6 +69,27 @@ test('a rally onto somebody who has just answered back pulls less', async () => 
   const rally = { from: 'Nam', text: 'dồn vote Huy đi', heard: 'ly' as const, sure: 2, on: 'p2' };
   assert.equal(await weighs({ who: 'Gia Bảo', ...rally }), 'p0');
   assert.notEqual(await weighs({ who: 'Gia Bảo', ...rally, plea: 't dân mà' }), 'p0');
+});
+
+test('what was answered at one vote is gone the next day', () => {
+  const minds = emptyMinds();
+  const t = newTable();
+  const seats = ['Huy', 'Lan Anh'].map((name, i) => ({ id: `p${i}`, name, alive: true, bot: i > 0 }));
+  const chat: TableCtx['chat'] = [];
+  const ctx = (day: number, phase: string, now: number): TableCtx => ({ now, matchKey: 'm', day, phase, endsAt: now + 45_000, seats, chat, dayStartedAt: now - 1000, votes: phase === 'day_voting' ? [{ voterId: 'p1', targetId: 'p0' }] : [], minds, rng: () => 0.99 });
+  tableSync(t, ctx(1, 'day_voting', 1_000_000));
+  chat.push({ id: 'h_1', senderId: 'p0', text: 't dân mà, đừng treo t', at: 1_002_000 });
+  tableSync(t, ctx(1, 'day_voting', 1_002_000));
+  assert.ok(t.answered?.p0);
+  tableSync(t, ctx(2, 'day_discussion', 1_100_000));
+  assert.equal(t.answered, undefined);
+  tableSync(t, ctx(2, 'day_voting', 1_200_000));
+  assert.equal(t.answered, undefined);
+});
+
+test('with no answer from the model the accused is still weighed', async () => {
+  assert.equal(await weighs({ who: 'Gia Bảo', text: 't dân mà, đừng treo t', heard: null, sure: 2 }), ABSTAIN);
+  assert.equal(await weighs({ who: 'Gia Bảo', text: 'trời nóng quá', heard: null, sure: 2 }), 'p0');
 });
 
 test('a person arguing at the vote is weighed at once, again and again while it is open', () => {

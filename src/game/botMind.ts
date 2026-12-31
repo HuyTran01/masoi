@@ -88,8 +88,8 @@ const SWAY = {
   xin: { easy: 0.65, normal: 0.26, stubborn: 0.07 },
 } as const;
 
-/** Something did happen behind the ballot: it gives way much less than one on a feeling (and less the surer it is). */
-const BACKED = 0.33;
+/** Something did happen behind the ballot: it gives way less than one on a feeling (and less the surer it is). */
+const BACKED = 0.7;
 
 /** The same on a clock too short to be worn down: likelier, and still not certain. */
 const QUICK_SWAY = {

@@ -97,7 +97,7 @@ export interface TableState {
   rethought: Record<string, number>;
   pend: Record<string, NonNullable<TableJob['args']>>;
   /** The last line a person typed today while bots' ballots were on them. */
-  plea?: Record<string, string>;
+  answered?: Record<string, string>;
   dayAt: number;
   lineAt: number;
   /** Bots whose morning thought is still out: they start nothing of their own, but a person is still answered. */
@@ -728,7 +728,7 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
     // whoever is asked by name answers, not another voter in their place
     const asked = human ? askedBots(line.text, ctx.seats, from).map((a) => a.seat) : [];
     const lead = !human ? undefined : asked.length ? rested.find((s) => asked.includes(s)) : (rested.find((s) => named.includes(s)) ?? [...rested].sort((a, b) => (t.rethought[a.id] ?? 0) - (t.rethought[b.id] ?? 0) || ctx.rng() - 0.5)[0]);
-    if (human && voters.length) (t.plea ??= {})[from.id] = now;
+    if (human && voters.length) (t.answered ??= {})[from.id] = now;
     for (const s of [...voters, ...rally]) {
       (t.pend[s.id] ??= []).push({ from: from.name, text: now, ...(wish || SKIP_RALLY.test(said) ? { rally: true } : {}) });
       t.pend[s.id] = t.pend[s.id].slice(-6);
@@ -878,6 +878,7 @@ export function tableSync(t: TableState, ctx: TableCtx): boolean {
   const key = `${ctx.matchKey}:${ctx.day}`;
   if (t.key !== key) {
     const newMatch = t.key.split(':')[0] !== ctx.matchKey;
+    delete t.answered;
     Object.assign(t, newTable(), newMatch ? {} : { total: t.total, argued: t.argued, backed: t.backed, switched: t.switched, seen: t.seen, claims: t.claims, cast: t.cast, claimAt: t.claimAt, sealedDay: t.sealedDay, newbie: t.newbie, taught: t.taught, used: t.used, spent: t.spent, waited: t.waited, intents: { drawn: [], aimed: t.intents?.aimed ?? {}, angles: t.intents?.angles } }, { key, day: ctx.day, dayAt: ctx.now, lineAt: ctx.now });
     ctx.seats.filter((s) => s.bot && s.alive).forEach((s, i) => t.jobs.push({ at: ctx.now + i * 120, botId: s.id, kind: 'think' }));
     t.nextTalk = ctx.now + 2500 + ctx.rng() * 2000;
@@ -889,6 +890,7 @@ export function tableSync(t: TableState, ctx: TableCtx): boolean {
   if (ctx.phase === 'day_voting' && !t.voting) {
     t.voting = true;
     t.voteAt = ctx.now;
+    delete t.answered;
     t.piled = t.hurried = false;
     t.shout = {};
     t.pend = {};

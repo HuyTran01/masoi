@@ -189,7 +189,7 @@ export function dressView(view: BotAiView, s: Pick<LiveTable, 'minds' | 'table' 
   if (s.table.acts.length) view.acts = s.table.acts;
   if (s.votes.length) view.votes = s.votes.filter((v) => v.targetId).map((v) => ({ voter: v.voterId, target: v.targetId }));
   // outlives blindBallot: it is what the person said, not the tally
-  const plea = view.kind === 'vote' ? Object.entries(s.table.plea ?? {}).filter(([id]) => s.votes.some((v) => v.targetId === id)) : [];
+  const plea = view.kind === 'vote' ? Object.entries(s.table.answered ?? {}).filter(([id]) => s.votes.some((v) => v.targetId === id)) : [];
   if (plea.length) view.plea = plea.map(([id, text]) => ({ id, text: text.slice(0, 120) }));
   // what each seat has really done today, for whoever is about to talk about it
   const today = (s.chat ?? []).filter((c) => c.at >= (s.dayStartedAt ?? 0));
@@ -1397,10 +1397,11 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     const nailed = Boolean(nailedBy(s.table.claims, mind, job.botId, current));
     // a ballot for nobody only goes somewhere when somebody is asking it to
     const accused = plainName(s.seats.find((p) => p.id === current)?.name ?? '');
-    const pleads = (d?.loai === 'hoi' || d?.loai === 'chui') && args.some((a) => a.from === accused && saysInnocent(a.text));
+    // (no answer from the model, out of calls or too slow: these two can still be read off the line by code)
+    const pleads = (!d || d.loai === 'hoi' || d.loai === 'chui') && args.some((a) => a.from === accused && saysInnocent(a.text));
     // \"sao vote t? qua Kiệt đi\" reads as a question, and it sends the vote somewhere else
     const others = s.seats.filter((p) => p.alive && p.id !== current).map((p) => plainName(p.name));
-    const redirects = d?.loai === 'hoi' && args.some((a) => a.from === accused && sendsOn(a.text, others));
+    const redirects = (!d || d.loai === 'hoi') && args.some((a) => a.from === accused && sendsOn(a.text, others));
     const kind = current === ABSTAIN ? (wish ? 'ly' : undefined) : redirects ? 'ly' : pleads ? 'xin' : d?.loai;
     const aimed = d?.trung.length ? d.trung.includes(job.botId) : undefined;
     // under a rally a bot moves once: asked again, the ones that could not go there would be the ones still moving
@@ -1419,7 +1420,7 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
       // goes to the next one in its head instead, so who does not come along tells the village little.
       const lean = !wish ? 0 : mind.suspects.some((x) => x.id === wish) ? 0.6 : mind.trusts.includes(wish) ? 0.3 : 0.5;
       // a rally onto somebody who has just answered back pulls a third as hard
-      const along = room.rng() < (s.table.plea?.[wish ?? ''] ? lean / 3 : lean);
+      const along = room.rng() < (s.table.answered?.[wish ?? ''] ? lean / 3 : lean);
       const drift = room.rng() < 0.5;
       const next = [...mind.suspects, ...mind.hunches].find((x) => x.id !== wish && may(x.id));
       if (wish && along && may(wish)) target = wish;
