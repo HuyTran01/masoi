@@ -470,6 +470,20 @@ export function isProof(clause: string, r: LineRules): boolean {
   const read = parseClaim(clause, r.truth.self, r.truth.names.map((name) => ({ id: name, name })), 'seer');
   return read.wolves.length > 0 || read.goods.length > 0;
 }
+/** The line without the short clauses that give a result of the book: all a person may hand it to say back. */
+export const sansResult = (line: string, r: LineRules): string => {
+  const book = r.truth?.book;
+  if (!book) return line;
+  const seats = r.truth!.names.map((name) => ({ id: name, name }));
+  return line
+    .split(/(?<=[,.?!…])\s+/)
+    .filter((c) => {
+      const read = parseClaim(c, r.truth!.self, seats, 'seer');
+      const told = [...read.wolves.map((id) => [id, true] as const), ...read.goods.map((id) => [id, false] as const)];
+      return !(told.length && c.trim().split(/\s+/).length <= 10 && told.every(([id, wolf]) => book.some((b) => b.name === id && b.wolf === wolf)));
+    })
+    .join(' ');
+};
 /** The line without its proof. */
 export const sansProof = (line: string, r: LineRules): string => (r.truth?.book ? line.split(/(?<=[,.?!…])\s+/).filter((c) => !isProof(c, r)).join(' ') : line);
 
@@ -559,7 +573,9 @@ export function lineFault(line: string, r: LineRules): LineFault | null {
   if (r.noBegging && BEGGING.test(line)) return 'begging';
   const bare = words(line).join(' ');
   if (!proof && bare && r.own?.some((o) => words(o).join(' ') === bare)) return 'echo';
-  return (rest && echoed(rest, r)) || (rest && r.theirs && readsOut(rest, r.theirs)) ? 'echo' : null;
+  // its own proof may come again; a person's words that merely mention the Seer may not
+  const theirs = sansResult(line, r);
+  return (rest && echoed(rest, r)) || (theirs && r.theirs && readsOut(theirs, r.theirs)) ? 'echo' : null;
 }
 
 // given names that are words of their own in an English line: "calling my a wolf?" (no diacritics: "Hà" and "Tí" are safe)
