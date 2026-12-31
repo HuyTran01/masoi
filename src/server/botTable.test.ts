@@ -340,7 +340,7 @@ withClock('Online: a Wolf on the gallows now and then claims the Seer the same w
     await cornered(t, 'Minh Khôi');
     const made = t.m().botMinds!.table!.claims.filter((c) => c.by === t.id['Minh Khôi'] && c.role === 'seer');
     assert.equal(made.length, claims, `draw ${draw}`);
-    t.mgr.botAi = undefined;
+    t.mgr.botAi = null;
   }
 });
 
