@@ -26,6 +26,8 @@ export type Why =
       /** The person's seat, and when this was first owed to them. */
       pid?: string;
       since?: number;
+      /** `text` answers a question this bot put: what it asked, how the answer reads, and whose it is. */
+      follow?: { q: string; verdict: Verdict; about: string };
       /** This bot was asked by name; `part` is what of the line was put to it, when the line says more than that. */
       asked?: boolean;
       part?: string;
@@ -119,6 +121,9 @@ export interface TableState {
   backed?: Array<{ day: number; by: string; at: string }>;
   /** Role claims, pinned for the whole match. */
   claims: Claim[];
+  /** A question a bot has put to a seat and not heard back on, by that seat; and how often each person was asked today. */
+  quiz?: Record<string, { by: string; q: string; at: number; day: number }>;
+  quizzed?: Record<string, { day: number; n: number }>;
   /** What each bot has answered to each person or bot pushing it today. */
   told?: Record<string, { day: number; lines: string[] }>;
   /** Bots that have already wavered out loud today, and those that have said aloud where their ballot stands. */
@@ -554,6 +559,74 @@ function claimed(t: TableState, ctx: TableCtx, from: Seat, line: TableLine): boo
   return true;
 }
 
+export type Verdict = 'xuoi' | 'ne' | 'vo_ly';
+/** How long an answer is still an answer. */
+const QUIZ_MS = 30_000;
+/** How many times in one day a person is pressed by the table's questions. */
+export const QUIZ_CAP = 2;
+/** A question answered is let go of or pushed once more this often. */
+const REACTS = 0.6;
+const YOU = /(?<![\p{L}])(?:m|mày|ông|bà|bạn|cậu|b|u|you)(?![\p{L}])/iu;
+const GROUNDS = /(?<![\p{L}])(?:vì|tại|do|bởi|hôm qua|đêm qua|phiếu|soi|cứu|cắn|because|cause|since|yesterday|last night)(?![\p{L}])/iu;
+const SAYS_VOTE = /(?<!(?:không|chưa|k|ko|rút|bỏ) )(?<![\p{L}])(?:vote|chốt|bầu)\s+(\p{L}+(?: \p{L}+)?)/iu;
+
+/**
+ * How an answer reads, from the line and the ballots alone (no role is looked at): a ballot claimed and not held makes
+ * no sense, grounds are grounds, and the rest is a dodge.
+ */
+export function readAnswer(text: string, from: string, seats: Array<{ id: string; name: string }>, votes: Array<{ voterId: string; targetId: string }>): Verdict {
+  const held = votes.find((v) => v.voterId === from)?.targetId;
+  const named = SAYS_VOTE.exec(text)?.[1];
+  const claimed = named ? namedIn(named, seats as Seat[])[0]?.id : undefined;
+  if (held && claimed && claimed !== held) return 'vo_ly';
+  return GROUNDS.test(text) && text.trim().split(/\s+/).length >= 5 ? 'xuoi' : 'ne';
+}
+
+const quizzedToday = (t: TableState, id: string) => (t.quizzed?.[id]?.day === t.day ? t.quizzed[id].n : 0);
+const countQuiz = (t: TableState, id: string) => ((t.quizzed ??= {})[id] = { day: t.day, n: quizzedToday(t, id) + 1 });
+/** People the table has asked enough for one day. */
+export const askedOut = (t: TableState): string[] => Object.keys(t.quizzed ?? {}).filter((id) => quizzedToday(t, id) >= QUIZ_CAP);
+
+/** A line that answers a bot's question gets that bot one more word on it (true: nobody else needs to answer). */
+function reaction(t: TableState, ctx: TableCtx, from: Seat, line: TableLine): boolean {
+  if (line.id.startsWith(RETHINK_LINE) || line.id.startsWith('bot_claim') || ruleAsked(line.text)) return false;
+  const q = t.quiz?.[from.id];
+  if (!q) return false;
+  delete t.quiz![from.id];
+  const asker = ctx.seats.find((s) => s.id === q.by && s.bot && s.alive);
+  // drawn whatever the answer is worth
+  const goes = ctx.rng() < REACTS;
+  if (!asker || !goes || q.day !== t.day || line.at - q.at > QUIZ_MS) return false;
+  const verdict = readAnswer(line.text, from.id, ctx.seats, ctx.votes);
+  // a person is not pushed past what one day allows
+  if (!from.bot && verdict !== 'xuoi') {
+    if (quizzedToday(t, from.id) >= QUIZ_CAP) return false;
+    countQuiz(t, from.id);
+  }
+  queue(t, {
+    at: ctx.now + pause(ctx, 1500 + ctx.rng() * 2000),
+    botId: asker.id,
+    kind: 'talk',
+    why: { t: 'answer', from: from.name, text: line.text, toMe: true, follow: { q: q.q, verdict, about: from.id }, ...(from.bot ? {} : { human: true, pid: from.id, since: ctx.now }) },
+  });
+  t.nextTalk = Math.max(t.nextTalk, ctx.now + 8000);
+  return true;
+}
+
+/** What a bot's line asks, and of whom: by name, or \"ông\" said straight back to the one before. One reaction each. */
+function noteQuiz(t: TableState, ctx: TableCtx, from: Seat, line: TableLine): void {
+  if (!from.bot || line.id.startsWith('bot_follow') || line.id.startsWith(RETHINK_LINE)) return;
+  const others = ctx.seats.filter((s) => s.alive && s.id !== from.id);
+  let to: Seat | undefined = askedSeats(line.text, others)[0]?.seat;
+  if (!to && /^bot_(answer|reply)/.test(line.id) && asks(line.text) && YOU.test(line.text)) {
+    const before = [...ctx.chat].reverse().find((c) => c.at < line.at && c.senderId !== from.id);
+    to = others.find((s) => s.id === before?.senderId);
+  }
+  if (!to) return;
+  (t.quiz ??= {})[to.id] = { by: from.id, q: line.text, at: line.at, day: t.day };
+  if (!to.bot) countQuiz(t, to.id);
+}
+
 function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
   const from = ctx.seats.find((s) => s.id === line.senderId);
   if (!from) return;
@@ -575,6 +648,8 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
     for (const s of meant.backed) if (s.id !== from.id) t.backed = [...(t.backed ?? []), { day: t.day, by: from.id, at: s.id }].slice(-30);
   }
   const human = !from.bot;
+  const back = reaction(t, ctx, from, line);
+  noteQuiz(t, ctx, from, line);
   // a rules question argues nothing and accuses nobody: one bot answers it, and that is all
   if (human && ruleAsked(line.text)) {
     replies(t, ctx, from, line.text, 1);
@@ -613,7 +688,7 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
       // whoever answers for the vote has answered; a second voice only now and then
       const calledOther = (asked.length ? asked : named).some((s) => s.bot && s.alive && !voters.includes(s));
       // a line read as news still put its question to somebody
-      if (news ? asked.length : !lead || calledOther || (!ASKS_VOTERS.test(line.text) && ctx.rng() < 0.3)) replies(t, ctx, from, line.text, 1);
+      if (back ? calledOther : news ? asked.length : !lead || calledOther || (!ASKS_VOTERS.test(line.text) && ctx.rng() < 0.3)) replies(t, ctx, from, line.text, 1);
       if (aside) t.thread = { by: [from.id], size: 1, at: line.at, off: true };
       return;
     }
@@ -626,6 +701,9 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
     if (human && askedBots(line.text, ctx.seats, from).length) replies(t, ctx, from, line.text, 1);
     return;
   }
+
+  // the one who asked has the answer to it; somebody else it names still gets a say
+  if (back && !(human ? askedBots(line.text, ctx.seats, from).length : named.some((s) => s.bot))) return;
 
   if (human) {
     const r = ctx.rng();

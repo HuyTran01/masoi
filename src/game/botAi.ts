@@ -49,7 +49,7 @@ export interface BotAiView {
   chat: Array<{ from: string; text: string; sys?: boolean }>;
   /** Chat only: a human just addressed the table; the bot must answer THAT message (defend if accused, answer if asked). */
   /** `bot`: said by another bot inside a thread; `stance`: what this head makes of the subject. */
-  replyTo?: { from: string; text: string; toMe: boolean; /** What of the line was put to this bot. */ part?: string; bot?: boolean; says?: Says; stance?: { as: 'join' | 'defend'; about: string }; again?: Again };
+  replyTo?: { from: string; text: string; toMe: boolean; /** What of the line was put to this bot. */ part?: string; bot?: boolean; says?: Says; stance?: { as: 'join' | 'defend'; about: string }; again?: Again; /** What this bot had asked, when `text` is the answer to it. */ follow?: { q: string; verdict: 'xuoi' | 'ne' | 'vo_ly' } };
   /** A player who said they are new to the game. */
   newbie?: string;
   /** Chat only: a player just threw a prop at this bot (react naturally to that prop). */
@@ -397,6 +397,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
         ...(r.replyTo.bot === true ? { bot: true } : {}),
         ...(SAYS.includes(r.replyTo.says) ? { says: r.replyTo.says as Says } : {}),
         ...againOf(r.replyTo.again),
+        ...(['xuoi', 'ne', 'vo_ly'].includes(r.replyTo.follow?.verdict) ? { follow: { q: clean(stripBotTag(String(r.replyTo.follow.q ?? '')), 200), verdict: r.replyTo.follow.verdict } } : {}),
         ...((stance?.as === 'join' || stance?.as === 'defend') && ids.has(String(stance.about)) ? { stance: { as: stance.as, about: String(stance.about) } } : {}),
       };
   }
@@ -848,7 +849,7 @@ function quoted(v: BotAiView): BotAiView {
     chat: v.chat.map((c) => (c.sys ? { ...c, text: unquote(c.text) } : line(c))),
     ...(v.wolfTalk ? { wolfTalk: v.wolfTalk.map(line) } : {}),
     ...(v.ghostTalk ? { ghostTalk: v.ghostTalk.map(line) } : {}),
-    ...(v.replyTo ? { replyTo: { ...v.replyTo, ...line(v.replyTo), ...(v.replyTo.part ? { part: unquote(v.replyTo.part) } : {}), ...(v.replyTo.again ? { again: { ...v.replyTo.again, said: v.replyTo.again.said.map(unquote) } } : {}) } } : {}),
+    ...(v.replyTo ? { replyTo: { ...v.replyTo, ...line(v.replyTo), ...(v.replyTo.part ? { part: unquote(v.replyTo.part) } : {}), ...(v.replyTo.again ? { again: { ...v.replyTo.again, said: v.replyTo.again.said.map(unquote) } } : {}), ...(v.replyTo.follow ? { follow: { ...v.replyTo.follow, q: unquote(v.replyTo.follow.q) } } : {}) } } : {}),
     ...(v.hitBy ? { hitBy: { ...v.hitBy, from: named(v.hitBy.from) } } : {}),
     ...(v.args ? { args: v.args.map(line) } : {}),
     ...(v.hear ? { hear: v.hear.map(why) } : {}),

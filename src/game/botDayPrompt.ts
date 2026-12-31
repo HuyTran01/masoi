@@ -285,6 +285,15 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
   } else if (v.hitBy) {
     const what = { tomato: 'cà chua', egg: 'trứng', water: 'nước', rose: 'hoa hồng' }[v.hitBy.prop] ?? v.hitBy.prop;
     task = vi ? `${v.hitBy.from} vừa ${v.hitBy.prop === 'rose' ? 'tặng bạn hoa hồng' : `ném ${what} vào bạn`}. Phản ứng một câu.` : `${v.hitBy.from} just ${v.hitBy.prop === 'rose' ? 'gave you a rose' : `threw ${v.hitBy.prop} at you`}. React in one line.`;
+  } else if (v.replyTo?.follow) {
+    const r = v.replyTo;
+    const f = r.follow!;
+    const then = {
+      xuoi: ['Bạn thấy nghe được: một câu tạm xuôi, không hỏi thêm.', 'It sounds all right to you: one line letting it go, no more questions.'],
+      ne: ['Bạn thấy họ né: vặn thêm đúng một câu, vào chỗ họ chưa trả lời.', 'They dodged: push once, on the part they did not answer.'],
+      vo_ly: ['Bạn thấy không khớp (nói một đằng làm một nẻo): chỉ đúng chỗ đó và gọi mọi người nhìn vào.', 'It does not add up (says one thing, does another): point at exactly that and call the others to look.'],
+    }[f.verdict];
+    task = vi ? `Bạn đã hỏi ${r.from}: \"${f.q}\". ${r.from} đáp: \"${r.text}\". ${then[0]}` : `You asked ${r.from}: \"${f.q}\". ${r.from} answered: \"${r.text}\". ${then[1]}`;
   } else if (v.replyTo?.says) {
     const r = v.replyTo;
     const short = shortNames(v.players.map((x) => x.name));
@@ -312,6 +321,7 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
   } else {
     const what = v.intent ? (vi ? v.intent.vi : v.intent.en) : vi ? 'Nói một điều về ván này.' : 'Say one thing about this match.';
     task = vi ? `${v.nudge ? 'Bàn đang im. ' : ''}Nhắn đúng một câu, chỉ làm một việc này: ${what} Không chen chuyện khác.` : `${v.nudge ? 'The table went quiet. ' : ''}Write one line that does only this: ${what} Nothing else in it.`;
+    if (v.round > 1) task += vi ? ' Nếu có hỏi ai thì hỏi chuyện đã xảy ra thật: phiếu hôm qua, ai đổi phiếu, lời khai, người vừa chết.' : ' If you ask somebody, ask about what really happened: a ballot from yesterday, who switched, a claim, who just died.';
   }
   if (v.pinned?.some((c) => c.wolves.includes(v.self.id) || (c.by === v.self.id && c.wolves.length))) task += vi ? ' Bạn đang dính chuyện lớn (lời khai ở trên): đừng đổi sang chuyện khác, đừng bốc đại tên người khác.' : ' You are in the middle of the claim above: stay on it, do not drag in random names.';
   if (v.redo) task += vi ? ` (Câu "${v.redo}" nghe văn mẫu hoặc giống người khác, viết câu khác hẳn, ngắn hơn.)` : ` ("${v.redo}" sounded canned or copied: write something different and shorter.)`;
