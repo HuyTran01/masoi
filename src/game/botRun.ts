@@ -272,7 +272,16 @@ interface Ready {
   names: string[];
 }
 
-function ready(s: LiveTable, botId: string, now: number): Ready {
+/** Casts the ballot and puts it on this step's board: a line posted in the same step is held against it. */
+function cast(s: LiveTable, botId: string, target: string): boolean {
+  if (!s.vote(botId, target)) return false;
+  s.votes = [...s.votes.filter((v) => v.voterId !== botId), { voterId: botId, targetId: target }];
+  return true;
+}
+
+/** `casts`: the ballot this bot is about to put in, for a line that goes with it. */
+function ready(s: LiveTable, botId: string, now: number, casts?: string): Ready {
+  const votes = casts === undefined ? s.votes : [...s.votes.filter((v) => v.voterId !== botId), { voterId: botId, targetId: casts }];
   const self = nameIn(s, botId);
   const plain = (id: string) => plainName(s.seats.find((p) => p.id === id)?.name ?? '');
   const pairs = (list: Array<readonly [string, string]>) => list.map(([a, b]) => [plain(a), plain(b)] as [string, string]);
@@ -301,16 +310,16 @@ function ready(s: LiveTable, botId: string, now: number): Ready {
         self: plainName(s.seats.find((p) => p.id === botId)?.name ?? ''),
         // only a claim already made may be spoken of again: the claim turn itself is the one that opens this
         seer: s.table.claims.some((c) => c.by === botId && c.role === 'seer'),
-        voted: [...s.votes.map((v) => [v.voterId, v.targetId] as const), ...s.table.switched.map((x) => [x.by, x.from] as const), ...(s.table.cast ?? [])].map(
+        voted: [...[...s.votes, ...(casts === undefined ? [] : votes)].map((v) => [v.voterId, v.targetId] as const), ...s.table.switched.map((x) => [x.by, x.from] as const), ...(s.table.cast ?? [])].map(
           ([a, b]) => [plainName(s.seats.find((p) => p.id === a)?.name ?? ''), plainName(s.seats.find((p) => p.id === b)?.name ?? '')] as [string, string]
         ),
         claimed: s.table.claims.filter((c) => c.role === 'seer').map((c) => plainName(s.seats.find((p) => p.id === c.by)?.name ?? '')),
         dead: s.seats.filter((p) => !p.alive).map((p) => plainName(p.name)),
-        now: pairs(s.votes.map((v) => [v.voterId, v.targetId] as const)),
-        mine: s.phase === 'day_voting' ? plainName(s.seats.find((p) => p.id === s.votes.find((v) => v.voterId === botId)?.targetId)?.name ?? '') : undefined,
+        now: pairs(votes.map((v) => [v.voterId, v.targetId] as const)),
+        mine: s.phase === 'day_voting' ? plainName(s.seats.find((p) => p.id === votes.find((v) => v.voterId === botId)?.targetId)?.name ?? '') : undefined,
         against: pairs([...s.table.argued.map((x) => [x.by, x.at] as const), ...s.table.claims.flatMap((c) => c.wolves.map((w) => [c.by, w] as const))]),
         backed: pairs((s.table.backed ?? []).map((x) => [x.by, x.at] as const)),
-        moved: s.table.switched.map((x) => plain(x.by)),
+        moved: [...s.table.switched.map((x) => plain(x.by)), ...(casts === undefined ? [] : [plain(botId)])],
         to: others.map(plain),
       },
     },
@@ -951,7 +960,7 @@ async function pile(room: BotRoom, job: TableJob): Promise<void> {
       if (!target) return null;
     }
     const claimed = s.table.claims.some((c) => c.by === job.botId && c.role === 'seer');
-    if (target === current || !s.vote(job.botId, target)) return null;
+    if (target === current || !cast(s, job.botId, target)) return null;
     const who = nameIn(s, target);
     const why = own.length ? (claimed ? (s.en ? 'I checked' : 't soi ra') : reasonFor(view, target)) : ((bus ? mind.suspects.find((x) => x.id === bus)?.why : solid?.why) ?? (s.en ? ['rallying so it does not tie', 'going with the crowd', 'out of time, just picking'] : ['dồn phiếu cho khỏi hòa', 'hùa theo số đông', 'sắp hết giờ, chốt đại'])[(job.botId.charCodeAt(job.botId.length - 1) + s.day) % 3]!);
     s.table.switched = [...s.table.switched, { day: s.day, by: job.botId, from: current, to: target }].slice(-30);
@@ -1153,7 +1162,7 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     if (done) return true;
     const mind = mindOf(s.minds, job.botId);
     if (moved) {
-      if (s.phase !== 'day_voting' || !s.vote(job.botId, plan.target)) return false;
+      if (s.phase !== 'day_voting' || !cast(s, job.botId, plan.target)) return false;
       done = true;
       if (plan.target === ABSTAIN) s.table.stood = [...(s.table.stood ?? []), job.botId];
       mind.eased = [...new Set([...(mind.eased ?? []), current])];
@@ -1179,7 +1188,8 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
   // whether a written line may be said, and if not, why
   const judge = (answer: BotAiDecision | null, redone = false) =>
     room.live((s) => {
-      const r = ready(s, job.botId, room.now());
+      // the line and the new ballot go out together: what it says of its ballot is held against that one
+      const r = ready(s, job.botId, room.now(), moved ? plan.target : undefined);
       const raw = answer?.kind === 'chat' ? said(answer) : undefined;
       if (!raw || !plan.say) return { r, line: undefined, fault: 'none', loose: false, rough: undefined };
       const names = s.seats.map((p) => plainName(p.name));
