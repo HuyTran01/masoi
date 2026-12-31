@@ -359,7 +359,8 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
   }
   // a phone cannot read a line a second: what can wait does, what says nothing is dropped
   const urgent = /^bot_(reply|claim|seed|defend)/.test(idHead);
-  const cheap = /_can$|^bot_ack/.test(idHead);
+  // grunts, ready-made vote reports and idle openers; a ready-made answer or defence says something and waits
+  const cheap = /^bot_ack|^bot_(voted|chat|open|nudge|rv_said|rv_shout)_can$/.test(idHead);
   for (let i = 0; !urgent && i < 8; i++) {
     const gap = room.live((s) => {
       const left = LINE_GAP_MS - (room.now() - (s.chat[s.chat.length - 1]?.at ?? -Infinity));
