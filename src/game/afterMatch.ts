@@ -1,7 +1,7 @@
 // After the match the table still talks: two or three bots react to the roles coming out, each to what happened to it.
 // The code picks who and hands over the fact as ids; the model only finds the words. Shared by Solo and Online.
 import { ABSTAIN, plainName, type BotAiDecision, type BotAiView } from './botAi.ts';
-import { personaOf } from './botPersona.ts';
+import { personaOf, honorific } from './botPersona.ts';
 import type { MatchStory } from './matchStory.ts';
 import { ROLES } from './roles.ts';
 import { casualNames, falseAccount, styleLine, typingMs } from './botVoice.ts';
@@ -153,7 +153,7 @@ export async function runAfterTalk(room: AfterRoom, picks: ReadonlyArray<{ botId
     if (!view) return;
     const persona = personaOf(room.name(botId));
     const names = view.players.map((p) => p.name);
-    const line = { vi: styleLine(casualNames(vi, names), persona, names), en: styleLine(casualNames(d.en ?? vi, names), persona, names) };
+    const line = { vi: styleLine(casualNames(vi, names, honorific), persona, names), en: styleLine(casualNames(d.en ?? vi, names), persona, names) };
     if (!line.vi || said.includes(line.vi)) continue;
     const name = (id: string) => plainName(view.players.find((p) => p.id === id)?.name ?? '');
     const truth = { names: view.players.map((p) => plainName(p.name)), self: name(botId), claimed: view.players.map((p) => plainName(p.name)), seer: true, past: false, mine: name(view.after?.ballots?.filter((b) => b[1] === botId).pop()?.[2] ?? ''), voted: (view.after?.ballots ?? []).map(([, a, b]) => [name(a), name(b)] as [string, string]), to: said.length ? [name(picks[i - 1].botId)] : [] };

@@ -36,6 +36,7 @@ import { loadOldFriends, matchMemory, pickOldFriends, saveOldFriends } from './g
 import { useTypingFeed } from './utils/botTyping';
 import { recordVote, shoutsVote } from './game/botRun';
 import { createSoloTable } from './game/soloTable';
+import { doomedMate } from './game/botMind';
 import { readFinishedSolo, writeFinishedSolo } from './components/story/finishedSolo';
 
 // Only Game Masters open these screens (GMAssistantView, gm/*, the player card).
@@ -2947,7 +2948,7 @@ export default function App() {
     else {
       view = buildSoloView('chat', { ...factCtx(), lang: c.lang, round: c.round, bot, players: playersRef.current, messages: messagesRef.current, brain: aiBrainRef.current, mayorId: c.mayorId });
       view.wolfChannel = true;
-      view.wolfTalk = toWolfTalk(messagesRef.current);
+      view.wolfTalk = toWolfTalk(messagesRef.current, c.lang);
     }
     const d = await askBot(view, replyN);
     return d?.kind === 'chat' ? d[c.lang] : undefined;
@@ -4885,6 +4886,12 @@ export default function App() {
 
   // Enter Day Voting Phase & generate rule-compliant smart bot votes (or Host-only server advance in Online mode)
   // Bots cast their day votes shortly after voting opens (also re-armed when an F5-saved match resumes mid-vote).
+  /** A pack bot's ballot: what I asked for, else along with the village when a packmate is going down anyway. */
+  const soloPackVote = (botId: string, pick: string, mayor: string | null, votes: Array<{ voterId: string; targetId: string }>) => {
+    const wish = soloWish();
+    const bus = !wish.target && doomedMate({ me: botId, round, pack: soloPack().map((p) => p.id), lover: playersRef.current.find((p) => p.id === botId)?.loverId, votes, mayorId: mayor, living: playersRef.current.filter((p) => p.isAlive).length });
+    return bus && !wish.spare.includes(bus) ? bus : packBallot(botId, round, pick, wish, soloPrey(), votes);
+  };
   const scheduleBotDayVotes = useCallback(
     (mayor: string | null, wolfIds: string[]) => {
       const mid = matchInstanceIdRef.current;
@@ -4907,14 +4914,14 @@ export default function App() {
         const picks = computeSmartBotDayVotes(botEyes(currentPlayers, round), wolfIds, humanVoteTarget, extractChatVoteSignals(messagesRef.current, currentPlayers), aiBrainRef.current, { currentVotes: existing, mayorId: mayor, round });
         const pick = picks.find((v) => v.voterId === botId)?.targetId ?? null;
         // A pack bot takes into account what I asked the pack for today.
-        return pick && soloPack().some((p) => p.id === botId) ? packBallot(botId, round, pick, soloWish(), soloPrey(), existing) : pick;
+        return pick && soloPack().some((p) => p.id === botId) ? soloPackVote(botId, pick, mayor, existing) : pick;
       };
       let defenseDone = false;
       const cast = (botId: string, targetId: string, d?: BotAiDecision | null) => {
         botVoteSlotsRef.current.pending.delete(botId);
         const names = (id: string) => plainName(playersRef.current.find((p) => p.id === id)?.name ?? '?');
         const secret = (playersRef.current.find((p) => p.id === botId)?.roleId ?? 'villager') !== 'villager';
-        recordVote(botMindsRef.current, botId, round, targetId, d?.kind === 'vote' && d.target === targetId ? { why: d.why, sure: d.sure, think: d.think, thinkEn: d.thinkEn, secret, names } : { secret, names });
+        recordVote(botMindsRef.current, botId, round, targetId, d?.kind === 'vote' && d.target === targetId ? { why: d.why, sure: d.sure, think: d.think, thinkEn: d.thinkEn, secret, names, en: aiCtxRef.current.lang === 'en' } : { secret, names, en: aiCtxRef.current.lang === 'en' });
         if (targetId !== CAMPFIRE_ABSTAIN_ID && shoutsVote(names(botId), Math.random)) soloTable.ask(botId, { t: 'voted', at: names(targetId), id: targetId }, 200);
         setVotes((prev) => [...prev.filter((v) => v.voterId !== botId), { voterId: botId, targetId }]);
         // Once about half of the table has voted, the bot leading the vote gets its scripted gallows defence (as before).
@@ -4975,7 +4982,7 @@ export default function App() {
         after(0, () => {
           if (stale() || !botVoteSlotsRef.current.pending.has(botId)) return;
           // what the pack was asked for moves an AI ballot by name: its words are in no question
-          const pick = target && soloPack().some((p) => p.id === botId) ? packBallot(botId, round, target, soloWish(), soloPrey(), votesRef.current) : (target ?? scriptedPick(botId));
+          const pick = target && soloPack().some((p) => p.id === botId) ? soloPackVote(botId, target, mayor, votesRef.current) : (target ?? scriptedPick(botId));
           if (pick) cast(botId, pick, decided);
         });
       };

@@ -3,6 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newTable, tableDue, tableDone, tableNote, tableSync, type TableCtx, type TableLine } from '../game/botTable.ts';
 import { namedSeats } from '../game/autoGM.ts';
+import { casualNames, lineFault } from '../game/botVoice.ts';
+import { honorific } from '../game/botPersona.ts';
 import { packVoteWish } from '../game/botAi.ts';
 import { parseClaim } from '../game/claims.ts';
 import { emptyMinds } from '../game/botMind.ts';
@@ -129,4 +131,19 @@ test('a gesture is news once a match', () => {
   const t = newTable();
   for (const what of ['Lan Anh chỉ tay', 'Gia Bảo chỉ tay', 'Gia Bảo cười', 'Cyan ném cà chua vào Vy']) tableNote(t, what);
   assert.deepEqual(t.acts, ['Lan Anh chỉ tay', 'Gia Bảo cười', 'Cyan ném cà chua vào Vy']);
+});
+
+test('the word before a cast name fits the person, and a bare "Anh" is made a whole name or refused', () => {
+  const names = ['Cyan', 'Bảo Trâm', 'Đức Anh', 'Anh Tuấn', 'Gia Bảo'];
+  const fix = (line: string, all = names) => casualNames(line, all, honorific);
+  assert.equal(fix('ông Trâm nói đi (nữ)'), 'bà Trâm nói đi');
+  assert.equal(fix('Bà Bảo Trâm với bà Bảo'), 'Bà Trâm với ông Bảo');
+  assert.equal(fix('ông Anh im re'), 'ông Đức Anh im re');
+  assert.equal(fix('bà Anh Tuấn kìa'), 'ông Tuấn kìa');
+  assert.equal(fix('ông Cyan sao vậy'), 'ông Cyan sao vậy');
+  assert.equal(fix('ông anh Trâm ơi'), 'ông anh Trâm ơi');
+  const two = ['Lan Anh', 'Đức Anh'];
+  assert.equal(fix('ông Anh im re', two), 'ông Anh im re');
+  assert.equal(lineFault('ông Anh im re', { recent: [], self: 'Cyan', spoke: [], anhs: two }), 'who');
+  assert.equal(lineFault('ông Đức Anh im re', { recent: [], self: 'Cyan', spoke: [], anhs: two }), null);
 });

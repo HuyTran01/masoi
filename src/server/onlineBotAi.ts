@@ -87,6 +87,12 @@ function seerChecks(match: OnlineMatchState, botId: string): Array<{ id: string;
   return [...seen].map(([id, wolf]) => ({ id, wolf }));
 }
 
+/** The one language every person at the table reads, if they share one. */
+function oneLang(room: Pick<RealtimeRoomState, 'chatMessages'> & Partial<Pick<RealtimeRoomState, 'participants'>>): 'vi' | 'en' | undefined {
+  const langs = new Set((room.participants ?? []).filter((p) => !p.isBot).map((p) => p.lang));
+  return langs.size === 1 ? [...langs][0] : undefined;
+}
+
 /** Everything a night/vote/chat view may carry for ONE bot: own role + what that role legitimately knows. */
 export function buildOnlineBotView(
   kind: BotAiView['kind'],
@@ -95,11 +101,10 @@ export function buildOnlineBotView(
   bot: Player,
   step?: BotAiView['step']
 ): BotAiView {
-  const chat = toViewChat(room.chatMessages);
   const table = asPlayed(match);
   // a table whose people all read one language is asked for that one only: half the words, a quicker answer
-  const langs = new Set((room.participants ?? []).filter((p) => !p.isBot).map((p) => p.lang));
-  const only = langs.size === 1 ? [...langs][0] : undefined;
+  const only = oneLang(room);
+  const chat = toViewChat(room.chatMessages, only);
   const view = buildBaseView(kind, only ?? 'both', match.round, table.find((p) => p.id === bot.id) ?? bot, table, chat, match.mayorId);
   if (step) view.step = step;
   const wolfSince = match.cursedWolfSince?.[bot.id];
@@ -121,7 +126,7 @@ export function buildOnlineBotView(
   if (match.wolfPupFrenzy) view.frenzy = true;
   // Pack chat feeds only the wolves' own victim choice (never day prompts, never other roles).
   if (kind === 'night' && step === 'werewolf' && view.pack) {
-    const wt = toWolfTalk(room.chatMessages);
+    const wt = toWolfTalk(room.chatMessages, oneLang(room));
     if (wt.length) view.wolfTalk = wt;
   }
   if (kind === 'vote') view.votes = match.dayVotes.map((v) => ({ voter: v.voterId, target: v.targetId }));
@@ -134,9 +139,9 @@ export function buildOnlineBotView(
 
 /** A DEAD bot's view for the Ghost channel: all roles + the ghost chat, none of the living bots' private knowledge. */
 export function buildOnlineGhostView(room: Pick<RealtimeRoomState, 'chatMessages'>, match: OnlineMatchState, bot: Player): BotAiView {
-  const view = buildBaseView('chat', 'both', match.round, bot, match.players, toViewChat(room.chatMessages), match.mayorId);
+  const view = buildBaseView('chat', 'both', match.round, bot, match.players, toViewChat(room.chatMessages, oneLang(room)), match.mayorId);
   view.ghostChannel = true;
-  view.ghostTalk = toGhostTalk(room.chatMessages);
+  view.ghostTalk = toGhostTalk(room.chatMessages, oneLang(room));
   view.roles = Object.fromEntries(match.players.map((p) => [p.id, p.roleId]));
   return view;
 }
@@ -283,7 +288,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           if (m.dayVotes.some((v) => v.voterId === botId && v.targetId) || !applyBotAiVote(m, bridge, expect, botId, to)) return false;
           const name = (id: string) => plainName(m.players.find((p) => p.id === id)?.name ?? '?');
           const secret = bot?.roleId !== 'villager';
-          recordVote((m.botMinds ??= emptyMinds()), botId, m.round, to, { ...(to === d.target ? { why: d.why, sure: d.sure, think: d.think, thinkEn: d.thinkEn } : {}), secret, names: name });
+          recordVote((m.botMinds ??= emptyMinds()), botId, m.round, to, { ...(to === d.target ? { why: d.why, sure: d.sure, think: d.think, thinkEn: d.thinkEn } : {}), secret, names: name, en: oneLang(r) === 'en' });
           const table = m.botMinds?.table;
           if (table && to !== CAMPFIRE_ABSTAIN_ID && shoutsVote(name(botId), () => rooms.rng())) tableAsk(table, botId, { t: 'voted', at: name(to), id: to }, Date.now());
           return true;
@@ -328,7 +333,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
 
   const seatsOf = (m: OnlineMatchState) => m.players.map((p) => ({ id: p.id, name: plainName(p.name), alive: p.isAlive, bot: speaksFor(m, p) }));
   const publicLines = (room: RealtimeRoomState) =>
-    room.chatMessages.filter((c) => !c.isSystem && !c.isGhost && !c.isWolf).map((c) => ({ id: c.id, senderId: c.senderId, text: c.text, at: c.timestamp }));
+    room.chatMessages.filter((c) => !c.isSystem && !c.isGhost && !c.isWolf).map((c) => ({ id: c.id, senderId: c.senderId, text: (oneLang(room) === 'en' && c.textEn) || c.text, at: c.timestamp }));
 
   /** A person still waits and the day is over (or the speaker is gone): any living bot says something small. */
   function answerLate(code: string, matchId: number): void {
@@ -419,6 +424,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           out = fn({
             matchKey: `${m.matchId}`,
             day: m.round,
+            en: oneLang(room) === 'en',
             phase: m.phase as LiveTable['phase'],
             endsAt: m.phaseEndsAt,
             dayStartedAt: m.dayStartedAt ?? 0,
@@ -522,6 +528,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         now,
         matchKey: `${match.matchId}`,
         day: match.round,
+        en: oneLang(room) === 'en',
         phase: dayPhase(match) ? match.phase : '',
         endsAt: match.phaseEndsAt,
         seats: seatsOf(match),
@@ -672,7 +679,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           if (channel === 'main') view.replyTo = replyFrom(match.players.find((p) => p.id === last.senderId)!.name, last.text, bot.name, match.players.map((p) => p.name));
           if (channel === 'wolf') {
             view.wolfChannel = true;
-            view.wolfTalk = toWolfTalk(room.chatMessages);
+            view.wolfTalk = toWolfTalk(room.chatMessages, oneLang(room));
           }
         }
         jobs.push({

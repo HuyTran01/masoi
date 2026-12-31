@@ -71,6 +71,12 @@ export const PERSONAS: Record<string, Persona> = {
   'Phương Thảo': P('tinh ý, nói nhẹ', 'ai né câu hỏi', 'xưng mình, gọi bạn, "để ý nha", "hơi né"', 'notices who dodges a question', 'mình', 'bạn', 0.5, 'normal', ['bạn né câu hỏi kìa', 'để ý nha, nãy hỏi mà lơ', 'hơi lạ á']),
 };
 
+const WOMEN = new Set(['Thảo My', 'Bảo Châu', 'Quỳnh Anh', 'Kim Ngân', 'Lan Anh', 'Thảo Vy', 'Phương Linh', 'Thanh Trúc', 'Ngọc Ánh', 'Trúc Lam', 'Thiên Kim', 'Bích Ngọc', 'Bảo Trâm', 'Khánh Linh', 'Ngọc Hân', 'Phương Thảo']);
+/** Only the cast has a known sex: a person's name says nothing about it. */
+export const isWoman = (name: string): boolean => WOMEN.has(name.replace(/\s*\((?:bot|Bot)\)\s*$/, '').replace(/\s+\d+$/, '').trim());
+/** The word that goes in front of a cast member's name; undefined for anybody else. */
+export const honorific = (name: string): 'ông' | 'bà' | undefined => (isWoman(name) ? 'bà' : PERSONAS[name.replace(/\s+\d+$/, '')] ? 'ông' : undefined);
+
 const hashOf = (s: string): number => {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);

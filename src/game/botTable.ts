@@ -1,7 +1,7 @@
 // The table's turn-taking, the same for Solo and Online: who speaks, when, and who thinks again. Pure: it takes what
 // happened and hands back the jobs that are due (botRun.ts carries them out). Its state is plain data kept with the
 // match, so a room that slept picks up where it was.
-import { shortNames } from './botVoice.ts';
+import { ASK_WHOM, shortNames } from './botVoice.ts';
 import { namedSeats } from './autoGM.ts';
 import { claimHead, mindOf, type BotMinds, type Claim } from './botMind.ts';
 import { callsForBot, HOLD_MS } from './chatChannels.ts';
@@ -13,7 +13,7 @@ import type { RoleId } from '../types/game.ts';
 export type Why =
   | { t: 'open' }
   | { t: 'chat' }
-  | { t: 'answer'; from: string; text: string; toMe: boolean; human?: boolean }
+  | { t: 'answer'; from: string; text: string; toMe: boolean; human?: boolean; says?: Says }
   | { t: 'nudge' }
   | { t: 'defend'; by: string[]; votes: number }
   | { t: 'hit'; from: string; prop: 'tomato' | 'egg' | 'rose' | 'water' }
@@ -34,6 +34,8 @@ export interface TableJob {
   /** Pile: the names the vote is closing on; `calls` = the one about to call the first of them out. */
   targets?: string[];
   calls?: boolean;
+  /** Pile: a second look near the end, for a ballot that waits to see where the village goes. */
+  again?: boolean;
   why?: Why;
   /** The one voter that answers the person at once; the others think it over at their own pace. */
   lead?: boolean;
@@ -45,6 +47,10 @@ export interface TableJob {
 
 export interface TableState {
   key: string;
+  /** Who said it is new to the game: public, like a claim, and kept all match. */
+  newbie?: string;
+  /** The day a person was last asked whom they suspect. */
+  asked?: number;
   day: number;
   voting: boolean;
   /** Public lines already taken in (ids), newest last. */
@@ -132,6 +138,8 @@ export interface TableLine {
 
 export interface TableCtx {
   now: number;
+  /** Everybody at this table reads English: what the code writes is written so. */
+  en?: boolean;
   matchKey: string;
   day: number;
   phase: string;
@@ -242,6 +250,12 @@ function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: 
       count = 1;
     }
   }
+  const says = saysOf(text);
+  if (NEW_TO_IT.test(text)) t.newbie = from.id;
+  // a newcomer asking to be taught gets the lesson and somebody ribbing them; a hello gets one or two back
+  if (says === 'learn') count = 2;
+  else if (says === 'greet') count = Math.min(count, 2);
+  else if (says) count = 1;
   // People talking to each other are left alone until they fall silent, unless the line asks for a bot.
   const many = ctx.seats.filter((s) => !s.bot && s.alive).length > 1;
   const called = callsForBot(text, ctx.seats.filter((s) => s.bot && s.alive).map((s) => s.name));
@@ -265,7 +279,7 @@ function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: 
       at: ctx.now + (held ? HOLD_MS : pause(ctx, 900 + ctx.rng() * 800)) + pause(ctx, i * (1800 + ctx.rng() * 2000)),
       botId: s.id,
       kind: 'talk',
-      why: { t: 'answer', from: from.name, text, toMe: named.includes(s), human: true },
+      why: { t: 'answer', from: from.name, text, toMe: named.includes(s), human: true, ...(says ? { says: says === 'learn' && i > 0 ? ('tease' as const) : says } : {}) },
       ...(held ? { held } : {}),
     })
   );
@@ -293,7 +307,7 @@ const nameAt = (ctx: TableCtx, id: string) => ctx.seats.find((s) => s.id === id)
 function headClaims(t: TableState, ctx: TableCtx): void {
   const living = ctx.seats.filter((s) => s.alive).map((s) => s.id);
   for (const s of ctx.seats) {
-    if (s.bot && s.alive) claimHead(mindOf(ctx.minds, s.id), s.id, t.claims, { living, deaths: [], stubborn: personaOf(s.name).lay === 'stubborn', name: (id) => nameAt(ctx, id) });
+    if (s.bot && s.alive) claimHead(mindOf(ctx.minds, s.id), s.id, t.claims, { living, deaths: [], stubborn: personaOf(s.name).lay === 'stubborn', name: (id) => nameAt(ctx, id), seed: ctx.matchKey, en: ctx.en });
   }
 }
 
@@ -351,6 +365,7 @@ function claimed(t: TableState, ctx: TableCtx, from: Seat, line: TableLine): boo
 function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
   const from = ctx.seats.find((s) => s.id === line.senderId);
   if (!from) return;
+  if (from.bot && ASK_WHOM.test(line.text) && (line.id.startsWith('bot_reply') || namedIn(line.text, ctx.seats).some((s) => !s.bot))) t.asked = t.day;
   t.total[from.id] = (t.total[from.id] ?? 0) + 1;
   t.today[from.id] = (t.today[from.id] ?? 0) + 1;
   t.lineAt = Math.max(t.lineAt, line.at);
@@ -413,6 +428,19 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
 
 /** The opening line and two or three after it. */
 const threadSize = (ctx: TableCtx) => 3 + Math.floor(ctx.rng() * 2);
+/** What kind of thing a person just typed, where the kind changes how one answers. */
+export type Says = 'greet' | 'learn' | 'tease' | 'rude' | 'clean' | 'ok';
+const NEW_TO_IT = /dạy (?:t|tui|tao|mình|em|tớ|tôi)?\s*(?:chơi|với)|(?:kb|k biết|ko biết|không biết|chưa biết|chả biết|đéo biết) chơi|biết chơi đâu|chơi (?:sao|ntn|thế nào|kiểu gì|làm sao)|cách chơi|mới chơi|lần đầu chơi|how (?:do i|to) play|teach me|first (?:time|game) play/iu;
+const RUDE = /(?<![\p{L}])(?:loz|lồn|vl|vcl|vãi|đm|đkm|clm|cc|cặc|đéo|đếch|cmm|wtf|fuck\w*|shit)(?![\p{L}])/iu;
+export function saysOf(text: string): Says | undefined {
+  const t = text.trim();
+  if (RUDE.test(t)) return 'rude';
+  if (NEW_TO_IT.test(t)) return 'learn';
+  if (/^(?:hello|helo|hi+|chào|alo|yo|hey|hế lô)(?![\p{L}])/iu.test(t) && t.split(/\s+/).length <= 5) return 'greet';
+  if (!t.includes('?') && /(?<![\p{L}])(?:k|ko|không|hông|chả) phải (?:là )?sói|(?<![\p{L}])(?:t|tui|tao|mình|tớ|em|tôi) (?:là )?dân(?![\p{L}])|i(?:'| a)m (?:not (?:a )?wolf|(?:a |just a )?villager)/iu.test(t)) return 'clean';
+  if (/^(?:ok|oke|okie|okay|ừ|uh|um|dạ|vâng)(?![\p{L}]).{0,8}$/iu.test(t)) return 'ok';
+}
+
 const asks = (text: string): boolean => /\?|(?<![\p{L}])(?:sao|hả)(?![\p{L}])/iu.test(text);
 const GESTURES = ['cười', 'chỉ tay', 'hoảng', 'vỗ tay', 'vẫy', 'nhảy'];
 /** No thread runs longer; chiming in stops earlier, at the size drawn for it. */
@@ -480,7 +508,7 @@ export function tableSync(t: TableState, ctx: TableCtx): boolean {
   const key = `${ctx.matchKey}:${ctx.day}`;
   if (t.key !== key) {
     const newMatch = t.key.split(':')[0] !== ctx.matchKey;
-    Object.assign(t, newTable(), newMatch ? {} : { total: t.total, argued: t.argued, backed: t.backed, switched: t.switched, seen: t.seen, claims: t.claims, cast: t.cast, claimAt: t.claimAt, intents: { drawn: [], aimed: t.intents?.aimed ?? {} } }, { key, day: ctx.day, dayAt: ctx.now, lineAt: ctx.now });
+    Object.assign(t, newTable(), newMatch ? {} : { total: t.total, argued: t.argued, backed: t.backed, switched: t.switched, seen: t.seen, claims: t.claims, cast: t.cast, claimAt: t.claimAt, newbie: t.newbie, intents: { drawn: [], aimed: t.intents?.aimed ?? {} } }, { key, day: ctx.day, dayAt: ctx.now, lineAt: ctx.now });
     ctx.seats.filter((s) => s.bot && s.alive).forEach((s, i) => t.jobs.push({ at: ctx.now + i * 120, botId: s.id, kind: 'think' }));
     t.nextTalk = ctx.now + 2500 + ctx.rng() * 2000;
   }

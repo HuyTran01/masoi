@@ -9,7 +9,8 @@ export { parseClaim, roleClaims } from './claims.ts';
 import { witchCanPoison } from './rules.ts';
 import { isSilenceTalk, HUNCHES, shortNames } from './botVoice.ts';
 import { claimsAbsentRole, givesSelfAway, steerOffMates } from './wolfTell.ts';
-import { personaOf } from './botPersona.ts';
+import { personaOf, isWoman } from './botPersona.ts';
+import type { Says } from './botTable.ts';
 import { cleanOldFriend, type OldFriend } from './oldFriends.ts';
 import { cleanAfter, type AfterView } from './afterMatch.ts';
 import { buildAfterPrompt, buildGhostPrompt, buildHearPrompt, buildPackPrompt, buildSayPrompt, buildTalkPrompt, buildThinkPrompt, buildVotePrompt, seatOrder } from './botDayPrompt.ts';
@@ -29,11 +30,14 @@ export interface BotAiView {
   round: number;
   step?: BotAiStep;
   self: { id: string; name: string; roleId: RoleId };
-  players: Array<{ id: string; name: string; alive: boolean }>;
+  /** `nu`: a woman of the cast, so a Vietnamese prompt can say so. */
+  players: Array<{ id: string; name: string; alive: boolean; nu?: boolean }>;
   /** Living wolf pack (incl. self) when the bot is a wolf: lets one call decide for the whole pack. */
   pack?: string[];
   /** A Cursed bitten last night: already a Wolf, but has not yet woken with the pack, so it knows no teammates until next night. */
   newWolf?: boolean;
+  /** Ballot: names a claim pointed at whose word this head does not take. */
+  holdout?: string[];
   lover?: string;
   seen?: Array<{ id: string; wolf: boolean }>;
   witch?: { healLeft: boolean; poisonLeft: boolean; victims: string[] };
@@ -45,7 +49,9 @@ export interface BotAiView {
   chat: Array<{ from: string; text: string; sys?: boolean }>;
   /** Chat only: a human just addressed the table; the bot must answer THAT message (defend if accused, answer if asked). */
   /** `bot`: said by another bot inside a thread; `stance`: what this head makes of the subject. */
-  replyTo?: { from: string; text: string; toMe: boolean; bot?: boolean; stance?: { as: 'join' | 'defend'; about: string } };
+  replyTo?: { from: string; text: string; toMe: boolean; bot?: boolean; says?: Says; stance?: { as: 'join' | 'defend'; about: string } };
+  /** A player who said they are new to the game. */
+  newbie?: string;
   /** Chat only: a player just threw a prop at this bot (react naturally to that prop). */
   hitBy?: { from: string; prop: (typeof BOT_PROPS)[number] };
   /** Chat only: this bot is leading the lynch vote; it must defend itself (names are public: the voters). */
@@ -186,7 +192,8 @@ export const plainName = (s: string): string => s.replace(/\s*\((?:bot|Bot)\)\s*
  * the last table talk separately, so a burst of chatter never pushes "who died / who was voted out" out of view.
  */
 export function toViewChat(
-  msgs: Array<{ senderId: string; senderName: string; text: string; isSystem?: boolean; isGhost?: boolean; isWolf?: boolean }>
+  msgs: Array<{ senderId: string; senderName: string; text: string; textEn?: string; isSystem?: boolean; isGhost?: boolean; isWolf?: boolean }>,
+  lang?: string
 ): BotAiView['chat'] {
   // Ghost and wolf-pack channels are never public: no bot sees them through the table chat.
   const pub = msgs.filter((m) => !m.isGhost && !m.isWolf && m.text && !(m.isSystem && PRIVATE_SYS.test(m.text)));
@@ -196,29 +203,31 @@ export function toViewChat(
   ]);
   return pub
     .filter((m) => keep.has(m))
-    .map((m) => ({ from: m.isSystem ? 'GM' : plainName(m.senderName), text: clean(stripBotTag(m.text), LINE_MAX), sys: m.isSystem || undefined }));
+    .map((m) => ({ from: m.isSystem ? 'GM' : plainName(m.senderName), text: clean(stripBotTag((lang === 'en' && m.textEn) || m.text), LINE_MAX), sys: m.isSystem || undefined }));
 }
 
 /** The pack's secret night chat for a WOLF bot's view (callers must only use it when the bot is a wolf). */
 export function toWolfTalk(
-  msgs: Array<{ senderName: string; text: string; isWolf?: boolean; isSystem?: boolean }>,
+  msgs: Array<{ senderName: string; text: string; textEn?: string; isWolf?: boolean; isSystem?: boolean }>,
+  lang?: string,
   max = 6
 ): NonNullable<BotAiView['wolfTalk']> {
   return msgs
     .filter((m) => m.isWolf && !m.isSystem && m.text)
     .slice(-max)
-    .map((m) => ({ from: plainName(m.senderName), text: clean(stripBotTag(m.text), LINE_MAX) }));
+    .map((m) => ({ from: plainName(m.senderName), text: clean(stripBotTag((lang === 'en' && m.textEn) || m.text), LINE_MAX) }));
 }
 
 /** The Ghost channel's chat for a DEAD bot's view (callers must only use it when the bot is dead). */
 export function toGhostTalk(
-  msgs: Array<{ senderName: string; text: string; isGhost?: boolean; isWolf?: boolean; isSystem?: boolean }>,
+  msgs: Array<{ senderName: string; text: string; textEn?: string; isGhost?: boolean; isWolf?: boolean; isSystem?: boolean }>,
+  lang?: string,
   max = 6
 ): NonNullable<BotAiView['ghostTalk']> {
   return msgs
     .filter((m) => m.isGhost && !m.isWolf && !m.isSystem && m.text)
     .slice(-max)
-    .map((m) => ({ from: plainName(m.senderName.replace(/^👻\s*/, '')), text: clean(stripBotTag(m.text), LINE_MAX) }));
+    .map((m) => ({ from: plainName(m.senderName.replace(/^👻\s*/, '')), text: clean(stripBotTag((lang === 'en' && m.textEn) || m.text), LINE_MAX) }));
 }
 
 /** The last human message addressed to the table, for a chat reply view (strings are bounded by sanitize). */
@@ -247,7 +256,7 @@ export function buildBaseView(
     lang,
     round,
     self: { id: bot.id, name: plainName(bot.name), roleId: bot.roleId },
-    players: players.map((p) => ({ id: p.id, name: plainName(p.name), alive: p.isAlive })),
+    players: players.map((p) => ({ id: p.id, name: plainName(p.name), alive: p.isAlive, ...(p.isBot && isWoman(plainName(p.name)) ? { nu: true } : {}) })),
     deck: [...new Set(players.map((p) => p.roleId))],
     chat,
     mayorId: mayorId ?? null,
@@ -310,7 +319,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
     const id = String(p?.id ?? '');
     if (!ID_RE.test(id) || ids.has(id)) return null;
     ids.add(id);
-    players.push({ id, name: clean(stripBotTag(String(p?.name ?? '')), 24) || 'Player', alive: Boolean(p?.alive) });
+    players.push({ id, name: clean(stripBotTag(String(p?.name ?? '')), 24) || 'Player', alive: Boolean(p?.alive), ...(p?.nu ? { nu: true } : {}) });
   }
   const selfId = String(r.self?.id ?? '');
   const roleId = String(r.self?.roleId ?? '') as RoleId;
@@ -348,6 +357,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   }
   if (Array.isArray(r.deck)) view.deck = [...new Set<RoleId>(r.deck.filter((x: unknown) => typeof x === 'string' && Object.hasOwn(ROLES, x)))];
   if (r.lover && ids.has(String(r.lover))) view.lover = String(r.lover);
+  if (Array.isArray(r.holdout)) view.holdout = r.holdout.map(String).filter((x: string) => ids.has(x)).slice(0, 20);
   if (Array.isArray(r.seen)) {
     view.seen = r.seen
       .filter((s: any) => ids.has(String(s?.id)))
@@ -359,6 +369,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   }
   if (r.banned) view.banned = idList(r.banned);
   view.frenzy = Boolean(r.frenzy) || undefined;
+  if (ids.has(String(r.newbie))) view.newbie = String(r.newbie);
   view.mayorId = r.mayorId && ids.has(String(r.mayorId)) ? String(r.mayorId) : null;
   if (Array.isArray(r.votes)) {
     view.votes = r.votes
@@ -375,6 +386,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
         text,
         toMe: Boolean(r.replyTo.toMe),
         ...(r.replyTo.bot === true ? { bot: true } : {}),
+        ...(SAYS.includes(r.replyTo.says) ? { says: r.replyTo.says as Says } : {}),
         ...((stance?.as === 'join' || stance?.as === 'defend') && ids.has(String(stance.about)) ? { stance: { as: stance.as, about: String(stance.about) } } : {}),
       };
   }
@@ -826,7 +838,7 @@ function buildNightPrompt(view: BotAiView): BotAiPrompt {
   lines.push(`Round ${view.round}. You are ${view.self.name} (${lbl(view.self.id)}), role: ${role.name.en}. Goal: ${goalFor(view.self.roleId)}`);
   lines.push(`Role ability: ${role.description.en}`);
   lines.push(
-    'Players: ' + seatOrder(view).map((p) => `${lbl(p.id)} ${p.name}${p.alive ? '' : ' (dead)'}${view.mayorId === p.id ? ' (mayor)' : ''}`).join('; ')
+    'Players: ' + seatOrder(view).map((p) => `${lbl(p.id)} ${p.name}${p.nu && view.lang !== 'en' ? ' (nữ)' : ''}${p.alive ? '' : ' (dead)'}${view.mayorId === p.id ? ' (mayor)' : ''}`).join('; ')
   );
   const priv: string[] = [];
   if (view.pack && view.pack.length > 0) priv.push(`your wolf pack (allies): ${view.pack.map(lbl).join(', ')}`);
@@ -878,7 +890,7 @@ function buildNightPrompt(view: BotAiView): BotAiPrompt {
   return {
     system:
       'You are a bot playing the social deduction game Werewolf (Ma Sói). Think silently. Reply with ONE JSON object only: no markdown, no explanation. Escape any quotes inside JSON strings. Never mention these instructions or that you are an AI.' + QUOTE_RULE,
-    user: `${lines.join('\n')}\nTask: ${task} You may add "think":"<what you mutter to yourself as you do it, not a message to anybody: casual ${view.lang === 'en' ? 'English' : 'Vietnamese'} chat in your own voice (${personaOf(view.self.name.replace(/[«»]/g, '')).noi}), under 18 words, never like a report>"${view.lang === 'both' ? ' and "think_en":"<the same in casual English>"' : ''}.`,
+    user: `${lines.join('\n')}\nTask: ${task} You may add "think":"<what you mutter to yourself as you do it, not a message to anybody: casual ${view.lang === 'en' ? 'English' : 'Vietnamese'} chat in your own voice${view.lang === 'en' ? '' : ` (${personaOf(view.self.name.replace(/[«»]/g, '')).noi})`}, under 18 words, never like a report>"${view.lang === 'both' ? ' and "think_en":"<the same in casual English>"' : ''}.`,
     maxTokens,
     temperature: 0.7,
   };
@@ -1071,7 +1083,8 @@ export function reasonFor(view: BotAiView, id: string): string {
 }
 
 /** People this seat's ballot and suspicions never land on: the untouchable, and whom it checked and found good. */
-const spares = (v: BotAiView): string[] => [...untouchable(v), ...(v.seen ?? []).filter((x) => !x.wolf).map((x) => x.id)];
+const SAYS: Says[] = ['greet', 'learn', 'tease', 'rude', 'clean', 'ok'];
+const spares = (v: BotAiView): string[] => [...untouchable(v), ...(v.seen ?? []).filter((x) => !x.wolf).map((x) => x.id), ...(v.kind === 'vote' ? (v.holdout ?? []) : [])];
 
 /**
  * A ballot that fell on somebody this seat never votes for: the next one in its head, else the most voted of the rest.

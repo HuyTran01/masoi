@@ -44,6 +44,10 @@ export interface LineRules {
   xung?: string;
   /** Names of those who have said something this match: "chưa nói gì" may not be said of them. */
   spoke: string[];
+  /** Everybody's names, when two of them are an Anh: then "ông Anh" points at nobody. */
+  anhs?: string[];
+  /** The people already asked whom they suspect today; `toOne` when this line answers one of them. */
+  noAsk?: { names: string[]; toOne: boolean };
   /** No remark about silence now: the day has barely started, or one was already made today. */
   noSilence?: boolean;
   /** Somebody has already asked for reasons today, and nobody asked this speaker why. */
@@ -66,7 +70,9 @@ export interface LineRules {
   noBegging?: boolean;
 }
 
-export type LineFault = 'boilerplate' | 'vulgar' | 'echo' | 'self' | 'silence' | 'demand' | 'repeat' | 'false' | 'begging';
+/** Asking a person whom they suspect or will vote: once a day is a question, four times is a machine. */
+export const ASK_WHOM = /(?:nghi|nghĩ|ngờ|vote|chọn|thấy)\s+(?:ai|đứa nào|con nào|thằng nào|người nào)(?![\p{L}])|(?<![\p{L}])ai (?:đáng|khả) nghi|who (?:do|would|will|are) you (?:suspect|think|vote|voting)/iu;
+export type LineFault = 'boilerplate' | 'vulgar' | 'echo' | 'self' | 'silence' | 'demand' | 'repeat' | 'false' | 'begging' | 'who';
 
 const BEGGING = /(?:treo|vote|soi)\s+(?:t|tui|tôi|mình|tao|em)(?![\p{L}\p{N}])|(?:t|tui|mình|tao|em)\s+(?:cũng |thật sự )?đáng nghi|(?:vote|hang|lynch) me\b|i(?:'| a)m (?:so )?sus/iu;
 const ME = '(?:t|tui|tôi|mình|tao|em|me)';
@@ -283,6 +289,8 @@ export const unworn = (line: string, r: LineRules): string =>
   line.split(/(?<=[,.?!…])\s+/).filter((c) => !echoes(c, r.recent) && !(r.said && wornOut(c, r.said))).join(' ');
 
 export function lineFault(line: string, r: LineRules): LineFault | null {
+  if (r.anhs && anhAlone(r.anhs).test(line)) return 'who';
+  if (r.noAsk && ASK_WHOM.test(line) && (r.noAsk.toOne || r.noAsk.names.some((n) => line.toLowerCase().includes(n.toLowerCase())))) return 'demand';
   if (r.xung && wrongSelf(line, r.xung)) return 'self';
   if (VULGAR.test(line)) return 'vulgar';
   if (BOILERPLATE.test(line)) return 'boilerplate';
@@ -308,12 +316,20 @@ export function lineFault(line: string, r: LineRules): LineFault | null {
 export function shortNames(names: string[]): Map<string, string> {
   const last = (n: string) => n.split(' ').pop()!;
   // "Lan Anh" is not "Anh": on its own that reads as a pronoun
-  return new Map(names.map((n) => [n, names.filter((x) => last(x) === last(n)).length === 1 && !/^(?:\d+|anh|em)$/i.test(last(n)) ? last(n) : n]));
+  return new Map(names.map((n) => [n, names.filter((x) => last(x) === last(n)).length === 1 && !/^(?:\d+|anh|em)$/i.test(last(n)) ? last(n) : (gluedTail(n, names) ?? n)]));
+}
+
+/** "TrầnVăn Huy" beside an "Đức Huy": nobody types all that, it is "Văn Huy". */
+export function gluedTail(name: string, names: string[]): string | undefined {
+  const parts = name.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2').split(' ');
+  if (parts.join(' ') === name || parts.length < 3) return;
+  const tail = parts.slice(-2).join(' ');
+  return names.some((x) => x !== name && x.endsWith(tail)) ? undefined : tail;
 }
 
 /** "Minh Khôi ơi" is how nobody talks in a game chat. */
-export function casualNames(line: string, names: string[]): string {
-  let s = line;
+export function casualNames(line: string, names: string[], sex?: (name: string) => 'ông' | 'bà' | undefined): string {
+  let s = line.replace(/\s*\(nữ\)/giu, '');
   for (const [full, short] of shortNames(names)) {
     if (full !== short) s = s.split(full).join(short);
     // "t tin bảo nha": a name keeps its capital. A short one only where a person is meant: "ai bảo" is "who says".
@@ -321,8 +337,28 @@ export function casualNames(line: string, names: string[]): string {
     if (full.includes(' ')) s = s.replace(new RegExp(`(?<![\\p{L}])${lower(full)}(?![\\p{L}])`, 'gu'), full);
     s = s.replace(new RegExp(`(?<=(?<![\\p{L}])(?:tin|vote|bầu|nghi|treo|chốt|bênh|tha|theo|ông|bà|anh|chị|thằng|nhỏ|con|của|với|cho) )${lower(short)}(?![\\p{L}])`, 'gu'), short);
   }
-  return s;
+  return sex ? rightHonorifics(s, names, sex) : s;
 }
+
+/** "ông Trâm" for a woman, and "ông Anh" when only one player is an Anh. */
+function rightHonorifics(line: string, names: string[], sex: (name: string) => 'ông' | 'bà' | undefined): string {
+  const cased = (was: string, word: string) => (was[0] === was[0].toUpperCase() ? word[0].toUpperCase() + word.slice(1) : word);
+  const short = shortNames(names);
+  let s = line;
+  for (const full of names) {
+    const word = sex(full);
+    if (word) for (const n of new Set([full, short.get(full)!])) s = s.replace(new RegExp(`(?<![\\p{L}])(ông|bà)(?= ${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}]))`, 'giu'), (was) => cased(was, word));
+  }
+  const anhs = names.filter((n) => / Anh$/.test(n));
+  if (anhs.length !== 1) return s;
+  return s.replace(anhAlone(names), (_, was: string) => `${cased(was, sex(anhs[0]) ?? was.toLowerCase())} ${anhs[0]}`);
+}
+
+/** "ông Anh" as a name on its own: not "ông Anh Tuấn", not "ông anh". */
+const anhAlone = (names: string[]): RegExp => {
+  const rest = names.filter((n) => n.startsWith('Anh ')).map((n) => n.slice(4));
+  return new RegExp(`(?<![\\p{L}])([Ôô]ng|[Bb]à) Anh(?![\\p{L}])${rest.length ? `(?! (?:${rest.join('|')}))` : ''}`, 'gu');
+};
 
 /** Most people type without a capital or a full stop; the careful ones keep both. */
 export function styleLine(line: string, persona: Persona, names: string[] = []): string {
@@ -366,6 +402,10 @@ export type Intent =
   | 'claim'
   | 'seerClaim'
   | 'teased'
+  | 'greet'
+  | 'teach'
+  | 'ribbed'
+  | 'nitpick'
   | 'rally'
   | 'shout';
 
@@ -438,6 +478,26 @@ const POOLS: Record<Intent, Array<[string, string]>> = {
     ['ờ ờ', 'sure sure'],
     ['ok để coi', 'ok, we will see'],
     ['thế á', 'really'],
+  ],
+  greet: [
+    ['hello {m}', 'hello'],
+    ['chào nha', 'hey there'],
+    ['hế lô', 'yo'],
+    ['chào chào', 'hiya'],
+  ],
+  teach: [
+    ['dễ mà: ngày nghi ai là sói thì vote nó, đêm ngủ, có vai thì game gọi', 'easy: by day vote whoever you think is a wolf, at night sleep, the game calls you if you have a role'],
+    ['ngày cả làng cãi rồi treo 1 đứa nghi là sói, đêm nhắm mắt, ai có vai thì game gọi', 'by day we argue and hang one suspect, at night eyes shut, the game calls whoever has a role'],
+  ],
+  ribbed: [
+    ['=)) nóng vậy', 'whoa, easy =))'],
+    ['chửi hay đó, chơi tiếp đi', 'nice one, keep playing'],
+    ['ngày đầu ai chả mù =))', 'everybody is blind on day one =))'],
+  ],
+  nitpick: [
+    ['ai chả nói thế =))', 'that is what they all say =))'],
+    ['sói nó cũng nói y chang vậy á', 'a wolf would say the very same'],
+    ['câu đó sói cũng thuộc =))', 'wolves know that line too =))'],
   ],
   teased: [
     ['=)) thôi đi', 'lol come on'],

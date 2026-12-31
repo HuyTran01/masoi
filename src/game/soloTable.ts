@@ -58,6 +58,7 @@ export function createSoloTable(h: SoloHost) {
     return {
       matchKey: id,
       day: h.round(),
+      en: h.lang() === 'en',
       phase: phase as LiveTable['phase'],
       endsAt: h.endsAt(),
       dayStartedAt: h.dayStartedAt(),
@@ -147,6 +148,7 @@ export function createSoloTable(h: SoloHost) {
     tableSync(s.table, {
       now,
       matchKey: s.matchKey,
+      en: s.en,
       day: s.day,
       phase: s.phase,
       endsAt: s.endsAt,

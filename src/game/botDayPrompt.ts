@@ -66,8 +66,10 @@ function table(v: BotAiView, vi: boolean): string[] {
   const nm = nameOf(v);
   const f = v.facts;
   const seats = seatOrder(v);
-  const alive = seats.filter((p) => p.alive).map((p) => (p.id === v.self.id ? `${nm(p.id)} (${vi ? 'bạn' : 'you'})` : nm(p.id)) + (v.mayorId === p.id ? (vi ? ' (trưởng làng)' : ' (mayor)') : ''));
+  const alive = seats.filter((p) => p.alive).map((p) => (p.id === v.self.id ? `${nm(p.id)} (${vi ? 'bạn' : 'you'})` : nm(p.id)) + (vi && p.nu && p.id !== v.self.id ? ' (nữ)' : '') + (v.mayorId === p.id ? (vi ? ' (trưởng làng)' : ' (mayor)') : ''));
   const out: string[] = [];
+  if (v.newbie && v.newbie !== v.self.id && seats.some((p) => p.id === v.newbie && p.alive))
+    out.push(vi ? `${nm(v.newbie)} mới chơi (tự họ nói, cả bàn nghe): nương tay, đừng hỏi dồn, đừng hỏi họ nghi ai.` : `${nm(v.newbie)} is new to the game (said so to the table): go easy, do not press them, do not ask whom they suspect.`);
   out.push(vi ? `Ngày ${v.round}, đang ${f?.phase === 'day_voting' ? 'bỏ phiếu' : 'bàn'}. Còn sống: ${alive.join(', ')}.` : `Day ${v.round}, ${f?.phase === 'day_voting' ? 'voting' : 'talking'}. Alive: ${alive.join(', ')}.`);
   const dead = (f?.deaths ?? []).map((d) => {
     const how =
@@ -205,6 +207,19 @@ function oldFriendLine(v: BotAiView, vi: boolean): string {
     : `An old match (another day, over, public): ${what}; you were the ${role(f.role)}, ${who} the ${role(f.playerRole)}. Bring it up or tease ${who} about it in this line, once. It proves nothing about today: never suspect or push a vote over it.`;
 }
 
+/** What to do with what a person typed, by its kind. */
+const SAID: Record<NonNullable<NonNullable<BotAiView['replyTo']>['says']>, [string, string]> = {
+  greet: ['{from} vừa chào cả bàn: {said}. Chào lại thật ngắn, đúng giọng bạn. Không dạy gì, không nói chuyện ván, không hỏi gì.', '{from} just said hello: {said}. Say hello back in a few words, your own way. No lesson, no game talk, no question.'],
+  learn: [
+    '{from} mới chơi, chưa biết gì, vừa nhờ: {said}. DẠY THẬT trong một hai câu ngắn bằng giọng bạn, đúng luật này: ban ngày cả làng bàn rồi bỏ phiếu treo đứa mình nghi là Sói; đêm thì ngủ, ai có vai đặc biệt thì game tự gọi dậy làm. Đừng hỏi ngược họ nghi ai.',
+    '{from} is new and asked: {said}. REALLY teach it in one or two short lines, your own way, by these rules: by day the village talks, then votes to hang whoever it suspects is a Werewolf; at night you sleep, and the game wakes whoever has a special role. Do not ask them back whom they suspect.',
+  ],
+  tease: ['{from} mới chơi, vừa nhờ dạy: {said}. Đứa khác đang dạy rồi: bạn chỉ chọc một câu cho vui. Không dạy lại, không hỏi họ nghi ai.', '{from} is new and asked to be taught: {said}. Somebody else is teaching: you only rib them in one friendly line. No second lesson, no asking whom they suspect.'],
+  rude: ['{from} vừa chửi đùa: {said}. Đùa lại hoặc cà khịa một câu như bạn bè. Không dỗ dành kiểu tổng đài, không khuyên bảo, không hỏi họ nghi ai.', '{from} just swore for fun: {said}. Joke or jab back in one line like a friend. No soothing, no advice, no asking whom they suspect.'],
+  clean: ['{from} vừa tự nhận mình không phải Sói: {said}. Ai cũng nói được câu đó: bắt bẻ cho vui một câu, đúng giọng bạn. Không hỏi họ nghi ai.', '{from} just said they are no wolf: {said}. Anybody can say that: call it out for fun in one line, your own way. No asking whom they suspect.'],
+  ok: ['{from} chỉ ừ cho qua: {said}. Ừ lại hoặc chọc nhẹ, vài chữ. Không hỏi họ nghi ai.', '{from} only said okay: {said}. A few words back, maybe a light jab. No asking whom they suspect.'],
+};
+
 /** A table line: an answer, a defence, a comeback, or just something to say. */
 export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
   const vi = v.lang !== 'en';
@@ -239,6 +254,13 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
   } else if (v.hitBy) {
     const what = { tomato: 'cà chua', egg: 'trứng', water: 'nước', rose: 'hoa hồng' }[v.hitBy.prop] ?? v.hitBy.prop;
     task = vi ? `${v.hitBy.from} vừa ${v.hitBy.prop === 'rose' ? 'tặng bạn hoa hồng' : `ném ${what} vào bạn`}. Phản ứng một câu.` : `${v.hitBy.from} just ${v.hitBy.prop === 'rose' ? 'gave you a rose' : `threw ${v.hitBy.prop} at you`}. React in one line.`;
+  } else if (v.replyTo?.says) {
+    const r = v.replyTo;
+    const short = shortNames(v.players.map((x) => x.name));
+    const from = short.get(r.from) ?? r.from;
+    const said = `\"${r.text}\"`;
+    const how = SAID[r.says!];
+    task = (vi ? how[0] : how[1]).replace('{from}', from).replace('{said}', said);
   } else if (v.replyTo) {
     const r = v.replyTo;
     const x = r.stance ? nm(r.stance.about) : '';
