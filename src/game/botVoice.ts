@@ -107,15 +107,17 @@ const ADV = '(?:(?:đã|mới|vừa|cũng|cứ|lại|từng|cố|hùa|nãy|hoài
  * is whoever is being answered. A line that says not, asks whether, or tells somebody to, states nothing.
  */
 function accountFaults(low: string, truth: NonNullable<LineRules['truth']>, who: Map<string, string>, any: string): boolean {
-  if (/(?:không|ko|k|chưa|à)\s*\?|(?<![\p{L}])hả(?![\p{L}])/u.test(low) || /^\s*có\s[^?]*\?/.test(low)) return false;
+  if (/^\s*có\s[^?]*\?/.test(low)) return false;
   const subject = `(?:${any}|ông|bà|bạn|cậu|mày|m|t|tui|tôi|mình|tao|tớ)`;
   const re = new RegExp(
     `(?<![\\p{L}\\p{N}])(${subject}(?:\\s*(?:với|và|,)\\s*(?:${any}))*)\\s+${ADV}(vote|bỏ phiếu cho|dí|nghi|cà|dồn|đẩy|vu|gài|bênh|binh|đổi phiếu|quay xe)(?![\\p{L}])(?:\\s+(?:(?:treo|vào|vô|hết|theo)\\s+)*(${any}|${ME}|tớ)(?![\\p{L}\\p{N}]))?(\\s+(?:đi|coi|thử)(?![\\p{L}]))?`,
     'gu'
   );
   for (const m of low.matchAll(re)) {
-    const [, subjects, verb, object, order] = m;
+    const [all, subjects, verb, object, order] = m;
     // "đừng để ông dí", "ai bảo Huy vote": not a statement of fact. "hai ông" is nobody in particular.
+    // "ông vote Kiệt hả" asks; "ông vote tui rồi giờ… hả" has already stated it
+    if (/^(?:\s*(?:đó|đấy|á|vậy|v))*\s*(?:hả|à|không|ko|k|chưa)(?![\p{L}])/u.test(low.slice(m.index! + all.length))) continue;
     if (order || /(?:đừng|khoan|nếu|lỡ|ai bảo|chờ|để)\s+\S*\s*$|(?:hai|ba|mấy|các|tụi|bọn)\s*$/.test(low.slice(Math.max(0, m.index! - 16), m.index))) continue;
     // "Anh ơi, sao ông…": the one called by name in this line, else whoever is being answered
     const called = [...low.slice(0, m.index + m[0].length).matchAll(new RegExp(`(?<![\\p{L}])(${any})\\s*(?=,|ơi|(?:m|mày|ông|bà|bạn)(?![\\p{L}]))`, 'gu'))].pop()?.[1];
@@ -199,11 +201,12 @@ export function wrongSelf(line: string, own: string): boolean {
   return SELF.some((w) => w !== own && says(mine, w));
 }
 
-/** Five words in a row out of somebody else's line: read back, not answered. */
+/** Five words in a row out of somebody else's line, or three of their words about themself: read back, not answered. */
 export const copies = (line: string, theirs: string[]): boolean => {
   const w = words(line);
   const heard = theirs.map((s) => ` ${words(s).join(' ')} `);
-  return w.some((_, i) => i + 5 <= w.length && heard.some((h) => h.includes(` ${w.slice(i, i + 5).join(' ')} `)));
+  const run = (n: number, ok: (g: string[]) => boolean) => w.some((_, i) => i + n <= w.length && ok(w.slice(i, i + n)) && heard.some((h) => h.includes(` ${w.slice(i, i + n).join(' ')} `)));
+  return run(5, () => true) || run(3, (g) => g.some((x) => SELF.includes(x)));
 };
 
 /** Words that do not make two reasons the same one. */

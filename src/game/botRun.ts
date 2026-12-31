@@ -658,7 +658,7 @@ function heardOnce(room: BotRoom, table: TableState, key: string, view: BotAiVie
 /** The least time between two bots letting go of their ballots: a table does not move as one. */
 const PULL_GAP_MS = 6000;
 /** A line that agrees without saying anything: not written for somebody who has just been moved. */
-const STOCK_LINE = /c(?:ũ|u)ng (?:c(?:ó|o) l(?:ý|í|y)|đ(?:ú|u)ng|xu(?:ô|o)i)|nghe (?:c(?:ũ|u)ng )?(?:xu(?:ô|o)i|c(?:ó|o) l(?:ý|í))|fair point|makes sense|you have a point/iu;
+const STOCK_LINE = /c(?:ũ|u)ng (?:c(?:ó|o) l(?:ý|í|y)|đ(?:ú|u)ng|xu(?:ô|o)i)|nghe (?:c(?:ũ|u)ng )?(?:xu(?:ô|o)i|c(?:ó|o) l(?:ý|í))|h(?:ợ|o)p l(?:ý|í)|nghe (?:xu(?:ô|o)i)|fair point|makes sense|you have a point/iu;
 
 /** Heard out: the model sorts what was said, the code decides, then the model writes the one line that says so. */
 async function rethink(room: BotRoom, job: TableJob): Promise<void> {
@@ -794,7 +794,9 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
       // answering is not reading their words back, and a reason asked for is the one really held
       !copies(written.vi, texts) &&
       (plan.say.act !== 'why' || !plan.say.why || sameReason(written.vi, plan.say.why)) &&
-      (!moved || (!STOCK_LINE.test(written.vi) && fitsBallot(written.vi, plan.target, s.seats.map((p) => ({ id: p.id, name: p.name })), [last.from, plan.say.cur])));
+      // "nghe cũng xuôi" while staying put says the opposite of the ballot, as much as while leaving
+      (plan.say.act === 'snap' || !STOCK_LINE.test(written.vi)) &&
+      (!moved || (fitsBallot(written.vi, plan.target, s.seats.map((p) => ({ id: p.id, name: p.name })), [last.from, plan.say.cur])));
     if (fits) return written;
     const canned = (intent: Intent, about?: string, why?: string) =>
       scriptedLine(intent, { persona: r.persona, name: about, why: why ? { vi: why, en: why } : undefined, recent: r.rules.recent, rng: () => room.rng() });

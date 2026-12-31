@@ -465,6 +465,10 @@ test("the listener's words are never read back as one's own, and a reason asked 
   assert.equal(lineFault('tha cho t đó', { recent: [], self: 'Thảo My', xung: 'mình', spoke: [] }), 'self');
   assert.equal(copies('ừ 4 người vote mà chả ai nói gì', ['4 người vote t mà k ai nói được t làm gì sai']), false);
   assert.equal(copies('mà k ai nói được t thiệt', ['4 người vote t mà k ai nói được t làm gì sai']), true);
+  assert.equal(copies('ơ t dân thật mà, ai bảo đâu', ['mn ơi t dân thật mà, treo t là phí ngày đó']), true);
+  const truth = { names: ['Cyan', 'Tuấn Kiệt'], self: 'Tuấn Kiệt', claimed: [], seer: true, voted: [['Tuấn Kiệt', 'Cyan']] as Array<[string, string]>, against: [], backed: [], moved: [], to: ['Cyan'] };
+  assert.equal(falseAccount('ông vote tui rồi giờ đòi tui nêu lý do hả', truth), true);
+  assert.equal(falseAccount('ông vote tui hả', truth), false);
   assert.equal(sameReason('tại ông né né hoài á', 'né né sao ấy'), true);
   assert.equal(sameReason('tại t thấy ông nói sớm quá', 'né né sao ấy'), false);
 });
