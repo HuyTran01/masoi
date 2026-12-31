@@ -399,6 +399,11 @@ async function think(room: BotRoom, job: TableJob): Promise<void> {
     if (secret) delete script.think;
     applyHead(mind, s.day, script, living);
     if (d?.kind === 'think' && d.head) applyHead(mind, s.day, d.head, living);
+    // nobody keeps doubting whom it checked and found good: a choice of person, which a secret is allowed to make
+    const cleared = new Set(view.seen?.filter((x) => !x.wolf).map((x) => x.id));
+    mind.suspects = mind.suspects.filter((x) => !cleared.has(x.id));
+    mind.hunches = mind.hunches.filter((x) => !cleared.has(x.id));
+    if (mind.vote && cleared.has(mind.vote.target)) mind.vote = null;
     holdClaims(s, job.botId, view);
     const about = secret ? undefined : mind.suspects[0]?.id;
     addThought(s.minds, { playerId: job.botId, day: s.day, when: 'dawn', think: mind.think ?? '', thinkEn: mind.thinkEn, ...(about ? { aboutId: about } : {}) });

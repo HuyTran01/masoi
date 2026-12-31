@@ -197,7 +197,7 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
       : `«${v.event.by}» just claimed Seer and named YOU a Werewolf. Fight it right now in your own way (deny, question them, call them a liar, or claim a role).`;
   } else if (v.event?.t === 'claim') {
     task = vi
-      ? `«${v.event.by}» vừa khai vai và chỉ mặt «${v.event.at}» là Sói. Tin hay ngờ thì tuỳ bạn, nhưng phải nói một câu về chuyện này.`
+      ? `«${v.event.by}» (đang còn sống) vừa khai vai và chỉ mặt «${v.event.at}» là Sói. Tin hay ngờ thì tuỳ bạn, nhưng phải nói một câu về chuyện này.`
       : `«${v.event.by}» just claimed a role and named «${v.event.at}» a Werewolf. Believe it or doubt it, but say something about it.`;
   } else if (v.event?.t === 'voted' || v.event?.t === 'moved') {
     task = vi

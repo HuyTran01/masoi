@@ -1025,11 +1025,14 @@ export function reasonFor(view: BotAiView, id: string): string {
   return held || HUNCHES[seeded(`${view.self.id}:${view.round}:${id}`, HUNCHES.length)][view.lang === 'en' ? 1 : 0];
 }
 
+/** People this seat's ballot and suspicions never land on: the untouchable, and whom it checked and found good. */
+const spares = (v: BotAiView): string[] => [...untouchable(v), ...(v.seen ?? []).filter((x) => !x.wolf).map((x) => x.id)];
+
 /**
  * A ballot that fell on somebody this seat never votes for: the next one in its head, else the most voted of the rest.
  */
 function offLimits(view: BotAiView): string {
-  const off = untouchable(view);
+  const off = spares(view);
   const open = view.players.filter((p) => p.alive && p.id !== view.self.id && !off.includes(p.id) && p.id !== view.revote?.current);
   if (!open.length) return view.revote?.current ?? ABSTAIN;
   const held = [...(view.mind?.suspects ?? []), ...(view.mind?.hunches ?? [])].find((x) => open.some((p) => p.id === x.id));
@@ -1072,7 +1075,7 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
   };
   const alive = new Set(view.players.filter((p) => p.alive).map((p) => p.id));
   const me = view.self.id;
-  const off = untouchable(view);
+  const off = spares(view);
   // a private sentence is shown as written at the end: the prompt's seat codes and English office turn back into words
   const seats = (s: string) =>
     s.replace(/\bP\d+\b/g, (m) => view.players.find((p) => p.id === byLabel.get(m))?.name ?? m).replace(/\bmayor\b/gi, (m) => (view.lang === 'en' ? m : 'Thị Trưởng'));

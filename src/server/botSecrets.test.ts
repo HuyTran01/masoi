@@ -199,6 +199,13 @@ test('a line stating whom its speaker never votes is dropped, whoever speaks: it
   assert.equal(said(villager({ replyTo: { from: 'Chi', text: 'sao?', toMe: true } }), { say: 't không vote Vy đâu' })?.vi, 't không vote Vy đâu');
 });
 
+test('a Seer does not hang whom it checked and found good, and its question does not know', () => {
+  const v = villager({ kind: 'vote', self: { id: 'p1', name: 'An', roleId: 'seer' }, seen: [{ id: 'p4', wolf: false }] });
+  const d = said(v, { ai: 'Chi' });
+  assert.ok(d?.kind === 'vote' && d.target !== 'p4', JSON.stringify(d));
+  assert.equal(buildBotAiPrompt(v).user, buildBotAiPrompt({ ...v, self: { ...v.self, roleId: 'villager' }, seen: undefined }).user);
+});
+
 test('a packmate is renamed only when the line aims at them', () => {
   for (const q of ['bạn nghĩ sao?', 'ai là sói?', 'bạn vote ai?']) {
     assert.deepEqual(ABOUT_MATES.filter((line) => said(asked(q), { say: line })?.vi !== line), [], q);

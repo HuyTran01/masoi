@@ -13,13 +13,12 @@ export type IntentKind =
   | 'whoGains'
   | 'quiet'
   | 'claim'
-  | 'skip'
   | 'blind'
   | 'waitSeer'
   | 'iAmVillager'
   | 'deck'
   | 'sigh'
-  | 'offtopic' | 'slip' | 'dodge' | 'stubborn';
+  | 'offtopic' | 'slip' | 'dodge';
 
 export interface Draw {
   kind: IntentKind;
@@ -112,13 +111,14 @@ export function drawIntent(log: IntentLog, c: IntentCtx, rng: () => number): Dra
   if (!c.nightDone && c.victim) {
     const dead = nm(c.victim);
     add('mourn', 1.5, `Tiếc ${dead}, người chết đêm qua.`, `Feel sorry for ${dead}, who died last night.`);
-    add('whyBitten', 2, `Đoán vì sao Sói cắn ${dead}.`, `Guess why the wolves bit ${dead}.`);
-    add('whoGains', 1.5, `Nói ${dead} chết thì ai được lợi.`, `Say who gains from ${dead} dying.`);
+    // on the first morning nobody has said or done anything yet: without this the model makes it up
+    const [novi, noen] = c.day === 1 ? [' Chưa ai kịp nói hay làm gì, đừng bịa.', ' Nobody has said or done anything yet: make nothing up.'] : ['', ''];
+    add('whyBitten', 2, `Đoán vì sao Sói cắn ${dead}.${novi}`, `Guess why the wolves bit ${dead}.${noen}`);
+    add('whoGains', 1.5, `Nói ${dead} chết thì ai được lợi.${novi}`, `Say who gains from ${dead} dying.${noen}`);
   } else if (!c.nightDone && c.day > 1) add('quiet', 2, 'Đoán vì sao đêm qua không ai chết.', 'Guess why nobody died last night.');
 
-  if (c.claim) add('claim', c.claim.today ? 5 : 1, `${c.claim.by === c.me ? 'Bạn đã khai vai' : `${nm(c.claim.by)} đã khai vai`}${c.claim.at ? ` và chỉ ${c.claim.at === c.me ? 'bạn' : nm(c.claim.at)}` : ''}. Nói một câu về lời khai đó: tin, ngờ, hoặc hỏi người trong cuộc.`, `A role was claimed${c.claim.at ? ` naming ${c.claim.at === c.me ? 'you' : nm(c.claim.at)}` : ''}. Say whether you buy it, or question somebody in it.`);
+  if (c.claim) add('claim', c.claim.today ? 5 : 1, `${c.claim.by === c.me ? 'Bạn đã khai vai' : `${nm(c.claim.by)}${alive.has(c.claim.by) ? ' (vẫn đang sống)' : ''} đã khai vai`}${c.claim.at ? ` và chỉ ${c.claim.at === c.me ? 'bạn' : nm(c.claim.at)}` : ''}. Nói một câu về lời khai đó: tin, ngờ, hoặc hỏi người trong cuộc.`, `A role was claimed${c.claim.at ? ` naming ${c.claim.at === c.me ? 'you' : nm(c.claim.at)}` : ''}. Say whether you buy it, or question somebody in it.`);
 
-  if (c.day === 1) add('skip', 1, 'Rủ cả làng bỏ phiếu trắng hôm nay.', 'Suggest everybody skips the vote today.');
   add('blind', 0.7, 'Nói kiểu vote đại cho xong, ai cũng được.', 'Say you will just vote anybody and be done.');
   if (c.seerInDeck && !c.claim) add('waitSeer', 0.8, 'Kêu chờ Tiên Tri lên tiếng rồi hãy treo.', 'Say to wait for the Seer before hanging anybody.');
   add('iAmVillager', 0.5, 'Tự khai bạn là dân, dù chẳng ai hỏi.', 'Say you are a plain villager, unasked.');
@@ -127,18 +127,19 @@ export function drawIntent(log: IntentLog, c: IntentCtx, rng: () => number): Dra
   const lure = c.lure ? 8 : 1;
   if (c.lines.some((l) => l.from === c.me)) add('slip', 0.15 * lure, 'Lỡ miệng nói trái với câu bạn vừa nhắn.', 'Slip up: say something that contradicts your last line.');
   add('dodge', 0.2 * lure, 'Né tránh: trả lời lấp lửng, như đang giấu gì đó.', 'Be evasive, as if you were hiding something.');
-  add('stubborn', 0.2 * lure, 'Cãi cùn một câu, không cần lý lẽ.', 'Dig your heels in with no argument at all.');
   add('sigh', 0.7, 'Than một câu về ván này (mệt, rối, oan, chán).', 'Grumble about this match (tired, confused, unfair, bored).');
   add('offtopic', 0.4, 'Nói một chuyện ngoài lề (buồn ngủ, đói, mạng lag).', 'Say something off topic (sleepy, hungry, lag).');
 
-  // no kind twice in four lines; nobody a third line in a row; the person is nobody's favourite target
+  // no kind twice in four lines; the stock remarks once a day; nobody a third line in a row; the person is nobody's
+  // favourite target
+  const STOCK: IntentKind[] = ['waitSeer', 'blind', 'iAmVillager', 'deck'];
   const recent = log.drawn.slice(-3);
   const [a, b] = log.drawn.slice(-2);
   const tired = a && b && a.at === b.at ? a.at : undefined;
   const least = Math.min(...c.seats.filter((s) => s.alive && s.bot).map((s) => log.aimed[s.id] ?? 0));
   const open = out.filter(
     (d) =>
-      !recent.some((r) => r.kind === d.kind) &&
+      !(STOCK.includes(d.kind) ? log.drawn : recent).some((r) => r.kind === d.kind) &&
       (d.at === undefined || (d.at !== tired && (alive.get(d.at)!.bot || (log.aimed[d.at] ?? 0) <= least)))
   );
   // three recent kinds out of seven that need nothing: something is always open
