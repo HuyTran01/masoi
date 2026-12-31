@@ -1,6 +1,7 @@
 // The table's turn-taking, the same for Solo and Online: who speaks, when, and who thinks again. Pure: it takes what
 // happened and hands back the jobs that are due (botRun.ts carries them out). Its state is plain data kept with the
 // match, so a room that slept picks up where it was.
+import type { Known } from './botRecall.ts';
 import { escapeRe } from './escapeRe.ts';
 import { ASK_WHOM, shortNames } from './botVoice.ts';
 import { askedSeats, ASKS_THEM } from './botAsked.ts';
@@ -153,6 +154,8 @@ export interface TableState {
   shout: Record<string, number>;
   /** Every (voter, target) seen on the board this match, to check what bots say happened. */
   cast: Array<[string, string]>;
+  /** The public half of the match as a head last saw it (botRecall.ts). */
+  known?: Known;
   /** Whom a bot's claim line was written to name: the words themselves need not be readable. */
   claimAt: Record<string, string>;
   /** The first night the village's powers were gone (the Elder hanged): no claimed Seer has a look from then on. */

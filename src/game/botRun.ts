@@ -1,5 +1,6 @@
 // Carries out one job of the table (botTable.ts): build this bot's view, ask the model, fall back to a line of its own,
 // type it, post it, change the vote. Solo and Online differ only in the two objects they hand in.
+import { keepTrue, recallOf, type Recall } from './botRecall.ts';
 import { escapeRe } from './escapeRe.ts';
 import { askedSeats } from './botAsked.ts';
 import { askers, isBigTable, leftOut } from './bigTable.ts';
@@ -160,6 +161,7 @@ export function seerBook(view: BotAiView, s: Pick<LiveTable, 'table' | 'matchKey
 /** Adds the bot's own head and the table's memory to a view. */
 export function dressView(view: BotAiView, s: Pick<LiveTable, 'minds' | 'table' | 'seats' | 'votes' | 'matchKey'> & Partial<Pick<LiveTable, 'chat' | 'dayStartedAt' | 'day'>>, botId: string): BotAiView {
   if (s.table.claims.length) holdClaims(s, botId, view);
+  if (view.facts) s.table.known = { names: s.seats.map((p) => [p.id, plainName(p.name)]), rounds: view.facts.rounds.map((x) => ({ d: x.round, v: x.votes.map((v): [string, string] => [v.voter, v.target]), out: x.lynched })) };
   const looks = seerBook(view, s, botId);
   if (looks?.length) view.looks = looks;
   if (looks && s.table.sealedDay) view.sealed = s.table.sealedDay;
@@ -294,6 +296,8 @@ export function ballotWords(d: BotAiDecision | null | undefined, cast: string): 
 /** Files a first ballot and the reason behind it, whoever chose it. */
 export function recordVote(store: BotMinds, botId: string, day: number, target: string, o: { why?: string; sure?: number; think?: string; thinkEn?: string; moved?: boolean; secret: boolean; names: (id: string) => string; en?: boolean }): void {
   const mind = mindOf(store, botId);
+  const rec = store.table && recallOf(store.table, botId, day, strictNames);
+  if (rec) o = { ...o, why: o.why && keepTrue(o.why, rec), think: o.think && keepTrue(o.think, rec) };
   const known = mind.suspects.find((s) => s.id === target)?.why ?? mind.hunches.find((h) => h.id === target)?.why ?? '';
   const why = target === ABSTAIN ? (o.why ?? (o.moved ? '' : o.en ? 'nobody is suspicious enough' : 'chưa nghi ai đủ')) : (o.why || known);
   mind.day = day;
@@ -418,6 +422,7 @@ function ready(s: LiveTable, botId: string, now: number, casts?: string): Ready 
       ...(s.table.asked === s.day ? { noAsk: { names: s.seats.filter((p) => !p.bot).map((p) => nameIn(s, p.id)), toOne: false } } : {}),
       noDemand: s.table.demanded,
       truth: {
+        recall: recallOf(s.table, botId, s.day, strictNames, { votes: s.votes, said: s.chat }),
         book: bookOf(s, botId)?.map((x) => ({ name: plainName(s.seats.find((p) => p.id === x.id)?.name ?? ''), wolf: x.wolf })),
         first: s.day === 1,
         names: s.seats.map((p) => plainName(p.name)),
@@ -681,6 +686,21 @@ function holdClaims(s: Pick<LiveTable, 'minds' | 'table' | 'seats' | 'matchKey'>
   view.holdout = Object.keys(mind.holds ?? {}).filter((x) => mind.holds![x] && (mind.suspects.find((y) => y.id === x)?.level ?? 0) < 5);
 }
 
+const strictNames = (names: string[]) => shortNames(names, false, true);
+
+function trueHead(head: HeadIn, rec: Recall, mind: BotMind): HeadIn {
+  const held = (id: string) => mind.suspects.find((x) => x.id === id)?.why ?? mind.hunches.find((x) => x.id === id)?.why ?? '';
+  const why = (text: string, id: string) => keepTrue(text, rec) || held(id);
+  return {
+    ...head,
+    ...(head.suspects ? { suspects: head.suspects.map((x) => ({ ...x, why: why(x.why, x.id) })) } : {}),
+    ...(head.vote ? { vote: { ...head.vote, why: why(head.vote.why, head.vote.target) } } : {}),
+    ...(head.memo ? { memo: keepTrue(head.memo, rec) || undefined } : {}),
+    ...(head.think ? { think: keepTrue(head.think, rec) || undefined } : {}),
+    ...(head.think && keepTrue(head.think, rec) !== head.think ? { thinkEn: undefined } : {}),
+  };
+}
+
 async function think(room: BotRoom, job: TableJob): Promise<void> {
   let out = false;
   const view = room.live((s) => {
@@ -708,7 +728,9 @@ async function think(room: BotRoom, job: TableJob): Promise<void> {
     // with a secret, the code's head is what the bot shows: only a model's own private words count as what it thinks
     if (secret) delete script.think;
     applyHead(mind, s.day, script, living);
-    if (d?.kind === 'think' && d.head) applyHead(mind, s.day, d.head, living);
+    // what the model got wrong of the public game is not kept: the next prompt would read it back as fact
+    const rec = recallOf(s.table, job.botId, s.day, strictNames, { votes: s.votes, said: s.chat });
+    if (d?.kind === 'think' && d.head) applyHead(mind, s.day, rec ? trueHead(d.head, rec, mind) : d.head, living);
     // nobody keeps doubting whom it checked and found good: a choice of person, which a secret is allowed to make
     const cleared = new Set(view.seen?.filter((x) => !x.wolf).map((x) => x.id));
     mind.suspects = mind.suspects.filter((x) => !cleared.has(x.id));
@@ -1169,7 +1191,7 @@ async function pile(room: BotRoom, job: TableJob): Promise<void> {
     if (!own.length && spoken.some((c) => room.now() - c.at < JUST_SAID_MS)) return null;
     if (target === current || !cast(s, job.botId, target)) return null;
     const who = nameIn(s, target);
-    const why = own.length ? (claimed ? (s.en ? 'I checked' : 't soi ra') : reasonFor(view, target)) : ((bus ? mind.suspects.find((x) => x.id === bus)?.why : solid?.why) ?? (s.en ? ['rallying so it does not tie', 'going with the crowd', 'out of time, just picking'] : ['dồn phiếu cho khỏi hòa', 'hùa theo số đông', 'sắp hết giờ, chốt đại'])[(job.botId.charCodeAt(job.botId.length - 1) + s.day) % 3]!);
+    const why = own.length ? (claimed ? (s.en ? 'I checked' : 't soi ra') : reasonFor(view, target)) : ((bus ? mind.suspects.find((x) => x.id === bus)?.why : solid?.why) ?? (s.en ? ['piling up so it sticks', 'going with the crowd', 'out of time, just picking'] : ['dồn phiếu cho chắc', 'hùa theo số đông', 'sắp hết giờ, chốt đại'])[(job.botId.charCodeAt(job.botId.length - 1) + s.day) % 3]!);
     s.table.switched = [...s.table.switched, { day: s.day, by: job.botId, from: current, to: target }].slice(-30);
     mind.vote = { target, why, sure: own.length && claimed ? 5 : (solid?.level ?? 2) };
     noteVote(mind, s.day, who, why, s.en);

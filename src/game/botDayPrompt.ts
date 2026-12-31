@@ -21,7 +21,7 @@ export function seatOrder(view: Pick<BotAiView, 'players' | 'self' | 'seed'>): B
 }
 
 const VI_RULES =
-  'Gọi người khác bằng tên như trên (Khôi, Trâm) hay "ông", "bà", đừng mở câu kiểu gọi cả họ tên. Đừng đếm ai nói nhiều nói ít, đừng cứ đòi người ta nêu lý do. Nhắn như đang chat nhóm thật: đa số 1 tới 12 chữ, có khi 1 chữ, lâu lâu mới dài. Đời thường, cảm tính, không văn vẻ, đừng bịa chuyện không có thật trong ván (nghe tiếng động, thấy ai đi lại), không kiểu "theo mình nghĩ thì...", không giải thích cả đoạn. Không chửi tục. Đừng tự gọi tên mình. Xưng và gọi đúng kiểu của bạn, đừng mượn cách xưng của người đang nói; người có "(nữ)" thì gọi là bà hoặc chị.';
+  'Gọi người khác bằng tên như trên (Khôi, Trâm) hay đại từ hợp người đó, mỗi lần một chữ (không viết kiểu có gạch chéo), đừng mở câu kiểu gọi cả họ tên. Đừng đếm ai nói nhiều nói ít, đừng cứ đòi người ta nêu lý do. Nhắn như đang chat nhóm thật: đa số 1 tới 12 chữ, có khi 1 chữ, lâu lâu mới dài. Đời thường, cảm tính, không văn vẻ, đừng bịa chuyện không có thật trong ván (nghe tiếng động, thấy ai đi lại), không kiểu "theo mình nghĩ thì...", không giải thích cả đoạn. Không chửi tục. Đừng tự gọi tên mình. Xưng và gọi đúng kiểu của bạn, đừng mượn cách xưng của người đang nói; người có "(nữ)" thì gọi là bà, còn lại là ông.';
 const EN_RULES =
   'Call people by the short names above. Do not count who talks a lot or little, do not keep asking for reasons. Type like a real group chat: mostly 1 to 12 words, sometimes one word. Casual and gut-driven, never essay-like, never invent things that did not happen (noises, people moving), no explaining at length. No swearing. Never use your own name.';
 
@@ -30,7 +30,7 @@ const SYSTEM_EN = 'You play one person in a game of Werewolf, chatting with frie
 
 /** Names as friends use them (the parser takes a short one back to its seat). */
 const nameOf = (v: BotAiView) => {
-  const short = shortNames(v.players.map((p) => p.name.replace(/[«»]/g, '')), v.lang === 'en');
+  const short = shortNames(v.players.map((p) => p.name.replace(/[«»]/g, '')), v.lang === 'en', true);
   return (id: string) => {
     const full = v.players.find((p) => p.id === id)?.name.replace(/[«»]/g, '');
     return full ? `«${short.get(full)}»` : '?';
@@ -202,7 +202,7 @@ function facts(v: BotAiView, vi: boolean, task: string): string[] {
   if (!v.record) return [];
   const nm = nameOf(v);
   const plain = (s: string) => s.replace(/[«»]/g, '');
-  const short = shortNames(v.players.map((x) => x.name));
+  const short = shortNames(v.players.map((x) => x.name), false, true);
   const low = task.toLowerCase();
   const about = v.players.filter((x) => x.id !== v.self.id && x.alive && [x.name, short.get(x.name) ?? x.name].some((n) => new RegExp(`(?<![\\p{L}])${escapeRe(plain(n).toLowerCase())}(?![\\p{L}])`, 'u').test(low))).slice(0, 2);
   const names = (ids: string[]) => ids.map(nm).join(', ');
@@ -219,7 +219,7 @@ function facts(v: BotAiView, vi: boolean, task: string): string[] {
     );
   return [
     ...(v.votes?.length ? [] : [vi ? 'Hôm nay chưa ai vote, kể cả bạn: đừng nói ai đã vote.' : 'Nobody has voted today, you included: say nobody did.']),
-    ...(lines.length ? [vi ? 'Sổ hôm nay (chỉ được kể đúng thế này, không thêm chuyện ai đã làm gì):' : 'Today on record (tell it only as it is, add nothing anybody did):', ...lines] : []),
+    ...(lines.length ? [vi ? 'Hôm nay tới giờ (kể đúng thế này, không thêm chuyện ai đã làm gì):' : 'Today so far (tell it only as it is, add nothing anybody did):', ...lines] : []),
   ];
 }
 
@@ -296,7 +296,7 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
       : `You just ${v.event.t === 'moved' ? 'moved your vote to' : 'voted to hang'} «${v.event.at}». Tell the table in one very short line in your own voice, naming them, with your reason if you like.`;
   } else if (v.event?.t === 'rally') {
     const i = [...`${v.self.id}:${v.round}`].reduce((n, c) => n + c.charCodeAt(0), 0) % 3;
-    const why = (vi ? ['đừng để hòa', 'phiếu đang đông bên đó rồi', 'sắp hết giờ, chốt đại đi'] : ['do not let it tie', 'that is where the votes already are', 'time is nearly up, just pick'])[i];
+    const why = (vi ? ['dồn cho chắc', 'phiếu đang đông bên đó rồi', 'sắp hết giờ, chốt đại đi'] : ['pile up so it sticks', 'that is where the votes already are', 'time is nearly up, just pick'])[i];
     task = vi ? `Sắp hết giờ bỏ phiếu. Hô một câu ngắn rủ dồn phiếu vào «${v.event.at}», ý: ${why}.` : `The vote is about to close. One short call to pile onto «${v.event.at}», the point: ${why}.`;
   } else if (v.defend) {
     const by = v.defend.by.map(nm).join(', ');
@@ -315,7 +315,7 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
       : `You asked ${r.from}: \"${f.q}\". Since then ${r.from} typed: \"${r.text}\". Judge it yourself: \"xuoi\" if it sounds all right, let it go in one line, no more questions; \"ne\" if they dodged or are on about something else, ask once more, lightly, they may not have read it; \"vo_ly\" if it goes against what really happened, point at exactly that and call the others to look. Put your choice in \"doc\".${stop}`;
   } else if (v.replyTo?.says) {
     const r = v.replyTo;
-    const short = shortNames(v.players.map((x) => x.name), v.lang === 'en');
+    const short = shortNames(v.players.map((x) => x.name), v.lang === 'en', true);
     const from = short.get(r.from) ?? r.from;
     const said = `\"${r.text}\"`;
     const how = SAID[r.says!];

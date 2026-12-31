@@ -1,4 +1,5 @@
 // How a bot's line may read: everyday, not a form letter, not an echo. Plus the lines used when the AI is off or late.
+import { misremembers, type Recall } from './botRecall.ts';
 import { escapeRe } from './escapeRe.ts';
 import { askedSeats, ASKS_THEM } from './botAsked.ts';
 import { parseClaim, saysItChecked } from './claims.ts';
@@ -110,6 +111,8 @@ export interface LineRules {
     to?: string[];
     /** This line was handed a memory of an earlier match. */
     past?: boolean;
+    /** The dated public record. */
+    recall?: Recall;
   };
   /** The Tanner never asks to be hanged. */
   noBegging?: boolean;
@@ -200,6 +203,7 @@ export function falseAccount(line: string, truth: NonNullable<LineRules['truth']
   const any = [...who.keys()].sort((a, b) => b.length - a.length).map(esc).join('|');
   if (!any) return false;
   const low = line.toLowerCase();
+  if (truth.recall && misremembers(line, truth.recall)) return true;
   if (truth.first && /(?:vote|treo)[^.?!]{0,20}(?:hôm|bữa) qua|(?:hôm|bữa) qua[^.?!]{0,20}(?:vote|treo)/u.test(low)) return true;
   // a bot that never looked at anybody does not turn into a Seer because a model said so
   const listed = truth.names.map((name) => ({ id: name, name }));
@@ -647,11 +651,13 @@ export function lineFault(line: string, r: LineRules): LineFault | null {
 const ENGLISH_WORD = /^(?:am|an|as|at|be|bin|but|by|can|day|die|do|gay|go|ha|he|hi|him|his|how|if|in|is|it|long|man|may|me|men|my|na|no|not|now|of|on|one|or|our|out|sang|say|see|she|so|son|song|sun|tan|than|the|then|tin|to|too|two|up|us|van|we|who|why|win|yes|you)$/i;
 
 /** Full name -> the last word of it, when nobody else at the table answers to it. `en`: the line is read in English. */
-export function shortNames(names: string[], en?: boolean): Map<string, string> {
+/** `strict`, for what a model reads: a "Bảo" beside a "Bảo Châu" is written in full. */
+export function shortNames(names: string[], en?: boolean, strict?: boolean): Map<string, string> {
   const last = (n: string) => n.split(' ').pop()!;
   // "Lan Anh" is not "Anh": on its own that reads as a pronoun
   const taken = (w: string) => /^(?:\d+|anh|em)$/i.test(w) || Boolean(en && ENGLISH_WORD.test(w));
-  return new Map(names.map((n) => [n, names.filter((x) => last(x) === last(n)).length === 1 && !taken(last(n)) ? last(n) : (gluedTail(n, names) ?? n)]));
+  const opens = (w: string, n: string) => Boolean(strict) && names.some((x) => x !== n && x.split(' ')[0] === w);
+  return new Map(names.map((n) => [n, names.filter((x) => last(x) === last(n)).length === 1 && !taken(last(n)) && !opens(last(n), n) ? last(n) : (gluedTail(n, names) ?? n)]));
 }
 
 /** "TrầnVăn Huy" beside an "Đức Huy": nobody types all that, it is "Văn Huy". */
@@ -818,7 +824,7 @@ export const POOLS: Record<Intent, Array<[string, string]>> = {
   seerClaim: [['{t} là tiên tri nè, {n} là sói đó', 'i am the Seer, {n} is a Wolf'], ['{t} tiên tri, soi {n} ra sói', 'im seer. {n} is a wolf'], ['{t} là tiên tri, soi ra {n} là sói nha', 'seer here, checked {n}, wolf'], ['khai luôn: {t} tiên tri, {n} là sói', 'ok im the seer, {n} is wolf'], ['{n} là sói đó, {t} là tiên tri, soi rồi', '{n} is a Wolf, i am the Seer, i checked']],
   roleClaim: [['đừng treo, {t} là {n}', 'dont hang me, im the {n}'], ['khoan, {t} là {n} nha', 'wait, i am the {n}'], ['khai luôn, {t} là {n}', 'fine. im the {n}'], ['{t} là {n} thật á', 'no seriously im {n}']],
   goodClaim: [['{t} là tiên tri nè, soi {n} ra dân', 'i am the Seer, i checked {n}: Villager'], ['khai luôn: {t} là tiên tri, {n} là dân', 'saying it now: i am the Seer and {n} is a Villager']],
-  rally: [['dồn {n} đi', 'push {n}'], ['đừng để hòa, {n} đi', 'no ties pls, {n}'], ['chốt {n} lẹ', 'lock in {n}'], ['ai vote {n} với {t} k', 'who else is on {n}']],
+  rally: [['dồn {n} đi', 'push {n}'], ['đừng xé phiếu, {n} đi', 'do not split it, {n}'], ['chốt {n} lẹ', 'lock in {n}'], ['ai vote {n} với {t} k', 'who else is on {n}']],
   rose: [['ui cảm ơn nha', 'aw thanks'], ['tự nhiên tặng hoa, nghi ghê =))', 'flowers out of nowhere? suspicious lol'], ['dễ thương ghê', 'that is sweet']],
   rule: [
     ['{w} đó nha', '{w}, that is it'],
