@@ -722,7 +722,7 @@ export const POOLS: Record<Intent, Array<[string, string]>> = {
 export type Voice = 'cut' | 'nong' | 'mem' | 'khia' | 'ky' | 'nghi';
 export const VOICE_OF: Record<string, Voice> = {
   'Bảo Châu': 'cut', 'Đức Anh': 'cut', 'Lan Anh': 'cut', 'Nhật Minh': 'cut', // cụt lủn, 1-4 chữ
-  'Đức Huy': 'nong', 'Quốc Huy': 'nong', 'Kim Ngân': 'nong', 'Ngọc Ánh': 'nong', // nóng, gõ không dấu
+  'Đức Huy': 'nong', 'Quốc Huy': 'nong', 'Kim Ngân': 'nong', 'Ngọc Ánh': 'nong', // nóng, câu gắt
   'Thảo My': 'mem', 'Thiên Kim': 'mem', 'Trúc Lam': 'mem', 'Bích Ngọc': 'mem', 'Quỳnh Anh': 'mem', 'Gia Bảo': 'mem', 'Hữu Phước': 'mem', // mềm, kéo chữ
   'Tuấn Kiệt': 'khia', 'Khánh Duy': 'khia', 'Thảo Vy': 'khia', 'Khánh Linh': 'khia', // cà khịa, viết tắt
   'Minh Khôi': 'ky', 'Hải Đăng': 'ky', 'Anh Tuấn': 'ky', 'Minh Hoàng': 'ky', 'Hoàng Nam': 'ky', // kỹ, câu gọn đủ dấu
@@ -869,27 +869,45 @@ export function looksIn(line: string): string[] {
 /** A line said only when it is true. What the caller does not know counts as not so. */
 const WHEN: Record<string, (c: ScriptContext) => boolean> = {
   'thôi bỏ qua đi, lo cái phiếu kìa': (c) => !!c.voting,
-  '{n} đi, {w}': (c) => !c.voting === false,
+  '{n} đi, {w}': (c) => !!c.voting,
   'để ý {n} đi, {w}': (c) => c.voting === false,
   'biết gì đâu mà đoán': (c) => (c.day ?? 1) === 1,
   'nghe thêm đã': (c) => c.voting === false,
-  'sắp hết giờ kìa': (c) => !c.voting === false,
-  'vote luôn đi': (c) => !c.voting === false,
+  'sắp hết giờ kìa': (c) => !!c.voting,
+  'vote luôn đi': (c) => !!c.voting,
   '{t} nói r mà, {w}': (c) => !!c.told,
   'may quá, còn đủ cả làng': (c) => !!c.noDeath,
-  'ai biết, coi phiếu đi': (c) => !!c.asked && !c.voting === false,
+  'ai biết, coi phiếu đi': (c) => !!c.asked && !!c.voting,
   'chịu, {t} chưa biết luôn': (c) => !!c.asked,
   'là sao': (c) => !c.asked,
-  'treo {t} phí phiếu á': (c) => !c.voting === false && (c.votesOnMe ?? 0) > 0,
-  'treo đi rồi tiếc': (c) => !c.voting === false && (c.votesOnMe ?? 0) > 0,
-  'dồn lẹ v, ai khơi đó': (c) => !c.voting === false && (c.votesOnMe ?? 0) > 1,
+  'treo {t} phí phiếu á': (c) => !!c.voting && (c.votesOnMe ?? 0) > 0,
+  'treo đi rồi tiếc': (c) => !!c.voting && (c.votesOnMe ?? 0) > 0,
+  'dồn lẹ v, ai khơi đó': (c) => !!c.voting && (c.votesOnMe ?? 0) > 1,
   'treo đại 1 đứa đi': (c) => (c.day ?? 1) === 1 && c.voting === false,
   'ai có vai im nha': (c) => (c.day ?? 1) === 1 && c.voting === false,
   'ván này mấy sói v': (c) => (c.day ?? 1) === 1 && c.voting === false && !c.recent?.some((r) => /mấy sói|how many wolves/i.test(r)),
   '{t} dân nha khỏi soi': (c) => (c.day ?? 1) === 1 && c.voting === false,
-  'buồn ngủ r, chốt lẹ đi': (c) => !c.voting === false,
-  'chốt lẹ đi trời': (c) => !c.voting === false,
+  'buồn ngủ r, chốt lẹ đi': (c) => !!c.voting,
+  'chốt lẹ đi trời': (c) => !!c.voting,
 };
+
+const IN_FULL: Record<string, string> = { r: 'rồi', k: 'không', ko: 'không', v: 'vậy', z: 'vậy', đc: 'được', mn: 'mọi người' };
+const SOUTHERN: Record<string, string> = { chả: 'chẳng', thế: 'vậy', nhé: 'nha', đấy: 'đó' };
+const swap = (s: string, words: Record<string, string>): string =>
+  s.replace(new RegExp(`(?<![\\p{L}\\p{N}])(?:${Object.keys(words).join('|')})(?![\\p{L}\\p{N}])`, 'giu'), (w) => {
+    const to = words[w.toLowerCase()];
+    return w[0] === w[0].toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to;
+  });
+
+/** A ready line the way this one would type it, the code's own reason in it included. */
+function inMouth(line: string, persona: Persona, voice: Voice | undefined): string {
+  let s = voice === 'ky' ? swap(line, IN_FULL) : line;
+  if (/giọng (?:Nam|miền Tây)/u.test(persona.noi)) s = swap(s, SOUTHERN);
+  if (!persona.tidy) return s;
+  // who types with capitals and full stops does so here too
+  s = s.replace(/(^|[.!?…]\s+)(\p{Ll})/gu, (_, before: string, first: string) => before + first.toUpperCase());
+  return /[\p{L}\p{N}]$/u.test(s) ? `${s}.` : s;
+}
 
 /** One canned line in this bot's voice, not one the table has just heard when there is any other. */
 export function scriptedLine(intent: Intent, c: ScriptContext & { used: string[] }): Line | null;
@@ -906,7 +924,7 @@ export function scriptedLine(intent: Intent, c: ScriptContext): Line | null {
   const lines = (stock: Array<[string, string]>) =>
     stock
       .filter(([vi]) => fits(vi))
-      .map(([vi, en]) => ({ vi: styleLine(fill(vi, 'vi'), c.persona, c.name ? [c.name] : []), en: fill(en, 'en'), key: vi }))
+      .map(([vi, en]) => ({ vi: styleLine(inMouth(fill(vi, 'vi'), c.persona, name ? VOICE_OF[name] : undefined), c.persona, c.name ? [c.name] : []), en: fill(en, 'en'), key: vi }))
       .filter((l) => !looksIn(l.vi).some((k) => c.used?.includes(k)));
   // two lines in three in the speaker's own way, one from the common stock, so neither wears thin
   const name = Object.keys(PERSONAS).find((n) => PERSONAS[n] === c.persona);

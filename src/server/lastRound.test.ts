@@ -793,6 +793,26 @@ test('a ready line is said only when it is true of the moment', () => {
   never(drawn('nudge', { voting: false }), /hết giờ|vote luôn/);
 });
 
+test('a careful mouth writes the words out, a Southern one keeps its own, a tidy one its capitals and stops', () => {
+  const intents = [...new Set([...Object.keys(POOLS), ...Object.values(VOICES).flatMap((v) => Object.keys(v))])] as Array<Parameters<typeof scriptedLine>[0]>;
+  const short = /(?<![\p{L}])(?:r|k|ko|v|z|đc|mn)(?![\p{L}])/iu;
+  const north = /(?<![\p{L}])(?:chả|thế|nhé|đấy)(?![\p{L}])/iu;
+  const bad: string[] = [];
+  for (const who of ['Minh Khôi', 'Hải Đăng', 'Anh Tuấn', 'Minh Hoàng', 'Hoàng Nam', 'Hữu Phước']) {
+    const persona = personaOf(who);
+    for (const intent of intents)
+      for (const voting of [true, false])
+        for (let i = 0; i < 30; i++) {
+          const line = scriptedLine(intent, { persona, name: 'Kiệt', why: { vi: 't soi r, né mn chả ai hỏi', en: 'x' }, rng: () => (i + 0.5) / 30, voting, votesOnMe: 2, day: 1, used: [] });
+          if (!line) continue;
+          if (VOICE_OF[who] === 'ky' && short.test(line.vi)) bad.push(`${who} short: ${line.vi}`);
+          if (/Minh Hoàng|Hữu Phước/.test(who) && north.test(line.vi)) bad.push(`${who} north: ${line.vi}`);
+          if (persona.tidy && (/(^|[.!?…]\s+)\p{Ll}/u.test(line.vi) || /[\p{L}\p{N}]$/u.test(line.vi))) bad.push(`${who} untidy: ${line.vi}`);
+        }
+  }
+  assert.deepEqual([...new Set(bad)].slice(0, 8), []);
+});
+
 test('asked whom, a bot with no words of its own answers with what is in its head, not a shrug', async () => {
   for (const question of ['ủa đang nghi ai v', 'định vote ai đó']) {
     const { bots } = await askedAtTable(question, '');
