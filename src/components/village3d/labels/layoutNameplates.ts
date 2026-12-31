@@ -94,9 +94,10 @@ export function placeTalk(plate: Rect, size: { w: number; h: number }, viewport:
   const centre = plate.x + plate.w / 2;
   const onScreen = (x: number) => Math.max(MARGIN, Math.min(viewport.w - MARGIN - size.w, x));
   const home = onScreen(centre - size.w / 2);
-  // beside whatever is in the way, the nearest to centred first
+  // beside whatever is in the way, the nearest to centred first; the pointer may aim anywhere within the owner's plate
+  const reach = size.w / 2 - 10 + Math.max(0, plate.w / 2 - 6);
   const xs = [home, ...taken.flatMap((o) => [o.x - size.w, o.x + o.w]).map(onScreen)]
-    .filter((x) => Math.abs(x + size.w / 2 - centre) <= size.w / 2 - 10)
+    .filter((x) => Math.abs(x + size.w / 2 - centre) <= reach)
     .sort((a, b) => Math.abs(a - home) - Math.abs(b - home));
   const spots = TALK_LIFTS.flatMap((lift) => xs.map((x) => ({ x, y: plate.y - size.h - TALK_TAIL - lift, ...size }))).filter((s) => s.y >= MARGIN);
   if (!spots.length) return null;
