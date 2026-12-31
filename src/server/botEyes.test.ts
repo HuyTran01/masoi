@@ -30,6 +30,8 @@ function secretEyed(v: BotAiView, user: string): boolean {
   if (v.after) return false;
   // the private line for the result screen is always asked with its own eyes
   if (v.aside) return true;
+  // sorting what was heard and writing a decided line print no role at all: they must be as clean as a villager's
+  if (v.hear || v.say) return false;
   if (v.event?.t === 'mustClaim' || v.pinned?.some((c) => c.by === v.self.id)) return false;
   return !/\(role: Villager\)/.test(user) || /người yêu|your lover/i.test(user);
 }
@@ -53,6 +55,7 @@ function leaky() {
     const t = (s: string) => (secret ? `${MARK} ${s}` : s);
     const to = (s: string) => (secret ? `${s} ${MARK}` : s);
     const raw = {
+      loai: ['ly', 'xin', 'hoi', 'chui', 'lac'][n % 5], trung: [to(who)], y: t('mẩu'),
       say: t(`${who} hơi lạ`), en: t('odd'), vi: t('thấy lạ lạ'), think: t('để coi sao'), think_en: t('we will see'),
       nghi: [{ ai: to(who), muc: 5, vi: t('cấn cấn') }], tin: [to(next)], vote: { ai: to(who), vi: t('linh cảm'), chac: 5 },
       dinh: t('im đã'), tam: t('bình thường'), nho: t('nhớ vậy'), ai: to(who), doi: t('thôi đổi'), nghe: 3, target: to(who),

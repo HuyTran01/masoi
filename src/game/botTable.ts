@@ -82,7 +82,8 @@ export interface TableState {
   /** Role claims, pinned for the whole match. */
   claims: Claim[];
   /** Bots that have already wavered out loud today. */
-  wobbled: string[];
+  /** When the last bot let go of its ballot: the next waits a few seconds. */
+  pulledAt?: number;
   /** A Wolf's lines whose private side was asked for, today. */
   asides?: Record<string, number>;
   /** When the vote opened, whether its last call has been made, and the names people pushed for. */
@@ -106,7 +107,7 @@ export interface TableState {
 export const newTable = (): TableState => ({
   key: '', day: 0, voting: false, seen: [], jobs: [], busy: {}, owed: {}, crosstalk: -1e15, spoke: {}, rethought: {}, pend: {},
   dayAt: 0, lineAt: 0, nextTalk: 0, own: 0, nudges: 0, chain: 0, total: {}, today: {}, quiet: false, demanded: false, acts: [], intents: { drawn: [], aimed: {} }, defended: [], argued: [], switched: [],
-  claims: [], wobbled: [], asides: {}, voteAt: 0, piled: false, allIn: false, hurried: false, shout: {}, cast: [], claimAt: {},
+  claims: [], asides: {}, voteAt: 0, piled: false, allIn: false, hurried: false, shout: {}, cast: [], claimAt: {},
 });
 
 export interface Seat {
@@ -161,7 +162,7 @@ const BUSY_MS = 30_000;
 export const RETHINK_LINE = 'bot_rv_';
 
 const ACCUSES = /nghi|sói|soi|treo|vote|chốt|chot|gian|đáng ngờ|dang ngo|khả nghi|lạ|\?|sus|wolf|lynch|suspect/i;
-const SKIP_RALLY = /(?:bỏ|bo) (?:phiếu |phieu )?tr[ắa]ng|(?:đừng|dung|khỏi|khoi|không|khong|ko|k|hông|hong) treo(?![\p{L}\p{N}])(?=\s*(?:ai|nữa|nua|đi|di|nha|mn|$))|\bskip\b|\babstain\b|no lynch/iu;
+export const SKIP_RALLY = /(?:bỏ|bo) (?:phiếu |phieu )?tr[ắa]ng|(?:đừng|dung|khỏi|khoi|không|khong|ko|k|hông|hong) treo(?![\p{L}\p{N}])(?=\s*(?:ai|nữa|nua|đi|di|nha|mn|$))|\bskip\b|\babstain\b|no lynch/iu;
 
 const isDay = (phase: string) => phase === 'day_discussion' || phase === 'day_voting';
 

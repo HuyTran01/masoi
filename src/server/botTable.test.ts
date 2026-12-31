@@ -12,7 +12,7 @@ import { personaIn } from '../game/botRun.ts';
 import { parseClaim } from '../game/claims.ts';
 import { newTable, tableAsk, tableNextAt, tableSync } from '../game/botTable.ts';
 import { emptyMinds } from '../game/botMind.ts';
-import { nailedBy, weighPlea } from '../game/botMind.ts';
+import { nailedBy, sway } from '../game/botMind.ts';
 import { createSoloTable } from '../game/soloTable.ts';
 import type { ChatMessage, Player, RoleId } from '../types/game.ts';
 
@@ -176,8 +176,9 @@ withClock('Online: the 1st, 5th and 10th argument each reach every bot voting th
     t.say('Cyan', `tin t đi mà, lần ${k}`);
     await t.wait(30_000);
     if (![1, 5, 10].includes(k)) continue;
-    const reached = new Set(t.views.filter((v) => v.revote && v.args?.some((a) => a.text.includes(`lần ${k}`))).map((v) => v.self.id));
-    for (const voter of [...mine, ...(k === 10 ? [late] : [])]) assert.ok(reached.has(voter), `argument ${k} never reached ${voter}`);
+    // sorted once for the table, weighed by each: it is in every voter's ballot as heard
+    assert.ok(t.views.some((v) => v.hear && v.args?.some((a) => a.text.includes(`lần ${k}`))), `argument ${k} was never sorted`);
+    for (const voter of [...mine, ...(k === 10 ? [late] : [])]) assert.ok(m().botMinds!.minds[voter].vote!.lines?.some((l) => l.includes(`lần ${k}`)), `argument ${k} never reached ${voter}`);
   }
 });
 
@@ -462,18 +463,31 @@ test('a ballot that lands after the last call is still moved onto what its bot h
   assert.deepEqual(t.jobs.filter((j) => j.kind === 'pile').map((j) => [j.botId, j.targets]), [['b1', ['b2']]]);
 });
 
-test('a plea scored 1 is only held back until something reasonable is said; a soft heart takes two different ones', () => {
-  const vote = () => ({ target: 'x', why: '', sure: 2 });
-  const hard = vote();
-  for (const line of ['ngủ đi', 'ăn cơm chưa', 'vote t là sai đó']) assert.equal(weighPlea(hard, [line], 1, false).push, 0, line);
-  assert.deepEqual(weighPlea(hard, ['t cãi có lý'], 2, false), { push: 5, lines: 4 });
-  assert.equal(weighPlea(hard, ['thêm ý nữa'], 1, false).push, 1);
-  const soft = vote();
-  assert.equal(weighPlea(soft, ['tha t đi'], 1, true).push, 0);
-  assert.equal(weighPlea(soft, ['Tha t đi!'], 1, true).push, 0, 'the same words again');
-  assert.equal(weighPlea(soft, ['t là dân thiệt mà'], 1, true).push, 2);
-  assert.equal(weighPlea(soft, ['t là dân thiệt mà'], 3, true).push, 0);
-  assert.equal(weighPlea(vote(), ['xin đó, t còn muốn chơi'], 2, false).push, 2);
+test('after three new lines each temperament lets go about as often as asked; nothing else moves anybody', () => {
+  let x = 7;
+  const rng = () => (x = (x * 48271) % 2147483647) / 2147483647;
+  const rate = (kind: string, lay: 'easy' | 'normal' | 'stubborn', lines: string[], sure = 2) => {
+    let n = 0;
+    for (let i = 0; i < 4000; i++) {
+      const vote = { target: 'x', why: '', sure };
+      let gone = false;
+      for (const line of lines) gone ||= sway(vote, [line], kind, lay, rng);
+      if (gone) n++;
+    }
+    return n / 4000;
+  };
+  const three = ['một', 'hai', 'ba'];
+  const between = (v: number, lo: number, hi: number, what: string) => assert.ok(v >= lo && v <= hi, `${what}: ${v}`);
+  between(rate('xin', 'easy', three), 0.9, 1, 'xin mềm');
+  between(rate('xin', 'normal', three), 0.5, 0.7, 'xin thường');
+  between(rate('xin', 'stubborn', three), 0.1, 0.3, 'xin lì');
+  // the opening line of an argument is usually a question, which moves nobody: two arguments are what lands
+  between(rate('ly', 'easy', three.slice(1)), 0.9, 1, 'lý mềm');
+  between(rate('ly', 'normal', three.slice(1)), 0.6, 0.8, 'lý thường');
+  between(rate('ly', 'stubborn', three.slice(1)), 0.3, 0.5, 'lý lì');
+  for (const kind of ['hoi', 'chui', 'lac']) assert.equal(rate(kind, 'easy', three), 0, kind);
+  assert.equal(rate('xin', 'normal', ['tha t đi', 'Tha t đi!', 'tha t đi']) < 0.33, true, 'the same words again add nothing');
+  assert.ok(rate('xin', 'normal', three, 4) < rate('xin', 'normal', three) / 1.5, 'a firm ballot is harder to shake');
 });
 
 test('a ballot resting on the only Seer claim is let go for nothing short of a 3, a second claim, or distrust of the claimant', () => {

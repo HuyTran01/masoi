@@ -132,6 +132,8 @@ const hasName = (line: string, name: string): boolean => {
   return n.length > 0 && new RegExp(`(?<![\\p{L}\\p{N}])${n}(?![\\p{L}\\p{N}])`, 'u').test(line.toLowerCase());
 };
 
+const WAIT_SEER = /(?:chờ|đợi) (?:cho )?tiên tri|tiên tri (?:đâu|có gì thì)|seer, speak up|wait for the seer/iu;
+
 export function lineFault(line: string, r: LineRules): LineFault | null {
   if (VULGAR.test(line)) return 'vulgar';
   if (BOILERPLATE.test(line)) return 'boilerplate';
@@ -141,6 +143,8 @@ export function lineFault(line: string, r: LineRules): LineFault | null {
     if (NEVER_SPOKE.test(line) && r.spoke.some((n) => hasName(line, n) || hasName(line, n.split(' ').pop()!))) return 'silence';
   }
   if (r.noDemand && isDemandTalk(line)) return 'demand';
+  // nobody waits for a Seer who has already spoken up
+  if (r.truth?.claimed.length && WAIT_SEER.test(line)) return 'false';
   if (r.said && wornOut(line, r.said)) return 'repeat';
   if (r.truth && falseAccount(line, r.truth)) return 'false';
   if (r.noBegging && BEGGING.test(line)) return 'begging';
@@ -152,7 +156,8 @@ export function lineFault(line: string, r: LineRules): LineFault | null {
 /** Full name -> the last word of it, when nobody else at the table answers to it. */
 export function shortNames(names: string[]): Map<string, string> {
   const last = (n: string) => n.split(' ').pop()!;
-  return new Map(names.map((n) => [n, names.filter((x) => last(x) === last(n)).length === 1 && !/^\d+$/.test(last(n)) ? last(n) : n]));
+  // "Lan Anh" is not "Anh": on its own that reads as a pronoun
+  return new Map(names.map((n) => [n, names.filter((x) => last(x) === last(n)).length === 1 && !/^(?:\d+|anh|em)$/i.test(last(n)) ? last(n) : n]));
 }
 
 /** "Minh Khôi ơi" is how nobody talks in a game chat. */
@@ -398,7 +403,7 @@ export function scriptedLine(intent: Intent, c: ScriptContext): Line {
   return from[Math.floor(rng() * from.length) % from.length];
 }
 
-/** First impressions: feelings about a seat, never a claim that something happened. */
+/** First impressions: a look or a feeling about a seat, never something it would have had to say or do. */
 export const HUNCHES: ReadonlyArray<[string, string]> = [
   ['nhìn gian gian', 'looks shady'],
   ['cười kiểu khó hiểu', 'has an odd grin'],
@@ -408,41 +413,28 @@ export const HUNCHES: ReadonlyArray<[string, string]> = [
   ['nhìn hơi lấm lét', 'looks a bit shifty'],
   ['nhìn hiền quá đâm nghi', 'so innocent it is suspicious'],
   ['kiểu đang giấu gì đó', 'seems to be hiding something'],
-  ['nói nghe trơn quá', 'talks too smoothly'],
-  ['cái kiểu cười trừ', 'that sheepish laugh'],
   ['nhìn né né sao á', 'seems to dodge your eyes'],
-  ['tự nhiên ngoan bất thường', 'suspiciously well-behaved'],
   ['vibe hơi sai sai', 'the vibe is off'],
-  ['làm như không liên quan', 'acts like it is none of their business'],
-  ['hùa hơi nhiệt tình', 'too eager to agree'],
-  ['nghe giọng là muốn nghi', 'that tone makes me doubt'],
   ['cái mặt tỉnh bơ ghét ghê', 'that annoyingly blank face'],
   ['kiểu biết thừa mà giả ngơ', 'plays dumb but knows'],
   ['nhìn là thấy không yên tâm', 'just not reassuring'],
   ['hiền kiểu diễn', 'nice in an acted way'],
-  ['cười hơi sớm', 'grinned a bit early'],
   ['trông như đang tính gì', 'looks like they are plotting'],
-  ['nói gì cũng nghe như chống chế', 'everything sounds like an excuse'],
-  ['tự dưng lanh chanh', 'suddenly very busy'],
   ['ngồi mà cứ nhấp nhổm', 'fidgety'],
   ['mắt đảo như rang lạc', 'eyes all over the place'],
   ['tỏ ra vô tư quá đà', 'overdoing the carefree act'],
   ['có mùi mờ ám', 'smells fishy'],
   ['nhìn gian từ trong trứng', 'born looking shady'],
   ['chả hiểu sao không ưa nổi', 'cannot say why, just no'],
-  ['kiểu nói cho có', 'talks just to talk'],
-  ['cứ lửng lơ con cá vàng', 'never quite says anything'],
   ['làm bộ ngây thơ', 'playing the innocent'],
   ['nhìn mặt là biết có tật', 'guilty face'],
   ['giác quan thứ sáu mách vậy', 'my sixth sense says so'],
   ['thấy sao sao á', 'something feels weird'],
   ['cái nết hơi lươn', 'a bit slippery'],
   ['tươi cười đáng ngờ', 'cheerful in a suspicious way'],
-  ['ra vẻ hiểu chuyện quá', 'acts a little too wise'],
   ['nhìn là thấy có biến', 'looks like trouble'],
   ['kiểu người hay lật kèo', 'the type to flip on you'],
   ['nghiêm trọng quá mức', 'way too serious'],
-  ['cười gượng thấy rõ', 'an obviously forced smile'],
   ['chắc do hợp nhãn để nghi', 'just looks suspect-shaped'],
 ];
 

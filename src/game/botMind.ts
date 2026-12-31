@@ -40,12 +40,13 @@ export interface BotVoteReason {
   why: string;
   /** 1 (coin toss) to 5 (nothing will move it). 4 and 5 come only from the code, off a real event. */
   sure: number;
-  /** Lines argued against this ballot that the bot took seriously. */
-  pushes?: number;
-  /** Lines already answered (the same words again move nobody), "maybe"s held back, and whether anything reasonable came. */
+  /** Lines already heard (the same words again move nobody). */
   lines?: string[];
-  ones?: number;
-  solid?: boolean;
+  /** How far arguments and pleas have shaken it (0-1), and how firm it happens to be: it goes when doubt passes that. */
+  doubt?: number;
+  hold?: number;
+  /** Its reason has been said aloud: it is not read out a second time. */
+  told?: boolean;
 }
 
 /** A role claimed out loud in the village, pinned for the whole match. It may be a lie. */
@@ -76,28 +77,29 @@ export function nailedBy(claims: Claim[], mind: Pick<BotMind, 'suspects' | 'trus
   return (mind.suspects.find((x) => x.id === target)?.level ?? 0) >= 3 ? claim : undefined;
 }
 
+/** The chance a ballot is let go on hearing one new line of each kind, by temperament. */
+const SWAY = {
+  ly: { easy: 0.8, normal: 0.45, stubborn: 0.22 },
+  xin: { easy: 0.65, normal: 0.26, stubborn: 0.07 },
+} as const;
+
 /**
- * What a new argument is worth to the ballot: how far it moves the bot and how many lines that counts as. A lone "maybe"
- * (1) is only held back until something reasonable (2+) is said; a soft heart gives in to two different ones.
+ * Whether what was just heard makes this bot let go. An argument or a plea adds to its doubt; it lets go once the doubt
+ * passes how firm it happens to be today, so bots of one temperament leave at different moments. A question, an insult
+ * or small talk weighs nothing, and neither do the same words twice. `hit`: the argument knocks down this bot's own
+ * reason (unset: it hit nobody's in particular).
+ * ponytail: the rates are fitted to the target table (31/12); tune here and measure with cham/ep.sh.
  */
-export function weighPlea(vote: BotVoteReason, texts: string[], heard: number, soft: boolean): { push: number; lines: number } {
+export function sway(vote: BotVoteReason, texts: string[], kind: string | undefined, lay: keyof typeof SWAY.ly, rng: () => number, hit?: boolean): boolean {
   const said = (s: string) => s.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const fresh = [...new Set(texts.map(said))].filter((x) => x && !vote.lines?.includes(x));
   vote.lines = [...(vote.lines ?? []), ...fresh].slice(-20);
-  if (!fresh.length || heard <= 0) return { push: 0, lines: 0 };
-  let push = heard;
-  let lines = fresh.length;
-  if (heard === 1 && !vote.solid) {
-    vote.ones = (vote.ones ?? 0) + lines;
-    if (!soft || vote.ones < 2) return { push: 0, lines: 0 };
-    push = lines = vote.ones;
-  } else {
-    push += vote.ones ?? 0;
-    lines += vote.ones ?? 0;
-  }
-  vote.ones = 0;
-  vote.solid = true;
-  return { push, lines };
+  if (!fresh.length || (kind !== 'ly' && kind !== 'xin')) return false;
+  const firm = vote.sure >= 4 ? 0.4 : vote.sure === 3 ? 0.7 : 1;
+  const aimed = hit === undefined ? 1 : hit ? 1.2 : 0.85;
+  vote.doubt = 1 - (1 - (vote.doubt ?? 0)) * (1 - Math.min(0.95, SWAY[kind][lay] * firm * aimed));
+  vote.hold ??= rng();
+  return vote.doubt > vote.hold;
 }
 
 /**

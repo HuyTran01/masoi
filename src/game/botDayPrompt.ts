@@ -230,7 +230,10 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
     ? 'Có thể thêm "act": {"emote":"laugh|accuse|panic|clap|wave|dance"} hoặc {"prop":"tomato|egg|water|rose","to":"<tên>"}; thường thì bỏ.'
     : 'Optional "act": {"emote":"laugh|accuse|panic|clap|wave|dance"} or {"prop":"tomato|egg|water|rose","to":"<name>"}; usually leave it out.';
   if (v.oldFriend) task += ` ${oldFriendLine(v, vi)}`;
-  const user = [who(v, p, vi), ...table(v, vi), ...secret(v, vi), ...head(v, vi), ...talk(v, vi), `${vi ? 'Việc' : 'Task'} [CHAT]: ${task} ${act} ${vi ? 'Trả' : 'Reply'} {${jsonSay(both, vi)}}`].join('\n');
+  // while the vote is open the ballot stands right above the task, so the line never says otherwise
+  const held = v.votes?.find((x) => x.voter === v.self.id)?.target;
+  const ballot = held === undefined ? [] : [`${vi ? 'Phiếu của bạn lúc này' : 'Your vote right now'}: ${held === ABSTAIN ? (vi ? 'trắng (không chỉ ai)' : 'nobody') : nm(held)}.`];
+  const user = [who(v, p, vi), ...table(v, vi), ...secret(v, vi), ...head(v, vi), ...talk(v, vi), ...ballot, `${vi ? 'Việc' : 'Task'} [CHAT]: ${task} ${act} ${vi ? 'Trả' : 'Reply'} {${jsonSay(both, vi)}}`].join('\n');
   return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: (both ? 220 : 130) + (joke ? 90 : 0), temperature: 1 };
 }
 
@@ -344,6 +347,60 @@ Reply {"nghe":0-3,${line('ngap')},${line('giu')},${line('doi')},"ai":"<name|${sk
   }
   const user = [who(v, p, vi), ...table(v, vi), ...secret(v, vi), ...head(v, vi), ...talk(v, vi), `${vi ? 'Việc' : 'Task'} [${v.revote ? 'REVOTE' : 'VOTE'}]: ${task}`].join('\n');
   return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: v.revote ? (both ? 260 : 170) : both ? 170 : 120, temperature: 0.8 };
+}
+
+/**
+ * What was just said to the ones voting somebody, sorted once for the whole table. Sorting only: who lets go is decided
+ * by the code, and each bot's sentence is written afterwards.
+ */
+export function buildHearPrompt(v: BotAiView): BotAiPrompt {
+  const vi = v.lang !== 'en';
+  const nm = nameOf(v);
+  const cur = nm(v.revote!.current);
+  const voters = (v.hear ?? []).map((h) => `${nm(h.id)}${h.why ? ` (${vi ? 'vì' : 'because'} ${h.why})` : ''}`).join(', ');
+  const said = (v.args ?? []).map((a) => `${a.from}: "${a.text}"`).join('\n');
+  const shape = '{"loai":"hoi|ly|xin|chui|lac","trung":["<name>"],"y":"<...>"}';
+  const user = vi
+    ? `Bàn Ma Sói đang bỏ phiếu. Đang chỉ ${cur}: ${voters}.\nVừa nghe:\n${said}\nĐừng chấm điểm, chỉ xếp loại cả đoạn vừa nghe.\n"loai": "hoi" = hỏi vì sao hoặc hỏi ngược, chưa đưa lý lẽ; "ly" = đưa lý lẽ (chỉ chỗ vô lý, cái hại nếu treo, chuyện đã xảy ra, ai đáng nghi hơn); "xin" = xin, thề, than, kể khổ, kêu mọi người tin; "chui" = chửi, cà khịa, dỗi, "kệ mấy người"; "lac" = chuyện ngoài lề, không dính tới ván.\n"trung": tên những người đang chỉ ${cur} mà lý do của họ bị đoạn đó bẻ trúng (không ai thì []).\n"y": mẩu đắt nhất trong đoạn đó, chép nguyên văn, tối đa 8 chữ.\nViệc [HEAR]: Trả ${shape}`
+    : `A Werewolf table is voting. Pointing at ${cur}: ${voters}.\nJust heard:\n${said}\nDo not score it, only sort what was just heard.\n"loai": "hoi" = asks why or asks back, no argument yet; "ly" = argues (a hole in the case, the cost of hanging, something that happened, somebody more suspicious); "xin" = begs, swears, sulks, asks to be trusted; "chui" = insults, jabs, "whatever"; "lac" = off topic.\n"trung": the ones pointing at ${cur} whose own reason this knocks down ([] if none).\n"y": the strongest bit of what was heard, copied word for word, at most 8 words.\nTask [HEAR]: Reply ${shape}`;
+  return { system: 'Return only one JSON object.', user, maxTokens: 120, temperature: 0, quick: true };
+}
+
+/** One sentence for something already decided: the model does not weigh anything here. */
+export function buildSayPrompt(v: BotAiView): BotAiPrompt {
+  const vi = v.lang !== 'en';
+  const both = v.lang === 'both';
+  const p = personaOf(v.self.name.replace(/[«»]/g, ''));
+  const s = v.say!;
+  const y = s.y ? `«${s.y}»` : vi ? 'điều vừa nghe' : 'what you just heard';
+  const stock = vi ? ' Cấm viết "cũng có lý", "nghe cũng xuôi", "cũng đúng".' : ' Never write "fair point", "makes sense" or "you have a point".';
+  const cur = s.cur || (vi ? 'trắng' : 'nobody');
+  const now = s.act === 'drop' ? (vi ? 'trắng (không chỉ ai)' : 'nobody') : s.act === 'move' ? s.to! : cur;
+  const task = vi
+    ? {
+        drop: `${s.from} vừa nói ${y} và bạn quyết thôi chỉ ${cur}, giờ để trắng. Nhắn một câu nói ra chuyện đó, nhắc tới chính mẩu ${y}.${stock}`,
+        move: `${s.from} vừa nói ${y} và bạn quyết thôi chỉ ${cur}, chuyển sang ${s.to}${s.why ? ` (vì ${s.why})` : ''}. Nhắn một câu, nhắc mẩu ${y} và tên ${s.to}.${stock}`,
+        keep: `${s.from} vừa nói ${y} nhưng bạn vẫn chỉ ${cur}. Đáp thẳng vào điều đó.${s.told ? ' Lý do của bạn nói rồi, đừng đọc lại: hỏi ngược một câu (ví dụ thế nghi ai).' : s.why ? ` Lý do trong đầu: ${s.why}.` : ''}`,
+        why: `${s.from} hỏi sao bạn chỉ ${cur}. Trả lời bằng lý do trong đầu: ${s.why || 'vote bừa'}.`,
+        snap: `${s.from} vừa chửi hoặc cà khịa: ${y}. Đáp một câu bực hoặc chọc lại, đừng nhắc chuyện treo ai.`,
+        banter: `${s.from} nói chuyện ngoài lề: ${y}. Đáp một câu phiếm, đừng nhắc chuyện treo ai.`,
+      }[s.act]
+    : {
+        drop: `${s.from} just said ${y} and you have decided to stop pointing at ${cur}: you now point at nobody. Say so in one line, using that very bit ${y}.${stock}`,
+        move: `${s.from} just said ${y} and you have decided to leave ${cur} for ${s.to}${s.why ? ` (because ${s.why})` : ''}. One line naming ${s.to} and using ${y}.${stock}`,
+        keep: `${s.from} just said ${y} but you stay on ${cur}. Answer that very point.${s.told ? ' You have given your reason already: do not repeat it, ask something back.' : s.why ? ` Your reason: ${s.why}.` : ''}`,
+        why: `${s.from} asks why you point at ${cur}. Answer with your reason: ${s.why || 'a blind pick'}.`,
+        snap: `${s.from} just insulted or jabbed: ${y}. One annoyed or teasing line back, nothing about hanging anybody.`,
+        banter: `${s.from} said something off topic: ${y}. One small-talk line back, nothing about hanging anybody.`,
+      }[s.act];
+  const shape = both ? '{"say":"...","en":"..."}' : '{"say":"..."}';
+  const user = [
+    who(v, p, vi),
+    ...talk(v, vi),
+    `${vi ? 'Phiếu của bạn lúc này' : 'Your vote right now'}: ${now}.`,
+    `${vi ? 'Việc' : 'Task'} [SAY]: ${task} ${vi ? 'Đúng một câu ngắn, đúng giọng bạn.' : 'One short line in your own voice.'} ${vi ? 'Trả' : 'Reply'} ${shape}`,
+  ].join('\n');
+  return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: both ? 120 : 80, temperature: 0.9 };
 }
 
 /** A DEAD bot answering in the Ghost channel: omniscient spectator banter, only ever read by other ghosts. */

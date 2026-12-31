@@ -12,7 +12,7 @@ import { claimsAbsentRole, givesSelfAway, steerOffMates } from './wolfTell.ts';
 import { personaOf } from './botPersona.ts';
 import { cleanOldFriend, type OldFriend } from './oldFriends.ts';
 import { cleanAfter, type AfterView } from './afterMatch.ts';
-import { buildAfterPrompt, buildGhostPrompt, buildPackPrompt, buildTalkPrompt, buildThinkPrompt, buildVotePrompt, seatOrder } from './botDayPrompt.ts';
+import { buildAfterPrompt, buildGhostPrompt, buildHearPrompt, buildPackPrompt, buildSayPrompt, buildTalkPrompt, buildThinkPrompt, buildVotePrompt, seatOrder } from './botDayPrompt.ts';
 import type { BotMind, HeadIn } from './botMind.ts';
 import { CAMPFIRE_ABSTAIN_ID } from './agrouMechanics.ts';
 import type { AgrouEmoteId } from './agrouMechanics.ts';
@@ -59,7 +59,11 @@ export interface BotAiView {
   /** Set here for the villager-eyed question: names left out of what it picks from (packmates, its love). */
   hide?: string[];
   /** `claimed`: who, as the only Seer claimant, named the one voted. */
+  /** What a first ballot or a turn to hear is about: see `hear`. */
   revote?: { current: string; claimed?: string };
+  /** Set with `revote`: the ones voting that seat and why. The turn only sorts what was heard. */
+  hear?: Array<{ id: string; why: string }>;
+  say?: SayTask;
   /** Re-think only: the lines that have to be weighed, oldest first. */
   args?: Array<{ from: string; text: string }>;
   /** The bot's OWN head (botMind.ts). Its honest private line never goes into a prompt. */
@@ -129,6 +133,14 @@ export type BotAct = { kind: 'emote'; emote: AgrouEmoteId } | { kind: 'prop'; pr
 
 type Said = { vi?: string; en?: string };
 
+/** Asking why, an argument, a plea, an insult, something off topic. */
+export const HEARD_KINDS = ['hoi', 'ly', 'xin', 'chui', 'lac'] as const;
+export type HeardKind = (typeof HEARD_KINDS)[number];
+
+/** What a bot has already decided about the line it is now to write. Names are plain names. */
+export const SAY_ACTS = ['drop', 'move', 'keep', 'why', 'snap', 'banter'] as const;
+export type SayTask = { act: (typeof SAY_ACTS)[number]; from: string; y: string; cur: string; to?: string; why?: string; told?: boolean };
+
 export type BotAiDecision =
   | { kind: 'night'; step: BotAiStep; target?: string | null; second?: string | null; lovers?: [string, string]; heal?: string | null; poison?: string | null; think?: string; thinkEn?: string }
   /**
@@ -136,6 +148,8 @@ export type BotAiDecision =
    * would go, and what it types when it hesitates, keeps or moves; the caller's rule decides which happens.
    */
   | { kind: 'vote'; target: string; why?: string; sure?: number; think?: string; thinkEn?: string; heard?: number; hesitate?: Said; keep?: Said; move?: Said }
+  /** What was just said, sorted: the code decides what to do about it. */
+  | { kind: 'hear'; loai: HeardKind; trung: string[]; y: string }
   | { kind: 'think'; head: HeadIn }
   | { kind: 'chat'; vi?: string; en?: string; act?: BotAct };
 
@@ -395,10 +409,20 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
       .map((c: any) => ({ from: clean(stripBotTag(String(c?.from ?? '')), 24) || '?', text: clean(stripBotTag(String(c?.text ?? '')), 200) }))
       .filter((c: { text: string }) => c.text);
   }
+  if (kind === 'vote' && view.revote && Array.isArray(r.hear))
+    view.hear = r.hear
+      .filter((h: any) => ids.has(String(h?.id)))
+      .slice(0, 20)
+      .map((h: any) => ({ id: String(h.id), why: clean(h.why, 100) }));
   const mind = cleanMind(r.mind, ids);
   if (mind) view.mind = mind;
   if (Array.isArray(r.history)) view.history = r.history.slice(-3).map((x: unknown) => clean(x, 400)).filter(Boolean);
   if (kind === 'chat' && r.nudge === true) view.nudge = true;
+  const act = SAY_ACTS.find((a) => a === r.say?.act);
+  if (kind === 'chat' && act) {
+    const bit = (v: unknown, max: number) => clean(stripBotTag(String(v ?? '')), max);
+    view.say = { act, from: bit(r.say.from, 24), y: bit(r.say.y, 80), cur: bit(r.say.cur, 24), ...(r.say.to ? { to: bit(r.say.to, 24) } : {}), ...(r.say.why ? { why: bit(r.say.why, 100) } : {}), ...(r.say.told === true ? { told: true } : {}) };
+  }
   if (Array.isArray(r.pinned)) {
     const known = (v: unknown): string[] => (Array.isArray(v) ? v.map(String).filter((x) => ids.has(x)).slice(0, 4) : []);
     view.pinned = r.pinned
@@ -725,6 +749,10 @@ function quoted(v: BotAiView): BotAiView {
     ...(v.replyTo ? { replyTo: { ...v.replyTo, ...line(v.replyTo) } } : {}),
     ...(v.hitBy ? { hitBy: { ...v.hitBy, from: named(v.hitBy.from) } } : {}),
     ...(v.args ? { args: v.args.map(line) } : {}),
+    ...(v.hear ? { hear: v.hear.map(why) } : {}),
+    ...(v.say
+      ? { say: { ...v.say, from: named(v.say.from), cur: v.say.cur && named(v.say.cur), y: unquote(v.say.y), ...(v.say.to ? { to: named(v.say.to) } : {}), ...(v.say.why ? { why: unquote(v.say.why) } : {}) } }
+      : {}),
     ...(v.redo ? { redo: unquote(v.redo) } : {}),
     ...(v.aside ? { aside: unquote(v.aside) } : {}),
     ...(v.acts ? { acts: v.acts.map(unquote) } : {}),
@@ -757,12 +785,14 @@ export function buildBotAiPrompt(raw: BotAiView): BotAiPrompt {
     if (view.after) return { ...buildAfterPrompt(view), quick: true };
     if (view.ghostChannel) return { ...buildGhostPrompt(view), quick: true };
     if (view.wolfChannel) return buildPackPrompt(view);
+    if (view.say) return { ...buildSayPrompt(view), quick: true };
     // asked, accused or piled on: that answer is worth thinking about
     const weighty = view.defend || view.replyTo?.toMe || view.event?.t === 'accused' || view.event?.t === 'mustClaim';
     return { ...buildTalkPrompt(view), ...(weighty ? {} : { quick: true }) };
   }
   if (view.kind === 'think') return buildThinkPrompt(view);
   if (view.kind === 'vote') {
+    if (view.hear) return buildHearPrompt(view);
     const others = view.players.filter((p) => p.alive && p.id !== view.self.id).map((p) => p.id);
     const open = others.filter((id) => !view.hide?.includes(id));
     return buildVotePrompt(view, open.length ? open : others);
@@ -1129,6 +1159,16 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
       ...(thinkEn ? { thinkEn } : {}),
     };
     return Object.keys(head).length ? { kind: 'think', head } : null;
+  }
+
+  if (view.kind === 'vote' && view.hear) {
+    const loai = HEARD_KINDS.find((k) => k === String(o.loai ?? '').trim().toLowerCase());
+    if (!loai) return null;
+    const trung = [...new Set((Array.isArray(o.trung) ? o.trung : []).map(id))].filter((x): x is string => Boolean(x) && view.hear!.some((h) => h.id === x));
+    // the bit quoted back has to be the speaker's own words
+    const y = clean(o.y, 80).replace(/^["«]+|["»]+$/g, '');
+    const low = (t: string) => t.normalize('NFC').toLowerCase();
+    return { kind: 'hear', loai, trung, y: y && (view.args ?? []).some((a) => low(a.text).includes(low(y))) ? y : '' };
   }
 
   if (view.kind === 'vote') {
