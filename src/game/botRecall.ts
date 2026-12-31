@@ -206,7 +206,7 @@ const I_SAY = new Set(['t', 'tui', 'tao', 'mình', 'em', 'tớ', 'tôi']);
 const YOU = new Set(['m', 'mày', 'ông', 'bà', 'bạn', 'anh', 'chị', 'cậu', 'em']);
 const LEAD_IN = new Set(['có', 'đâu', 'chưa', 'hề', 'đã', 'mới', 'mà', 'ơ', 'ủa', 'ê', 'thì', 'ừ', 'ờ', 'là', 'nè', 'á', 'nha']);
 const EMPTY = new Set('gì ai đâu hết mà á ha nha nhé đó thế v vậy z hả hồi nào ta cả hề có chứ đã rồi oan'.split(' '));
-const ACCUSING = /(?<!\p{L})(?:nghi|vote|treo|sói|sus|lạ|kỳ|láo|gắt|ngờ|mờ ám|đáng|giả|dồn|cà)(?!\p{L})/u;
+const ACCUSING = /(?<!\p{L})(?:nghi(?! ai)|vote|treo|sói|sus|lạ|kỳ|láo|gắt|ngờ|mờ ám|đáng|giả|dồn|cà)(?!\p{L})/u;
 const NEGATED = /(?<!\p{L})(?:đâu|không|k|ko|hông|chưa|chẳng|chả)(?!\p{L})/u;
 const QUESTIONING = /\?|(?<!\p{L})(?:sao|hả|chưa|gì|ai|à|ta)(?!\p{L})/u;
 
@@ -219,6 +219,8 @@ export function deniesSelf(line: string, o: { own: string[]; voted: string[]; to
   const low = (s: string) => s.normalize('NFC').toLowerCase();
   const tail = (n: string) => low(n).split(' ').pop()!;
   const ballot = (at?: string) => (at ? o.voted.find((v) => low(v) === low(at)) : o.voted[0]);
+  // what it put in quote marks is somebody else's words, not its own claim
+  const claimed = (x: string) => low(x).replace(/["“][^"“”]*["”]/g, ' ');
   for (const clause of low(line).split(/[,.!?…]+/)) {
     const w = words(clause);
     const never = w.indexOf('nào') > 0 && w[w.indexOf('nào') - 1] === 'hồi';
@@ -241,15 +243,15 @@ export function deniesSelf(line: string, o: { own: string[]; voted: string[]; to
         return cast && (at || !after.length || notYet) ? `vote ${cast}` : null;
       }
       if (notYet) return null;
-      if (w[i] === 'hỏi') return o.own.find((x) => QUESTIONING.test(low(x)) && (!named || low(x).includes(tail(named)))) ?? null;
+      if (w[i] === 'hỏi') return o.own.find((x) => QUESTIONING.test(claimed(x)) && (!named || claimed(x).includes(tail(named)))) ?? null;
       if (w[i] === 'nghi') {
         const cast = ballot(at);
         if (cast && at) return `vote ${cast}`;
         const aimed = (x: string) => !at || words(x).includes(tail(at)) || (pointed && words(x).some((y) => YOU.has(y) && y !== 'em'));
-        return o.own.find((x) => ACCUSING.test(low(x)) && !NEGATED.test(low(x)) && aimed(low(x))) ?? null;
+        return o.own.find((x) => ACCUSING.test(claimed(x)) && !NEGATED.test(claimed(x)) && aimed(claimed(x))) ?? null;
       }
       const said = after.filter((x) => !YOU.has(x) && !I_SAY.has(x));
-      return (said.length ? o.own.find((x) => !NEGATED.test(low(x)) && said.every((y) => words(low(x)).includes(y))) : undefined) ?? null;
+      return (said.length ? o.own.find((x) => !NEGATED.test(claimed(x)) && said.every((y) => words(claimed(x)).includes(y))) : undefined) ?? null;
     }
   }
   return null;

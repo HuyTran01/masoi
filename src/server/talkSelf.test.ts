@@ -28,6 +28,9 @@ test('a true denial is left alone', () => {
   // what it said was that somebody else does not, not that it does
   assert.equal(denies('v là sao, t có nói thương Bảo đâu, m đừng bóp méo', ['ủa Vy cũng đâu có thương gì Bảo đâu t thấy'], 'Thảo Vy'), null);
   assert.equal(denies('ơ tui có nghi Đức Anh đâu, tui chỉ thấy ông Huy lạ thôi', ['tui dân nha, đừng nghi tui'], 'Đức Anh'), null);
+  // asking whom somebody suspects accuses nobody, and a phrase it quotes back is not its own claim
+  assert.equal(denies('t có nghi ông Huy đâu, t thấy ông ấy lạ thôi', ['ừ, nghe cũng có lý, mà ông Huy nghi ai trước đi'], 'Quốc Huy'), null);
+  assert.equal(denies('v là sao, t có nói thương Linh đâu, m đừng bóp méo', ['t nghi Vy vì cái câu "thương gì Linh" đó, cấn thiệt'], 'Thảo Vy'), null);
   // about somebody else's words
   assert.equal(denies('ông có hỏi gì đâu', ['sao ông vote Linh?'], 'Đức Anh'), null);
   assert.equal(denies('ai bảo tui nghi ông đâu', ['ờ t nghi Linh'], 'Đức Anh'), null);
