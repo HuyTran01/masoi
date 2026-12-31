@@ -7,7 +7,7 @@ import { aimedSeats, mentionsPlayer, namedSeats } from './autoGM.ts';
 import { roleClaims } from './claims.ts';
 export { parseClaim, roleClaims } from './claims.ts';
 import { witchCanPoison } from './rules.ts';
-import { isSilenceTalk, HUNCHES, shortNames } from './botVoice.ts';
+import { flat, isSilenceTalk, HUNCHES, shortNames } from './botVoice.ts';
 import { claimsAbsentRole, givesSelfAway, steerOffMates } from './wolfTell.ts';
 import { personaOf, isWoman } from './botPersona.ts';
 import type { Says } from './botTable.ts';
@@ -243,7 +243,6 @@ export function mentionsName(text: string, name: string, table: string[] = [name
 }
 
 const DEATH_WORD = /(?<![a-z])(?:chet|die|died|dead|gone|di roi|bi can|mat roi|bay mau)(?![a-z])/;
-const flat = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
 
 /** Whether a line speaks of this player, dead this morning, by any name friends would use. */
 export function namesDead(text: string, name: string, table: string[], en?: boolean): boolean {

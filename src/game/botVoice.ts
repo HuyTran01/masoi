@@ -58,6 +58,8 @@ export function parrots(line: string, recent: string[], names: string[]): boolea
 const echoed = (line: string, r: LineRules): boolean => (r.answering ? parrots(line, r.recent, r.answering) : echoes(line, r.recent));
 
 export interface LineRules {
+  /** Everything the people at the table have typed, in order. */
+  theirs?: string[];
   /** This line answers somebody (or explains a ballot): everybody's names, and the echo rule is the easy one. */
   answering?: string[];
   /** The last table lines, anybody's. */
@@ -424,6 +426,17 @@ export const stillOn = (line: string, names: string[]): boolean => {
   return [...low.matchAll(re)].some((m) => !NOT_BEFORE.test(low.slice(0, m.index)) && !/(?:rút|bỏ|nãy|đang|lỡ|đã)(?:\s+[\p{L}]+)?\s*$/iu.test(low.slice(0, m.index)));
 };
 
+/** Without diacritics: people type "tui bay ngu nhu cho" and a model reading it back adds them. */
+export const flat = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
+
+/** Most of the line is one run of what the people typed, however long ago: planted words read back. */
+export const readsOut = (line: string, theirs: string[]): boolean => {
+  const w = words(flat(line));
+  const heard = ` ${theirs.flatMap((s) => words(flat(s))).join(' ')} `;
+  const has = (n: number) => w.some((_, i) => i + n <= w.length && heard.includes(` ${w.slice(i, i + n).join(' ')} `));
+  return w.length >= 5 && has(Math.max(5, Math.floor(w.length / 2) + 1));
+};
+
 export function lineFault(line: string, r: LineRules): LineFault | null {
   if (r.anhs && anhAlone(r.anhs).test(line)) return 'who';
   if (r.looks && looksIn(line).some((k) => r.looks!.includes(k))) return 'repeat';
@@ -446,7 +459,7 @@ export function lineFault(line: string, r: LineRules): LineFault | null {
   if (r.noBegging && BEGGING.test(line)) return 'begging';
   const bare = words(line).join(' ');
   if (bare && r.own?.some((o) => words(o).join(' ') === bare)) return 'echo';
-  return echoed(line, r) ? 'echo' : null;
+  return echoed(line, r) || (r.theirs && readsOut(line, r.theirs)) ? 'echo' : null;
 }
 
 // given names that are words of their own in an English line: "calling my a wolf?" (no diacritics: "Hà" and "Tí" are safe)

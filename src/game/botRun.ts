@@ -282,6 +282,7 @@ function ready(s: LiveTable, botId: string, now: number): Ready {
     names: s.seats.map((p) => plainName(p.name)),
     rules: {
       recent: s.chat.slice(-10).map((c) => c.text),
+      theirs: s.chat.filter((c) => s.seats.some((p) => p.id === c.senderId && !p.bot)).map((c) => c.text),
       own: [...s.chat.filter((c) => c.senderId === botId).map((c) => c.text), ...persona.mau],
       said: s.chat.filter((c) => c.senderId === botId).map((c) => c.text),
       self,
