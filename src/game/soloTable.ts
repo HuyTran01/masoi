@@ -32,6 +32,8 @@ export interface SoloHost {
   endsAt(): number;
   /** The day clock stands still (chat or notebook open) while the table goes on. */
   held?(): boolean;
+  /** The ballot is being read out: the day is over for the bots although the phase has not moved on. */
+  closed?(): boolean;
   minds(): BotMinds;
   post(msg: ChatMessage): void;
   vote(botId: string, target: string): boolean;
@@ -55,7 +57,8 @@ export function createSoloTable(h: SoloHost) {
 
   const live = (): LiveTable | null => {
     const phase = h.phase();
-    if (!isDay(phase)) return null;
+    // a line still being typed when the verdict is read is dropped, as Online does behind its gate
+    if (!isDay(phase) || h.closed?.()) return null;
     const minds = h.minds();
     const id = (minds.id ??= Math.random().toString(36).slice(2, 10));
     const table = (minds.table ??= newTable());

@@ -1196,6 +1196,7 @@ export default function App() {
       dayStartedAt: () => dayStartedAtRef.current,
       endsAt: () => (countdown.get() > 0 ? Date.now() + countdown.get() * 1000 : 0),
       held: () => clockHeldRef.current,
+      closed: () => phaseRef.current === 'day_voting' && isResolvingVoteRef.current,
       minds: () => botMindsRef.current,
       post: (msg) => {
         messagesRef.current = [...messagesRef.current, msg];

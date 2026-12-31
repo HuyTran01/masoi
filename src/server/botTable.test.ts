@@ -5,7 +5,7 @@ import { RealtimeRoomManager, type RealtimeChatMessage } from './realtimeRooms.t
 import { createOnlineBotAi, buildOnlineBotView } from './onlineBotAi.ts';
 import { startPast } from './testGate.ts';
 import { buildBotAiPrompt, ABSTAIN, type BotAiView } from '../game/botAi.ts';
-import { mindOf, type BotMinds } from '../game/botMind.ts';
+import { mindOf, onSoloTyping, type BotMinds } from '../game/botMind.ts';
 import { lineFault, scriptedLine } from '../game/botVoice.ts';
 import { personaOf } from '../game/botPersona.ts';
 import { personaIn } from '../game/botRun.ts';
@@ -605,6 +605,52 @@ withClock('Solo with the chat left open: the day stands still but the table goes
   const n = messages.length;
   await ticks(120_000);
   assert.equal(messages.length, n);
+});
+
+withClock('Solo: a line still being typed when the verdict is read is never posted', async () => {
+  const players = CAST.slice(0, 7).map(([name, roleId], i) => ({ id: `p${i}`, name, roleId, isAlive: true, isBot: i > 0, avatar: '' })) as Player[];
+  const messages: ChatMessage[] = [];
+  const minds: BotMinds = { seq: 0, minds: {}, thoughts: [] };
+  let closed = false;
+  let typed = 0;
+  const offline = onSoloTyping(() => typed++);
+  const table = createSoloTable({
+    matchId: () => 1,
+    round: () => 1,
+    lang: () => 'vi',
+    phase: () => 'day_voting',
+    players: () => players,
+    messages: () => messages,
+    votes: () => [],
+    brain: () => null,
+    mayorId: () => null,
+    mem: () => undefined,
+    dayStartedAt: () => 0,
+    endsAt: () => Date.now() + 35_000,
+    closed: () => closed,
+    minds: () => minds,
+    post: (msg) => messages.push(msg),
+    vote: () => true,
+    ask: (view) => Promise.resolve(view.kind === 'chat' ? { kind: 'chat' as const, vi: 'khoan đã, để tui nghĩ coi' } : null),
+    replyNth: () => 0,
+    act: () => {},
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  });
+  for (let i = 0; i < 200 && !typed; i++) {
+    table.tick();
+    await flush();
+    mock.timers.tick(100);
+    await flush();
+  }
+  offline();
+  assert.ok(typed, 'somebody is typing');
+  closed = true;
+  const before = messages.length;
+  for (let i = 0; i < 100; i++) {
+    mock.timers.tick(500);
+    await flush();
+  }
+  assert.equal(messages.length, before);
 });
 
 test('a quiet table never wakes more than 120 times a minute, spent or not', () => {
