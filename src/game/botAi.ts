@@ -290,7 +290,7 @@ const DEATH_WORD = /(?<![a-z])(?:chet|die|died|dead|gone|di roi|bi can|mat roi|b
 export function namesDead(text: string, name: string, table: string[], en?: boolean): boolean {
   // "anh" in passing is a pronoun, even with one Anh at the table: only the name in full will do
   if (/(?<!\p{L})(?:anh|em)$/iu.test(name)) return flat(text).includes(flat(name));
-  const short = shortNames(table, en);
+  const short = shortNames(table, en, true);
   const given = short.get(name) ?? name;
   if (mentionsName(text, name, table) || mentionsName(text, given, table.map((n) => short.get(n) ?? n))) return true;
   // "vy chet r": two letters are too little to go on, until the line also says somebody died
@@ -1367,7 +1367,7 @@ function spokenWords(view: BotAiView, o: Record<string, any>): { vi: string | nu
     : [];
   const spared = untouchable(view).map((id) => view.players.find((p) => p.id === id)?.name ?? '').filter(Boolean);
   // by the name in full or as friends say it: "Vy" is too short for the name reader to guess on its own
-  const short = shortNames(names);
+  const short = shortNames(names, false, true);
   const spares = (x: string) => REFUSES.test(x) && spared.some((n) => mentionsName(x, n, names) || mentionsName(x, short.get(n) ?? n, names.map((f) => short.get(f) ?? f)));
   const tells = (x: string | null) => x !== null && (HABIT_TELL.test(x) || givesSelfAway(x, names, view.replyTo?.text) || claimsAbsentRole(x, absent));
   if (tells(vi) || tells(en)) return { vi: null, en: null, dropped: true };

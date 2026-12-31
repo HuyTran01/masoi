@@ -1,0 +1,68 @@
+// Lines from the games judged on 1/1 (cham-cuoi): what is remembered or said of the public game has to be true.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { keepTrue, misremembers, recallOf, type Recall } from '../game/botRecall.ts';
+import { falseAccount, shortNames } from '../game/botVoice.ts';
+
+const NAMES = ['Khánh Linh', 'Tuấn Kiệt', 'Lan Anh', 'Thảo Vy', 'Gia Bảo', 'Phương Trang', 'Hoàng Nam', 'Bảo Trâm'];
+const known = { names: NAMES.map((n, i): [string, string] => [`p${i}`, n]), rounds: [
+  // day 1: Lan Anh voted Kiệt, Linh voted Trang, a tie that hanged nobody is not in this match
+  { d: 1, v: [['p2', 'p1'], ['p0', 'p5'], ['p1', 'p4'], ['p7', 'p1']] as Array<[string, string]>, out: 'p5' },
+  { d: 2, v: [['p4', 'p1'], ['p6', 'p4'], ['p0', 'p1']] as Array<[string, string]>, out: 'p1' },
+] };
+const recall = (self: string, day = 3, extra: Parameters<typeof recallOf>[4] = {}, claims: Array<{ by: string; role: string; wolves: string[]; goods: string[] }> = []): Recall =>
+  recallOf({ known, claims }, self, day, (n) => shortNames(n, false, true), extra)!;
+
+test('a ballot nobody cast is not remembered, one that was is', () => {
+  const lan = recall('p2');
+  assert.equal(misremembers('t nhớ nó vote t ngày 1', lan), true, 'nobody voted her on day 1');
+  assert.equal(misremembers('t nhớ nó vote Kiệt ngày 1', lan), false, 'no name before "nó": nothing to check');
+  assert.equal(misremembers('Linh nói Nam kỳ, hôm qua nó vote t', lan), false, 'two names: "nó" is not guessed');
+  assert.equal(misremembers('Kiệt đừng có kêu, ngày 1 nó vote t mà, t nhớ nha', lan), true);
+  assert.equal(misremembers('ngày 1 t vote Kiệt đó', lan), false);
+  assert.equal(misremembers('Linh vote t ngày 2 mà giờ giả bộ', lan), true);
+  assert.equal(misremembers('Trâm vote Kiệt hai lần rồi', lan), true);
+  assert.equal(misremembers('Linh vote Kiệt ngày 2 thiệt', lan), false);
+  assert.equal(misremembers('hôm qua Nam vote Bảo', lan), false);
+  assert.equal(misremembers('hôm qua Nam vote Kiệt', lan), true);
+  for (const fine of ['đừng vote t', 'sao Linh vote t ngày 1?', 'mai t vote Linh', 'nếu Linh vote t thì tính sau', 'Nam vote Linh đi', 't vote Linh đây', 'ngày 1 Linh đâu có vote Kiệt'])
+    assert.equal(misremembers(fine, lan), false, fine);
+  assert.equal(keepTrue('Linh vote t ngày 5 mà giờ vẫn giả bộ, ghét ghê', lan), 'giờ vẫn giả bộ, ghét ghê');
+  assert.equal(keepTrue('ngày 1 Kiệt vote t', lan), '');
+});
+
+test('a check needs the claim; a tie needs a tie; a quote is not one\'s own words put in another mouth', () => {
+  const lan = recall('p2');
+  assert.equal(misremembers('Linh soi ra Nam là sói rồi', lan), true);
+  assert.equal(misremembers('Linh soi ra Nam là sói rồi', recall('p2', 3, {}, [{ by: 'p0', role: 'seer', wolves: ['p6'], goods: [] }])), false);
+  assert.equal(misremembers('Linh soi ai thì nói đi', lan), false);
+  const told = recall('p2', 3, { said: [{ senderId: 'p0', text: 't là tiên tri, soi Nam ra sói' }] });
+  assert.equal(misremembers('vote Nam vì Linh soi trúng đó', told), false, 'the claim reader missed it, the line did not');
+  assert.equal(misremembers('vote Trang vì Linh soi trúng đó', told), true);
+  assert.equal(misremembers('đừng hòa nữa mà', lan), true);
+  const vy = recall('p3', 3, { said: [{ senderId: 'p3', text: 'thấy Nam im im đáng nghi quá' }, { senderId: 'p6', text: 'ờ thì tui đang nghe' }] });
+  assert.equal(misremembers('câu im im đáng nghi quá đó m nói mà Nam', vy), true);
+  assert.equal(misremembers('câu thì tui đang nghe đó m nói mà Nam', vy), false);
+  assert.equal(misremembers('câu im im đáng nghi quá đó Nam nói mà', vy), true);
+  assert.equal(misremembers('Nam bảo thấy Nam im im đáng nghi quá mà', vy), true);
+  assert.equal(misremembers('Nam bảo ờ thì tui đang nghe', vy), false);
+  assert.equal(falseAccount('ngày 1 Kiệt vote Lan Anh đó', { recall: lan, names: NAMES, self: 'Lan Anh', claimed: [], voted: [], to: [], seer: false }), true);
+});
+
+test('a short name that opens another seat\'s name is not used', () => {
+  const short = shortNames(['Gia Bảo', 'Bảo Châu', 'Thảo Vy', 'Vy Vy', 'Lan Anh'], false, true);
+  assert.equal(short.get('Gia Bảo'), 'Gia Bảo');
+  assert.equal(short.get('Thảo Vy'), 'Thảo Vy');
+  assert.equal(shortNames(['Gia Bảo', 'Bảo Châu']).get('Gia Bảo'), 'Bảo', 'what a person types is still read');
+});
+
+test('a ballot pulled back that never moved is not explained', () => {
+  const lan = recall('p2');
+  assert.equal(misremembers('ủa em loạn hồi nào đâu ta, em rút vì nghe Kiệt đổi ý thôi chớ', lan), true);
+  assert.equal(misremembers('t đã đổi phiếu vì Linh nói nghe hợp lý', lan), true);
+  // saying it as the ballot is being moved, or after it did move
+  assert.equal(misremembers('ok tui rút vì nghe Kiệt nói cũng có lý nha', lan), false);
+  assert.equal(misremembers('thôi tui đổi phiếu vì Kiệt đây', lan), false);
+  const moved = recallOf({ known, switched: [{ day: 2, by: 'p2', from: 'p1', to: 'p4' }] }, 'p2', 3, shortNames)!;
+  assert.equal(misremembers('em rút vì nghe Kiệt đổi ý thôi chớ', moved), false);
+});

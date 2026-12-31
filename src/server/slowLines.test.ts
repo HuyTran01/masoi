@@ -9,6 +9,8 @@ import { createOnlineBotAi } from './onlineBotAi.ts';
 import { createAdminApi } from './adminApi.ts';
 import { createAiService, createLocalAiSource } from './aiService.ts';
 import { MemoryStateStore } from './stateStore.ts';
+import { misremembers, recallOf } from '../game/botRecall.ts';
+import { shortNames } from '../game/botVoice.ts';
 import { startPast } from './testGate.ts';
 
 const NAMES = ['Minh Khôi', 'Bảo Trâm', 'Tuấn Kiệt', 'Hoàng Nam', 'Gia Bảo', 'Lan Anh', 'Thảo Vy'];
@@ -93,4 +95,15 @@ test('the words that may stand after a verb are still the same ones', () => {
   const seats = (line: string) => aimedSeats(line, ['Tuấn Kiệt', 'Thảo Vy'], verbs()).seats;
   for (const line of ['Kiệt treo đi', 'Kiệt treo đi mọi người', 'Kiệt treo nhaaa', 'Kiệt treo đi anh em']) assert.deepEqual(seats(line), [0], line);
   for (const line of ['Kiệt treo nhanh lên', 'Kiệt treo ai cũng được']) assert.deepEqual(seats(line), [], line);
+});
+
+test('a quoted line of one word over and over is looked up at once', async () => {
+  const known = { names: [['p0', 'Tuấn Kiệt'], ['p1', 'Lan Anh']] as Array<[string, string]>, rounds: [] };
+  const said = [{ senderId: 'p0', text: 'ha '.repeat(90) }, { senderId: 'p1', text: 'ha '.repeat(60) }];
+  const r = recallOf({ known }, 'p1', 2, shortNames, { said })!;
+  // (fourteen words: enough to take seconds where the words were looked for by backtracking)
+  for (const line of [`Kiệt nói ${'ha '.repeat(14)}xong`, `câu ${'ha '.repeat(14)}xong đó m nói mà`, `t có nói ${'ha '.repeat(14)}xong đâu`]) {
+    const ms = await spent(() => misremembers(line, r));
+    assert.ok(ms < 200, `${line.slice(0, 20)}: ${Math.round(ms)} ms of CPU`);
+  }
 });

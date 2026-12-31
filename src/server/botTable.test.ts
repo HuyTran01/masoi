@@ -576,7 +576,7 @@ withClock('Online: whoever a line is about, what they really did today stands ab
   const mine = asked.find((v) => v.self.id === t.id['Minh Khôi'] && v.replyTo)!;
   const u = promptOf(mine);
   assert.match(u, /Hôm nay chưa ai vote/);
-  assert.match(u, /Sổ hôm nay[^\n]*\n- «?Cyan»?: chưa vote ai;[^\n]*nhắn 1 câu, mới nhất: "Khôi nghĩ sao"/);
+  assert.match(u, /Hôm nay tới giờ[^\n]*\n- «?Cyan»?: chưa vote ai;[^\n]*nhắn 1 câu, mới nhất: "Khôi nghĩ sao"/);
 });
 
 withClock('Solo with the chat left open: the day stands still but the table goes on talking, never quiet for 25 s', async () => {
