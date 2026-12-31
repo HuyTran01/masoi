@@ -1298,16 +1298,12 @@ export function buildBotDayDiscussionLines(
       text = pickOne(
         tr(lang, {
           vi: [
-            `Qua mấy lượt vừa rồi, tôi thấy ${S} hơi im lặng và ít đưa lập luận — mọi người nghĩ sao?`,
             `Nhìn lại nhịp bỏ phiếu vòng trước, biểu hiện của ${S} khá đáng ngờ, tôi đang nghi người này.`,
             `Càng về sau càng ít người, không thể sai lầm nữa — tôi muốn chất vấn ${S} giải thích rõ góc nhìn của mình.`,
-            `Tôi theo dõi sát ${S} từ hôm qua, cách họ né tránh tranh luận khiến tôi nghi là Sói.`,
           ],
           en: [
-            `After the last round, ${S} has stayed pretty quiet. What does the village think?`,
             `Looking back at yesterday’s pattern, I suspect ${S} is hiding something.`,
             `The circle is shrinking and we can’t afford a mistake — I suspect ${S} may be a wolf.`,
-            `I’ve been watching ${S} since yesterday; dodging debate makes me suspect a wolf.`,
           ],
         })
       );
