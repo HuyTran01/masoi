@@ -234,6 +234,11 @@ withClock('each bot reads the seats in its own order, and the person is not alwa
   assert.ok(cyan < 0.25, `${cyan}`);
 });
 
+test('a table left silent with no nudge to give does not wake every millisecond', () => {
+  const t = { ...newTable(), key: 'k', nudges: 4, lineAt: 1000, nextTalk: 500 };
+  assert.ok(tableNextAt(t, 100_000, 200_000)! - 100_000 >= 500);
+});
+
 test('every canned Seer claim reads as a claim naming the Wolf, in every voice', () => {
   const players = CAST.map(([name]) => ({ id: name, name }));
   for (const [name] of CAST.slice(1)) {

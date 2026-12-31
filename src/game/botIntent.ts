@@ -19,7 +19,7 @@ export type IntentKind =
   | 'iAmVillager'
   | 'deck'
   | 'sigh'
-  | 'offtopic';
+  | 'offtopic' | 'slip' | 'dodge' | 'stubborn';
 
 export interface Draw {
   kind: IntentKind;
@@ -36,6 +36,8 @@ export interface IntentLog {
 }
 
 export interface IntentCtx {
+  /** Wants to be hanged (decided in code from its role): it draws the clumsy moves far more often. */
+  lure?: boolean;
   me: string;
   day: number;
   seats: Array<{ id: string; name: string; alive: boolean; bot: boolean }>;
@@ -121,6 +123,11 @@ export function drawIntent(log: IntentLog, c: IntentCtx, rng: () => number): Dra
   if (c.seerInDeck && !c.claim) add('waitSeer', 0.8, 'Kêu chờ Tiên Tri lên tiếng rồi hãy treo.', 'Say to wait for the Seer before hanging anybody.');
   add('iAmVillager', 0.5, 'Tự khai bạn là dân, dù chẳng ai hỏi.', 'Say you are a plain villager, unasked.');
   add('deck', c.day === 1 ? 1 : 0.4, 'Đoán xem ván này mấy Sói, có những vai gì.', 'Guess how many wolves and which roles are in this game.');
+  // a slip, a dodge, a lazy argument: anybody does one now and then, somebody who wants to be hanged far more often
+  const lure = c.lure ? 8 : 1;
+  if (c.lines.some((l) => l.from === c.me)) add('slip', 0.15 * lure, 'Lỡ miệng nói trái với câu bạn vừa nhắn.', 'Slip up: say something that contradicts your last line.');
+  add('dodge', 0.2 * lure, 'Né tránh: trả lời lấp lửng, như đang giấu gì đó.', 'Be evasive, as if you were hiding something.');
+  add('stubborn', 0.2 * lure, 'Cãi cùn một câu, không cần lý lẽ.', 'Dig your heels in with no argument at all.');
   add('sigh', 0.7, 'Than một câu về ván này (mệt, rối, oan, chán).', 'Grumble about this match (tired, confused, unfair, bored).');
   add('offtopic', 0.4, 'Nói một chuyện ngoài lề (buồn ngủ, đói, mạng lag).', 'Say something off topic (sleepy, hungry, lag).');
 

@@ -24,16 +24,19 @@ import {
   isAuto,
   speaksFor,
   isInPack,
+  packPick,
+  scriptedBallot,
   packWishToday,
   type OnlineMatchState,
 } from './onlineMatchEngine.ts';
+import { extractChatVoteSignals } from '../game/autoGM.ts';
 import type { BotAiHooks, RealtimeChatMessage, RealtimeEmoteEvent, RealtimePropEvent, RealtimeRoomManager, RealtimeRoomState } from './realtimeRooms.ts';
 import type { AiService } from './aiService.ts';
 
 /** Past this part of the match's call limit, that kind of asking stops (ballots and night moves run to the limit). */
 // the morning's private turn is the one nobody hears: it gives way first, the code writes that head instead
 const CALLS_A_DAY = 8;
-const BUDGET_SHARE = { owed: 0.92, rethink: 0.85, think: 0.55, chatter: 0.7 } as const;
+const BUDGET_SHARE = { owed: 0.92, rethink: 0.85, think: 0.55, chatter: 0.7, aside: 0.4 } as const;
 
 export interface OnlineBotAiOptions {
   ai: AiService;
@@ -124,11 +127,6 @@ export function buildOnlineBotView(
     if (wt.length) view.wolfTalk = wt;
   }
   if (kind === 'vote') view.votes = match.dayVotes.map((v) => ({ voter: v.voterId, target: v.targetId }));
-  // At the vote a pack bot weighs what its pack said today. Its village lines never see the channel.
-  if (kind === 'vote' && view.pack) {
-    const wt = toWolfTalk(room.chatMessages.filter((m) => m.timestamp >= (match.dayStartedAt ?? 0)));
-    if (wt.length) view.wolfTalk = wt;
-  }
   if (kind !== 'night') view.facts = onlineFacts(room, match);
   view.seed = `${match.matchId}`; // each bot reads the seats in an order of its own
   // Own vote while voting is open: public on the board, so the bot never denies or misstates it.
@@ -280,13 +278,16 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       .then((d) => {
         if (!d || d.kind !== 'vote') return;
         // First vote only: if the fallback already voted for this bot, a late answer must not flip it (a re-think does that on purpose).
-        const changed = rooms.withLive(code, (_r, m, bridge) => {
-          if (m.dayVotes.some((v) => v.voterId === botId && v.targetId) || !applyBotAiVote(m, bridge, expect, botId, d.target)) return false;
+        const changed = rooms.withLive(code, (r, m, bridge) => {
+          const bot = m.players.find((p) => p.id === botId);
+          // what the pack asked for moves the ballot by name: its words are in no question
+          const to = bot ? packPick(m, bot, d.target, packWishToday(m, r.chatMessages)) : d.target;
+          if (m.dayVotes.some((v) => v.voterId === botId && v.targetId) || !applyBotAiVote(m, bridge, expect, botId, to)) return false;
           const name = (id: string) => plainName(m.players.find((p) => p.id === id)?.name ?? '?');
-          const wolf = ROLES[m.players.find((p) => p.id === botId)!.roleId]?.faction === 'werewolf';
-          recordVote((m.botMinds ??= emptyMinds()), botId, m.round, d.target, { why: d.why, sure: d.sure, think: d.think, thinkEn: d.thinkEn, wolf, names: name });
+          const secret = bot?.roleId !== 'villager';
+          recordVote((m.botMinds ??= emptyMinds()), botId, m.round, to, { ...(to === d.target ? { why: d.why, sure: d.sure, think: d.think, thinkEn: d.thinkEn } : {}), secret, names: name });
           const table = m.botMinds?.table;
-          if (table && d.target !== CAMPFIRE_ABSTAIN_ID && shoutsVote(name(botId), () => rooms.rng())) tableAsk(table, botId, { t: 'voted', at: name(d.target), id: d.target }, Date.now());
+          if (table && to !== CAMPFIRE_ABSTAIN_ID && shoutsVote(name(botId), () => rooms.rng())) tableAsk(table, botId, { t: 'voted', at: name(to), id: to }, Date.now());
           return true;
         });
         if (changed) o.onChange(code, { state: true });
@@ -347,7 +348,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
 
   /** Calls kept for the days to come: idle talk and private turns do not spend the last day's share on the first. */
   function reserve(code: string, what: AskFor): number {
-    if (what !== 'chatter' && what !== 'think') return 0;
+    if (what !== 'chatter' && what !== 'think' && what !== 'aside') return 0;
     const alive = rooms.getMatchState(code)?.players.filter((p) => p.isAlive).length ?? 0;
     return CALLS_A_DAY * Math.max(0, Math.ceil((alive - 2) / 2) - 1);
   }
@@ -408,6 +409,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
             votes: m.dayVotes,
             chat: publicLines(room),
             checks: (id) => (m.players.find((p) => p.id === id)?.roleId === 'seer' ? seerChecks(m, id) : undefined),
+            lean: (id) => scriptedBallot(m, extractChatVoteSignals(room.chatMessages, m.players), id, []),
             view: (kind, botId) => {
               const bot = m.players.find((p) => p.id === botId && speaksFor(m, p) && p.isAlive);
               return bot ? buildOnlineBotView(kind, room, m, bot) : null;

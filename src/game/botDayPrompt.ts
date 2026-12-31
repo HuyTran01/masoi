@@ -80,7 +80,8 @@ function table(v: BotAiView, vi: boolean): string[] {
   if (events.length) out.push(`${vi ? 'Quản trò báo (đúng sự thật)' : 'Game master (true)'}: ${events.map((c) => `\"${c.text}\"`).join(' ')}`);
   out.push(dead.length ? `${vi ? 'Đã chết' : 'Dead'}: ${dead.join('; ')}.` : vi ? 'Chưa ai chết.' : 'Nobody has died.');
   if (v.deck?.length) {
-    const deck = v.deck.map((r) => ROLES[r].name[vi ? 'vi' : 'en']).join(', ');
+    // in a fixed order: listed by seat it told who holds what
+    const deck = [...v.deck].sort().map((r) => ROLES[r].name[vi ? 'vi' : 'en']).join(', ');
     out.push(vi ? `Bộ vai ván này (ai cũng biết, không biết ai cầm gì): ${deck}.` : `Roles in this game (public, holders unknown): ${deck}.`);
   }
   // the table as they sit: the list above is shuffled per bot, the neighbours are not
@@ -239,9 +240,11 @@ const english = (v: BotAiView, task: string): string => (v.lang === 'both' ? tas
 /** What was behind a line a Wolf has just typed to the village. */
 function asideTask(v: BotAiView, vi: boolean): string {
   const shape = english(v, '{"think":"<một câu nghĩ thầm>"}');
+  // a Seer or a guard is asked too: it has something to hide, but nobody to get bitten
+  const wolf = ROLES[v.self.roleId].faction === 'werewolf';
   return vi
-    ? `Bạn vừa nhắn cả bàn: «${v.aside}». Giờ là chuyện trong bụng, không ai đọc được cho tới hết ván: gõ câu đó xong, thật ra bạn đang tính gì? Nói hớn hở, lo sợ hay khoái chí đúng giọng bạn: lừa được ai, sợ lộ chỗ nào, định đẩy ai, định cắn ai. Gọi tên người bạn đang nhắm. Một câu dưới 18 chữ, KHÔNG nhắc lại ý câu vừa nhắn, không bắt đầu bằng "để ý". Trả ${shape}`
-    : `You just typed to the table: "${v.aside}". This part is private until the match ends: what were you really up to as you sent it? In your own voice: who you are fooling, what you fear gives you away, whom you want hanged or bitten. Name the person. One sentence under 18 words, never a rewording of the line. Reply {"think":"<one private sentence>"}`;
+    ? `Bạn vừa nhắn cả bàn: «${v.aside}». Giờ là chuyện trong bụng, không ai đọc được cho tới hết ván: gõ câu đó xong, thật ra bạn đang tính gì? Nói hớn hở, lo sợ hay khoái chí đúng giọng bạn: ${wolf ? 'lừa được ai, sợ lộ chỗ nào, định đẩy ai, định cắn ai' : 'đang giấu gì, biết gì chưa dám nói, nghi ai, lo cho ai'}. Gọi tên người bạn đang nhắm. Một câu dưới 18 chữ, KHÔNG nhắc lại ý câu vừa nhắn, không bắt đầu bằng "để ý". Trả ${shape}`
+    : `You just typed to the table: "${v.aside}". This part is private until the match ends: what were you really up to as you sent it? In your own voice: ${wolf ? 'who you are fooling, what you fear gives you away, whom you want hanged or bitten' : 'what you are hiding, what you know and dare not say, whom you doubt or fear for'}. Name the person. One sentence under 18 words, never a rewording of the line. Reply {"think":"<one private sentence>"}`;
 }
 
 /** After the match: the roles are out, and this bot says one thing about what happened to it. */
@@ -294,15 +297,8 @@ export function buildThinkPrompt(v: BotAiView): BotAiPrompt {
   const vi = v.lang !== 'en';
   const p = personaOf(v.self.name.replace(/[«»]/g, ''));
   const nm = nameOf(v);
-  const names = seatOrder(v).filter((x) => x.alive && x.id !== v.self.id).map((x) => nm(x.id)).join(', ');
-  const wolf = Boolean(v.pack?.length || v.newWolf);
-  const act = vi
-    ? wolf
-      ? 'Bạn là Sói: nghi, tin, vote, dinh, nho là BỘ MẶT bạn sẽ diễn như một người dân (nghi ai, lấy cớ gì), tuyệt đối không nhắc đồng bọn hay bầy. Chỉ "think" là bụng thật của con Sói, KHÔNG viết giọng dân: đang lừa ai, mượn cớ gì, muốn ai bị treo hay bị cắn, sợ lộ chỗ nào.'
-      : 'Ghi thật những gì trong đầu. "think" là một câu nghĩ thầm.'
-    : wolf
-      ? 'You are a Wolf: suspects, trusts, vote, plan and memo are the FACE you will put on as a villager, never mentioning your pack. Only "think" is your real thought, never in a villager voice: who you are fooling, what excuse you use, whom you want hanged or bitten, what could give you away.'
-      : 'Write what is really in your head. "think" is one private sentence.';
+  const names = seatOrder(v).filter((x) => x.alive && x.id !== v.self.id && !v.hide?.includes(x.id)).map((x) => nm(x.id)).join(', ');
+  const act = vi ? 'Ghi thật những gì trong đầu. "think" là một câu nghĩ thầm.' : 'Write what is really in your head. "think" is one private sentence.';
   const shape = vi
     ? '{"nghi":[{"ai":"<tên>","muc":1-5,"vi":"<lý do ngắn, lời bạn>"}],"tin":["<tên>"],"vote":{"ai":"<tên|bo_phieu_trang>","vi":"<lý do>","chac":1-5},"dinh":"<định làm gì>","tam":"<tâm trạng>","nho":"<một chuyện muốn nhớ>","think":"<một câu nghĩ thầm>"}'
     : '{"nghi":[{"ai":"<name>","muc":1-5,"vi":"<short reason, your words>"}],"tin":["<name>"],"vote":{"ai":"<name|skip_vote>","vi":"<reason>","chac":1-5},"dinh":"<plan>","tam":"<mood>","nho":"<one thing to remember>","think":"<one private sentence>"}';
@@ -323,8 +319,6 @@ export function buildVotePrompt(v: BotAiView, cands: string[]): BotAiPrompt {
   const names = seatOrder(v).filter((x) => cands.includes(x.id)).map((x) => nm(x.id)).join(', ');
   // a word nobody can be called: a player named "Trang" is not a blank ballot
   const skip = vi ? 'bo_phieu_trang' : 'skip_vote';
-  // a Wolf's first ballot is asked with its own eyes, so its private sentence is the Wolf's
-  const wolf = Boolean(v.pack?.length || v.newWolf);
   let task: string;
   if (v.revote) {
     const cur = v.revote.current === ABSTAIN ? (vi ? 'trắng' : 'skip') : nm(v.revote.current);
@@ -345,10 +339,10 @@ Trả {"nghe":0-3,${line('ngap')},${line('giu')},${line('doi')},"ai":"<tên|${sk
 Reply {"nghe":0-3,${line('ngap')},${line('giu')},${line('doi')},"ai":"<name|${skip}>","vi":"<reason for the new vote>"}`;
   } else {
     task = vi
-      ? `Đến lúc bỏ phiếu treo cổ. Chuyện đã xảy ra chỉ tin phần ghi ở trên (ai chết, phiếu, lời khai), lời người khác kể có thể sai. Chọn ${names} hoặc "${skip}" theo cái đầu của bạn, đừng hùa theo số đông nếu bạn nghi người khác. "vi" là lý do thật trong đầu, nói kiểu của bạn (vote bừa thì ghi vậy). Trả {"ai":"<tên|${skip}>","vi":"<lý do ≤12 chữ>","chac":1-5,"think":"${wolf ? '<một câu lẩm bẩm thật bụng con Sói, giọng bạn, dưới 18 chữ>' : '<một câu nghĩ thầm>'}"${both ? ',"think_en":"<the same in casual English>"' : ''}}`
-      : `Time to vote. Trust only what the game shows above about deaths, votes and claims; what others say may be wrong. Pick ${names} or "${skip}" from your own head; do not just follow the crowd. "vi" is your real reason in your own words (a blind pick is fine). Reply {"ai":"<name|${skip}>","vi":"<reason, 12 words max>","chac":1-5,"think":"${wolf ? '<a muttered line, what the Wolf in you is really up to, under 18 words>' : '<one private sentence>'}"}`;
+      ? `Đến lúc bỏ phiếu treo cổ. Chuyện đã xảy ra chỉ tin phần ghi ở trên (ai chết, phiếu, lời khai), lời người khác kể có thể sai. Chọn ${names} hoặc "${skip}" theo cái đầu của bạn, đừng hùa theo số đông nếu bạn nghi người khác. "vi" là lý do thật trong đầu, nói kiểu của bạn (vote bừa thì ghi vậy). Trả {"ai":"<tên|${skip}>","vi":"<lý do ≤12 chữ>","chac":1-5,"think":"<một câu nghĩ thầm>"${both ? ',"think_en":"<the same in casual English>"' : ''}}`
+      : `Time to vote. Trust only what the game shows above about deaths, votes and claims; what others say may be wrong. Pick ${names} or "${skip}" from your own head; do not just follow the crowd. "vi" is your real reason in your own words (a blind pick is fine). Reply {"ai":"<name|${skip}>","vi":"<reason, 12 words max>","chac":1-5,"think":"<one private sentence>"}`;
   }
-  const user = [who(v, p, vi), ...table(v, vi), ...secret(v, vi), ...head(v, vi), ...talk(v, vi), ...(v.wolfTalk?.length ? [`${vi ? 'Kênh Sói (đồng đội, chỉ để cân nhắc, đừng lộ)' : 'Pack chat (weigh it, never reveal it)'}: ${v.wolfTalk.map((c) => `${c.from}: "${c.text}"`).join(' | ')}`] : []), `${vi ? 'Việc' : 'Task'} [${v.revote ? 'REVOTE' : 'VOTE'}]: ${task}`].join('\n');
+  const user = [who(v, p, vi), ...table(v, vi), ...secret(v, vi), ...head(v, vi), ...talk(v, vi), `${vi ? 'Việc' : 'Task'} [${v.revote ? 'REVOTE' : 'VOTE'}]: ${task}`].join('\n');
   return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: v.revote ? (both ? 260 : 170) : both ? 170 : 120, temperature: 0.8 };
 }
 

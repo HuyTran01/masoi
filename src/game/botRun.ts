@@ -1,10 +1,10 @@
 // Carries out one job of the table (botTable.ts): build this bot's view, ask the model, fall back to a line of its own,
 // type it, post it, change the vote. Solo and Online differ only in the two objects they hand in.
-import { ABSTAIN, mentionsName, plainName, type BotAct, type BotAiDecision, type BotAiView } from './botAi.ts';
+import { ABSTAIN, hasSecret, mentionsName, plainName, reasonFor, type BotAct, type BotAiDecision, type BotAiView } from './botAi.ts';
 import { addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, weighPlea, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
 import { ROLES } from './roles.ts';
 import { personaOf, type Persona } from './botPersona.ts';
-import { casualNames, isDemandTalk, isSilenceTalk, lineFault, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent } from './botVoice.ts';
+import { casualNames, isDemandTalk, isSilenceTalk, HUNCHES, lineFault, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent } from './botVoice.ts';
 import { aboutNight, drawIntent, NIGHT_KINDS, NIGHT_LINES } from './botIntent.ts';
 import { namedSeats } from './autoGM.ts';
 import { parseClaim } from './claims.ts';
@@ -29,12 +29,15 @@ export interface LiveTable {
   /** This bot's own view of the match (role knowledge, public facts, chat, board). */
   view(kind: 'chat' | 'vote' | 'think', botId: string): BotAiView | null;
   checks?(botId: string): Array<{ id: string; wolf: boolean }> | undefined;
+  /** Whom the rule-based vote would pick for this bot right now: the morning's lean, for every bot alike. */
+  lean?(botId: string): string | undefined;
   post(botId: string, line: BotSay, id: string): void;
   vote(botId: string, target: string): boolean;
 }
 
 /** An answer a person is waiting for, a second thought on the vote, the morning's private turn, or idle talk. */
-export type AskFor = 'owed' | 'rethink' | 'think' | 'chatter';
+/** `aside` is a private thought for the result screen: it only spends what is to spare. */
+export type AskFor = 'owed' | 'rethink' | 'think' | 'chatter' | 'aside';
 
 export interface BotRoom {
   /** Runs fn on the live match; undefined when the match or the day the job was made for is over. */
@@ -75,7 +78,7 @@ const ASIDES_PER_DAY = 3;
  * asked apart, with its own eyes, and only filed for the result screen. Nobody waits for it: no line is slower for it.
  */
 async function aside(room: BotRoom, view: BotAiView, entry: BotThought, seats: Array<{ id: string; name: string; bot: boolean }>): Promise<void> {
-  const d = await askSoon(room, view, 'think');
+  const d = await askSoon(room, view, 'aside');
   const head = d?.kind === 'think' ? d.head : undefined;
   if (!head?.think) return;
   room.keep((minds) => {
@@ -136,19 +139,16 @@ export function scriptedHead(view: BotAiView, mind: BotMind): HeadIn {
     const full = view.players.find((p) => p.id === id)?.name ?? '?';
     return short.get(full) ?? full;
   };
-  const wolfSeen = view.seen?.find((x) => x.wolf && living.includes(x.id));
   const votedMe = view.facts?.rounds[view.facts.rounds.length - 1]?.votes.find((v) => v.target === me && living.includes(v.voter));
+  // today's lean (the first hunch) is in every head alike. A Seer's check adds nothing here: a surer voice before it
+  // has claimed would give it away. Its lean is its scripted ballot, so it does often point at the Wolf it saw; that is
+  // meant (a person holding the Seer hints too), and the code keeps its ballot on the Wolf by the check itself.
   const hunch = mind.hunches.find((h) => living.includes(h.id));
-  const top = wolfSeen
-    ? { id: wolfSeen.id, level: 5, why: 'soi ra rồi' }
-    : votedMe
-      ? { id: votedMe.voter, level: 3, why: 'hôm qua vote t' }
-      : hunch
-        ? { id: hunch.id, level: 2, why: hunch.why }
-        : undefined;
-  const kept = mind.suspects.filter((s) => living.includes(s.id) && s.id !== top?.id);
+  const fresh = [...(votedMe ? [{ id: votedMe.voter, level: 3, why: 'hôm qua vote t' }] : []), ...(hunch && hunch.id !== votedMe?.voter ? [{ id: hunch.id, level: 2, why: hunch.why }] : [])];
+  const top = fresh[0];
+  const kept = mind.suspects.filter((s) => living.includes(s.id) && !fresh.some((f) => f.id === s.id));
   return {
-    suspects: [...(top ? [top] : []), ...kept].slice(0, 3),
+    suspects: [...fresh, ...kept].slice(0, 3),
     // only a reason that rests on something that happened reads as a thought; "looks shifty" sounds alike in every head
     ...(top && top.level >= 3 ? { think: `để ý ${name(top.id)}, ${top.why}` } : {}),
   };
@@ -182,6 +182,7 @@ function intentFor(view: BotAiView, s: LiveTable, botId: string, rng: () => numb
       acts: s.table.acts,
       argued: s.table.argued.filter((a) => a.day === s.day),
       ...(night ? { victim: night } : {}),
+      lure: view.self.roleId === 'tanner',
       seerInDeck: view.deck?.includes('seer') ?? false,
       ...(claim ? { claim: { by: claim.by, today: claim.day === s.day, ...(claim.wolves[0] ? { at: claim.wolves[0] } : {}) } } : {}),
       nightDone: (s.table.night ?? 0) >= NIGHT_LINES,
@@ -207,7 +208,7 @@ function oldFriend(view: BotAiView, s: Pick<LiveTable, 'minds' | 'seats'>, botId
 export const shoutsVote = (name: string, rng: () => number): boolean => rng() > 1 - personaOf(plainName(name)).chat * 0.45;
 
 /** Files a first ballot and the reason behind it, whoever chose it. */
-export function recordVote(store: BotMinds, botId: string, day: number, target: string, o: { why?: string; sure?: number; think?: string; thinkEn?: string; wolf: boolean; names: (id: string) => string }): void {
+export function recordVote(store: BotMinds, botId: string, day: number, target: string, o: { why?: string; sure?: number; think?: string; thinkEn?: string; secret: boolean; names: (id: string) => string }): void {
   const mind = mindOf(store, botId);
   const known = mind.suspects.find((s) => s.id === target)?.why ?? mind.hunches.find((h) => h.id === target)?.why ?? '';
   const why = target === ABSTAIN ? (o.why ?? 'chưa nghi ai đủ') : (o.why || known);
@@ -216,8 +217,8 @@ export function recordVote(store: BotMinds, botId: string, day: number, target: 
   mind.vote = { target, why: backed?.why ?? why, sure: backed?.level ?? o.sure ?? 2 };
   const who = target === ABSTAIN ? 'trắng' : o.names(target);
   mind.memo = [...mind.memo.filter((m) => !m.startsWith(`ngày ${day} t vote`)), `ngày ${day} t vote ${who}${why ? ` (${why})` : ''}`].slice(-4);
-  // a Wolf's reason out of its head is the act it puts on, never what it thinks
-  const think = o.think || (o.wolf ? '' : target === ABSTAIN ? `bỏ trắng, ${why}` : why ? `vote ${who}, ${why}` : `vote ${who} bừa thôi`);
+  // with a secret, the reason out of its head is what it shows, never what it thinks
+  const think = o.think || (o.secret ? '' : target === ABSTAIN ? `bỏ trắng, ${why}` : why ? `vote ${who}, ${why}` : `vote ${who} bừa thôi`);
   addThought(store, { playerId: botId, day, when: 'vote', think, thinkEn: o.think ? o.thinkEn : undefined, ...(target === ABSTAIN ? {} : { aboutId: target }) });
 }
 
@@ -254,7 +255,8 @@ function ready(s: LiveTable, botId: string, now: number): Ready {
       truth: {
         names: s.seats.map((p) => plainName(p.name)),
         self: plainName(s.seats.find((p) => p.id === botId)?.name ?? ''),
-        seer: s.checks?.(botId) !== undefined,
+        // only a claim already made may be spoken of again: the claim turn itself is the one that opens this
+        seer: s.table.claims.some((c) => c.by === botId && c.role === 'seer'),
         voted: [...s.votes.map((v) => [v.voterId, v.targetId] as const), ...s.table.switched.map((x) => [x.by, x.from] as const), ...(s.table.cast ?? [])].map(
           ([a, b]) => [plainName(s.seats.find((p) => p.id === a)?.name ?? ''), plainName(s.seats.find((p) => p.id === b)?.name ?? '')] as [string, string]
         ),
@@ -350,7 +352,7 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
       const table = (s.table.asides ??= {});
       if (entry && !entry.think && (table[botId] ?? 0) < ASIDES_PER_DAY) {
         const view = s.view('think', botId);
-        if (view && wolfSide(view)) {
+        if (view && hasSecret(view) && (table[botId] ?? 0) < (wolfSide(view) ? ASIDES_PER_DAY : 1)) {
           table[botId] = (table[botId] ?? 0) + 1;
           dressView(view, s, botId);
           view.aside = plan.line.vi;
@@ -389,15 +391,17 @@ async function think(room: BotRoom, job: TableJob): Promise<void> {
   room.live((s) => {
     const mind = mindOf(s.minds, job.botId);
     const living = s.seats.filter((p) => p.alive).map((p) => p.id);
-    const wolf = wolfSide(view);
+    const secret = hasSecret(view);
     mind.think = mind.thinkEn = undefined; // yesterday's thought is not today's
+    const lean = s.lean?.(job.botId);
+    if (lean && living.includes(lean)) mind.hunches = [{ id: lean, why: HUNCHES[Math.floor(room.rng() * HUNCHES.length) % HUNCHES.length][0] }, ...mind.hunches.filter((h) => h.id !== lean)].slice(0, 2);
     const script = scriptedHead(view, mind);
-    // the code's head is what a Wolf shows: only a model's own words count as what it thinks
-    if (wolf) delete script.think;
+    // with a secret, the code's head is what the bot shows: only a model's own private words count as what it thinks
+    if (secret) delete script.think;
     applyHead(mind, s.day, script, living);
     if (d?.kind === 'think' && d.head) applyHead(mind, s.day, d.head, living);
     holdClaims(s, job.botId, view);
-    const about = wolf ? aboutIn(mind.think ?? '', s.seats, job.botId) : mind.suspects[0]?.id;
+    const about = secret ? undefined : mind.suspects[0]?.id;
     addThought(s.minds, { playerId: job.botId, day: s.day, when: 'dawn', think: mind.think ?? '', thinkEn: mind.thinkEn, ...(about ? { aboutId: about } : {}) });
   });
 }
@@ -566,6 +570,12 @@ async function pile(room: BotRoom, job: TableJob): Promise<void> {
     const targets = job.targets ?? [];
     // a Wolf it checked itself: its vote goes there and stays there
     const own = view.seen?.filter((x) => x.wolf && may(x.id)).map((x) => x.id) ?? [];
+    // cornered, or the village about to hang somebody else: the code opens the claim (the morning's may have been lost)
+    const on = (id: string) => s.votes.filter((v) => v.targetId === id).length;
+    if (own.length && !s.table.claims.some((c) => c.by === job.botId) && (on(job.botId) >= 2 || s.seats.some((p) => !own.includes(p.id) && on(p.id) >= 2))) {
+      const who = nameIn(s, own[0]);
+      tableAsk(s.table, job.botId, { t: 'seed', vi: `Tôi là Tiên Tri, ${who} là Ma Sói`, en: `I am the Seer, ${who} is a Werewolf`, claim: 'seer' }, room.now());
+    }
     if (own.includes(current) || (!own.length && nailedBy(s.table.claims, mind, job.botId, current))) return null;
     const level = (id: string) => mind.suspects.find((x) => x.id === id)?.level ?? 0;
     // a reason as solid as the new one keeps it where it is; on the leading name only proof (5) moves it
@@ -580,11 +590,12 @@ async function pile(room: BotRoom, job: TableJob): Promise<void> {
       const weight = (id: string) => s.votes.filter((v) => v.targetId === id).length + (mind.suspects.some((x) => x.id === id) ? 1.5 : 0);
       target = [...options].sort((a, b) => weight(b) - weight(a))[0];
     }
+    const claimed = s.table.claims.some((c) => c.by === job.botId && c.role === 'seer');
     if (target === current || !s.vote(job.botId, target)) return null;
     const who = nameIn(s, target);
-    const why = own.length ? 't soi ra' : (solid?.why ?? 'dồn phiếu cho khỏi hòa');
+    const why = own.length ? (claimed ? 't soi ra' : reasonFor(view, target)) : (solid?.why ?? 'dồn phiếu cho khỏi hòa');
     s.table.switched = [...s.table.switched, { day: s.day, by: job.botId, from: current, to: target }].slice(-30);
-    mind.vote = { target, why, sure: own.length ? 5 : (solid?.level ?? 2) };
+    mind.vote = { target, why, sure: own.length && claimed ? 5 : (solid?.level ?? 2) };
     mind.memo = [...mind.memo.filter((m) => !m.startsWith(`ngày ${s.day} t vote`)), `ngày ${s.day} t vote ${who} (${why})`].slice(-4);
     // closing ranks to break a tie says nothing the ballot does not
     const told = !wolfSide(view) && (own.length || solid);
@@ -615,7 +626,7 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     const claim = nailedBy(s.table.claims, mind, job.botId, current);
     v.revote = { current, ...(claim ? { claimed: claim.by } : {}) };
     v.args = args;
-    if (mind.vote?.target !== current) recordVote(s.minds, job.botId, s.day, current, { wolf: wolfSide(v), names: (id) => nameIn(s, id) });
+    if (mind.vote?.target !== current) recordVote(s.minds, job.botId, s.day, current, { secret: v.self.roleId !== 'villager', names: (id) => nameIn(s, id) });
     return { view: v, current };
   });
   if (!prep) return;
