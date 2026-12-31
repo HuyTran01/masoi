@@ -32,15 +32,9 @@ const run = async (ms: number) => {
 const withClock = (name: string, fn: () => Promise<void>) =>
   test(name, async () => {
     mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
-    // Node 22: reset() drops the pending timers but leaves each its place in the queue, so an older test's table that
-    // clears one later removes a timer of the test then running, and a bot never gets its turn. Clear them ourselves.
-    const made: Array<ReturnType<typeof setTimeout>> = [];
-    const set = globalThis.setTimeout;
-    globalThis.setTimeout = ((...a: Parameters<typeof set>) => (made.push(set(...a)), made[made.length - 1])) as typeof set;
     try {
       await fn();
     } finally {
-      made.forEach(clearTimeout);
       mock.timers.reset();
     }
   });
