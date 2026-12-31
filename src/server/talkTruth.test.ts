@@ -60,6 +60,14 @@ test('the ways real matches said it (cham-b3)', () => {
     assert.deepEqual(read(line).against, [], line);
 });
 
+test('charges the first reading missed (bot-doc), and a wolf believed is no defence', () => {
+  for (const [line, against] of [
+    ['t vote Minh Khôi', 'Minh Khôi'], ['ai chưa vote thì dồn vô Trâm đi, để hòa là nhây lắm', 'Bảo Trâm'], ['t không tin Kiệt', 'Tuấn Kiệt'], ['đổi phiếu qua Trâm luôn đi', 'Bảo Trâm'],
+    ['t tin Vy là sói', 'Thảo Vy'], ['t đúng khi vote Kiệt', 'Tuấn Kiệt'], ['Kiệt gian, sao không ai treo', 'Tuấn Kiệt'],
+  ] as const)
+    assert.deepEqual(read(line), { against: [against], backed: [] }, line);
+});
+
 test('what a bot says of its ballot now is where the ballot is; "you" is the one being answered', () => {
   const truth: NonNullable<LineRules['truth']> = { names: NAMES, self: 'Khánh Linh', voted: [['Khánh Linh', 'Hải'], ['Khánh Linh', 'Bảo Trâm']], claimed: [], mine: 'Bảo Trâm', to: ['Lan Anh'] };
   assert.equal(falseAccount('tui vote Hải cho chắc', truth), true);
@@ -113,6 +121,9 @@ test('from the second off-topic line of a day one bot answers and nobody picks i
   const [first, second, third] = talk(['trời mưa rồi', 'abc abc', 'sạc pin cái đã']);
   assert.ok(first.answered >= 2 && first.followed > 0, `the first is banter as ever: ${JSON.stringify(first)}`);
   assert.deepEqual([second, third], [{ answered: 1, followed: 0 }, { answered: 1, followed: 0 }]);
+  // short words that are about the game all the same
+  for (const line of ['tha t đi', 'đúng rồi', 'đồng ý', 'theo luôn', 'nói lẹ đi', 'sắp hết giờ rồi', 'im hết vậy', 'agree', 'so quiet here'])
+    assert.ok(talk(['trời mưa rồi', line])[1].answered >= 2, line);
   // talk about the game is not off the subject
   const [, game] = talk(['trời mưa rồi', 'mọi người nghĩ sói là ai?']);
   assert.ok(game.answered >= 2, JSON.stringify(game));

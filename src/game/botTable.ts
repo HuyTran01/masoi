@@ -196,14 +196,20 @@ export const RETHINK_LINE = 'bot_rv_';
 
 const w = (words: string) => `(?<![\\p{L}])(?:${words})(?![\\p{L}])`;
 // judging somebody: stands even when put as "sao nó gian vậy?"
-const SHADY = new RegExp(w('gian|né|cấn|lạ|khả nghi|đáng ngờ|dang ngo|im quá|im re|im lặng|ít nói|giả vờ|giả nai|diễn sâu|đóng kịch|láo|xạo|nói dối|lươn|mờ ám|tỉnh bơ|sus|shady|guilty|quiet|playing the innocent'), 'iu');
+const SHADY = new RegExp(w('lying|liar|hiền quá|hiền kiểu|có tật|đảo mắt|mắt đảo|gian|né|cấn|lạ|khả nghi|đáng ngờ|dang ngo|im quá|im re|im lặng|ít nói|giả vờ|giả nai|diễn sâu|đóng kịch|láo|xạo|nói dối|lươn|mờ ám|tỉnh bơ|sus|shady|guilty|quiet|playing the innocent'), 'iu');
 const WOLFISH = new RegExp(w('sói|wolf|soi'), 'iu');
 // going after somebody: a charge when the speaker does it or calls for it, a report when somebody else is its subject
-const GOES_AT = new RegExp(w('nghi|ngờ|vote|voting|voted|bầu|bỏ phiếu|treo|chốt|chot|dồn|dí|cà(?! chua| khịa)|nghĩ lại rồi|đổi ý|đổi sang|chuyển sang|lynch|hang|suspect'), 'iu');
-const NOT_SO = new RegExp(`${w("không|ko|k|chưa|chả|chẳng|hông|not|don't|dont|never|hết")}\\s+(?:\\p{L}+\\s+)?${w('nghi|vote|treo|dồn|chốt|dí|sus|suspect|wolf|sói|tin|trust')}`, 'iu');
+const GOES_AT = new RegExp(w('nghi|ngờ|vote|voting|voted|bầu|bỏ phiếu|treo|chốt|chot|dồn|dí|cà(?! chua| khịa)|nghĩ lại rồi|đổi ý|đổi sang|chuyển sang|chuyển qua|đổi phiếu (?:qua|sang)|(?:t|tui|tao|mình|em) bỏ(?! qua| phiếu| trắng)|lynch|hang|suspect'), 'iu');
+const NOT_SO = new RegExp(`${w("không|ko|k|chưa|chả|chẳng|hông|not|don't|dont|never|hết|isn't|isnt|ain't")}\\s+(?:\\p{L}+\\s+)?${w('nghi|vote|treo|dồn|chốt|dí|sus|suspect|wolf|sói|tin|trust')}`, 'iu');
 // "dồn Anh hoài chi dữ vậy": asking them to stop, not joining in
 const PILING = /(?<![\p{L}])(?:dồn|dí)(?![\p{L}])(?:\s+\p{L}+){0,2}?\s+(?:chi|dữ vậy|dữ dị|dữ nha|lẹ dữ)(?![\p{L}])/iu;
-const STANDS_BY = new RegExp(`${w('đừng|bênh|binh|tin|dân|ổn|oan|tha|đúng|có lý|hiền|tốt|sạch|vô tội|leave|trust|innocent|clean')}|${w('không|ko|k|chưa|not')} (?:phải )?(?:là )?${w('sói|wolf')}`, 'iu');
+const STANDS_BY = new RegExp(`${w('đừng|bênh|binh|tin|dân|ổn|oan|tha|đúng(?! khi)|có lý|hiền|tốt|sạch|vô tội|leave|trust|innocent|clean')}|${w('không|ko|k|chưa|not')} (?:phải )?(?:là )?${w('sói|wolf')}|(?:isn't|isnt|ain't) (?:a )?(?:wolf)`, 'iu');
+// "không tin Kiệt", "đừng tin nó": distrust is a charge ("không tin Kiệt là sói" is not)
+const DISTRUST = /(?<![\p{L}])(?:đừng|dung|không|ko|k|chưa|chả|don't|dont|never)\s+(?:\p{L}+\s+)?(?:tin|trust)(?![\p{L}])/iu;
+// "t tin Huy là sói" stands by nobody
+const CALLS_WOLF = /(?<![\p{L}])(?:là|is a|is the)\s+(?:ma )?(?:sói|wolf)(?![\p{L}])/iu;
+// "ai chưa vote thì dồn vô Cyan đi": a call, not a question
+const CALL = /(?<![\p{L}])thì\s+(?:dồn|vote|treo|chốt)(?![\p{L}])|(?<![\p{L}])(?:đi|di|nha|nhé)[\s,!.…)=]*$/iu;
 // "sao m vote Kiệt", "ai tin Kiệt", "Kiệt dân hả?": asking, not saying
 const YES_NO = new RegExp(`${w('hả|hở|à|chưa|không|ko|hông|hong')}[\\s)=:?!.…]*$`, 'iu');
 const ASKING = new RegExp(`[?？]\\s*$|${w('ai|who')}[^?.!]{0,20}${w('vote|voted|nghi|treo|tin|trust|suspect')}|${w('sao|vì sao|tại sao|why')}[^?.!]{0,30}${w('vote|voted|phiếu|nghi|treo|dí|dồn|bênh|tin')}`, 'iu');
@@ -230,16 +236,19 @@ export function stances(text: string, seats: Seat[]): { against: Seat[]; backed:
     .filter((c) => c.trim());
   // "ê Lan Anh, …": whom the line is put to, and so whom its "bả", "m", "u" are
   const hail = (clauses[0] ?? '').split(/\s+/).length <= 4 && !GOES_AT.test(clauses[0] ?? '') && !SHADY.test(clauses[0] ?? '') ? namedIn(clauses[0] ?? '', seats) : [];
-  const addressed = hail.length === 1 ? hail : [];
+  // "… ông gian gian, Cyan ơi"
+  const called = hail.length === 1 ? hail : namedIn(/([^,.;:!?…]+?)\s+ơi(?![\p{L}])/iu.exec(text.normalize('NFC'))?.[1] ?? '', seats);
+  const addressed = called.length === 1 ? called : [];
   // the one being talked about, for the clauses that name nobody: "Kiệt kìa, gian lắm"
   let carried: Seat[] = [];
   for (const clause of clauses) {
     const here = namedIn(clause, seats);
     let them = here.length ? here : THAT_ONE.test(clause) && addressed.length ? addressed : carried;
-    const asked = ASKING.test(clause) || YES_NO.test(clause);
+    const asked = (ASKING.test(clause) && !CALL.test(clause)) || YES_NO.test(clause);
     const verb = GOES_AT.exec(clause);
     const after = verb ? clause.slice(verb.index + verb[0].length).trimStart() : '';
-    const atMe = ME_FIRST.test(after);
+    // "vote Minh Khôi" is a name, not "vote me"
+    const atMe = ME_FIRST.test(after) && !namedIn(after.split(/\s+/).slice(0, 2).join(' '), seats).some((x) => [x.name, short.get(x.name)!].some((n) => after.normalize('NFC').toLowerCase().startsWith(n.toLowerCase().split(' ')[0])));
     // a call to do it ("ông vote Kiệt đi") and a complaint ("Kiệt dí t hoài") are charges; the rest is a report
     const report = Boolean(verb && !atMe && other.test(clause.slice(0, verb.index)) && !new RegExp(`${w('đi|nha|nhé|coi|thử')}[\\s!.…]*$`, 'iu').test(clause) && !/^(?:u|m|mày)(?![\p{L}])/iu.test(after));
     // "Kim nghi tui": the one complained about is who does it, not anybody named after
@@ -248,8 +257,9 @@ export function stances(text: string, seats: Seat[]): { against: Seat[]; backed:
       them = doer.length ? doer : addressed.length ? addressed : carried;
     }
     const shady = SHADY.test(clause);
-    const stands = STANDS_BY.test(clause) && !shady && !NOT_SO.test(clause.replace(/(?:không|ko|k|chưa|not) (?:phải )?(?:là )?(?:sói|wolf)/giu, ''));
-    const charges = !stands && !NOT_SO.test(clause) && !(PILING.test(clause) && !atMe) && (asked ? shady && !YES_NO.test(clause) && !verb : shady || (WOLFISH.test(clause) && !report) || (Boolean(verb) && !report && !/(?<![\p{L}])bị (?:treo|vote|dồn)/iu.test(clause)));
+    const distrust = DISTRUST.test(clause) && !CALLS_WOLF.test(clause);
+    const stands = !distrust && !CALLS_WOLF.test(clause) && STANDS_BY.test(clause) && !shady && !NOT_SO.test(clause.replace(/(?:không|ko|k|chưa|not|isn't|isnt|ain't) (?:phải )?(?:là |a |the )?(?:sói|wolf)/giu, ''));
+    const charges = distrust || !stands && !NOT_SO.test(clause.replace(/(?<![\p{L}])ai (?:còn )?chưa (?:vote|treo)(?![\p{L}])/iu, '')) && !(PILING.test(clause) && !atMe) && (asked ? shady && !YES_NO.test(clause) && !verb : shady || (WOLFISH.test(clause) && !report) || (Boolean(verb) && !report && !/(?<![\p{L}])bị (?:treo|vote|dồn)/iu.test(clause)));
     if (charges) add(against, them);
     if (stands && !asked) add(backed, them);
     if (asked || charges) carried = [];
@@ -381,7 +391,7 @@ function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: 
   );
 }
 
-const ABOUT_GAME = new RegExp(w('sói|wolf|tiên tri|seer|bảo vệ|guard|phù thủy|witch|thợ săn|hunter|cupid|dân|villager|vai|role|vote|voting|phiếu|bầu|treo|chốt|nghi|sus|suspect|lynch|hang|cắn|bite|chết|die|died|dead|đêm|night|ngày|làng|village|ván|game|khai|claim|gian|tin|trắng|skip'), 'iu');
+const ABOUT_GAME = new RegExp(w('sói|wolf|tiên tri|seer|bảo vệ|guard|phù thủy|witch|thợ săn|hunter|cupid|dân|villager|vai|role|vote|voting|phiếu|bầu|treo|chốt|nghi|sus|suspect|lynch|hang|cắn|bite|chết|die|died|dead|đêm|night|ngày|làng|village|ván|game|khai|claim|gian|tin|trắng|skip|tha|đúng rồi|đồng ý|theo (?:luôn|ông|bà)|nói (?:lẹ|đi)|hết giờ|im (?:hết|quá|re)|agree|quiet'), 'iu');
 const ASKS_ANY = new RegExp(`[?？]|${w('ai|sao|hả|gì|nào|không|who|why|what|how|m|mày|ông|bà|bạn|cậu|you|u')}`, 'iu');
 /** "trời mưa rồi", "abc": nobody named, nothing of the game in it, nobody asked anything. */
 const offTopic = (text: string, seats: Seat[]): boolean => !ABOUT_GAME.test(text) && !ASKS_ANY.test(text) && !namedIn(text, seats).length && !saysOf(text) && !isNewToIt(text);
