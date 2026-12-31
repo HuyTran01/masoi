@@ -688,7 +688,8 @@ function holdClaims(s: Pick<LiveTable, 'minds' | 'table' | 'seats' | 'matchKey'>
 function spreadLean(s: LiveTable, botId: string, living: string[]): string | undefined {
   const taken = (id: string) => living.filter((b) => b !== botId && s.minds.minds[b]?.leant === `${s.day}:${id}`).length;
   let best: string | undefined;
-  for (let i = 0; i < living.length; i++) {
+  // a seat nobody has taken cannot be beaten: stop there, each draw works out every bot's ballot
+  for (let i = 0; i < living.length && (!best || taken(best)); i++) {
     const id = s.lean?.(botId);
     if (id && living.includes(id) && (!best || taken(id) < taken(best))) best = id;
   }
