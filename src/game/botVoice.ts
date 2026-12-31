@@ -2,7 +2,7 @@
 import { escapeRe } from './escapeRe.ts';
 import { askedSeats, ASKS_THEM } from './botAsked.ts';
 import { parseClaim, saysItChecked } from './claims.ts';
-import { PERSONAS, personaOf, type Persona } from './botPersona.ts';
+import { PADDING, PERSONAS, personaOf, type Persona } from './botPersona.ts';
 
 // ---------- checks on a line the model wrote ----------
 
@@ -359,17 +359,73 @@ export function wornOut(line: string, said: string[]): boolean {
 }
 
 /** Verbal habits: one person may use one in a third of their lines at most, and not right after somebody else did. */
-const TICS: RegExp[] = [/=+\)+/u, ...['hoài', 'ủa', 'ơ', 'ê', 'nha', 'á', 'h+m+', 'ờ', 'haha', 'huhu', 'trời', 'khoan', 'ghê', 'luôn'].map((w) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${w})(?![\\p{L}\\p{N}])`, 'iu'))];
+const TICS: RegExp[] = [/=+\)+/u, ...['hoài', 'h+m+', 'ờ', 'ghê', 'luôn', ...PADDING.filter((w) => w !== '=))')].map(
+  // the longer first: "ghê ta" before "ghê", "v trời" before "trời"
+  (w) => ({ w, re: w.replace(/[()]/g, '\\$&').replace(/ /g, '\\s+') })
+).sort((a, b) => Number(b.w.includes(' ')) - Number(a.w.includes(' '))).map(({ re }) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${re})(?![\\p{L}\\p{N}])`, 'iu'))];
 
 export function trimTics(line: string, own: string[], last: string): string {
   let s = line;
   for (const tic of TICS) {
-    if (!tic.test(s) || !(tic.test(last) || own.slice(-2).some((l) => tic.test(l)))) continue;
+    const used = own.filter((l) => tic.test(l)).length;
+    if (!tic.test(s) || !(tic.test(last) || tic.test(own[own.length - 1] ?? '') || used >= Math.max(1, Math.floor((own.length + 1) / 3)))) continue;
     const cut = s.replace(tic, ' ').replace(/\s+([,.!?…])/g, '$1').replace(/^[\s,.…]+|[\s,]+$/g, '').replace(/([,.…])(?:\s*[,.…])+/g, '$1').replace(/\s+/g, ' ');
     // a line that was only the habit stays as it is
     if (words(cut).length) s = cut;
   }
   return s;
+}
+
+/**
+ * Catchphrases that add nothing to a sentence, so a worn one can be taken out of the line itself. The others a
+ * character types ("nghi ghê", "chưa chắc", "diễn") say something: they only leave its description.
+ */
+const EMPTY_PHRASES = new Set(['k đổi', 'vẫn thế', 't nhớ đấy', 'chốt lẹ', 'chốt luôn', 'thích thì vote', 'thôi làm lẹ', 'giờ vầy', 'tính ra', 'rõ mà', 'tin t đi', 'still same', 'not changing', 'noted', 'i remember that', 'wrap it up already', 'ok listen', 'by my count', 'trust me', 'obviously']);
+// words that alone say nothing: who is talking, and how
+const HOLLOW = new Set('t tui tao tôi tớ mình em anh chị ông bà m mày bạn mn nó đâu rồi nha á à ạ v vậy thôi mà nè đó đấy nhé hả ơi đi luôn hoài ừ ok k i u you it the a me my so'.split(' '));
+const PARTICLE = '(?:nha|á|à|ạ|nè|đâu|đó|đấy|mà|v|vậy|thôi|nhé|luôn|rồi|hihi|haha|tho|=\\)+)';
+/** Phrases that only lead into a sentence: they may also go from the front of one that carries on. */
+const OPENERS = new Set(['tính ra', 'giờ vầy', 'rõ mà', 'ok listen', 'by my count', 'trust me', 'obviously']);
+/** After one of these the phrase is the verb of the sentence: "ông chối t cũng k đổi". */
+const NEEDS_IT = /(?<![\p{L}])(?:cũng|sẽ|thì|là|cứ|hay|chưa|đang|i'?m|am)\s*$/iu;
+
+/**
+ * A worn catchphrase leaves a line only where nothing leans on it: at the end of a clause with its particles, or making
+ * up the clause (which then goes, when nothing is left but who is talking). Otherwise it stays.
+ */
+export function dropHabits(line: string, worn: string[]): string {
+  let cut = false;
+  const clauses = line.split(/(?<=[,.?!…;])(?=\s)/);
+  const out: string[] = [];
+  clauses.forEach((whole, i) => {
+    let clause = whole;
+    for (const h of worn.filter((x) => EMPTY_PHRASES.has(x))) {
+      const p = `(?<![\\p{L}\\p{N}])${h.replace(/ /g, '\\s+')}(?![\\p{L}\\p{N}])(?:\\s+${PARTICLE}(?![\\p{L}\\p{N}]))*`;
+      const found = new RegExp(p, 'iu').exec(clause);
+      if (!found) continue;
+      const before = clause.slice(0, found.index);
+      const after = clause.slice(found.index + found[0].length);
+      const atEnd = /^[\s,.?!…;]*$/.test(after) && !NEEDS_IT.test(before);
+      if (!atEnd && !(OPENERS.has(h) && !before.trim())) continue;
+      const rest = before + after.replace(/^\s+(?=\S)/, before.trim() ? ' ' : '');
+      const left = words(rest).filter((w) => !HOLLOW.has(w));
+      // "chốt lẹ Vy đi", "still same, Jamie": only a name would be left, and it would say nothing
+      if (left.length < 2 && /\p{Lu}\p{L}/u.test(rest)) continue;
+      if (!left.length && /^\s*\p{Lu}\p{L}+[.?!]*$/u.test(clauses[i + 1] ?? '')) continue;
+      cut = true;
+      if (left.length) clause = rest.replace(/\s+([,.?!…;]|$)/g, '$1');
+      else {
+        // the clause goes; where it closed a sentence, the one before closes it now
+        const end = /[.?!…]+\s*$/.exec(clause)?.[0].trim();
+        if (end && out.length) out[out.length - 1] = out[out.length - 1].replace(/[,;]$/, end);
+        clause = '';
+      }
+    }
+    if (clause) out.push(clause);
+  });
+  const kept = out.join('').replace(/\s{2,}/g, ' ').replace(/^[\s,.;…]+|[\s,;]+$/g, '');
+  // a line that was only the habit stays as it is
+  return cut && words(kept).some((w) => !HOLLOW.has(w)) ? kept : line;
 }
 
 const hasName = (line: string, name: string): boolean => {

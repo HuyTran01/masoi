@@ -4,7 +4,7 @@ import { escapeRe } from './escapeRe.ts';
 import { ROLES } from './roles.ts';
 import { oldTalkOnly } from './oldFriends.ts';
 import { ruleAsked } from './botRules.ts';
-import { personaOf, type Persona, type Pushed } from './botPersona.ts';
+import { withoutHabits, personaOf, type Persona, type Pushed } from './botPersona.ts';
 import { shortNames } from './botVoice.ts';
 import { ABSTAIN, JOKE_RE, goalFor, habitLine, mentionsName, plainName, type Again, type BotAiPrompt, type BotAiView, type SayTask } from './botAi.ts';
 import type { RoleId } from '../types/game.ts';
@@ -39,6 +39,7 @@ const nameOf = (v: BotAiView) => {
 
 function who(v: BotAiView, p: Persona, vi: boolean, samples = true): string {
   const me = nameOf(v)(v.self.id);
+  p = withoutHabits(p, v.worn ?? []);
   if (!vi) return `You are ${me}, one player at a Werewolf table with friends (not a host, not a bot persona announcing itself). You: ${p.en}. ${EN_RULES}`;
   return `Bạn là ${me}, một người đang ngồi chơi Ma Sói với bạn bè.
 Tính: ${p.tinh}. Hay để ý: ${p.deY}. Kiểu nhắn: ${p.noi}.

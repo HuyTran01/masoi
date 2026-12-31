@@ -6,8 +6,8 @@ import { askers, isBigTable, leftOut } from './bigTable.ts';
 import { ABSTAIN, hasSecret, mentionsName, namesDead, packVoteWish, covered, saidWolves, plainName, reasonFor, type BotAct, type BotAiDecision, type BotAiView, type SayTask } from './botAi.ts';
 import { doomedMate, addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, pinDays, sway, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
 import { ROLES } from './roles.ts';
-import { personaOf, pushedOf, type Persona, type Pushed, honorific } from './botPersona.ts';
-import { isGrunt, isProof, sansProof, sansResult, offBook, ASK_WHOM, againstBallot, saysBlank, stillOn, asksBack, CONCEDE, type LineRules, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, inFull, mostly, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent, ownPronouns, restates, ballotLie, toSelf, offCourse, parroting } from './botVoice.ts';
+import { personaOf, pushedOf, type Persona, type Pushed, honorific, wornHabits } from './botPersona.ts';
+import { isGrunt, isProof, sansProof, sansResult, offBook, ASK_WHOM, againstBallot, saysBlank, stillOn, asksBack, CONCEDE, type LineRules, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, inFull, mostly, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent, ownPronouns, restates, ballotLie, toSelf, offCourse, parroting, dropHabits } from './botVoice.ts';
 import { aboutNight, drawIntent, NIGHT_KINDS, NIGHT_LINES } from './botIntent.ts';
 import { namedSeats } from './autoGM.ts';
 import { ruleAsked } from './botRules.ts';
@@ -166,6 +166,8 @@ export function dressView(view: BotAiView, s: Pick<LiveTable, 'minds' | 'table' 
   const mind = s.minds.minds[botId];
   if (mind) view.mind = mind;
   view.seed = s.matchKey;
+  const me = view.players.find((p) => p.id === botId);
+  if (me && s.chat) view.worn = wornHabits(personaOf(plainName(me.name)), s.chat.filter((c) => c.senderId === botId).map((c) => c.text));
   if (s.table.newbie) view.newbie = s.table.newbie;
   const short = shortNames(view.players.map((p) => p.name), view.lang === 'en');
   const name = (id: string) => {
@@ -226,6 +228,22 @@ export function blindBallot(view: BotAiView): BotAiView {
   return view;
 }
 
+// words that any line may hold: two of them together are not a subject
+const PLAIN_WORDS = new Set('t tui tao tôi tớ mình em anh chị ông bà m mày nó bả ổng bạn mn ai gì sao nghi vote mà là thì cũng không k ko đâu đó á nha thôi hả v vậy cái chưa rồi đi có bị cho nói chi đừng còn hay với này nãy giờ quá thấy hỏi biết để coi i you u the a to is it and of that not just so me my we'.split(' '));
+
+/** A subject the bots have tossed between themselves for more than four lines: "đoán bừa", "mùi drama". */
+export function looped(s: Pick<LiveTable, 'chat' | 'seats' | 'dayStartedAt'>): string | undefined {
+  const names = new Set(s.seats.flatMap((p) => plainName(p.name).toLowerCase().split(' ')));
+  const bots = new Set(s.seats.filter((p) => p.bot).map((p) => p.id));
+  const counts = new Map<string, number>();
+  for (const c of s.chat.filter((x) => x.at >= s.dayStartedAt && bots.has(x.senderId)).slice(-7)) {
+    const w = c.text.normalize('NFC').toLowerCase().match(/\p{L}+/gu) ?? [];
+    const pairs = w.slice(1).map((x, i) => [w[i], x]).filter((p) => p.every((x) => !PLAIN_WORDS.has(x) && !names.has(x)));
+    for (const pair of new Set(pairs.map((p) => p.join(' ')))) counts.set(pair, (counts.get(pair) ?? 0) + 1);
+  }
+  return [...counts].find(([, n]) => n > 4)?.[0];
+}
+
 /** What this unprompted line is about; the table remembers it, so the next one is about something else. */
 function intentFor(view: BotAiView, s: LiveTable, botId: string, rng: () => number): { vi: string; en: string; dead?: string } {
   const found = view.facts?.deaths.filter((d) => d.how === 'night' && d.round === view.round) ?? [];
@@ -255,6 +273,7 @@ function intentFor(view: BotAiView, s: LiveTable, botId: string, rng: () => numb
       ...(claim ? { claim: { by: claim.by, today: claim.day === s.day, ...(claim.wolves[0] ? { at: claim.wolves[0] } : {}) } } : {}),
       nightDone: (s.table.night ?? 0) >= NIGHT_LINES,
       likes: personaIn(s, botId).likes,
+      looped: looped(s),
     },
     rng
   );
@@ -572,10 +591,12 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
       const person = [...s.chat].reverse().map((c) => s.seats.find((p) => p.id === c.senderId)).find((p) => p && !p.bot);
       if (person) typed = meant(typed, plainName(person.name), names);
     }
-    const vi = styleLine(trimTics(typed, own, s.chat[s.chat.length - 1]?.text ?? ''), persona, said);
+    const before = s.chat[s.chat.length - 1]?.text ?? '';
+    const worn = wornHabits(persona, own);
+    const vi = styleLine(dropHabits(trimTics(typed, own, before), worn), persona, said);
     // a phase about to end gets the line at once, without the typing
     const ms = s.endsAt && s.endsAt - room.now() < 3500 ? 0 : typingMs(vi, persona);
-    return { line: { vi, en: line.en && styleLine(casualNames(line.en, names, undefined, true), persona, said) }, ms };
+    return { line: { vi, en: line.en && styleLine(dropHabits(trimTics(casualNames(line.en, names, undefined, true), own, before), worn), persona, said) }, ms };
   });
   if (!plan || !plan.line.vi) return false;
   const key = (line as { key?: string }).key;
@@ -759,6 +780,8 @@ function followUp(s: LiveTable, botId: string, about: string, read: Verdict): vo
 
 async function talk(room: BotRoom, job: TableJob): Promise<void> {
   const why = job.why ?? { t: 'chat' };
+  // bots that have been at one subject that long leave it there; a person asking is still answered
+  if (why.t === 'answer' && !why.human && room.live((s) => { const x = looped(s); return Boolean(x && why.text.toLowerCase().includes(x)); })) return;
   let opener: string | undefined;
   // somebody asking this bot: what it answers is remembered, so that pushing on it is known for what it is
   const pushedBy = why.t === 'answer' && why.toMe && !why.follow && why.says !== 'rule' && (PRESSES.test(why.text) || asks(why.text)) ? why.from : undefined;
