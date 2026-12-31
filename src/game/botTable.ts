@@ -24,7 +24,8 @@ export type Why =
   /** The vote is closing: somebody calls the table onto one name. */
   | { t: 'rally'; at: string; id: string }
   /** A line the rule-based bots prepared (a Seer's claim): the model writes its own, this one stands in. */
-  | { t: 'seed'; vi: string; en?: string; claim?: RoleId; needs?: string[] };
+  /** A claim the rule-based script wants made. `vi` names a caught Wolf or is empty; `about` is a seat found clean. */
+  | { t: 'seed'; vi: string; en?: string; claim?: RoleId; about?: string };
 
 export interface TableJob {
   at: number;

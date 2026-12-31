@@ -1117,7 +1117,8 @@ export function buildBotDayDiscussionLines(
   players: Player[],
   killedNames: string[],
   lang: Language,
-  seerInspection?: { playerId: string; roleId: RoleId; isWerewolf: boolean } | null,
+  // ponytail: no longer read (a clean or suspect check is not said without a claim); callers still pass it by position
+  _seerInspection?: { playerId: string; roleId: RoleId; isWerewolf: boolean } | null,
   round = 1,
   /** Wolves the bot Seer has found so far (its own results only). */
   seerWolfIds: string[] = []
@@ -1137,7 +1138,8 @@ export function buildBotDayDiscussionLines(
     shuffled[j] = tmp;
   }
 
-  // Living bot Seer shares clue without dead-giveaway emoji: strong callout on Wolf or Round 2+, subtle vouching on Day 1 safe
+  // The living bot Seer speaks only to claim a Wolf it holds: a vouch with no claim behind it is a sentence only the
+  // Seer would say, and names it.
   const botSeer = aliveBots.find((p) => p.roleId === 'seer' && !p.hasUsedPower);
   // A Seer holding a living Wolf says who it is (worded so that parseClaim hears it), again each day while he stands.
   const caught = botSeer && players.find((p) => p.isAlive && seerWolfIds.includes(p.id));
@@ -1162,31 +1164,6 @@ export function buildBotDayDiscussionLines(
         })
       ),
     });
-  } else if (botSeer && seerInspection) {
-    const target = players.find((p) => p.id === seerInspection.playerId);
-    if (target && target.isAlive) {
-      const n = target.name;
-      const seerLine = seerInspection.isWerewolf
-        ? tr(lang, {
-            vi: `Tôi có manh mối rất rõ — mọi người hãy cân nhắc treo cổ ${n}, tôi nghi chắc chắn họ là Ma Sói!`,
-            en: `I have a strong lead — everyone should consider voting ${n}, I strongly suspect they are a Werewolf!`,
-          })
-        : round >= 2
-        ? tr(lang, {
-            vi: `${n} ổn nha, đừng treo ${n}.`,
-            en: `I can confidently vouch for ${n} — they are clean and trustworthy on the Villager side.`,
-          })
-        : tr(lang, {
-            vi: `mình thấy ${n} hiền, chắc không sao đâu`,
-            en: `I get a good feeling about ${n} — seems trustworthy so far.`,
-          });
-      lines.push({
-        claim: true,
-        senderId: botSeer.id,
-        senderName: botSeer.name,
-        text: seerLine,
-      });
-    }
   }
 
   // Whoever was just named answers for himself first.

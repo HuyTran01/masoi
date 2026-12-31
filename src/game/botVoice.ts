@@ -203,6 +203,8 @@ export type Intent =
   | 'smalltalk'
   | 'claim'
   | 'seerClaim'
+  | 'roleClaim'
+  | 'goodClaim'
   | 'rally'
   | 'shout';
 
@@ -355,6 +357,19 @@ const POOLS: Record<Intent, Array<[string, string]>> = {
     ['{t} tiên tri đây, soi {n} rồi, sói nha mn', 'Seer here, checked {n}: Wolf'],
     ['thôi khai luôn: {t} là tiên tri, {n} là sói', 'fine, i will say it: i am the Seer and {n} is a Wolf'],
     ['{n} là sói đó, {t} là tiên tri, soi rồi', '{n} is a Wolf, i am the Seer, i checked'],
+  ],
+  // {n} is the role claimed
+  roleClaim: [
+    ['{t} là {n} đó, đừng treo {t}', 'i am the {n}, do not hang me'],
+    ['khoan, {t} là {n} nha', 'wait, i am the {n}'],
+    ['thôi khai luôn, {t} là {n}', 'fine, i will say it: i am the {n}'],
+    ['{t} là {n} thiệt đó, tính đi', 'i really am the {n}, think about it'],
+  ],
+  // {n} is the one checked and found clean
+  goodClaim: [
+    ['{t} là tiên tri nè, soi {n} ra dân', 'i am the Seer, i checked {n}: Villager'],
+    ['khai luôn: {t} là tiên tri, {n} là dân', 'saying it now: i am the Seer and {n} is a Villager'],
+    ['{t} tiên tri đây, {n} là dân nha', 'Seer here, {n} is a Villager'],
   ],
   rally: [
     ['dồn {n} đi', 'push {n}'],

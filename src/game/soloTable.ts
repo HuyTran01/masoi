@@ -2,13 +2,16 @@
 // match in place of the server's. App hands in how to read and change it.
 import { buildSoloView, soloAiOn } from './soloAi.ts';
 import { plainName, type BotAct, type BotAiDecision, type BotAiView } from './botAi.ts';
+import { casualNames, scriptedLine, shortNames, styleLine, typingMs } from './botVoice.ts';
+import { parseClaim } from './claims.ts';
+import { ROLES } from './roles.ts';
 import { emitSoloTyping, type BotMinds } from './botMind.ts';
 import { pickReactors, runAfterTalk } from './afterMatch.ts';
 import type { MatchStory } from './matchStory.ts';
-import { blindBallot, dressView, lateLine, runTableJob, type BotRoom, type LiveTable } from './botRun.ts';
+import { blindBallot, dressView, lateLine, personaIn, runTableJob, type BotRoom, type LiveTable } from './botRun.ts';
 import { newTable, tableAsk, tableDue, tableHurry, tableNote, tablePending, tableSync, type Why } from './botTable.ts';
-import { hearClaim, seerClaimsHeard, type AIMatchBrain } from './smartAI.ts';
-import type { ChatMessage, Language, Phase, Player } from '../types/game.ts';
+import { hearClaim, type AIMatchBrain, type ScheduledBotBeat } from './smartAI.ts';
+import type { ChatMessage, Language, Phase, Player, RoleId } from '../types/game.ts';
 
 export interface SoloHost {
   matchId(): number;
@@ -127,16 +130,73 @@ export function createSoloTable(h: SoloHost) {
     },
     claim: (botId, why) => {
       const brain = h.brain();
-      if (!brain) return true;
-      // a reaction to claims that never reached the chat would be made up
-      if (why.needs && !seerClaimsHeard(brain, why.needs)) return false;
-      if (why.claim) hearClaim(brain, botId, why.claim);
-      return true;
+      if (brain && why.claim) hearClaim(brain, botId, why.claim);
+      // a caught Wolf is claimed by the table's own turn (botRun.ts); any other claim is written here
+      if (!why.claim || parseClaim(why.vi, botId, h.players(), 'seer').wolves.length) return true;
+      void sayClaim(matchId, round, botId, why.claim, why.about);
+      return false;
     },
   });
 
+  /** The script only chose who claims what. The words are the bot's own, or a ready line in its own voice. */
+  const sayClaim = async (matchId: number, round: number, botId: string, role: RoleId, about?: string): Promise<void> => {
+    const now = () => (h.matchId() === matchId && h.round() === round ? live() : null);
+    const s = now();
+    const view = s?.view('chat', botId);
+    if (!s || !view) return;
+    dressView(view, s, botId);
+    const names = s.seats.map((p) => plainName(p.name));
+    const full = s.seats.find((p) => p.id === about)?.name;
+    const who = full && (shortNames(names).get(full) ?? full);
+    const label = ROLES[role].name;
+    delete view.replyTo;
+    delete view.defend;
+    delete view.event;
+    delete view.hitBy;
+    view.intent = who
+      ? { vi: `Nói ra rằng bạn là ${label.vi}, đã soi «${who}» và thấy là Dân.`, en: `Say that you are the ${label.en}, that you checked «${who}» and found a Villager.` }
+      : { vi: `Khai rằng bạn là ${label.vi} để làng đừng treo bạn.`, en: `Claim that you are the ${label.en} so the village does not hang you.` };
+    const d = soloAiOn() ? await h.ask(view) : null;
+    const written = d?.kind === 'chat' && d.vi ? d : null;
+    // it has to be heard as the claim it is, about that seat, and accuse nobody the script did not
+    const read = written && parseClaim(written.vi!, botId, s.seats);
+    const own = read && read.role === role && !read.wolves.length && (!about || read.goods.includes(about)) ? written : null;
+    const t = now();
+    if (!t) return;
+    const persona = personaIn(t, botId);
+    const line = own
+      ? { vi: styleLine(casualNames(own.vi!, names), persona, names), en: own.en }
+      : scriptedLine(who ? 'goodClaim' : 'roleClaim', { persona, name: who ?? label.vi });
+    const en = who ? line.en : line.en?.replace(label.vi, label.en);
+    const ms = typingMs(line.vi!, persona);
+    emitSoloTyping({ playerId: botId, channel: 'main', ms });
+    await h.sleep(ms);
+    const bot = h.players().find((p) => p.id === botId && p.isAlive);
+    if (!now() || !bot) return;
+    h.post({ id: `bot_claim${own ? '' : '_can'}_${Date.now().toString(36)}_${botId}`, senderId: botId, senderName: bot.name, text: h.lang() === 'en' ? (en ?? line.vi!) : line.vi!, timestamp: Date.now() });
+  };
+
   /** Asked for before the day is on screen (a claim at dawn): put on the list at the first look. */
   let waiting: Array<{ matchId: number; round: number; botId: string; why: Why; at: number }> = [];
+
+  /**
+   * What the rule-based script wants said at dawn or on the gallows: only who claims what. None of its sentences is
+   * said, and a vouch without a claim is not made at all.
+   */
+  const seeds = (beats: ScheduledBotBeat[], spreadMs: number): void => {
+    // drawn whether or not anybody claims, so a Seer's day looks like any other until it speaks
+    const spread = Math.random() * spreadMs;
+    for (const b of beats) {
+      if (!b.claimedRole) continue;
+      const checks = Object.entries(h.brain()?.seerChecksByBot[b.speakerId] ?? {}).filter(([id]) => h.players().some((p) => p.id === id && p.isAlive));
+      // a gallows defence carries no target: the Seer's own book says what it can show
+      const target = b.targetId ?? (b.claimedRole === 'seer' ? (checks.find(([, r]) => r === 'wolf') ?? checks[0])?.[0] : undefined);
+      const wolf = b.claimedRole === 'seer' && (b.checkResult ?? checks.find(([id]) => id === target)?.[1]) === 'wolf';
+      const name = plainName(h.players().find((p) => p.id === target)?.name ?? '');
+      const why: Why = { t: 'seed', claim: b.claimedRole, vi: wolf ? `Tôi là Tiên Tri, ${name} là Ma Sói` : '', ...(b.claimedRole === 'seer' && !wolf && target ? { about: target } : {}) };
+      waiting.push({ matchId: h.matchId(), round: h.round(), botId: b.speakerId, why, at: Date.now() + b.delayMs + spread });
+    }
+  };
 
   /** Shows the table what has happened and starts what is due. Call it every few hundred ms while the day runs. */
   const tick = (): void => {
@@ -163,8 +223,10 @@ export function createSoloTable(h: SoloHost) {
       checks,
       rng: Math.random,
     });
-    for (const w of waiting) if (w.matchId === h.matchId() && w.round === h.round()) tableAsk(s.table, w.botId, w.why, w.at);
-    waiting = waiting.filter((w) => w.matchId === h.matchId() && w.round > h.round());
+    // a claim joins the table only when its time comes: a seat holding one must not sit out the small talk before it
+    const early = (w: (typeof waiting)[number]) => w.why.t === 'seed' && w.at > now;
+    for (const w of waiting) if (w.matchId === h.matchId() && w.round === h.round() && !early(w)) tableAsk(s.table, w.botId, w.why, w.at);
+    waiting = waiting.filter((w) => w.matchId === h.matchId() && (w.round > h.round() || (w.round === h.round() && early(w))));
     const r = room(h.matchId(), h.round());
     for (const job of tableDue(s.table, now)) void runTableJob(r, job);
   };
@@ -204,6 +266,7 @@ export function createSoloTable(h: SoloHost) {
   return {
     tick,
     after,
+    seeds,
     ask(botId: string, why: Why, delayMs: number): void {
       waiting.push({ matchId: h.matchId(), round: h.round(), botId, why, at: Date.now() + delayMs });
     },

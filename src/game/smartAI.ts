@@ -183,8 +183,6 @@ export interface ScheduledBotBeat {
   claimedRole?: RoleId;
   targetId?: string;
   checkResult?: 'wolf' | 'good';
-  /** This line answers these speakers' Seer claims: it is only true once all of them are in the chat. */
-  needsSeerClaims?: string[];
 }
 
 export interface SmartChatVoteSignals {
@@ -308,9 +306,6 @@ function addPublicClaim(brain: AIMatchBrain, claim: PublicRoleClaim): void {
 }
 
 const heardClaims = (brain: AIMatchBrain) => brain.publicClaims.filter((c) => !c.unheard);
-
-export const seerClaimsHeard = (brain: AIMatchBrain, speakerIds: string[]) =>
-  speakerIds.every((id) => heardClaims(brain).some((c) => c.speakerId === id && c.claimedRole === 'seer'));
 
 function getLivingSeerClaimers(brain: AIMatchBrain, players: Player[], claims = heardClaims(brain)): string[] {
   const aliveIds = new Set(players.filter((p) => p.isAlive).map((p) => p.id));
@@ -1584,7 +1579,7 @@ export function generateScheduledDiscussionBeats(
     }
   }
 
-  // --- BEAT 2 (+5.5s): Real Bot Seer Claim (or Witch/Guard soft-vouch / Detective lead) ---
+  // --- BEAT 2 (+5.5s): Real Bot Seer Claim ---
   let realSeerClaimedId: string | null = null;
   let realSeerAccusedId: string | null = null;
 
@@ -1626,14 +1621,6 @@ export function generateScheduledDiscussionBeats(
           targetId: target.id,
           checkResult: 'good',
         });
-      } else {
-        // Subtle Day 1 safe vouch (does NOT leak Seer role!)
-        adjustPublicSuspicion(brain, target.id, -12);
-        const text = tr(lang, {
-          vi: `Cảm giác của mình vòng này là ${target.name} khá đáng tin và thuộc phe Dân, mọi người khoan nhắm vào họ.`,
-          en: `My early read is that ${target.name} seems clean and trustworthy — let’s look elsewhere first.`,
-        });
-        pushBeat(botSeer, text);
       }
     }
   }
@@ -1798,19 +1785,10 @@ export function generateScheduledDiscussionBeats(
     }
   }
 
-  // --- BEAT 5 (+22.0s): Role Flavor (Tanner bait / Witch soft-vouch / Mayor Coup / Lover defense / Persona wrap) ---
+  // --- BEAT 5 (+22.0s): Role Flavor (Tanner bait / Mayor Coup / Persona wrap) ---
   const botTanner = aliveBots.find(
     (b) => b.roleId === 'tanner' && !usedSpeakers.has(b.id)
   );
-  const botWitch = aliveBots.find(
-    (b) => b.roleId === 'witch' && !usedSpeakers.has(b.id)
-  );
-  const witchHealedLiving = botWitch
-    ? (brain.witchHealedByBot[botWitch.id] || [])
-        .map((id) => alive.find((p) => p.id === id))
-        .find((p): p is Player => Boolean(p && p.id !== botWitch.id))
-    : undefined;
-
   if (botTanner && (brain.activeStoryline === 'jester_mindgame' || rng() < 0.75)) {
     // Nudge Tanner suspicion into the 40..70 bait sweet spot
     const cur = brain.publicSuspicion[botTanner.id] ?? 0;
@@ -1826,13 +1804,6 @@ export function generateScheduledDiscussionBeats(
       },
     ], rng));
     pushBeat(botTanner, tannerText);
-  } else if (botWitch && witchHealedLiving) {
-    adjustPublicSuspicion(brain, witchHealedLiving.id, -18);
-    const witchText = tr(lang, {
-      vi: `Tôi có lý do rất chắc chắn để tin ${witchHealedLiving.name} là người tốt — hôm nay tuyệt đối đừng treo nhầm ${witchHealedLiving.name}!`,
-      en: `I have solid reason to trust ${witchHealedLiving.name} is clean — let’s definitely not lynch ${witchHealedLiving.name} today!`,
-    });
-    pushBeat(botWitch, witchText);
   } else if (brain.activeStoryline === 'mayor_coup' && context.mayorId) {
     const mayorObj = alive.find((p) => p.id === context.mayorId);
     const speaker = pickUnusedBot((b) => b.id !== context.mayorId);
@@ -1881,7 +1852,6 @@ export function generateScheduledDiscussionBeats(
         en: `Huge clash: ${names} each claim Seer! Only one of them is real — focus the vote right here!`,
       });
       pushBeat(reactor, text);
-      beats[beats.length - 1].needsSeerClaims = seerClaimersNow;
     }
   }
 

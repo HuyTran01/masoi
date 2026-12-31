@@ -165,7 +165,6 @@ import {
   computeAutoGMBotNightStepAction,
   computeSmartBotDayVotes,
   extractChatVoteSignals,
-  buildBotDayDiscussionLines,
   getStepInitialTimerSeconds,
   prepareNightStartForHuman,
   fillPackBites,
@@ -183,7 +182,6 @@ import {
 } from './game/autoGM';
 import {
   AIMatchBrain,
-  ScheduledBotBeat,
   STORYLINE_CATALOG,
   createAIMatchBrain,
   recordBotSeerInspection,
@@ -1225,14 +1223,6 @@ export default function App() {
     }, 400);
     return () => window.clearInterval(t);
   }, [gameMode, shellState, phase, soloTable]);
-
-  /** What the script has to say at dawn: only the Seer's word and the claims are kept, said at the table's pace. */
-  const soloSeeds = (beats: ScheduledBotBeat[]) => {
-    for (const b of beats) {
-      const seer = playersRef.current.some((p) => p.id === b.speakerId && p.roleId === 'seer');
-      if (b.claimedRole || b.needsSeerClaims || seer) soloTable.ask(b.speakerId, { t: 'seed', vi: b.text, en: b.text, claim: b.claimedRole, needs: b.needsSeerClaims }, b.delayMs + (seer ? Math.random() * timerConfig.dayDiscussSec * 450 : 0));
-    }
-  };
 
   useEffect(() => {
     try {
@@ -4553,28 +4543,8 @@ export default function App() {
         mayorTransferredToName: mayorCheck.transferredToName ?? null,
         seerInspection: isBotSeerAlive ? result.seerInspection : null,
       });
-      soloSeeds(scheduledBeats);
-    } else if (gameMode !== 'online') {
-      const botDiscussionLines = buildBotDayDiscussionLines(
-        botEyes(effectivePlayers, round),
-        publicKilledNames,
-        lang,
-        isBotSeerAlive ? result.seerInspection : null,
-        round
-      );
-      if (botDiscussionLines.length > 0) {
-        const now = Date.now();
-        setMessages((prev) => [
-          ...prev,
-          ...botDiscussionLines.map((line, idx) => ({
-            id: `bot_chat_${now}_${idx}`,
-            senderId: line.senderId,
-            senderName: line.senderName,
-            text: line.text,
-            timestamp: now + idx + 1,
-          })),
-        ]);
-      }
+      // only who claims what is taken from the script; the table's bots say it in their own words
+      soloTable.seeds(scheduledBeats, timerConfig.dayDiscussSec * 450);
     }
 
     // Visual 3D prop teasing & expressive Agrou campfire emote between bots
@@ -4938,9 +4908,9 @@ export default function App() {
             round,
             lang,
           });
-          // a role claim is game information and is said as written; any other defence is the table's
+          // the script only says whether a role is claimed; any other defence is the table's
           if (defenseBeat?.claimedRole) {
-            soloTable.ask(defenseBeat.speakerId, { t: 'seed', vi: defenseBeat.text, en: defenseBeat.text, claim: defenseBeat.claimedRole }, 2200);
+            soloTable.seeds([defenseBeat], 0);
             soloTable.defended(defenseBeat.speakerId);
           }
         }

@@ -1317,9 +1317,8 @@ test('[P1-11 & P2-12] Fair Bot AI: non-cheating Witch Poison, non-omniscient Tra
     { playerId: 'u1', roleId: 'villager', isWerewolf: false },
     1
   );
-  const seerLineDay1 = day1SafeLines.find((l) => l.senderId === 'se');
-  assert.ok(seerLineDay1);
-  assert.equal(seerLineDay1.text.includes('🔮'), false, 'Bot Seer Day 1 safe check must not leak role with 🔮 prefix');
+  // a clean check is not vouched for: only a Seer would have that sentence, and it names the Seer
+  assert.equal(day1SafeLines.some((l) => l.claim), false);
 
   // Wolves never accuse their packmate in random Day 2+ lines
   const wolfPackRoster: Player[] = [
