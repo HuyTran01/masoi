@@ -194,7 +194,7 @@ import {
 } from './game/smartAI';
 import { botEyes } from './game/soloAi';
 import { dealSoloDeck } from './game/soloDeal';
-import { buildNightMemory, packFor, inferAct, plainName, planBotVoteSlots, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, toWolfTalk, followsPack, apartLine, breaksWord, keepsApart, packBallot, packDayWish, packSwitchLine, packVoteWish, takeBackLine, type PackLine, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
+import { buildNightMemory, packFor, inferAct, plainName, planBotVoteSlots, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, toWolfTalk, followsPack, apartLine, bareAgreement, breaksWord, keepsApart, packBallot, packDayWish, packHeld, packSwitchLine, packVoteWish, takeBackLine, type PackLine, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
 import { matchNote } from './utils/serverText';
 import { GHOST_REPLIERS, isTalk, canSeeGhostChat, canSeeWolfChat, replyMayUseAi, scriptedAfterMatchReply, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedPackVoted, tabAtPhaseChange, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, joinChat, writeDraft, carryDraft, type ChatChannel, type ChatDrafts, lastPackLine } from './game/chatChannels';
 import { createReplyLane, REPLY_QUIET_MS, type ReplyLane } from './game/replyLane';
@@ -2920,19 +2920,20 @@ export default function App() {
   /** Solo's living pack: a Cursed bitten last night has not met it yet. */
   const soloPack = () => playersRef.current.filter((p) => canSeeWolfChat(p) && (cursedWolfSince.get(p.id) ?? 0) < aiCtxRef.current.round);
   /** Pack lines of `senderId` that may speak of today's ballot: everything since the last verdict, last night's too. */
-  const soloPackLines = (senderId: string): PackLine[] => {
+  const soloPackLines = (...senderIds: string[]): Array<PackLine & { from: string }> => {
     const msgs = messagesRef.current;
     let from = msgs.length;
     while (from > 0 && !/^(lynch|tie)_/.test(msgs[from - 1].id)) from--;
     return msgs
       .slice(from)
-      .filter((m) => m.isWolf && m.senderId === senderId)
-      .map((m) => ({ text: m.text, night: phaseRef.current === 'night' || m.timestamp < dayStartedAtRef.current }));
+      .filter((m) => m.isWolf && senderIds.includes(m.senderId))
+      .map((m) => ({ text: m.text, night: phaseRef.current === 'night' || m.timestamp < dayStartedAtRef.current, from: m.senderId }));
   };
   /** What I asked the pack to do with its ballots today. */
   const soloWish = () => packDayWish(soloPackLines(me.id), playersRef.current);
-  /** What one packmate has itself said it will do today. */
-  const soloWord = (botId: string) => packDayWish(soloPackLines(botId), playersRef.current, true);
+  /** What one packmate has itself said it will do today, less what my later order overrules. */
+  const soloWord = (botId: string) =>
+    packHeld(soloPackLines(botId, me.id).map((l) => ({ ...l, mine: l.from === botId })), playersRef.current);
   const soloLiving = () => playersRef.current.filter((p) => p.isAlive).map((p) => p.id);
   const soloPrey = () => {
     const pack = soloPack();
@@ -2943,9 +2944,16 @@ export default function App() {
   /** A bot's pack line as it may be said: never a promise its cast ballot denies, not a third wolf on one name. */
   const soloPackSay = (botId: string, text: string): string => {
     const c = aiCtxRef.current;
-    const said = packDayWish([{ text, night: phaseRef.current === 'night' }], playersRef.current, true);
+    let said = packDayWish([{ text, night: phaseRef.current === 'night' }], playersRef.current, true);
     const ballot = phaseRef.current === 'day_voting' ? votesRef.current.find((v) => v.voterId === botId)?.targetId : undefined;
     if (ballot) return breaksWord(said, ballot) ? scriptedPackVoted()[c.lang] : text;
+    // a bare "ok" to my order is said with the name, or as the refusal it is
+    const order = phaseRef.current === 'night' || !bareAgreement(text, said) ? null : soloWish();
+    const asked = order && playersRef.current.find((p) => p.id === (order.target ?? order.spare[0]));
+    if (asked) {
+      text = scriptedPackDayReply({ name: plainName(asked.name), spare: !order.target, agree: followsPack(botId, c.round, asked.id) })[c.lang];
+      said = packDayWish([{ text, night: false }], playersRef.current, true);
+    }
     const named = playersRef.current.find((p) => p.id === said.target);
     if (!named) return text;
     const standing = soloPack().filter((p) => p.id !== botId && (votesRef.current.some((v) => v.voterId === p.id && v.targetId === named.id) || soloWord(p.id).target === named.id)).length;
@@ -2970,7 +2978,8 @@ export default function App() {
     if (gameMode === 'online' || phase !== 'day_voting') return;
     for (const bot of soloPack().filter((p) => p.isBot)) {
       const ballot = votes.find((v) => v.voterId === bot.id)?.targetId;
-      if (!ballot || !breaksWord(soloWord(bot.id), ballot)) continue;
+      const all = packDayWish(soloPackLines(bot.id), playersRef.current, true);
+      if (!ballot || !breaksWord(all, ballot) || ballot === soloWish().target) continue;
       const named = playersRef.current.find((p) => p.id === ballot);
       sayHidden('wolf', bot, takeBackLine(named ? plainName(named.name) : null)[aiCtxRef.current.lang], `bot_wolf_back_${round}_${bot.id}_${Date.now().toString(36)}`);
     }

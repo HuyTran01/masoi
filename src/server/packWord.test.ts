@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test, { mock } from 'node:test';
 import { packBiteWish, scriptedPackDayReply, scriptedPackOpener, scriptedPackVoted } from '../game/chatChannels.ts';
-import { apartLine, keepsApart, packBallot, packDayWish, packVoteWish, takeBackLine } from '../game/botAi.ts';
+import { apartLine, keepsApart, packBallot, packDayWish, packHeld, packVoteWish, takeBackLine } from '../game/botAi.ts';
 import { RealtimeRoomManager } from './realtimeRooms.ts';
 import { createOnlineBotAi } from './onlineBotAi.ts';
 import { applyBotAiVote, packPick, packSay, packWishToday, packWordOf } from './onlineMatchEngine.ts';
@@ -48,6 +48,22 @@ test('English "not" turns a ballot or a bite around, "why not" does not', () => 
   const village = table.map((p) => ({ ...p, roleId: 'villager' })) as never;
   for (const line of ["let's not bite Vy", "we shouldn't bite Vy"]) assert.deepEqual(packBiteWish([line], village), { target: null, spare: ['p2'] }, line);
   assert.equal(packBiteWish(['why not bite Vy'], village).target, 'p2');
+});
+
+test('"don\'t let the village hang X" spares X; "the village is hanging X" only reports', () => {
+  for (const line of ['đừng để làng treo Vy', 'đừng để tụi nó vote Vy']) assert.deepEqual(read(line), { target: null, spare: ['p2'] }, line);
+  for (const line of ['làng đang treo Vy kìa', 'tụi nó đang dồn Vy kìa', 'họ vừa vote Vy']) assert.deepEqual(read(line), none, line);
+  assert.equal(read('làng đang treo Vy kìa, t vote Kiệt').target, 'p4');
+});
+
+test('the person\'s later order takes back what of a bot\'s word says otherwise, and nothing else', () => {
+  const held = (...lines: Array<[boolean, string, boolean?]>) => packHeld(lines.map(([mine, text, night]) => ({ mine, text, night: Boolean(night) })), table);
+  const vy = [true, 'ok t vote Vy'] as [boolean, string];
+  for (const order of ['vote Kiệt đi', 'đừng vote Vy nữa', 'tha Vy đi']) assert.deepEqual(held(vy, [false, order]), none, order);
+  for (const other of ['tha Kiệt đi', 'vote Vy đi', 'mai vote Kiệt nha', 'ai vote Kiệt vậy']) assert.equal(held(vy, [false, other]).target, 'p2', other);
+  assert.equal(held(vy, [false, 'chốt Kiệt đi', true]).target, 'p2', 'the night bite is no order about the ballot');
+  assert.equal(held(vy, [false, 'vote Kiệt đi'], [true, 'ừ t vote Kiệt']).target, 'p4');
+  assert.equal(held(vy, [false, 'vote Kiệt đi'], [true, 'thôi t vẫn vote Vy']).target, 'p2', 'said after the order, its own word wins');
 });
 
 test('every scripted pack line is read the way it was drawn', () => {
@@ -115,7 +131,8 @@ function setup() {
       return room !== null;
     });
   const name = (id: string) => m().players.find((p) => p.id === id)!.name.replace(/\s*\(Bot\)$/i, '');
-  return { mgr, code, m, chat, botSays, name, bw, bs, bv, bv2 };
+  const say = (sender: string, text: string) => mgr.postChat(code, { id: `p${++n}`, senderId: sender, senderName: sender, text, timestamp: Date.now(), isWolf: true });
+  return { mgr, code, m, chat, botSays, say, name, bw, bs, bv, bv2 };
 }
 
 test('Online: a bot wolf votes what it said, and takes it back once when it cannot', async () => {
@@ -148,6 +165,45 @@ test('Online: a bot wolf votes what it said, and takes it back once when it cann
     }
   } finally {
     mock.timers.reset();
+  }
+});
+
+test('Online: an order after the promise frees the bot; a ballot that leaves its word for a third name is said', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    let moved = 0, told = 0;
+    for (let round = 1; round <= 24; round++) {
+      const t = setup();
+      t.m().round = round;
+      t.botSays(t.bw, `ok t vote ${t.name(t.bv)} theo mày`);
+      mock.timers.tick(1);
+      t.say('u_w', `vote ${t.name(t.bv2)} đi`);
+      t.botSays(t.bw, 'ok theo');
+      t.mgr.tickRoom(t.code, Date.now() + 2000);
+      await flush();
+      const got = t.m().dayVotes.find((v) => v.voterId === t.bw)!.targetId!;
+      if (got === t.bv2) moved++;
+      const back = t.chat().filter((c) => c.id.startsWith('bot_wolf_back_'));
+      // the old word or the order: nothing to tell; anything else is said aloud
+      assert.equal(back.length, got === t.bv || got === t.bv2 ? 0 : 1, `round ${round}: ${got}`);
+      told += back.length;
+    }
+    assert.ok(moved >= 12 && moved < 24, `${moved}/24`);
+    assert.ok(told >= 0);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('Online: a nameless "ok" to an order is not posted as such: the bot says whom, or that it will not', () => {
+  const t = setup();
+  t.say('u_w', `vote ${t.name(t.bv2)} đi`);
+  const kept = () => ({ vi: 'giữ', en: 'kept' });
+  for (let round = 1; round <= 24; round++) {
+    t.m().round = round;
+    const out = packSay(t.m(), t.chat(), t.bw, { vi: 'ok theo mày', en: 'ok' }, kept);
+    assert.ok(out.vi.includes(t.name(t.bv2)), out.vi);
+    assert.equal(packSay(t.m(), t.chat(), t.bw, { vi: 'không theo đâu', en: 'no' }, kept).vi, 'không theo đâu');
   }
 });
 

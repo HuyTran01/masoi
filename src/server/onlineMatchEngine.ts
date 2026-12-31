@@ -1,7 +1,7 @@
 import { headBallot } from '../game/bigTable.ts';
 import { doomedMate } from '../game/botMind.ts';
 import { hideNewWolves } from '../game/botAi.ts';
-import { apartLine, breaksWord, buildNightMemory, keepsApart, packBallot, packDayWish, plainName, planBotVoteSlots, takeBackLine, type PackLine, type PackWish } from '../game/botAi.ts';
+import { apartLine, bareAgreement, breaksWord, buildNightMemory, followsPack, keepsApart, packBallot, packDayWish, packHeld, plainName, planBotVoteSlots, takeBackLine, type PackLine, type PackWish } from '../game/botAi.ts';
 import type {
   GhostNightSpectatorView,
   HunterShotRecord,
@@ -16,7 +16,7 @@ import type {
   VoteRecord,
 } from '../types/game.ts';
 import { ROLES } from '../game/roles.ts';
-import { canSeeWolfChat, packBiteWish } from '../game/chatChannels.ts';
+import { canSeeWolfChat, packBiteWish, scriptedPackDayReply } from '../game/chatChannels.ts';
 import { emptyStory, type MatchStory, recordDay, recordNight } from '../game/matchStory.ts';
 import type { MatchHistoryRecord } from './socialStore.ts';
 import { emptyMinds, thoughtsForResult, type BotMinds, type BotThought } from '../game/botMind.ts';
@@ -1908,12 +1908,12 @@ export function nextVotingEventAt(match: OnlineMatchState, ctx: VoteCtx): number
 }
 
 /** Pack lines that may speak of today's ballot (last night's included), of the senders `by` picks. */
-function packLines(match: OnlineMatchState, chat: RealtimeChatMessage[], by: (p: Player) => boolean): PackLine[] {
+function packLines(match: OnlineMatchState, chat: RealtimeChatMessage[], by: (p: Player) => boolean): Array<PackLine & { from: string }> {
   const since = match.nightStartedAt ?? match.dayStartedAt ?? 0;
   const dawn = match.phase === 'night' ? Infinity : (match.dayStartedAt ?? 0);
   return chat
     .filter((m) => m.isWolf && m.timestamp >= since && match.players.some((p) => p.id === m.senderId && p.isAlive && isInPack(match, p) && by(p)))
-    .map((m) => ({ text: m.text, night: m.timestamp < dawn }));
+    .map((m) => ({ text: m.text, night: m.timestamp < dawn, from: m.senderId }));
 }
 
 /** What the living human wolves asked the pack to do with its ballots today. */
@@ -1921,9 +1921,10 @@ export function packWishToday(match: OnlineMatchState, chat: RealtimeChatMessage
   return packDayWish(packLines(match, chat, (p) => !isAuto(match, p)), match.players);
 }
 
-/** What one packmate has itself said it will do with its ballot today. */
+/** What one packmate has itself said it will do with its ballot today, less what a person's later order overrules. */
 export function packWordOf(match: OnlineMatchState, chat: RealtimeChatMessage[], id: string): PackWish {
-  return packDayWish(packLines(match, chat, (p) => p.id === id), match.players, true);
+  const lines = packLines(match, chat, (p) => p.id === id || !isAuto(match, p));
+  return packHeld(lines.map((l) => ({ ...l, mine: l.from === id })), match.players);
 }
 
 /** Packmates other than `botId` who have promised `targetId` or are voting for it. */
@@ -1938,9 +1939,15 @@ export function packStanding(match: OnlineMatchState, chat: RealtimeChatMessage[
  * third wolf standing on one name (see keepsApart).
  */
 export function packSay(match: OnlineMatchState, chat: RealtimeChatMessage[], botId: string, line: { vi: string; en: string }, kept: () => { vi: string; en: string }): { vi: string; en: string } {
-  const said = packDayWish([{ text: line.vi, night: match.phase === 'night' }], match.players, true);
+  let said = packDayWish([{ text: line.vi, night: match.phase === 'night' }], match.players, true);
   const ballot = match.phase === 'day_voting' ? match.dayVotes.find((v) => v.voterId === botId)?.targetId : undefined;
   if (ballot) return breaksWord(said, ballot) ? kept() : line;
+  const order = match.phase === 'night' || !bareAgreement(line.vi, said) ? null : packWishToday(match, chat);
+  const asked = order && match.players.find((p) => p.id === (order.target ?? order.spare[0]));
+  if (asked) {
+    line = scriptedPackDayReply({ name: plainName(asked.name), spare: !order.target, agree: followsPack(botId, match.round, asked.id) });
+    said = packDayWish([{ text: line.vi, night: false }], match.players, true);
+  }
   const t = said.target;
   const named = match.players.find((p) => p.id === t);
   return named && keepsApart(botId, match.round, named.id, packStanding(match, chat, botId, named.id)) ? apartLine(plainName(named.name)) : line;
@@ -1953,7 +1960,9 @@ function takeBackPackWords(match: OnlineMatchState, ctx: MatchRoomBridge): void 
     const bot = match.players.find((p) => p.id === v.voterId);
     // a seat covered for a person who left says nothing in their name
     if (!bot || !v.targetId || !bot.isAlive || !speaksFor(match, bot) || !isInPack(match, bot)) continue;
-    if (!breaksWord(packWordOf(match, ctx.chatMessages, bot.id), v.targetId)) continue;
+    // everything it said counts here: only doing what the person asked needs no word about it
+    const said = packDayWish(packLines(match, ctx.chatMessages, (p) => p.id === bot.id), match.players, true);
+    if (!breaksWord(said, v.targetId) || v.targetId === packWishToday(match, ctx.chatMessages).target) continue;
     const id = `bot_wolf_back_${match.matchId}_${match.round}_${bot.id}_`;
     // never the same take-back twice in a row, should a line ever fail to read back
     if ([...ctx.chatMessages].reverse().find((c) => c.id.startsWith(id))?.id.startsWith(`${id}${v.targetId}_`)) continue;

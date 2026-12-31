@@ -566,6 +566,9 @@ const WHO_ELSE = /(?<!\p{L})(?:không|khong|ko|k)\s+(?=(cắn|can|giết|giet|th
 const ANYBODY = /(?<!\p{L})(?:tha|chừa|né|trừ)\s+ai(?:\s+(?:ra|cũng được|thì tha))?(?!\p{L})/giu;
 // "ai vote Kiệt vậy" asks who did; "ai vote Kiệt đi" and "ai cũng vote Kiệt" still order it
 const WHO_DID = /(?<!\p{L})(?:ai\s+(?:(?:đã|da|vừa|vua|mới|moi|lại|lai|đang|dang)\s+)?(?:vote|treo|cắn|can|giết|giet|bầu|bau)(?!\p{L})(?![^,.;!?\n]*(?<!\p{L})(?:đi|di|nha|nhé|nhe)(?!\p{L}))|who\s+(?:(?:is|did|just|has)\s+)?(?:vot|bit|kill|hang|lynch)\p{L}*)[^,.;!?\n]*/giu;
+// "đừng để làng treo Vy" spares Vy; "làng đang treo Vy kìa" only reports
+const NOT_LET = /(?<!\p{L})(?:đừng|dung|không|khong|ko|k)\s+(?:để|de)\s+(?:(?:làng|lang|tụi nó|họ)\s+)?(?:treo|vote)\s+/giu;
+const VILLAGE_DOES = /(?<!\p{L})(?:làng|lang|tụi nó|họ)\s+(?:đang|dang|vừa|mới)\s+(?:treo|vote|dồn)(?!\p{L})[^,.;!?\n]*/giu;
 const SWITCH = /(?<!\p{L})(?:(?:chuyển|chuyen|đổi|doi)\s+(?:qua|sang)|switch\s+to)(?!\p{L})/giu;
 const LEAVE_ALONE = /(?<!\p{L})leave\s+([^,.;!?]{1,30}?)\s+alone(?!\p{L})/giu;
 
@@ -581,7 +584,7 @@ function plainOrders(line: string, names: string[]): string {
   for (const [bare, name] of [['dung', 'dung'], ['khoi', 'khoi']]) {
     if (!forms.some((x) => toneless(x.toLowerCase()) === name)) text = text.replace(new RegExp(`(?<!\\p{L})${bare}\\s+(?:(?:co|có)\\s+)?tha(?:\\s+cho)?(?!\\p{L})`, 'giu'), 'chốt');
   }
-  text = text.replace(NOT_SPARED, 'chốt').replace(WHO_ELSE, '').replace(ANYBODY, '').replace(WHO_DID, '').replace(SWITCH, 'chốt').replace(LEAVE_ALONE, 'spare $1');
+  text = text.replace(NOT_SPARED, 'chốt').replace(WHO_ELSE, '').replace(ANYBODY, '').replace(NOT_LET, 'tha ').replace(VILLAGE_DOES, '').replace(WHO_DID, '').replace(SWITCH, 'chốt').replace(LEAVE_ALONE, 'spare $1');
   // "not Huy" leaves Huy out; "why not bite Huy" does not
   return text.replace(/(?<!why )(?<!\p{L})not\s+(\p{L}+(?:\s+\p{L}+)?)/giu, (all, after: string) => {
     const words = after.toLowerCase().split(/\s+/);
@@ -729,6 +732,30 @@ export function packDayWish(lines: PackLine[], players: Array<{ id: string; name
   }
   return { target, spare: [...spare] };
 }
+
+/**
+ * A bot's word as it stands: what of it a person's later order says otherwise is taken back (another name, or sparing
+ * the promised one), and only what the bot says after that binds it. `mine` = the bot's line, else a person's.
+ */
+export function packHeld(lines: Array<PackLine & { mine: boolean }>, players: Array<{ id: string; name: string; isAlive: boolean }>): PackWish {
+  let own: PackLine[] = [];
+  for (const line of lines) {
+    if (line.mine) {
+      own.push(line);
+      continue;
+    }
+    const order = packDayWish([line], players);
+    const word = packDayWish(own, players, true);
+    const other = order.target && ((word.target && word.target !== order.target) || word.spare.includes(order.target));
+    if (other || (word.target && order.spare.includes(word.target))) own = [];
+  }
+  return packDayWish(own, players, true);
+}
+
+const NODS = /(?<!\p{L})(?:ok|oke|okie|okay|ừ|ừm|được|theo|đồng ý|yes|yeah|sure|agreed)(?!\p{L})/iu;
+const BALKS = /(?<!\p{L})(?:không|khong|ko|k|hông|chưa|khoan|đừng|nhưng|not|no|wait|but)(?!\p{L})/iu;
+/** "ok theo" without a name: a promise nobody can hold the bot to. */
+export const bareAgreement = (text: string, said: PackWish): boolean => !said.target && !said.spare.length && NODS.test(text) && !BALKS.test(text);
 
 const KEEP_APART = 0.7;
 /**
