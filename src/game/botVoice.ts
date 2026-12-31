@@ -682,6 +682,5 @@ export const HUNCHES: ReadonlyArray<[string, string]> = [
   ['nhìn là thấy có biến', 'looks like trouble'],
   ['kiểu người hay lật kèo', 'the type to flip on you'],
   ['nghiêm trọng quá mức', 'way too serious'],
-  ['chắc do hợp nhãn để nghi', 'just looks suspect-shaped'],
 ];
 

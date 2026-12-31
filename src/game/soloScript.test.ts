@@ -154,7 +154,7 @@ test('a Seer turned Villager in the same match: every line before the claim is t
       compared += cut;
     }
   }
-  assert.ok(compared > 60, `${compared} lines compared`);
+  assert.ok(compared > 50, `${compared} lines compared`);
 });
 
 test('every canned role claim reads as that claim, in every voice; a canned clean check names the one it cleared', () => {

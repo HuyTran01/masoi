@@ -4931,7 +4931,8 @@ export default function App() {
         if (!botNow) return void botVoteSlotsRef.current.pending.delete(botId);
         let target: string | null = null;
         let decided: BotAiDecision | null = null;
-        if (aiOn) {
+        const turn = aiOn ? soloTable.turn(botId) : { ask: false, head: undefined };
+        if (turn.ask) {
           const c = aiCtxRef.current;
           const view = soloTable.dress(buildSoloView('vote', {
             ...factCtx(),
@@ -4962,7 +4963,8 @@ export default function App() {
         after(0, () => {
           if (stale() || !botVoteSlotsRef.current.pending.has(botId)) return;
           // what the pack was asked for moves an AI ballot by name: its words are in no question
-          const pick = target && soloPack().some((p) => p.id === botId) ? soloPackVote(botId, target, mayor, votesRef.current) : (target ?? scriptedPick(botId));
+          const own = target ?? turn.head;
+          const pick = own && soloPack().some((p) => p.id === botId) ? soloPackVote(botId, own, mayor, votesRef.current) : (own ?? scriptedPick(botId));
           if (pick) cast(botId, pick, decided);
         });
       };

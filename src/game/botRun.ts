@@ -1,5 +1,6 @@
 // Carries out one job of the table (botTable.ts): build this bot's view, ask the model, fall back to a line of its own,
 // type it, post it, change the vote. Solo and Online differ only in the two objects they hand in.
+import { askers, isBigTable, leftOut } from './bigTable.ts';
 import { ABSTAIN, hasSecret, mentionsName, packVoteWish, plainName, reasonFor, type BotAct, type BotAiDecision, type BotAiView, type SayTask } from './botAi.ts';
 import { doomedMate, addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, sway, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
 import { ROLES } from './roles.ts';
@@ -444,7 +445,9 @@ function holdClaims(s: Pick<LiveTable, 'minds' | 'table' | 'seats' | 'matchKey'>
 }
 
 async function think(room: BotRoom, job: TableJob): Promise<void> {
+  let out = false;
   const view = room.live((s) => {
+    out = isBigTable(s.seats.length) && !askers(s, 'think').includes(job.botId);
     drawHunches(s.minds, s.seats.filter((p) => p.bot).map((p) => p.id), s.seats.filter((p) => p.alive).map((p) => p.id), () => room.rng(), s.en);
     const v = s.view('think', job.botId);
     const mind = mindOf(s.minds, job.botId);
@@ -455,7 +458,7 @@ async function think(room: BotRoom, job: TableJob): Promise<void> {
   });
   if (!view) return;
   // nothing has happened on day one: the hunches are the whole head, no call spent
-  const d = view.round > 1 ? await askSoon(room, view, 'think') : null;
+  const d = view.round > 1 && !out ? await askSoon(room, view, 'think') : null;
   room.live((s) => {
     const mind = mindOf(s.minds, job.botId);
     const living = s.seats.filter((p) => p.alive).map((p) => p.id);
@@ -482,6 +485,9 @@ async function think(room: BotRoom, job: TableJob): Promise<void> {
 async function talk(room: BotRoom, job: TableJob): Promise<void> {
   const why = job.why ?? { t: 'chat' };
   const prep = room.live((s) => {
+    // a big table is loud enough: whoever got no ballot call says nothing while the vote runs, unless a person or a
+    // claim is waiting for it
+    if (s.phase === 'day_voting' && leftOut(s.table, s.day, job.botId) && !(why.t === 'answer' && why.human) && !['accused', 'claim', 'defend', 'seed'].includes(why.t)) return null;
     const v = s.view('chat', job.botId);
     if (!v) return null;
     dressView(v, s, job.botId);
@@ -767,6 +773,8 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     // it takes some seconds: on a short clock, one asked at the very end is only a call thrown away
     const left = s.endsAt - room.now();
     if (s.phase !== 'day_voting' || (left > 0 && left < RETHINK_MIN_MS)) return null;
+    // left out of today's asks: only a person arguing is still worth a call
+    if (leftOut(s.table, s.day, job.botId) && !args.some((a) => s.seats.some((p) => !p.bot && plainName(p.name) === a.from))) return null;
     const current = s.votes.find((v) => v.voterId === job.botId)?.targetId;
     const v = current ? s.view('vote', job.botId) : null;
     if (!v || !current) return null;

@@ -3,6 +3,7 @@
 // overrides it. Any failure just leaves the rule-based decision in place (the game never waits on the LLM).
 // Each call carries one bot's perspective only (the wolf pack shares one call). See game/botAi.ts.
 // Day talk and second thoughts are decided by game/botTable.ts, the same module Solo uses.
+import { ASKERS, askers, ballotAsks, dayLimit, isBigTable } from '../game/bigTable.ts';
 import { getDyingWolfVictimsForWitch } from '../game/rules.ts';
 import { ROLES } from '../game/roles.ts';
 import { buildBaseView, buildPublicFacts, followsPack, hideNewWolves, inferAct, mentionsName, packFor, packVoteWish, plainName, replyFrom, toGhostTalk, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
@@ -250,6 +251,14 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       return;
     }
     const expect = { matchId: match.matchId, round: match.round };
+    if (isBigTable(match.players.length)) {
+      const table = ((match.botMinds ??= emptyMinds()).table ??= newTable());
+      const use = ai.matchUse?.(budgetOf(code, match.matchId));
+      const n = use?.cap ? ballotAsks(use.cap, match.players.length, match.round, use.spent) : ASKERS;
+      const asked = askers({ matchKey: `${match.matchId}`, day: match.round, seats: seatsOf(match), votes: match.dayVotes, chat: publicLines(room), table }, 'vote', n);
+      // the others vote their own heads, at the moment their slot would have asked
+      for (const e of match.botVotePlan) if (!e.asked && !asked.includes(e.botId)) Object.assign(e, { asked: true, head: true, at: e.askAt });
+    }
     for (const e of match.botVotePlan) {
       const tk = `${code}:${match.matchId}:${match.round}:${e.botId}`;
       if (e.asked || voteTimers.has(tk)) continue;
@@ -361,6 +370,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     if (!m) return 0;
     const alive = m.players.filter((p) => p.isAlive).length;
     const bots = m.players.filter((p) => p.isAlive && isAuto(m, p)).length;
+    const use = isBigTable(m.players.length) ? ai.matchUse?.(budgetOf(code, m.matchId)) : undefined;
+    if (use?.cap) return use.cap - dayLimit({ cap: use.cap, seats: m.players.length, day: m.round, what, ballotsDue: m.phase === 'day_discussion' ? Math.min(ASKERS, bots) : 0 });
     // about two seats leave the table a day. A big table cannot pay for the whole match anyway (its ballots alone pass
     // the usual cap), and planning as if it could leaves a person's question unanswered on day 1: look two days ahead
     const days = Math.min(Math.max(1, Math.ceil((alive - 2) / 2)), alive > 12 ? 2 : Infinity);
