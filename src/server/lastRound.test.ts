@@ -9,12 +9,14 @@ import { emptyMinds } from '../game/botMind.ts';
 import { createSoloTable } from '../game/soloTable.ts';
 import { refreshSoloAi } from '../game/soloAi.ts';
 import type { ChatMessage, Player } from '../types/game.ts';
-import { againstBallot, ballotLie, deniesBallot, falseAccount, HUNCHES, lineFault, looksIn, parrots, readsOut, saysBlank, scriptedLine, stillOn, trimTics, unworn } from '../game/botVoice.ts';
+import { againstBallot, ballotLie, deniesBallot, falseAccount, HUNCHES, lineFault, looksIn, parrots, readsOut, saysBlank, scriptedLine, stillOn, styleLine, trimTics, unworn, POOLS, VOICES, VOICE_OF } from '../game/botVoice.ts';
+import { parseClaim } from '../game/claims.ts';
+import { stances } from '../game/botTable.ts';
 import { closingFault, type Closing } from '../game/botRun.ts';
 import { drawHunches } from '../game/botMind.ts';
 import { ABSTAIN, namesDead } from '../game/botAi.ts';
 import { sway, mindOf, type BotVoteReason } from '../game/botMind.ts';
-import { personaOf } from '../game/botPersona.ts';
+import { PERSONAS, personaOf } from '../game/botPersona.ts';
 import { buildBotAiPrompt, type BotAiView } from '../game/botAi.ts';
 import { RealtimeRoomManager } from './realtimeRooms.ts';
 import { createOnlineBotAi } from './onlineBotAi.ts';
@@ -55,12 +57,12 @@ test('a ready-made line, and a first-impression word, is heard once a match', ()
     assert.ok(!used.includes(line.key!), line.vi);
     used.push(line.key!);
   }
-  assert.equal(used.length, 6);
+  assert.equal(used.length, POOLS.ack.length + VOICES[VOICE_OF['Gia Bảo']].ack!.length);
   assert.equal(scriptedLine('ack', { persona, used }), null);
   assert.ok(scriptedLine('ack', { persona }));
   assert.deepEqual(looksIn('thấy Nam gian gian, trực giác bảo vậy'), ['look:gian', 'look:trực giác bảo vậy']);
   assert.equal(lineFault('ổng gian lắm', { recent: [], self: 'Cyan', spoke: [], looks: ['look:gian'] }), 'repeat');
-  for (let i = 0; i < 20; i++) assert.doesNotMatch(scriptedLine('defend', { persona, onMe: false, rng: () => i / 20 }).vi, /phí phiếu|ai rủ đó|oan quá/i);
+  for (let i = 0; i < 20; i++) assert.doesNotMatch(scriptedLine('defend', { persona, rng: () => i / 20 }).vi, /phí phiếu|ai khơi đó|rồi tiếc/i);
 });
 
 test('a mayor yet to vote can still tie, and a Wolf\'s second look holds no vote open', () => {
@@ -250,7 +252,7 @@ test('a person cannot put words in a bot\'s mouth, however obliging the model is
 });
 
 /** A person pleads with a table that is voting them; the model sorts it as a plea and writes what it is asked for. */
-async function pleadAtVote(seed: number, silent = false, paced = true, o: { say?: (bots: Array<{ id: string; name: string }>) => string; kind?: 'xin' | 'hoi'; told?: boolean; says?: Array<boolean>; old?: boolean; left?: number; doubt?: string; role?: 'werewolf' | 'villager'; line?: string; planted?: string[]; closes?: (say: { cur: string; to?: string }) => string } = {}) {
+async function pleadAtVote(seed: number, silent = false, paced = true, o: { say?: (bots: Array<{ id: string; name: string }>) => string; kind?: 'xin' | 'hoi'; told?: boolean; says?: Array<boolean>; old?: boolean; left?: number; doubt?: string; role?: 'werewolf' | 'villager' | 'bodyguard' | 'witch' | 'hunter'; line?: string; planted?: string[]; closes?: (say: { cur: string; to?: string }) => string } = {}) {
   const real = Math.random;
   let x = seed * 7919 + 1;
   Math.random = () => (x = (x * 48271) % 2147483647) / 2147483647;
@@ -711,6 +713,14 @@ test('another seat\'s name that holds the speaker\'s word is not the speaker nam
     assert.equal(lineFault(line, by(self, short)), 'self', `${self}: ${line}`);
 });
 
+test('a name that is an everyday word too only counts when written as a name', () => {
+  const by = (short: string) => ({ recent: [], self: short, spoke: [] });
+  for (const [short, line] of [['Bảo', 'ủa sao anh bảo em lặng v'], ['Bảo', 'Bảo vệ đâu rồi'], ['Bảo', 'vậy Cyan là bảo vệ hả'], ['Nam', 'quê t miền nam'], ['My', 'oh my god'], ['Minh', 'chứng minh coi']])
+    assert.equal(lineFault(line, by(short)), null, `${short}: ${line}`);
+  for (const [short, line] of [['Bảo', 'Bảo nghi ai cũng được'], ['Bảo', 'thôi BẢO chịu'], ['Nam', 'Nam đây nè'], ['My', 'sao ai cũng dí My v'], ['Trâm', 'trâm đây nè']])
+    assert.equal(lineFault(line, by(short)), 'self', `${short}: ${line}`);
+});
+
 test('the shout with a ballot and the line after the match are held to the same words; a point put another way is not', () => {
   const theirs = ['tui bay ngu nhu cho het a', 'bốn người vote mà không ai chỉ được lỗi thì hùa thiệt'];
   const rules = { recent: [], self: 'Cyan', spoke: [], theirs };
@@ -734,4 +744,73 @@ test('a closing line that names the ballot it goes with is posted as written', a
     }
   }
   assert.ok(moved > 0);
+});
+
+test('every ready line, in every voice and both tongues, passes the readers the model is held to', () => {
+  const seats = ['Tùng', 'Đức Anh', 'Lan Anh', 'Cyan'].map((name, i) => ({ id: `p${i}`, name, alive: true, bot: i > 0 }));
+  const names = seats.map((x) => x.name);
+  const faults: string[] = [];
+  const voting = ['shout', 'switch', 'rally', 'why', 'whyRandom', 'keep'];
+  for (const [name, p] of Object.entries(PERSONAS)) {
+    assert.ok(VOICE_OF[name], `${name} has a voice`);
+    for (const stock of [POOLS, VOICES[VOICE_OF[name]]])
+      for (const [intent, lines] of Object.entries(stock) as Array<[string, Array<[string, string]>]>)
+        for (const [vi, en] of lines)
+          for (const [raw, lang] of [[vi, 'vi'], [en, 'en']] as const) {
+            const role = lang === 'vi' ? 'Thợ Săn' : 'Hunter';
+            const filled = raw.replace(/\{t\}/g, p.xung).replace(/\{m\}/g, p.goi).replace(/\{n\}/g, intent === 'roleClaim' ? role : 'Tùng').replace(/\{w\}/g, lang === 'vi' ? 'linh tính thế' : 'just a hunch');
+            const text = lang === 'vi' ? styleLine(filled, p, ['Tùng']) : filled;
+            const bad = (what: string) => faults.push(`${what} (${intent}, ${name}): ${text}`);
+            if (lang === 'vi' && lineFault(text, { recent: [], self: name, xung: p.xung, spoke: [] })) bad(String(lineFault(text, { recent: [], self: name, xung: p.xung, spoke: [] })));
+            const c = parseClaim(text, 'p1', seats);
+            if (intent === 'seerClaim') (c.role === 'seer' && c.wolves.includes('p0')) || bad('claim not heard');
+            else if (intent === 'goodClaim') (c.role === 'seer' && c.goods.includes('p0') && !c.wolves.length) || bad('clean check not heard');
+            else if (intent === 'roleClaim') c.role === 'hunter' || bad('role not heard');
+            else if (c.role || c.wolves.length) bad('reads as a claim');
+            const at = stances(text, seats);
+            if (['suspect', 'hunch', 'switch', 'shout', 'rally', 'seerClaim'].includes(intent)) at.backed.some((x) => x.id === 'p0') && bad('stands up for the one it names');
+            else if (['dawnDeath', 'goodClaim', 'greet', 'rose'].includes(intent)) at.against.length && bad('accuses');
+            for (const held of voting.includes(intent) ? ['Tùng'] : intent === 'blank' ? [null] : ['Cyan', null, undefined])
+              if (ballotLie(text, held, names, true)) bad(`lies about the ballot held on ${held}`);
+          }
+  }
+  assert.deepEqual([...new Set(faults)], []);
+});
+
+test('a ready line is said only when it is true of the moment', () => {
+  const drawn = (intent: Parameters<typeof scriptedLine>[0], o: object) =>
+    Object.keys(PERSONAS).flatMap((n) => Array.from({ length: 40 }, (_, i) => scriptedLine(intent, { persona: PERSONAS[n], name: 'Tùng', why: { vi: 'linh tính thế', en: 'hunch' }, rng: () => (i + 0.5) / 40, ...o }).vi.toLowerCase()));
+  const never = (lines: string[], re: RegExp) => assert.deepEqual(lines.filter((l) => re.test(l)), []);
+  never(drawn('defend', { voting: false, votesOnMe: 3 }), /phí phiếu|ai khơi đó|rồi tiếc/);
+  never(drawn('defend', { voting: true, votesOnMe: 1 }), /ai khơi đó/);
+  never(drawn('smalltalk', { day: 2, voting: false }), /bỏ trắng đi|treo đại|mấy sói|khỏi soi|vai im|chốt lẹ|buồn ngủ/);
+  never(drawn('noIdea', { day: 2, voting: true }), /biết gì đâu|ngày đầu|nghe thêm/);
+  never(drawn('suspect', { voting: false }), / đi, linh tính/);
+  never(drawn('suspect', { voting: true }), /^để ý .* đi,/);
+  never(drawn('dawnQuiet', { noDeath: false }), /đủ cả làng/);
+  never(drawn('answer', { asked: true, voting: false }), /là sao|coi phiếu/);
+  never(drawn('answer', { asked: false }), /chưa biết luôn/);
+  never(drawn('nudge', { voting: false }), /hết giờ|vote luôn/);
+});
+
+test('asked whom, a bot with no words of its own answers with what is in its head, not a shrug', async () => {
+  for (const question of ['ủa đang nghi ai v', 'định vote ai đó']) {
+    const { bots } = await askedAtTable(question, '');
+    const said = bots.map((c) => c.text.toLowerCase());
+    assert.ok(said.length, question);
+    assert.doesNotMatch(said.join(' | '), /^(?:là sao|hmm|ờ|chưa chắc đâu|không rõ nữa)/, question);
+  }
+});
+
+// a Wolf knows its pack and so decides otherwise: that pair is measured over hundreds of seeds, not held line by line
+test('a seat whose role tells it nothing by day draws the same ready lines from the same seed', async () => {
+  for (const seed of [1, 2, 3, 5, 8]) {
+    const said = new Map<string, string>();
+    for (const role of ['villager', 'bodyguard', 'witch', 'hunter'] as const) {
+      const { chat } = await pleadAtVote(seed, true, true, { role });
+      said.set(role, chat.filter((c) => c.senderId !== 'u_t' && !c.isSystem && !c.isWolf && !c.isGhost).map((c) => c.text).join(' | '));
+    }
+    assert.ok(said.get('villager'), `seed ${seed}`);
+    for (const [role, text] of said) assert.equal(text, said.get('villager'), `seed ${seed}: ${role}`);
+  }
 });

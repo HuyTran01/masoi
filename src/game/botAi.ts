@@ -710,8 +710,8 @@ export function packBallot(botId: string, round: number, pick: string, wish: Pac
 /** Said when a wolf bot changes its ballot after pack talk: it must not name anybody as the reason. */
 export function packSwitchLine(target: string | null): { vi: string; en: string } {
   return target
-    ? { vi: `Nghĩ lại thì mình chuyển sang ${target}.`, en: `On second thought, I'm switching to ${target}.` }
-    : { vi: 'Nghĩ lại thì mình bỏ phiếu trắng.', en: "On second thought, I'll abstain." };
+    ? { vi: `thôi qua ${target}`, en: `On second thought, I'm switching to ${target}.` }
+    : { vi: 'thôi bỏ trắng', en: "On second thought, I'll abstain." };
 }
 
 /** Longest a bot's LLM vote may take before the scripted pick votes instead (a normal vote slot). */

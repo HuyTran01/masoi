@@ -1,7 +1,7 @@
 // How a bot's line may read: everyday, not a form letter, not an echo. Plus the lines used when the AI is off or late.
 import { askedSeats, ASKS_THEM } from './botAsked.ts';
 import { parseClaim, saysItChecked } from './claims.ts';
-import type { Persona } from './botPersona.ts';
+import { PERSONAS, type Persona } from './botPersona.ts';
 
 // ---------- checks on a line the model wrote ----------
 
@@ -482,6 +482,9 @@ export const readsOut = (line: string, theirs: string[]): boolean => {
   return false;
 };
 
+/** Given names that are everyday words too ("sao anh bảo em", "miền nam"): only written as a name do they count. */
+const WORD_TOO = /^(?:bảo|anh|nam|duy|kim|minh|đăng|my)$/iu;
+
 /**
  * A speaker naming itself. "Bảo Trâm" is not Gia Bảo doing that: another seat's full name that holds the speaker's
  * word is taken out first, marked or bare, in either case.
@@ -494,7 +497,10 @@ export function namesItself(line: string, r: Pick<LineRules, 'self' | 'truth'>):
     // taking the marks off keeps every letter where it was
     for (let i = flat(rest).indexOf(key); i >= 0; i = flat(rest).indexOf(key)) rest = `${rest.slice(0, i)} ${rest.slice(i + key.length)}`;
   }
-  return hasName(rest, r.self);
+  if (!WORD_TOO.test(r.self)) return hasName(rest, r.self);
+  const name = r.self[0].toUpperCase() + r.self.slice(1).toLowerCase();
+  // the Guard is no Gia Bảo, even where it opens a sentence
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${name}|${name.toUpperCase()})(?![\\p{L}\\p{N}])`, 'u').test(rest.replace(/bảo vệ/giu, ' '));
 }
 
 export function lineFault(line: string, r: LineRules): LineFault | null {
@@ -651,205 +657,36 @@ export type Intent =
 
 type Line = { vi: string; en: string };
 // {t} = how I call myself, {m} = how I call you, {n} = a name, {w} = a reason
-const POOLS: Record<Intent, Array<[string, string]>> = {
-  dawnDeath: [
-    ['ơ {n} đi rồi à', 'wait, {n} is gone?'],
-    ['tội {n} ghê', 'poor {n}'],
-    ['sao lại là {n} nhỉ', 'why {n} of all people'],
-    ['{n} chết rồi kìa', '{n} is dead, look'],
-    ['huhu {n}', 'rip {n}'],
-    ['đứa nào ác v, cắn {n}', 'who bit {n}, that is cold'],
-    ['mất {n} rồi, căng đấy', 'we lost {n}, this is getting tense'],
-  ],
-  dawnQuiet: [
-    ['ơ không ai chết à', 'oh, nobody died?'],
-    ['may quá sáng nay đủ người', 'phew, everybody is here'],
-    ['yên ắng thế này mới sợ', 'a quiet night is scarier somehow'],
-    ['chắc có người đỡ rồi', 'somebody must have saved them'],
-    ['đêm qua sói ngủ quên à =))', 'did the wolves oversleep lol'],
-  ],
-  suspect: [
-    ['{t} nghi {n}, {w}', 'i suspect {n}, {w}'],
-    ['{n} nha, {w}', '{n}, because {w}'],
-    ['để ý {n} đi, {w}', 'watch {n}, {w}'],
-    ['{t} thấy {n} kỳ kỳ, {w}', '{n} feels off to me, {w}'],
-    ['nghiêng {n}, {w}', 'leaning {n}, {w}'],
-  ],
-  hunch: [
-    ['chả hiểu sao thấy {n} gian gian', '{n} looks shady, no idea why'],
-    ['linh cảm thôi, {t} nghi {n}', 'just a feeling, {n}'],
-    ['{n} nghe gian lắm =))', '{n} sounds shady lol'],
-    ['{t} đoán đại là {n}', 'wild guess: {n}'],
-    ['không biết sao chứ {t} cấn {n}', 'something about {n} bugs me'],
-    ['{n} thử coi', 'how about {n}'],
-  ],
-  noIdea: [
-    ['{t} chưa nghĩ ra ai cả', 'i got nothing yet'],
-    ['biết gì đâu mà đoán', 'no clue honestly'],
-    ['ngày đầu thì chịu', 'day one, who knows'],
-    ['nghe thêm đã', 'let me listen first'],
-    ['chịu, ai nói trước đi', 'beats me, somebody start'],
-    ['mù tịt luôn', 'totally blank here'],
-  ],
-  nudge: [
-    ['sao im re v', 'why so quiet'],
-    ['ủa mọi người đâu rồi', 'hello, anyone there'],
-    ['nói gì đi chứ, sắp hết giờ', 'say something, time is running'],
-    ['vote luôn đi', 'just vote already'],
-    ['ngồi nhìn nhau hoài à', 'are we just staring at each other'],
-    ['ai có tên nào không', 'anybody got a name?'],
-  ],
-  why: [
-    ['{t} vote vì {w}', 'i voted because {w}'],
-    ['thì {w} đó', 'well, {w}'],
-    ['{w}, v thôi', '{w}, that is it'],
-    ['nói rồi mà, {w}', 'told you, {w}'],
-  ],
-  whyRandom: [
-    ['{t} vote bừa thôi', 'honestly i just picked'],
-    ['chả có gì, đoán đại', 'no real reason, a guess'],
-    ['linh cảm á, đừng hỏi', 'gut feeling, do not ask'],
-    ['ngày đầu thì vote đại chứ sao', 'day one, you just pick'],
-  ],
-  ack: [
-    ['ờ', 'ok'],
-    ['ừ nghe rồi', 'yeah i hear you'],
-    ['hmm', 'hmm'],
-    ['ờ ờ', 'sure sure'],
-    ['ok để coi', 'ok, we will see'],
-    ['thế á', 'really'],
-  ],
-  greet: [
-    ['hello {m}', 'hello'],
-    ['chào nha', 'hey there'],
-    ['hế lô', 'yo'],
-    ['chào chào', 'hiya'],
-  ],
-  teach: [
-    ['dễ mà: ngày nghi ai là sói thì vote nó, đêm ngủ, có vai thì game gọi', 'easy: by day vote whoever you think is a wolf, at night sleep, the game calls you if you have a role'],
-    ['ngày cả làng cãi rồi treo 1 đứa nghi là sói, đêm nhắm mắt, ai có vai thì game gọi', 'by day we argue and hang one suspect, at night eyes shut, the game calls whoever has a role'],
-  ],
-  ribbed: [
-    ['=)) nóng vậy', 'whoa, easy =))'],
-    ['chửi hay đó, chơi tiếp đi', 'nice one, keep playing'],
-    ['ngày đầu ai chả mù =))', 'everybody is blind on day one =))'],
-  ],
-  nitpick: [
-    ['ai chả nói thế =))', 'that is what they all say =))'],
-    ['sói nó cũng nói y chang vậy á', 'a wolf would say the very same'],
-    ['câu đó sói cũng thuộc =))', 'wolves know that line too =))'],
-    ['oan thì nói coi oan chỗ nào', 'then say what is unfair about it'],
-    ['ừ thì cãi đi, {t} nghe', 'go on then, make your case'],
-    ['nghe cũng tội mà chưa tin', 'poor thing, still not convinced'],
-  ],
-  teased: [
-    ['=)) thôi đi', 'lol come on'],
-    ['rảnh quá ha', 'so much free time'],
-    ['chọc hoài', 'always teasing'],
-    ['cười gì đó', 'what is so funny'],
-  ],
-  answer: [
-    ['chưa chắc đâu', 'not sure yet'],
-    ['{t} cũng đang thắc mắc', 'i was wondering too'],
-    ['hỏi khó thế', 'tough one'],
-    ['ai biết, coi phiếu đã', 'who knows, watch the votes'],
-    ['để {t} nghĩ đã', 'let me think'],
-    ['không rõ nữa', 'no idea'],
-    ['chịu, {t} chưa biết thiệt', 'honestly i do not know'],
-    ['cái này {t} chưa chắc', 'i am not sure about that one'],
-    ['ý {m} là sao', 'what do you mean'],
-    ['bí quá, để coi phiếu đã', 'stumped, let the votes show'],
-  ],
-  keep: [
-    ['{t} vẫn giữ nha', 'keeping mine'],
-    ['nói v chứ {t} chưa đổi đâu', 'not switching yet though'],
-    ['ừ nhưng {t} vẫn thấy cấn', 'ok but it still bugs me'],
-    ['thôi kệ, giữ phiếu', 'meh, vote stays'],
-    ['chưa đủ để {t} đổi', 'not enough for me'],
-  ],
-  wobble: [
-    ['ờ nghe cũng xuôi', 'hm, that sounds fair'],
-    ['khoan để {t} nghĩ lại', 'wait, let me rethink'],
-    ['ủa v à', 'oh, is that so'],
-    ['ừm hơi lung lay rồi đó', 'ok now i am wavering'],
-    ['nghe tội ghê', 'aw, now i feel bad'],
-  ],
-  switch: [
-    ['thôi {t} chuyển {n}', 'fine, moving to {n}'],
-    ['đổi qua {n} nha', 'switching to {n}'],
-    ['nghĩ lại rồi, {n}', 'on second thought, {n}'],
-    ['ờ thôi {n} đi', 'ok, {n} then'],
-  ],
-  blank: [
-    ['thôi {t} bỏ trắng', 'ok i am skipping'],
-    ['rút phiếu, chưa chắc', 'pulling my vote, not sure'],
-    ['{t} không treo ai nữa', 'not hanging anyone'],
-    ['bỏ trắng cho lành', 'blank vote, safer'],
-  ],
-  defend: [
-    ['ơ sao lại {t}', 'wait why me'],
-    ['{t} có làm gì đâu mà', 'i did nothing'],
-    ['treo {t} là phí phiếu đó', 'hanging me is a wasted vote'],
-    ['từ từ, {t} dân mà', 'hold on, i am a villager'],
-    ['dồn lẹ v, ai rủ đó', 'that pile-on was fast, who started it'],
-    ['oan quá trời', 'this is so unfair'],
-  ],
-  hit: [
-    ['ơ ném gì đấy', 'hey, what was that for'],
-    ['bẩn hết cả áo rồi', 'now my shirt is ruined'],
-    ['làm gì gắt v', 'why so harsh'],
-    ['nhớ đấy nhé', 'i will remember that'],
-  ],
-  smalltalk: [
-    ['ngày đầu bỏ trắng đi', 'day one, just skip'],
-    ['treo đại 1 đứa lấy thông tin', 'hang somebody and learn something'],
-    ['tiên tri có gì thì nói đi', 'seer, speak up if you got something'],
-    ['ai có vai thì giữ mồm nha', 'if you have a role, keep your mouth shut'],
-    ['ván này mấy sói nhỉ', 'how many wolves this game?'],
-    ['{t} dân nha khỏi soi', 'i am a villager, do not bother checking'],
-    ['buồn ngủ r, chốt lẹ đi', 'getting sleepy, decide already'],
-    ['đêm nay chắc tới {t}', 'bet i am next tonight'],
-    ['làng này toàn diễn viên', 'this village is all actors'],
-  ],
-  claim: [
-    ['{n} bị chỉ kìa, nói gì đi', '{n} got named, say something'],
-    ['{n} đó mọi người', 'it is {n}, people'],
-    ['nghe chưa, {n}', 'you heard that, {n}'],
-    ['{n} giải quyết sao đây', 'what now, {n}'],
-  ],
-  shout: [
-    ['vote {n} nha', 'voting {n}'],
-    ['{n} nha mn', '{n}, people'],
-    ['ờ {n} đi', 'ok, {n}'],
-    ['chọn {n}', 'going {n}'],
-  ],
-  seerClaim: [
-    ['{t} là tiên tri nè, {n} là sói đó', 'i am the Seer, {n} is a Wolf'],
-    ['khỏi giấu nữa, {t} là tiên tri, soi {n} ra sói', 'no more hiding, i am the Seer and {n} came up Wolf'],
-    ['{t} tiên tri đây, soi {n} rồi, sói nha mn', 'Seer here, checked {n}: Wolf'],
-    ['thôi khai luôn: {t} là tiên tri, {n} là sói', 'fine, i will say it: i am the Seer and {n} is a Wolf'],
-    ['{n} là sói đó, {t} là tiên tri, soi rồi', '{n} is a Wolf, i am the Seer, i checked'],
-  ],
-  // {n} is the role claimed
-  roleClaim: [
-    ['{t} là {n} đó, đừng treo {t}', 'i am the {n}, do not hang me'],
-    ['khoan, {t} là {n} nha', 'wait, i am the {n}'],
-    ['thôi khai luôn, {t} là {n}', 'fine, i will say it: i am the {n}'],
-    ['{t} là {n} thiệt đó, tính đi', 'i really am the {n}, think about it'],
-  ],
-  // {n} is the one checked and found clean
-  goodClaim: [
-    ['{t} là tiên tri nè, soi {n} ra dân', 'i am the Seer, i checked {n}: Villager'],
-    ['khai luôn: {t} là tiên tri, {n} là dân', 'saying it now: i am the Seer and {n} is a Villager'],
-    ['{t} tiên tri đây, {n} là dân nha', 'Seer here, {n} is a Villager'],
-  ],
-  rally: [
-    ['dồn {n} đi', 'push {n}'],
-    ['hòa là phí ngày đó, {n} nha', 'a tie wastes the day, {n}'],
-    ['chốt {n} lẹ', 'lock in {n}'],
-    ['{t} theo {n}, ai theo', 'i am on {n}, who is with me'],
-  ],
-  // {w} is the rule itself (botRules.ts)
+export const POOLS: Record<Intent, Array<[string, string]>> = {
+  dawnDeath: [['ơ {n} bay r', 'wait they got {n}?'], ['tội {n} ghê', 'poor {n}'], ['ủa sao cắn {n}', 'why {n} tho'], ['huhu {n}', 'rip {n}'], ['ác v, cắn {n} luôn', 'who bit {n}'], ['mất {n} r, căng', 'rip {n}, ok this is bad']],
+  dawnQuiet: [['ủa k ai chết hả', 'wait nobody died?'], ['may quá, còn đủ cả làng', 'ok all still here, nice'], ['im re vậy mới ghê', 'quiet night, i dont trust it'], ['sói ngủ quên hả =))', 'wolves overslept lol']],
+  suspect: [['{t} nghi {n} á, {w}', 'im looking at {n}, {w}'], ['{n} đi, {w}', '{n}. {w}'], ['để ý {n} đi, {w}', 'watch {n}, {w}'], ['{t} thấy {n} kỳ kỳ, {w}', '{n} feels off to me, {w}'], ['chắc {n} á, {w}', 'prob {n}, {w}']],
+  hunch: [['chả hiểu sao cấn {n}', '{n} is bugging me, idk'], ['linh cảm thôi, {t} nghi {n}', 'just a feeling, {n}'], ['{t} đoán đại là {n}', 'wild guess: {n}']],
+  noIdea: [['{t} chưa biết nghi ai', 'no idea who yet'], ['biết gì đâu mà đoán', 'no clue honestly'], ['ngày đầu thì chịu', 'day one, who knows'], ['nghe thêm đã', 'let me listen first'], ['mù tịt luôn', 'totally blank here']],
+  nudge: [['sao im re v', 'why so quiet'], ['ủa mọi người đâu rồi', 'hello, anyone there'], ['sắp hết giờ kìa', 'clock is running guys'], ['vote luôn đi', 'just vote already'], ['ai nghi ai k', 'anyone got a name'], ['ai nói trước đi', 'someone go first']],
+  why: [['{t} vote vì {w}', 'i voted because {w}'], ['thì {w} đó', 'well, {w}'], ['{w}, v thôi', '{w}, that is it'], ['{t} nói r mà, {w}', 'said already, {w}']],
+  whyRandom: [['{t} vote bừa thôi', 'honestly i just picked'], ['chả có gì, đoán đại', 'no real reason, a guess'], ['linh cảm á, đừng hỏi', 'gut feeling, do not ask'], ['ngày đầu thì vote đại chứ sao', 'day one, you just pick']],
+  ack: [['ờ', 'ok'], ['ừ nghe rồi', 'yeah i hear you'], ['hmm', 'hmm'], ['ok để coi', 'ok, we will see'], ['v hả', 'oh really']],
+  greet: [['helo', 'heyy'], ['chào nha', 'hey there'], ['hế lô', 'yo'], ['chào chào', 'hiya']],
+  teach: [['dễ mà: ngày nghi ai là sói thì vote nó, đêm ngủ, có vai thì game gọi', 'easy: by day vote whoever you think is a wolf, at night sleep, the game calls you if you have a role'], ['ngày cả làng cãi rồi treo 1 đứa nghi là sói, đêm nhắm mắt, ai có vai thì game gọi', 'by day we argue and hang one suspect, at night eyes shut, the game calls whoever has a role']],
+  ribbed: [['=)) nóng vậy', 'whoa, easy =))'], ['ngày đầu ai chả mù =))', 'everybody is blind on day one =))']],
+  nitpick: [['ai chả nói thế =))', 'that is what they all say =))'], ['sói nó cũng nói y chang vậy á', 'a wolf would say the very same'], ['oan chỗ nào nói coi', 'ok why is it unfair'], ['ừ thì cãi đi, {t} nghe', 'go on then, make your case'], ['tội á mà chưa tin', 'aw. still not buying it']],
+  teased: [['=)) thôi đi', 'lol come on']],
+  answer: [['chưa chắc đâu', 'not sure yet'], ['{t} cũng đang thắc mắc', 'i was wondering too'], ['ai biết, coi phiếu đi', 'no clue, watch the votes'], ['không rõ nữa', 'no idea'], ['chịu, {t} chưa biết luôn', 'honestly i do not know'], ['là sao', 'huh? meaning?']],
+  keep: [['{t} vẫn giữ nha', 'keeping mine'], ['v chứ {t} k đổi', 'still not switching'], ['ừ nhưng {t} vẫn thấy cấn', 'ok but it still bugs me'], ['thôi kệ, giữ phiếu', 'meh, vote stays'], ['k đủ để {t} đổi', 'not enough to move me']],
+  wobble: [['ờ nghe cũng xuôi', 'hm, that sounds fair'], ['khoan để {t} nghĩ lại', 'wait, let me rethink'], ['ủa v à', 'oh, is that so'], ['ờ hơi lung lay', 'ok ur getting to me'], ['nghe tội ghê', 'aw, now i feel bad']],
+  switch: [['thôi {t} qua vote {n}', 'fine, {n} instead'], ['đổi qua {n} nha', 'switching to {n}'], ['nghĩ lại rồi, {n}', 'on second thought, {n}'], ['ờ thôi {n} đi', 'ok, {n} then']],
+  blank: [['thôi {t} bỏ trắng', 'ok i am skipping'], ['rút phiếu, chưa chắc', 'pulling my vote, not sure'], ['{t} rút, k treo ai', 'taking my vote back'], ['bỏ trắng cho lành', 'blank vote, safer']],
+  defend: [['ơ sao lại {t}', 'wait why me'], ['{t} có làm gì đâu mà', 'i did nothing'], ['treo {t} phí phiếu á', 'ur wasting the vote on me'], ['từ từ, {t} dân mà', 'hold on, i am a villager'], ['dồn lẹ v, ai khơi đó', 'that was fast. who started this'], ['oan á', 'this is so wrong']],
+  hit: [['ơ ném gì đấy', 'hey, what was that for'], ['bẩn hết áo r', 'my shirt!!'], ['làm gì gắt v', 'why so harsh'], ['nhớ đấy nhé', 'i will remember that']],
+  smalltalk: [['ngày đầu bỏ trắng đi', 'day one, just skip'], ['treo đại 1 đứa đi', 'just hang someone, we need info'], ['tiên tri có gì thì nói đi', 'seer, speak up if you got something'], ['ai có vai im nha', 'power roles stay quiet ok'], ['ván này mấy sói v', 'how many wolves this game?'], ['{t} dân nha khỏi soi', 'i am a villager, do not bother checking'], ['buồn ngủ r, chốt lẹ đi', 'getting sleepy, decide already'], ['đêm nay chắc tới {t}', 'bet i am next tonight'], ['làng này toàn diễn viên', 'this village is all actors']],
+  claim: [['{n} nói gì đi kìa', '{n} u got named, talk'], ['{n} tính sao', 'well {n}?']],
+  shout: [['vote {n} nha', 'voting {n}'], ['{n} nha mn', '{n}, people'], ['ờ {n} đi', 'ok, {n}'], ['{n} á', '{n} from me']],
+  seerClaim: [['{t} là tiên tri nè, {n} là sói đó', 'i am the Seer, {n} is a Wolf'], ['{t} tiên tri, soi {n} ra sói', 'im seer. {n} is a wolf'], ['{t} là tiên tri, soi ra {n} là sói nha', 'seer here, checked {n}, wolf'], ['khai luôn: {t} tiên tri, {n} là sói', 'ok im the seer, {n} is wolf'], ['{n} là sói đó, {t} là tiên tri, soi rồi', '{n} is a Wolf, i am the Seer, i checked']],
+  roleClaim: [['đừng treo, {t} là {n}', 'dont hang me, im the {n}'], ['khoan, {t} là {n} nha', 'wait, i am the {n}'], ['khai luôn, {t} là {n}', 'fine. im the {n}'], ['{t} là {n} thật á', 'no seriously im {n}']],
+  goodClaim: [['{t} là tiên tri nè, soi {n} ra dân', 'i am the Seer, i checked {n}: Villager'], ['khai luôn: {t} là tiên tri, {n} là dân', 'saying it now: i am the Seer and {n} is a Villager']],
+  rally: [['dồn {n} đi', 'push {n}'], ['đừng để hòa, {n} đi', 'no ties pls, {n}'], ['chốt {n} lẹ', 'lock in {n}'], ['ai vote {n} với {t} k', 'who else is on {n}']],
+  rose: [['ui cảm ơn nha', 'aw thanks'], ['tự nhiên tặng hoa, nghi ghê =))', 'flowers out of nowhere? suspicious lol'], ['dễ thương ghê', 'that is sweet']],
   rule: [
     ['{w} đó nha', '{w}, that is it'],
     ['dễ mà: {w}', 'easy: {w}'],
@@ -880,11 +717,123 @@ const POOLS: Record<Intent, Array<[string, string]>> = {
     ['hỏi {t} hoài, {m} thì dựa vô đâu', 'you keep asking me, what do you go on'],
     ['{m} gặng {t} kỹ thế, có gì không', 'why so keen on grilling me'],
   ],
-  rose: [
-    ['ui cảm ơn nha', 'aw thanks'],
-    ['tự nhiên tặng hoa, nghi ghê =))', 'flowers out of nowhere? suspicious lol'],
-    ['dễ thương ghê', 'that is sweet'],
-  ],
+};
+
+export type Voice = 'cut' | 'nong' | 'mem' | 'khia' | 'ky' | 'nghi';
+export const VOICE_OF: Record<string, Voice> = {
+  'Bảo Châu': 'cut', 'Đức Anh': 'cut', 'Lan Anh': 'cut', 'Nhật Minh': 'cut', // cụt lủn, 1-4 chữ
+  'Đức Huy': 'nong', 'Quốc Huy': 'nong', 'Kim Ngân': 'nong', 'Ngọc Ánh': 'nong', // nóng, gõ không dấu
+  'Thảo My': 'mem', 'Thiên Kim': 'mem', 'Trúc Lam': 'mem', 'Bích Ngọc': 'mem', 'Quỳnh Anh': 'mem', 'Gia Bảo': 'mem', 'Hữu Phước': 'mem', // mềm, kéo chữ
+  'Tuấn Kiệt': 'khia', 'Khánh Duy': 'khia', 'Thảo Vy': 'khia', 'Khánh Linh': 'khia', // cà khịa, viết tắt
+  'Minh Khôi': 'ky', 'Hải Đăng': 'ky', 'Anh Tuấn': 'ky', 'Minh Hoàng': 'ky', 'Hoàng Nam': 'ky', // kỹ, câu gọn đủ dấu
+  'Phương Linh': 'nghi', 'Thanh Trúc': 'nghi', 'Phương Thảo': 'nghi', 'Ngọc Hân': 'nghi', 'Bảo Trâm': 'nghi', // đa nghi, hỏi lại
+};
+
+export const VOICES: Record<Voice, Partial<Record<string, Array<[string, string]>>>> = {
+  cut: {
+    rule: [['{w}. v đó', '{w}. thats it']],
+    admit: [['đoán thôi', 'just guessing']],
+    pushedSnap: [['nói r', 'told you']],
+    pushedLaugh: [['=)) thua', 'lol i give up']],
+    pushedDodge: [['bỏ qua đi', 'drop it']],
+    pushedAskBack: [['còn {m}?', 'and you?']],
+    defend: [['k phải {t}', 'not me'], ['nhầm r', 'wrong one'], ['{t} dân', 'villager here']],
+    suspect: [['{n}. {w}', '{n}. {w}']],
+    hunch: [['{n} á', '{n} maybe'], ['nghi {n}', 'eyeing {n}']],
+    ack: [['ừ', 'k'], ['ờ', 'mm']],
+    answer: [['chưa biết', 'dunno'], ['k chắc', 'not sure']],
+    shout: [['{n}', '{n}']],
+    keep: [['k đổi', 'nope, staying']],
+    dawnDeath: [['{n}. haizz', 'damn. {n}']],
+    noIdea: [['chưa có', 'nothing yet']],
+  },
+  nong: {
+    rule: [['luật đó: {w}', 'rule is: {w}']],
+    admit: [['đoán đại đó, được chưa', 'its a guess, happy now']],
+    pushedSnap: [['hỏi mãi, {t} nói rồi còn gì', 'how many times, i told you']],
+    pushedLaugh: [['trời ơi tha {t} đi =))', 'omg leave me alone lol']],
+    pushedDodge: [['thôi dẹp, nói chuyện khác đi', 'enough, next topic']],
+    pushedAskBack: [['{m} giỏi thì nói xem nào', 'you tell me then']],
+    defend: [['gì v trời, {t} dân mà', 'bro what, im village'], ['liên quan gì {t}', 'how is this on me'], ['nhầm người rồi đó', 'u got the wrong guy']],
+    suspect: [['{t} nghi {n} đó, {w}', '{n}, straight up, {w}']],
+    hunch: [['thấy {n} kỳ kỳ', '{n} is off']],
+    ack: [['ừ', 'yeah yeah']],
+    answer: [['sao {t} biết', 'how would i know'], ['hỏi gì khó v', 'idk man']],
+    shout: [['{n} đi, khỏi bàn', '{n}. done talking']],
+    keep: [['{t} k đổi đâu', 'not moving']],
+    dawnDeath: [['trời, cắn {n} luôn', 'they really got {n}']],
+    noIdea: [['biết ai đâu', 'how am i supposed to know']],
+    smalltalk: [['chốt lẹ đi trời', 'can we hurry up']],
+  },
+  mem: {
+    rule: [['nè {m}, {w} á', 'here you go: {w}']],
+    admit: [['{t} đoán thôi á, đừng giận nha', 'just a guess, dont be mad']],
+    pushedSnap: [['{t} nói rồi mà, sao hỏi hoài vậy', 'i already told you, why keep asking']],
+    pushedLaugh: [['hihi {t} bí mất rồi', 'hehe i got nothing']],
+    pushedDodge: [['thôi mình nói chuyện khác nha', 'can we talk about something else pls']],
+    pushedAskBack: [['còn {m} thì thấy sao á', 'what about you though']],
+    defend: [['ơ {t} hiền mà', 'noo i didnt do anything'], ['đừng mà, {t} dân á', 'pls no im just a villager'], ['huhu sao lại {t}', 'why me :(']],
+    suspect: [['không biết nữa chứ {t} hơi nghi {n}, {w}', 'maybe {n}? {w}']],
+    hunch: [['hay là {n}?', 'is it {n}? idk']],
+    ack: [['dạ', 'ohh ok'], ['ừ á', 'mhm']],
+    answer: [['{t} cũng không biết nữa', 'i really dont know :('], ['khó quá á', 'aaa idk']],
+    shout: [['{t} chọn {n} á', 'going {n}, sorry']],
+    keep: [['{t} giữ á nha', 'keeping mine, sorry']],
+    dawnDeath: [['huhu {n} ơi', 'nooo {n}']],
+    noIdea: [['{t} chưa dám nghi ai', 'i dont wanna guess yet']],
+  },
+  khia: {
+    rule: [['nghe nè: {w}', 'listen up: {w}']],
+    admit: [['bằng chứng là linh tính =))', 'my evidence is vibes lol']],
+    pushedSnap: [['hỏi nữa tính phí á', 'next question costs money']],
+    pushedLaugh: [['=)) bị hỏi cung hả trời', 'am i on trial lol']],
+    pushedDodge: [['chuyện đó cũ rồi, có gì mới không', 'old news, got anything new']],
+    pushedAskBack: [['hỏi {t} kỹ v, {m} tính gì đó =))', 'so keen, what are you up to lol']],
+    defend: [['=)) chọn hay ghê', 'lol great pick guys'], ['{t} mà sói thì làng này xong lâu r', 'if i were a wolf yall be dead'], ['treo đi rồi tiếc', 'go on, cry later']],
+    suspect: [['{n} diễn hơi sâu, {w}', 'nice act {n}, {w}']],
+    hunch: [['{n} chứ ai =))', 'its {n} lol']],
+    ack: [['oke oke', 'sure buddy'], ['nghe hay đó', 'uh huh']],
+    answer: [['hỏi {t} thì {t} hỏi ai =))', 'why ask me lol']],
+    shout: [['{n} lên thớt =))', '{n} ur up']],
+    keep: [['k đổi nha =))', 'nah im good here']],
+    dawnDeath: [['rip {n}, đi sớm quá', 'rip {n}, speedrun']],
+    noIdea: [['đoán mò cả lũ =))', 'we are all guessing lol']],
+    smalltalk: [['làng này diễn giỏi ghê', 'oscar for this whole village']],
+  },
+  ky: {
+    rule: [['Luật thế này: {w}.', 'The rule: {w}.']],
+    admit: [['Nói thật là {t} đang đoán.', 'Honestly, it is a guess.']],
+    pushedSnap: [['{t} trả lời rồi.', 'I have answered that.']],
+    pushedLaugh: [['haha, {t} hết lý rồi.', 'haha, I am out of reasons.']],
+    pushedDodge: [['Để đó đã, nói chuyện khác.', 'Leave it, next point.']],
+    pushedAskBack: [['Còn {m} dựa vào đâu?', 'And what do you go on?']],
+    defend: [['Khoan. {t} là dân, treo {t} là mất người.', 'Wait. I am village, you lose one.'], ['Lý do đâu mà chọn {t}?', 'On what, exactly?']],
+    suspect: [['{t} nghi {n}: {w}.', '{n}. Reason: {w}.']],
+    hunch: [['Tạm để ý {n}.', 'Watching {n} for now.']],
+    ack: [['Ừ, ghi nhận.', 'Noted.']],
+    answer: [['Chưa đủ để nói.', 'Too early to say.']],
+    shout: [['{t} vote {n}.', 'My vote is {n}.']],
+    keep: [['{t} giữ phiếu.', 'Staying put.']],
+    dawnDeath: [['Mất {n} rồi.', 'We lost {n}.']],
+    noIdea: [['Chưa có gì chắc cả.', 'Nothing solid yet.']],
+  },
+  nghi: {
+    rule: [['{w}. hỏi chi vậy?', '{w}. why do you ask?']],
+    admit: [['chưa chắc gì đâu, {t} đoán thôi', 'nothing sure, only a guess']],
+    pushedSnap: [['sao gặng {t} mãi thế?', 'why keep grilling me?']],
+    pushedLaugh: [['=)) ép {t} dữ vậy, có ý gì', 'lol pushing hard, what for']],
+    pushedDodge: [['bỏ chuyện đó đi, coi người khác kìa', 'drop that, watch the others']],
+    pushedAskBack: [['{m} hỏi vậy là đang tính gì?', 'what are you getting at?']],
+    defend: [['sao tự nhiên quay qua {t}?', 'why me all of a sudden?'], ['ai đẩy {t} v? để ý đó', 'who is pushing this? noted'], ['{t} dân. ai gấp thế', 'village. whats the rush']],
+    suspect: [['để ý {n} nha, {w}', 'watch {n}, {w}']],
+    hunch: [['{n} hơi lạ á', 'something up with {n}']],
+    ack: [['ừm, để ý', 'hm. ok']],
+    answer: [['sao hỏi {t}?', 'why are you asking me?'], ['chưa chắc, đừng tin ai vội', 'not sure, trust no one yet']],
+    shout: [['{n}, thử xem sao', '{n}, lets see']],
+    keep: [['{t} chưa bị thuyết đâu', 'still not convinced']],
+    dawnDeath: [['cắn {n}… ai được lợi đây?', '{n}... so who gains?']],
+    noIdea: [['ai {t} cũng nghi nửa nửa', 'i half suspect everyone']],
+  },
 };
 
 export interface ScriptContext {
@@ -898,7 +847,15 @@ export interface ScriptContext {
   /** What this match has already heard: those lines and looks are not given again. */
   used?: string[];
   /** Votes are really on the speaker: only then may it speak of being piled on. */
-  onMe?: boolean;
+  /** The moment the line is said in. */
+  voting?: boolean;
+  votesOnMe?: number;
+  /** Nobody has died yet. */
+  noDeath?: boolean;
+  /** What is being answered reads as a question. */
+  asked?: boolean;
+  /** The speaker has already typed this reason. */
+  told?: boolean;
 }
 
 /** Words for a face or a feeling: the first one is a player, the tenth is a machine. */
@@ -909,7 +866,30 @@ export function looksIn(line: string): string[] {
   return [...(GIAN.test(low) ? ['look:gian'] : []), ...(NGO.test(low) ? ['look:ngờ'] : []), ...HUNCHES.filter(([vi]) => !GIAN.test(vi) && low.includes(vi)).map(([vi]) => `look:${vi}`)];
 }
 /** Lines that speak of votes on the speaker. */
-const PILED = ['treo {t} là phí phiếu đó', 'dồn lẹ v, ai rủ đó', 'oan quá trời'];
+/** A line said only when it is true. What the caller does not know counts as not so. */
+const WHEN: Record<string, (c: ScriptContext) => boolean> = {
+  'thôi bỏ qua đi, lo cái phiếu kìa': (c) => !!c.voting,
+  '{n} đi, {w}': (c) => !c.voting === false,
+  'để ý {n} đi, {w}': (c) => c.voting === false,
+  'biết gì đâu mà đoán': (c) => (c.day ?? 1) === 1,
+  'nghe thêm đã': (c) => c.voting === false,
+  'sắp hết giờ kìa': (c) => !c.voting === false,
+  'vote luôn đi': (c) => !c.voting === false,
+  '{t} nói r mà, {w}': (c) => !!c.told,
+  'may quá, còn đủ cả làng': (c) => !!c.noDeath,
+  'ai biết, coi phiếu đi': (c) => !!c.asked && !c.voting === false,
+  'chịu, {t} chưa biết luôn': (c) => !!c.asked,
+  'là sao': (c) => !c.asked,
+  'treo {t} phí phiếu á': (c) => !c.voting === false && (c.votesOnMe ?? 0) > 0,
+  'treo đi rồi tiếc': (c) => !c.voting === false && (c.votesOnMe ?? 0) > 0,
+  'dồn lẹ v, ai khơi đó': (c) => !c.voting === false && (c.votesOnMe ?? 0) > 1,
+  'treo đại 1 đứa đi': (c) => (c.day ?? 1) === 1 && c.voting === false,
+  'ai có vai im nha': (c) => (c.day ?? 1) === 1 && c.voting === false,
+  'ván này mấy sói v': (c) => (c.day ?? 1) === 1 && c.voting === false && !c.recent?.some((r) => /mấy sói|how many wolves/i.test(r)),
+  '{t} dân nha khỏi soi': (c) => (c.day ?? 1) === 1 && c.voting === false,
+  'buồn ngủ r, chốt lẹ đi': (c) => !c.voting === false,
+  'chốt lẹ đi trời': (c) => !c.voting === false,
+};
 
 /** One canned line in this bot's voice, not one the table has just heard when there is any other. */
 export function scriptedLine(intent: Intent, c: ScriptContext & { used: string[] }): Line | null;
@@ -922,10 +902,18 @@ export function scriptedLine(intent: Intent, c: ScriptContext): Line | null {
       .replace(/\{m\}/g, c.persona.goi)
       .replace(/\{n\}/g, c.name ?? '?')
       .replace(/\{w\}/g, c.why ? (lang === 'vi' ? toSelf(c.why.vi, c.persona.xung) : c.why.en) : lang === 'vi' ? 'linh cảm thôi' : 'just a feeling');
-  const pool = POOLS[intent].filter(([vi]) => ((c.day ?? 1) === 1 || !vi.includes('ngày đầu')) && !(c.onMe === false && PILED.includes(vi)) && !c.used?.includes(vi));
-  const all = pool
-    .map(([vi, en]) => ({ vi: styleLine(fill(vi, 'vi'), c.persona, c.name ? [c.name] : []), en: fill(en, 'en'), key: vi }))
-    .filter((l) => !looksIn(l.vi).some((k) => c.used?.includes(k)));
+  const fits = (vi: string) => ((c.day ?? 1) === 1 || !vi.includes('ngày đầu')) && (intent !== 'ack' || !c.asked) && (WHEN[vi]?.(c) ?? true) && !c.used?.includes(vi);
+  const lines = (stock: Array<[string, string]>) =>
+    stock
+      .filter(([vi]) => fits(vi))
+      .map(([vi, en]) => ({ vi: styleLine(fill(vi, 'vi'), c.persona, c.name ? [c.name] : []), en: fill(en, 'en'), key: vi }))
+      .filter((l) => !looksIn(l.vi).some((k) => c.used?.includes(k)));
+  // two lines in three in the speaker's own way, one from the common stock, so neither wears thin
+  const name = Object.keys(PERSONAS).find((n) => PERSONAS[n] === c.persona);
+  const mine = (name && VOICES[VOICE_OF[name]]?.[intent]) || [];
+  const [first, second] = mine.length && rng() < 2 / 3 ? [mine, POOLS[intent]] : [POOLS[intent], mine];
+  let all = lines(first);
+  if (!all.length) all = lines(second);
   if (!all.length) return null;
   const recent = c.recent ?? [];
   const unsaid = (lines: string[]) => all.filter((l) => !lines.some((r) => r === l.vi || r === l.en));
@@ -940,7 +928,7 @@ export const HUNCHES: ReadonlyArray<[string, string]> = [
   ['cứ thấy gian gian', 'seems shady'],
   ['đoán mò mà thấy hợp', 'a wild guess that fits'],
   ['cứ thấy cấn cấn', 'just rubs me wrong'],
-  ['bình tĩnh quá đâm ngại', 'too calm for comfort'],
+  ['không tin được', 'dont buy it'],
   ['linh cảm không ưa', 'a bad feeling'],
   ['kiểu hơi đáng ngờ', 'a bit shifty'],
   ['hiền quá đâm nghi', 'so innocent it is suspicious'],
@@ -954,7 +942,7 @@ export const HUNCHES: ReadonlyArray<[string, string]> = [
   ['chắc đang tính gì đó', 'must be plotting something'],
   ['đánh cược vào linh cảm', 'betting on a hunch'],
   ['trực giác bảo vậy', 'my gut says so'],
-  ['tỏ ra vô tư quá đà', 'overdoing the carefree act'],
+  ['linh tính thế', 'just a hunch'],
   ['có mùi mờ ám', 'smells fishy'],
   ['gian từ trong trứng', 'born shady'],
   ['chả hiểu sao không ưa nổi', 'cannot say why, just no'],
@@ -965,7 +953,7 @@ export const HUNCHES: ReadonlyArray<[string, string]> = [
   ['cái nết hơi lươn', 'a bit slippery'],
   ['dễ thương quá mức cần thiết', 'nicer than called for'],
   ['mùi drama đâu đây', 'smells like trouble'],
-  ['kiểu người hay lật kèo', 'the type to flip on you'],
-  ['nghiêm trọng quá mức', 'way too serious'],
+  ['thấy ngờ ngợ', 'something off'],
+  ['chưa thấy yên tâm', 'not comfortable'],
 ];
 

@@ -181,15 +181,15 @@ export function claimHead(
     if (proven) c.goods.forEach(clear);
     for (const x of c.wolves) {
       if (botId === x) {
-        bump(c.by, 4, o.en ? `${o.name(c.by)} accused me out of nowhere` : `${o.name(c.by)} chỉ mặt t bậy bạ`);
+        bump(c.by, 4, o.en ? `${o.name(c.by)} made that up about me` : `${o.name(c.by)} chỉ bậy t`);
         mind.mood = o.en ? 'accused, has to fight back' : 'bị chỉ mặt, phải cãi';
-      } else if (botId === c.by) bump(x, 5, o.en ? 'I checked' : 't soi ra');
+      } else if (botId === c.by) bump(x, 5, o.en ? 'I checked' : 't soi r');
       else if (proven) {
         mind.trusts = mind.trusts.filter((t) => t !== x);
-        bump(x, 5, o.en ? `${o.name(c.by)} checked them and was bitten for it` : `${o.name(c.by)} soi ra nó rồi bị cắn luôn`);
+        bump(x, 5, o.en ? `${o.name(c.by)} checked them, then died` : `${o.name(c.by)} soi trúng r chết`);
       } else if (mind.trusts.includes(x)) bump(c.by, 2, o.en ? `suddenly went for ${o.name(x)}` : `tự nhiên chỉ ${o.name(x)}`);
       else if (mind.eased?.includes(x)) continue;
-      else bump(x, o.seed !== undefined && holdsOut(mind, `hold:${o.seed}:${botId}:${x}`, x, c.by, o.stubborn) ? 2 : contested || o.stubborn ? 3 : 4, o.en ? `${o.name(c.by)} claims Seer and named them` : `${o.name(c.by)} nhận tiên tri chỉ mặt`);
+      else bump(x, o.seed !== undefined && holdsOut(mind, `hold:${o.seed}:${botId}:${x}`, x, c.by, o.stubborn) ? 2 : contested || o.stubborn ? 3 : 4, o.en ? `${o.name(c.by)} claims Seer and named them` : `${o.name(c.by)} soi nó ra sói mà`);
     }
   }
   // one of two claimed Seers bitten for it: whoever else claimed is almost surely lying
