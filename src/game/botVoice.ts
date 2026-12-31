@@ -466,7 +466,8 @@ export function ownPronouns(line: string, me: { xung: string; goi: string }, nam
   const em = `(?<![\\p{L}])(?<!anh )em(?![\\p{L}])(?! (?:${somebody})(?![\\p{L}]))`;
   // doing something ("em vote", "mà em đâu"), or having it done ("nghi em")
   s = s.replace(new RegExp(`(?<=(?:^|[,.!?…] ?|(?<![\\p{L}])(?:thế|còn|ủa|mà|tại|thì) ))${em}(?= (?:vote|nghi|đâu|có|không|k|ko|cũng|vẫn|chỉ|thấy|tin|bênh|chưa|đang|hỏi)(?![\\p{L}]))`, 'giu'), (was) => as(was, me.xung));
-  return s.replace(new RegExp(`(?<=(?<![\\p{L}])(?:nghi|vote|hỏi|treo|bênh|tin|tha|dí|dồn) )${em}`, 'giu'), (was) => as(was, me.xung));
+  // (not after the speaker's own word: in "mình nghi em" the "em" is whoever is being spoken to)
+  return s.replace(new RegExp(`(?<=(?<![\\p{L}])(?:nghi|vote|hỏi|treo|bênh|tin|tha|dí|dồn) )(?<!(?<![\\p{L}])${escapeRe(me.xung)} \\p{L}+ )${em}`, 'giu'), (was) => as(was, me.xung));
 }
 
 /** "tha cho t" from somebody who calls themself "mình": the listener's words read back as their own. Quotes are theirs. */

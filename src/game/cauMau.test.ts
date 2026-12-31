@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { drawIntent, type IntentCtx, type IntentLog } from './botIntent.ts';
 import { looped } from './botRun.ts';
-import { dropHabits, trimTics } from './botVoice.ts';
+import { dropHabits, ownPronouns, trimTics } from './botVoice.ts';
 import { personaOf, withoutHabits, wornHabits } from './botPersona.ts';
 
 const rng = (seed: number) => () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
@@ -85,4 +85,11 @@ test('padding is the voice: it is never a catchphrase, and leaves only its own w
   assert.equal(trimTics('anh Duy hỏi em hả, em cũng đâu biết mà rối v ạ', ['ủa v ạ'], ''), 'anh Duy hỏi em hả, em cũng đâu biết mà rối');
   assert.equal(trimTics('mình nghi Lam hihi', ['hihi chưa biết'], ''), 'mình nghi Lam');
   assert.equal(trimTics('căng ghê ta', ['ghê ta'], ''), 'căng');
+});
+
+test('"mình nghi em" is said to the listener: the speaker does not become their own suspect', () => {
+  for (const [xung, line] of [['mình', 'Mình nghi em vì em nói lươn lươn'], ['t', 'Bảo, t nghi em đổi lời hả? em nhớ lại coi']])
+    assert.equal(ownPronouns(line, { xung, goi: 'ông' }, ['Gia Bảo', 'Minh Khôi']), line);
+  // with no word of its own before the verb, "em" is still the speaker reading the listener's words back
+  assert.equal(ownPronouns('ủa sao nghi em', { xung: 't', goi: 'ông' }, ['Gia Bảo']), 'ủa sao nghi t');
 });
