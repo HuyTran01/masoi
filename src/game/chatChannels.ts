@@ -236,9 +236,9 @@ export function scriptedWolfReply(
   if (named) {
     const n = named.name;
     return pick([
-      { vi: `Đồng ý, cắn ${n}. Nó nói nhiều, để lại là hại cả bầy.`, en: `Agreed, bite ${n}. They talk too much and would hurt the pack.` },
-      { vi: `Ok cắn ${n}, hôm nay nó đang được tin, loại sớm cho gọn.`, en: `Ok, ${n}. They are trusted right now; better to remove them early.` },
-      { vi: `${n} hả? Được, tôi theo bạn, nhưng nhớ đừng lộ nhé.`, en: `${n}? Fine, I follow you, just stay quiet about it.` },
+      { vi: `ok cắn ${n}`, en: `ok bite ${n}` },
+      { vi: `ừ cắn ${n} đi, nó đang được tin`, en: `yeah bite ${n}, they trust that one` },
+      { vi: `${n} hả, oke cắn ${n}`, en: `${n}? fine, bite ${n}` },
     ]);
   }
   const spare = packBiteWish([humanText], players).spare;
@@ -246,21 +246,20 @@ export function scriptedWolfReply(
   if (left) {
     const n = plainName(left.name);
     return pick([
-      { vi: `Ok, tha ${n}. Mình tìm đứa khác.`, en: `Ok, we leave ${n}. I will look for someone else.` },
-      { vi: `Ừ, đêm nay không đụng ${n}.`, en: `Fine, nobody touches ${n} tonight.` },
+      { vi: `oke tha ${n}`, en: `ok spare ${n}` },
+      { vi: `ừ k đụng ${n}`, en: `fine, spare ${n}` },
     ]);
   }
   if (prey && ASKS.test(humanText)) {
     const n = prey.name;
     return pick([
-      { vi: `Tôi nghĩ nên cắn ${n}, nó có uy với dân, nói là dân nghe.`, en: `I think we bite ${n}; they seem influential with the village.` },
-      { vi: `Cắn ${n} đi, nó ít bị nghi nhất nên chắc đang giữ vai quan trọng.`, en: `Bite ${n}: least suspected, so probably holding a key role.` },
+      { vi: `cắn ${n} đi, làng nghe nó lắm`, en: `bite ${n}, the village listens to them` },
+      { vi: `cắn ${n} đi, chưa ai nghi nó`, en: `bite ${n}, nobody suspects them` },
     ]);
   }
   return pick([
-    { vi: 'Ừ, tôi nghe đây, bạn chọn ai thì tôi theo.', en: 'Yeah, I am listening. I will go with your pick.' },
-    { vi: 'Đừng chọn người đang bị dân nghi, cắn người được tin mới có lợi.', en: 'Do not pick someone the village already suspects; bite someone they trust.' },
-    { vi: 'Ok, mình nghe. Chốt tên đi rồi cả bầy làm cho gọn.', en: 'Ok, I hear you. Name one and the pack goes for it.' },
+    { vi: 'chọn đi, t theo', en: 'u pick, im in' },
+    { vi: 'ai giờ, chốt đi', en: 'who then' },
   ]);
 }
 
@@ -269,52 +268,45 @@ export function scriptedPackDayReply(wish: { name: string; spare: boolean; agree
   const n = wish?.name ?? '';
   const pool: Line[] = !wish
     ? [
-        { vi: 'Mình nghe đây. Chốt giúp một tên để bỏ phiếu cho gọn.', en: 'I am listening. Name one so we vote cleanly.' },
-        { vi: 'Cứ bám theo ai dân đang nghi, mình đừng ra mặt trước.', en: 'Ride whoever the village suspects; let us not lead it.' },
-        { vi: 'Đừng bỏ phiếu giống hệt nhau, dân để ý đó.', en: 'Do not vote in lockstep, people notice.' },
-        { vi: 'Ừ, nói ngoài làng cẩn thận, đừng bênh nhau lộ liễu.', en: 'Yeah, careful out there, no obvious defending each other.' },
+        { vi: 'vote ai nói đi', en: 'who are we voting' },
+        { vi: 'làng nghi ai mình hùa', en: 'just follow the village' },
+        { vi: 'đừng vote y chang nha', en: 'dont vote identical' },
+        { vi: 'đừng bênh nhau lộ quá', en: 'no obvious defending' },
       ]
     : wish.spare
       ? wish.agree
         ? [
-            { vi: `Ừ, tha ${n}. Mình tìm người khác.`, en: `Yes, spare ${n}. I will pick someone else.` },
-            { vi: `Được, hôm nay không đụng ${n}.`, en: `Fine, I won't vote ${n} today.` },
+            { vi: `oke k vote ${n}`, en: `ok I won't vote ${n}` },
+            { vi: `ừ k đụng ${n}`, en: `sure, spare ${n}` },
           ]
         : [
-            { vi: `Giữ ${n} cũng được, nhưng dân dồn vào đó thì mình theo cho đỡ lộ.`, en: `Maybe, but if the village piles on ${n} I will go with them.` },
-            { vi: `Mình chưa chắc nên giữ ${n} đâu, để xem thêm.`, en: `I am not sure ${n} is worth keeping, let us see.` },
+            { vi: `giữ ${n} cũng được, mà làng dồn thì t theo nha`, en: `maybe, but if they pile on ${n} I will go with them` },
+            { vi: `giữ ${n} làm chi ta`, en: `why keep ${n} though, not sure` },
           ]
       : wish.agree
         ? [
-            { vi: `Ừ, dồn ${n} đi. Mình vote theo, nhưng đừng vote sát giờ nhau.`, en: `Yes, vote ${n}. I am with you, just not right after you.` },
-            { vi: `Được, mình vote ${n}. Để mình nói bóng gió cho dân theo.`, en: `Ok, I vote ${n}. I will nudge the village that way.` },
+            { vi: `oke vote ${n}, lệch nhau ra`, en: `ok I vote ${n}, stagger it` },
+            { vi: `vote ${n} đi, t mớm cho làng`, en: `ok I vote ${n}, ill nudge them` },
           ]
         : [
-            { vi: `Khoan, mình không vote ${n} đâu, đẩy lúc này dễ bị soi lại mình.`, en: `Wait, I won't vote ${n}: pushing now could turn eyes on us.` },
-            { vi: `Mình không vote ${n} đâu, dân chưa nghi mà mình đẩy là lộ.`, en: `I won't vote ${n}: nobody suspects them, pushing shows our hand.` },
+            { vi: `khoan, k vote ${n} đâu, đẩy dễ lộ`, en: `wait, I won't vote ${n}, that looks bad on us` },
+            { vi: `k vote ${n} đâu, chưa ai nghi, đẩy kỳ lắm`, en: `I won't vote ${n}, nobody suspects them` },
           ];
   return freshLine(pool, rng, avoid);
 }
 
-/** A pack bot whose ballot is already in, asked for another name: it says it is keeping it. */
-export function scriptedPackVoted(avoid?: string, rng: () => number = Math.random): Line {
-  return freshLine(
-    [
-      { vi: 'Mình bỏ phiếu rồi, giờ đổi là dân để ý. Mình giữ nguyên.', en: 'I have voted; switching now would be noticed. I am keeping it.' },
-      { vi: 'Phiếu mình bỏ rồi, để yên cho đỡ lộ.', en: 'My vote is in, better leave it so nobody looks at us.' },
-    ],
-    rng,
-    avoid
-  );
+/** A pack bot whose ballot is already in and is asked for another name says where it is, nothing more. */
+export function scriptedPackVoted(ballot: string | null): Line {
+  return ballot ? { vi: `t vote ${ballot} r`, en: `already voted, I vote ${ballot}` } : { vi: 't bỏ trắng r', en: 'already voted, I abstain' };
 }
 
 /** The pack bot's one opening line of the day. */
 export function scriptedPackOpener(avoid?: string, rng: () => number = Math.random): Line {
   return freshLine(
     [
-      { vi: 'Hôm nay mình dồn phiếu ai? Đừng bỏ sát nhau quá nhé.', en: 'Who do we put votes on today? Not too close together.' },
-      { vi: 'Trời sáng rồi, nói ngoài làng cẩn thận. Có định đẩy ai không?', en: 'It is day, careful what you say out there. Pushing anyone?' },
-      { vi: 'Dân đang nghi ai thì mình hùa nhẹ thôi, đừng ra mặt.', en: 'Whoever they suspect, we lean along quietly, no leading.' },
+      { vi: 'nay vote ai', en: 'who today' },
+      { vi: 'định đẩy ai k', en: 'pushing anyone?' },
+      { vi: 'hùa nhẹ thôi nha', en: 'keep it low' },
     ],
     rng,
     avoid
@@ -337,18 +329,18 @@ export function scriptedGhostReply(humanText: string, rng: () => number = Math.r
   const pick = (a: Line[]) => freshLine(a, rng, avoid);
   if (/\?|ai\b|ai là|who|why|sao\b|tại sao/i.test(humanText)) {
     return pick([
-      { vi: 'Hừm, nhìn từ đây thì tôi đoán được kha khá, nhưng cứ xem tiếp đã.', en: 'Hmm, from up here I can guess a lot, but let us keep watching.' },
-      { vi: 'Câu này khó nói, đợi xem bên dưới họ vote ai rồi tính.', en: 'Hard to say, let us see who they vote for first.' },
-      { vi: 'Tôi thấy hết vai rồi, nhưng nói ra thì mất vui. Cứ đoán thử xem?', en: 'I can see every role, but telling would spoil it. Take a guess?' },
-      { vi: 'Ai biết được, mỗi lần dân làng vote là một lần tôi đau tim.', en: 'Who knows, every village vote gives me a heart attack.' },
+      { vi: 'coi tiếp đi, hay đó', en: 'keep watching lol' },
+      { vi: 't thấy hết r, đoán đi =))', en: 'i can see it all, guess' },
+      { vi: 'nhìn họ vote mà đau tim', en: 'watching them vote is pain' },
     ]);
   }
   return pick([
-    { vi: 'Ừ, chết rồi thì đành ngồi xem thôi, vui phết đấy.', en: 'Yeah, being dead means we just watch, and it is quite fun.' },
-    { vi: 'Hồn ma với nhau cả, cứ thoải mái bình luận. Bên dưới đang đánh dở lắm.', en: 'Just us ghosts, so comment freely. The living are playing badly.' },
-    { vi: 'Haha đúng rồi, tôi cũng thấy vậy. Xem họ treo nhầm ai nữa nào.', en: 'Haha, same here. Let us see who they hang by mistake.' },
-    { vi: 'Làm hồn ma sướng thật, khỏi lo bị cắn nữa. Mà nhìn họ cãi nhau cũng vui.', en: 'Being a ghost is nice, no more bites. Watching them argue is fun too.' },
-    { vi: 'Bên dưới mà biết mình đang bị ai lừa thì chắc sốc lắm.', en: 'The living would be shocked if they knew who is fooling them.' },
+    { vi: 'ngồi coi cũng vui', en: 'dead but entertained' },
+    { vi: 'dưới kia đánh dở ghê', en: 'they are so bad at this' },
+    { vi: 'chờ coi treo nhầm ai nữa', en: 'who do they misfire on next' },
+    { vi: 'chết cũng sướng, khỏi lo', en: 'no more worrying, nice' },
+    { vi: 'biết ai lừa chắc sốc', en: 'they would be so shocked' },
+    { vi: 'nhìn họ vote mà đau tim', en: 'watching them vote is pain' },
   ]);
 }
 

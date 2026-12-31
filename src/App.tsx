@@ -2947,7 +2947,7 @@ export default function App() {
     const c = aiCtxRef.current;
     let said = packDayWish([{ text, night: phaseRef.current === 'night' }], playersRef.current, true);
     const ballot = phaseRef.current === 'day_voting' ? votesRef.current.find((v) => v.voterId === botId)?.targetId : undefined;
-    if (ballot) return breaksWord(said, ballot) ? scriptedPackVoted()[c.lang] : text;
+    if (ballot) return breaksWord(said, ballot) ? scriptedPackVoted(ballot === CAMPFIRE_ABSTAIN_ID ? null : plainName(playersRef.current.find((p) => p.id === ballot)?.name ?? '?'))[c.lang] : text;
     // a bare "ok" to my order is said with the name, or as the refusal it is
     const order = phaseRef.current === 'night' || !bareAgreement(text, said) ? null : soloWish();
     const asked = order && playersRef.current.find((p) => p.id === (order.target ?? order.spare[0]));

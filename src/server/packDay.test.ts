@@ -258,7 +258,7 @@ withClock('after a bot wolf has voted, pack talk with a silent village moves not
       t.say('u_w', `dồn phiếu ${t.bot(t.bv).name} nhé`);
       await t.run(30_000);
       assert.equal(villageSees(), before, `${mode} round ${round}`);
-      assert.match(t.pack().at(-1)!.text, /(Mình|Phiếu mình).*(bỏ|giữ)/, `${mode} round ${round}: ${t.pack().at(-1)!.text}`);
+      assert.match(t.pack().at(-1)!.text, /^t (vote .+|bỏ trắng) r$/, `${mode} round ${round}: ${t.pack().at(-1)!.text}`);
       assert.doesNotMatch(t.pack().at(-1)!.text, /hùa|theo/);
     }
   }

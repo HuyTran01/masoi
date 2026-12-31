@@ -839,7 +839,7 @@ export function packBallot(
 /** Said when a wolf bot changes its ballot after pack talk: it must not name anybody as the reason. */
 export function packSwitchLine(target: string | null): { vi: string; en: string } {
   return target
-    ? { vi: `thôi qua ${target}`, en: `On second thought, I'm switching to ${target}.` }
+    ? { vi: `thôi t vote ${target}`, en: `On second thought, I'm switching to ${target}.` }
     : { vi: 'thôi bỏ trắng', en: "On second thought, I'll abstain." };
 }
 

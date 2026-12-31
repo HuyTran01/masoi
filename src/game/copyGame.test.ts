@@ -16,7 +16,7 @@ const seeded = (seed: number) => () => ((seed = (1664525 * seed + 1013904223) >>
 test('the wolf that suggests a bite says the prey has the village’s ear, not that the village suspects them', () => {
   const players = seats(['werewolf', 'seer', 'villager']);
   const line = scriptedWolfReply('cắn ai?', players, players[1], () => 0);
-  assert.equal(line.vi, 'Tôi nghĩ nên cắn An1, nó có uy với dân, nói là dân nghe.');
+  assert.equal(line.vi, 'cắn An1 đi, làng nghe nó lắm');
 });
 
 test('the dusk headline is a sentence, with one vote in the singular', () => {

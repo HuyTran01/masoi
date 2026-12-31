@@ -1,8 +1,10 @@
 // What a wolf bot says in the pack channel about today's ballot is a promise: it votes it, or takes it back there.
 import assert from 'node:assert/strict';
 import test, { mock } from 'node:test';
-import { packBiteWish, scriptedPackDayReply, scriptedPackOpener, scriptedPackVoted } from '../game/chatChannels.ts';
-import { apartLine, keepsApart, packBallot, packDayWish, packHeld, packVoteWish, takeBackLine } from '../game/botAi.ts';
+import { packBiteWish, scriptedPackDayReply, scriptedPackOpener, scriptedPackVoted, scriptedWolfReply } from '../game/chatChannels.ts';
+import { apartLine, keepsApart, packBallot, packDayWish, packHeld, packSwitchLine, packVoteWish, takeBackLine, ABSTAIN } from '../game/botAi.ts';
+import { toSelf } from '../game/botVoice.ts';
+import { PERSONAS } from '../game/botPersona.ts';
 import { RealtimeRoomManager } from './realtimeRooms.ts';
 import { createOnlineBotAi } from './onlineBotAi.ts';
 import { applyBotAiVote, packPick, packSay, packWishToday, packWordOf } from './onlineMatchEngine.ts';
@@ -77,8 +79,33 @@ test('every scripted pack line is read the way it was drawn', () => {
         }
       }
   for (let i = 0; i < 8; i++)
-    for (const line of [scriptedPackOpener(undefined, () => i / 8), scriptedPackVoted(undefined, () => i / 8)])
+    for (const line of [scriptedPackOpener(undefined, () => i / 8)])
       for (const text of [line.vi, line.en]) assert.deepEqual(read(text), none, text);
+  // said once the ballot is in: exactly where it is, so nobody is told anything else
+  for (const [line, want] of [[scriptedPackVoted('Thảo Vy'), { target: 'p2', spare: [] }], [takeBackLine('Thảo Vy'), { target: 'p2', spare: [] }], [packSwitchLine('Thảo Vy'), { target: 'p2', spare: [] }]] as const)
+    assert.deepEqual(read(line.vi), want, line.vi);
+  for (const line of [scriptedPackVoted(null), takeBackLine(null), packSwitchLine(null)]) assert.equal(read(line.vi).target, ABSTAIN, line.vi);
+});
+
+test('every scripted answer in the pack\'s channel about a bite binds what it says and no more', () => {
+  const players = table.map((p) => ({ ...p, roleId: 'villager' as const })) as never;
+  const bite = (text: string) => packBiteWish([text], players);
+  for (let i = 0; i < 12; i++) {
+    const rng = () => i / 12;
+    const yes = scriptedWolfReply('cắn Vy đi', players, null, rng);
+    for (const text of [yes.vi, yes.en]) assert.equal(bite(text).target, 'p2', text);
+    const no = scriptedWolfReply('đừng cắn Vy', players, null, rng);
+    for (const text of [no.vi, no.en]) assert.deepEqual([bite(text).target, bite(text).spare], [null, ['p2']], text);
+    const open = scriptedWolfReply('sao giờ', players, null, rng);
+    for (const text of [open.vi, open.en]) assert.equal(bite(text).target, null, text);
+  }
+});
+
+test('the fallback word of a move is said in each mouth\'s own way and still binds it', () => {
+  for (const xung of new Set(Object.values(PERSONAS).map((p) => p.xung))) {
+    const line = toSelf('t đổi qua Thảo Vy nha', xung);
+    assert.equal(read(line).target, 'p2', line);
+  }
 });
 
 test('the ballot: own word first, the person\'s wish only for a bot that has given none', () => {

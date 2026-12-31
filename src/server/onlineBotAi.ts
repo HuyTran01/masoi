@@ -722,9 +722,15 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
   }
 
   /** The canned line of the pack channel: about the bite at night, about the table by day. */
-  function packLine(j: AnswerJob, bot: Player, phase: OnlineMatchState['phase'], avoid?: string): { vi: string; en: string } {
+  /** The name this pack bot's ballot is on: null for a blank one, undefined with none in. */
+  function castName(m: OnlineMatchState, id: string): string | null | undefined {
+    const to = m.dayVotes.find((v) => v.voterId === id)?.targetId;
+    return !to ? undefined : to === CAMPFIRE_ABSTAIN_ID ? null : plainName(m.players.find((p) => p.id === to)?.name ?? '?');
+  }
+
+  function packLine(j: AnswerJob, bot: Player, phase: OnlineMatchState['phase'], ballot: string | null | undefined, avoid?: string): { vi: string; en: string } {
     if (j.opener) return scriptedPackOpener(avoid);
-    if (j.stuck) return scriptedPackVoted(avoid);
+    if (j.stuck && ballot !== undefined) return scriptedPackVoted(ballot);
     if (phase === 'night') return scriptedWolfReply(j.humanText, j.players, j.prey, Math.random, avoid);
     const wish = packVoteWish([j.humanText], j.players);
     const id = wish.target ?? wish.spare[0];
@@ -765,7 +771,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       if (!own && channel === 'main' && m.phase === 'game_over' && (ai.peek('online') === true || room.chatMessages.some((c) => c.id.startsWith('bot_after_')))) return null;
       const line =
         own ??
-        (channel === 'wolf' ? packLine(j, live, m.phase, lastBot) : channel === 'ghost' ? scriptedGhostReply(j.humanText, Math.random, lastBot) : scriptedAfterMatchReply(lastBot));
+        (channel === 'wolf' ? packLine(j, live, m.phase, castName(m, live.id), lastBot) : channel === 'ghost' ? scriptedGhostReply(j.humanText, Math.random, lastBot) : scriptedAfterMatchReply(lastBot));
       return { live, own, line };
     };
     let next: ReturnType<typeof compose> = null;
@@ -785,7 +791,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       (_room, m, bridge) => {
         if (m.matchId !== j.expect.matchId || (channel !== 'main' && m.phase === 'game_over')) return false;
         // read at the moment it is posted: two packmates composing at once must not both take the last place
-        const line = channel === 'wolf' ? packSay(m, _room.chatMessages, ready.live.id, ready.line as { vi: string; en: string }, () => scriptedPackVoted()) : ready.line;
+        const line = channel === 'wolf' ? packSay(m, _room.chatMessages, ready.live.id, ready.line as { vi: string; en: string }, () => scriptedPackVoted(castName(m, ready.live.id) ?? null)) : ready.line;
         msg = {
           id: j.id,
           senderId: ready.live.id,
