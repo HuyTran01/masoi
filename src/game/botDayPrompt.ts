@@ -28,7 +28,7 @@ const SYSTEM_EN = 'You play one person in a game of Werewolf, chatting with frie
 
 /** Names as friends use them (the parser takes a short one back to its seat). */
 const nameOf = (v: BotAiView) => {
-  const short = shortNames(v.players.map((p) => p.name.replace(/[«»]/g, '')));
+  const short = shortNames(v.players.map((p) => p.name.replace(/[«»]/g, '')), v.lang === 'en');
   return (id: string) => {
     const full = v.players.find((p) => p.id === id)?.name.replace(/[«»]/g, '');
     return full ? `«${short.get(full)}»` : '?';
@@ -282,7 +282,7 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
     task = vi ? `${v.hitBy.from} vừa ${v.hitBy.prop === 'rose' ? 'tặng bạn hoa hồng' : `ném ${what} vào bạn`}. Phản ứng một câu.` : `${v.hitBy.from} just ${v.hitBy.prop === 'rose' ? 'gave you a rose' : `threw ${v.hitBy.prop} at you`}. React in one line.`;
   } else if (v.replyTo?.says) {
     const r = v.replyTo;
-    const short = shortNames(v.players.map((x) => x.name));
+    const short = shortNames(v.players.map((x) => x.name), v.lang === 'en');
     const from = short.get(r.from) ?? r.from;
     const said = `\"${r.text}\"`;
     const how = SAID[r.says!];
