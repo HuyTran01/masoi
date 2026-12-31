@@ -510,7 +510,7 @@ export function createAiService(o: {
   /** Endpoints that refused `reasoning_effort`: not asked again while this instance lives. */
   const noEffort = new Set<string>();
 
-  async function complete(c: AiSettings, system: string, user: string, maxTokens: number, temperature = 0.7, quick = false): Promise<AiTextResult> {
+  async function complete(c: AiSettings, system: string, user: string, maxTokens: number, temperature = 0.7, quick: boolean | 'low' = false): Promise<AiTextResult> {
     const messages = [
       { role: 'system', content: system },
       { role: 'user', content: user },
@@ -527,7 +527,7 @@ export function createAiService(o: {
       const f = o.fetchImpl ?? fetch;
       const endpoint = `${c.baseUrl} ${c.model}`;
       const doFetch = async (): Promise<unknown> => {
-        const effort = quick && !noEffort.has(endpoint) ? { reasoning_effort: 'none' } : {};
+        const effort = quick && !noEffort.has(endpoint) ? { reasoning_effort: quick === 'low' ? 'low' : 'none' } : {};
         let r: Response;
         try {
           r = await f(`${c.baseUrl}/chat/completions`, {

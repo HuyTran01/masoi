@@ -654,7 +654,8 @@ export interface BotAiPrompt {
   maxTokens: number;
   temperature: number;
   /** Idle talk: the provider is asked not to reason first (a third of the time, a tenth of the tokens). */
-  quick?: boolean;
+  /** true: no reasoning at all. 'low': a short one, for a turn that ran out of tokens thinking. */
+  quick?: boolean | 'low';
 }
 
 /**

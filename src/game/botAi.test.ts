@@ -811,7 +811,8 @@ test('idle chat asks for no reasoning; a gateway that refuses the field is calle
   const idle = buildBaseView('chat', 'vi', 1, ps[0], ps, []);
   assert.equal(buildBotAiPrompt(idle).quick, true);
   assert.ok(!buildBotAiPrompt({ ...idle, replyTo: { from: 'Zq3x', text: 'sao vote t', toMe: true } }).quick, 'asked directly: it may think');
-  assert.ok(!buildBotAiPrompt(buildBaseView('think', 'vi', 1, ps[0], ps, [])).quick);
+  // a private thought reasons briefly: at full effort it sometimes spent every token and answered nothing
+  assert.equal(buildBotAiPrompt(buildBaseView('think', 'vi', 1, ps[0], ps, [])).quick, 'low');
   assert.ok(!buildBotAiPrompt({ ...buildBaseView('vote', 'vi', 1, ps[0], ps, []), revote: { current: 'p3' } }).quick);
   assert.ok(await svc.decide(idle, 'online', 'm'));
   assert.deepEqual(sent.map((b) => b.reasoning_effort), ['none', undefined]);

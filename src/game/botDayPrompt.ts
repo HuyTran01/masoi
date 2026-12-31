@@ -339,7 +339,8 @@ export function buildThinkPrompt(v: BotAiView): BotAiPrompt {
     ? `Sáng rồi, nghĩ thầm (không ai thấy). ${act} Nghi tối đa 3, tin tối đa 2, chọn trong: ${names}. Ai ít nói không tự nhiên thành đáng nghi.${day1} Trả ${shape}`
     : `It is morning, think to yourself (nobody sees). ${act} Up to 3 suspects and 2 trusts among: ${names}. Being quiet does not make someone a suspect.${day1} Reply ${shape}`;
   const user = [who(v, p, vi), ...table(v, vi), ...secret(v, vi), ...head(v, vi), ...talk(v, vi), `${vi ? 'Việc' : 'Task'} [THINK]: ${v.aside ? asideTask(v, vi) : english(v, task)}`].join('\n');
-  return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: v.aside ? 150 : v.lang === 'both' ? 380 : 320, temperature: 0.9 };
+  // at full effort it sometimes spent every token thinking and answered nothing (4 of 128 turns)
+  return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: v.aside ? 150 : v.lang === 'both' ? 380 : 320, temperature: 0.9, quick: 'low' };
 }
 
 /** The first ballot of a day, or what a voter makes of the arguments it has just heard. */
