@@ -300,7 +300,9 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
       ? vi ? `${r.from} vừa nhắn cho bạn: \"${r.text}\". Trả lời ${r.from}, đúng vào điều đó: hỏi vì sao thì nói lý do, hỏi ai thì nói tên, hỏi có hay không thì nói có hay không.${lean}` : `${r.from} just said to you: \"${r.text}\". Answer ${r.from} on that very point: a why gets the reason, a who gets a name, a yes-or-no gets yes or no.${lean}`
       : vi ? `${r.from} vừa nhắn: \"${r.text}\". Nối đúng vào câu đó, đừng đổi chuyện.${lean || ' Phản ứng theo kiểu bạn (đồng tình, chọc, cãi, hỏi lại).'}` : `${r.from} just said: \"${r.text}\". Pick that very line up, do not change the subject.${lean || ' React your way (agree, tease, push back, ask).'}`;
     const why = vi ? ' Nếu bị hỏi sao vote/sao nghi: nói đúng lý do trong đầu bạn (đổi lời được, không đổi ý, không chế lý do khác); không có thì nhận là vote bừa. Chuyện ngoài game thì cười một tiếng, chọc một câu hay ừ cho qua; đừng chúc mừng, động viên như trợ lý rồi lái về ván.' : ' If asked why you vote or suspect: give exactly the reason in your head, or admit it is a blind pick. Off-topic chat gets a laugh, a tease or an "ok", never a polite assistant reply that steers back to the game.';
-    task = ask + (joke ? (vi ? ' Họ xin chuyện cười: kể một chuyện cực ngắn có đáp án.' : ' They want a joke: tell one very short one with a punchline.') : why);
+    // a line with more than one thing in it: which of them is this bot's
+    const mine = r.part ? (vi ? ` Cả câu có nhiều ý; ý hỏi bạn là: \"${r.part}\". Trả lời đúng ý đó.` : ` The line holds more than one thing; yours is: \"${r.part}\". Answer that one.`) : '';
+    task = ask + mine + (joke ? (vi ? ' Họ xin chuyện cười: kể một chuyện cực ngắn có đáp án.' : ' They want a joke: tell one very short one with a punchline.') : why);
   } else {
     const what = v.intent ? (vi ? v.intent.vi : v.intent.en) : vi ? 'Nói một điều về ván này.' : 'Say one thing about this match.';
     task = vi ? `${v.nudge ? 'Bàn đang im. ' : ''}Nhắn đúng một câu, chỉ làm một việc này: ${what} Không chen chuyện khác.` : `${v.nudge ? 'The table went quiet. ' : ''}Write one line that does only this: ${what} Nothing else in it.`;
@@ -342,6 +344,9 @@ export function buildAfterPrompt(v: BotAiView): BotAiPrompt {
   const me = v.self.id;
   const h = a.hook;
   const day = (n: number) => (vi ? `ngày ${n}` : `day ${n}`);
+  // every card is up: naming the pack gives nothing away, and a bot that is not told makes one up
+  const mates = Object.keys(a.roles).filter((id) => id !== me && ROLES[a.roles[id]]?.faction === 'werewolf');
+  const pack = mates.length ? (vi ? `Đồng bọn Sói của bạn: ${mates.map(nm).join(', ')}, ngoài ra không còn ai.` : `Your fellow Werewolves: ${mates.map(nm).join(', ')}, and nobody else.`) : vi ? 'Bạn là Sói duy nhất ván này, không có đồng bọn.' : 'You were the only Werewolf: you had no pack.';
   const fact =
     h.t === 'hanged_wrong'
       ? vi
@@ -353,10 +358,10 @@ export function buildAfterPrompt(v: BotAiView): BotAiPrompt {
         ? vi ? `Bạn đã tin ${nm(h.who)}, giờ lật bài ra ${nm(h.who)} là Sói.` : `You trusted ${nm(h.who)}, and the cards show ${nm(h.who)} was a Werewolf.`
         : h.t === 'wolf_won'
           ? vi
-            ? 'Bạn là Sói và phe Sói vừa thắng: cả làng bị bạn lừa. Bạn biết đồng bọn từ đầu nên không có gì bất ngờ: khoe hoặc chọc đứa bị lừa, đừng tỏ ra ngạc nhiên hay tiếc.'
-            : 'You were a Werewolf and the pack just won: you fooled the village. You knew your pack all along, so nothing surprises you: brag or tease the fooled, never act surprised or sorry.'
+            ? `Bạn là Sói và phe Sói vừa thắng: cả làng bị bạn lừa. ${pack} Bạn biết từ đầu nên không có gì bất ngờ: khoe hoặc chọc đứa bị lừa, đừng tỏ ra ngạc nhiên hay tiếc.`
+            : `You were a Werewolf and the pack just won: you fooled the village. ${pack} You knew all along, so nothing surprises you: brag or tease the fooled, never act surprised or sorry.`
           : h.t === 'wolf_caught'
-            ? vi ? `Bạn là Sói và phe bạn vừa thua.${h.day ? ` Làng treo đúng bạn ${day(h.day)}.` : ''}` : `You were a Werewolf and your side just lost.${h.day ? ` The village hanged you on ${day(h.day)}.` : ''}`
+            ? vi ? `Bạn là Sói và phe bạn vừa thua.${h.day ? ` Làng treo đúng bạn ${day(h.day)}.` : ''} ${pack}` : `You were a Werewolf and your side just lost.${h.day ? ` The village hanged you on ${day(h.day)}.` : ''} ${pack}`
             : h.t === 'dogged'
               ? vi ? `${day(h.day)} bạn vote treo ${nm(h.who)}. Giờ lật bài: ${nm(h.who)} là ${roleOf(h.who)}.` : `On ${day(h.day)} you voted to hang ${nm(h.who)}. The cards show ${nm(h.who)} was the ${roleOf(h.who)}.`
               : vi ? `${day(h.day)} bạn vote đúng, ${nm(h.who)} bị treo và đúng là Sói.` : `On ${day(h.day)} you voted right: ${nm(h.who)} hanged and was a Werewolf.`;

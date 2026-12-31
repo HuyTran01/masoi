@@ -236,18 +236,20 @@ test('a person cannot put words in a bot\'s mouth, however obliging the model is
 });
 
 /** A person pleads with a table that is voting them; the model sorts it as a plea and writes what it is asked for. */
-async function pleadAtVote(seed: number, silent = false, paced = true) {
+async function pleadAtVote(seed: number, silent = false, paced = true, o: { say?: (bots: Array<{ id: string; name: string }>) => string; kind?: 'xin' | 'hoi'; old?: boolean } = {}) {
   const real = Math.random;
   let x = seed * 7919 + 1;
   Math.random = () => (x = (x * 48271) % 2147483647) / 2147483647;
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 });
+  const acts: Array<[string, string]> = [];
   try {
     let n = 0;
     const ai = {
       invalidate() {}, noteFallback() {}, peek: () => true, warm: () => Promise.resolve(), chatAllowed: () => true,
       decide(view: BotAiView) {
-        if (view.kind === 'vote' && view.hear) return Promise.resolve({ kind: 'hear' as const, loai: 'xin' as const, trung: [], y: 'Tùng xin tha' });
+        if (view.kind === 'vote' && view.hear) return Promise.resolve({ kind: 'hear' as const, loai: o.kind ?? ('xin' as const), trung: [], y: 'Tùng xin tha' });
         if (view.kind !== 'chat' || !view.say || silent) return Promise.resolve(null);
+        acts.push([view.self.id, view.say.act]);
         const k = ++n;
         const vi = ['ừ thôi tha', 'vậy thôi khỏi treo', 'rồi rồi rút đây', 'thì thôi vậy', 'ok xuôi rồi'][k % 5] + ` nghe ${view.self.id.slice(-3)}`;
         return Promise.resolve({ kind: 'chat' as const, vi, en: vi, ...(view.say.torn ? { torn: { vi: `khoan, rối quá ${view.self.id.slice(-3)}`, en: 'wait' } } : {}) });
@@ -269,7 +271,10 @@ async function pleadAtVote(seed: number, silent = false, paced = true) {
     const events: Array<{ at: number; who: string; what: string }> = [];
     const held = new Map(m().dayVotes.map((v) => [v.voterId, v.targetId]));
     const seen = new Set<string>();
-    assert.ok(mgr.postChat('PLEA', { id: 'h1', senderId: 'u_t', senderName: 'Tùng', text: 't dân thật mà, tha t đi', timestamp: Date.now(), isSystem: false, isGhost: false }).ok);
+    // a match saved by the build before this one has neither list
+    if (o.old) (delete m().botMinds!.table!.wavered, delete m().botMinds!.table!.stood);
+    const text = o.say?.(bots.map((b) => ({ id: b.id, name: b.name.replace(/\s*\(Bot\)$/, '') }))) ?? 't dân thật mà, tha t đi';
+    assert.ok(mgr.postChat('PLEA', { id: 'h1', senderId: 'u_t', senderName: 'Tùng', text, timestamp: Date.now(), isSystem: false, isGhost: false }).ok);
     for (let t = 0; t < 60_000; t += 250) {
       await flush();
       mock.timers.tick(250);
@@ -280,7 +285,7 @@ async function pleadAtVote(seed: number, silent = false, paced = true) {
       for (const v of m().dayVotes)
         if (held.get(v.voterId) !== v.targetId) (held.set(v.voterId, v.targetId), events.push({ at: Date.now(), who: v.voterId, what: `to:${v.targetId}` }));
     }
-    return { events, table: m().botMinds!.table! };
+    return { events, acts, table: m().botMinds!.table!, chat: mgr.getRoom('PLEA')!.chatMessages };
   } finally {
     Math.random = real;
     mock.timers.reset();
@@ -325,4 +330,32 @@ test('a blank ballot called for in words is caught, and a warning against one is
 
 test('a new day forgets who wavered and who spoke for its ballot', () => {
   assert.deepEqual([newTable().wavered, newTable().stood], [[], []]);
+});
+
+test('a ready-made line that goes with a moving ballot is not swallowed because a person has just typed', async () => {
+  // the model writes nothing: every line is ready-made, and the plea is less than four seconds old
+  for (let seed = 1; seed <= 6; seed++) {
+    const { events } = await pleadAtVote(seed, true);
+    const moved = events.filter((x) => x.what.startsWith('to:'));
+    assert.ok(moved.length, `seed ${seed}`);
+    for (const e of moved) assert.ok(events.some((x) => x.who === e.who && x.what === 'moved' && Math.abs(x.at - e.at) <= 3000), `seed ${seed}: a ballot moved in silence`);
+    assert.ok(moved.some((e) => e.at - 1_800_000_000_000 < 12_000), 'some of them soon after the plea');
+  }
+});
+
+test('asked why by name during the vote, only that voter gives a reason', async () => {
+  let said = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    let asked = '';
+    const { acts, chat } = await pleadAtVote(seed, false, true, { kind: 'hoi', say: (bots) => ((asked = bots[seed % bots.length].id), `${bots[seed % bots.length].name} sao vote t`) });
+    assert.deepEqual(acts.filter(([who, act]) => act === 'why' && who !== asked), [], `seed ${seed}`);
+    said += Number(chat.some((c) => c.senderId === asked));
+  }
+  assert.ok(said >= 5, `the one asked answered in ${said} of 6`);
+});
+
+test('a match saved before the waverers were counted carries on', async () => {
+  const { events, table } = await pleadAtVote(2, false, true, { old: true });
+  assert.ok(events.some((x) => x.what.startsWith('to:')));
+  assert.ok((table.stood?.length ?? 0) > 0);
 });

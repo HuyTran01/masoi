@@ -192,8 +192,9 @@ for (const [name, channel, flag] of CHANNELS) {
 }
 
 for (const [people, expected] of [[1, 1], [2, 0]] as const) {
-  withClock(`after the match, ${people} person(s) in the room: ${expected ? 'a bot answers' : 'the bots stay out'}`, async () => {
-    const t = setup('ok');
+  withClock(`after the match, ${people} person(s) in the room, AI off: ${expected ? 'a bot answers' : 'the bots stay out'}`, async () => {
+    // with AI on nothing ready-made is said after the match (see below)
+    const t = setup('off');
     t.m().phase = 'game_over';
     if (people === 1) {
       t.mgr.withLive('ANSWER', (room) => {
@@ -207,6 +208,18 @@ for (const [people, expected] of [[1, 1], [2, 0]] as const) {
     assert.equal(t.views.length, 0, 'their in-match prompts know nothing of the result');
   });
 }
+
+withClock('after the match with AI on, no ready-made line answers: that path never asks the model', async () => {
+  const t = setup('ok');
+  t.m().phase = 'game_over';
+  t.mgr.withLive('ANSWER', (room) => {
+    room.participants.find((p) => p.id === 'u_v')!.connected = false;
+    return false;
+  });
+  const id = t.say('u_w', 'ván hay ghê, ai là sói vậy?');
+  await t.run(20_000);
+  assert.equal(t.answers(id, 'main').length, 0);
+});
 
 withClock('village: a line a bot gets to after dark is answered with a canned line, never by the AI', async () => {
   const t = openFor2('main');
