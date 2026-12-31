@@ -235,6 +235,24 @@ export function onSoloTyping(fn: (e: BotTyping) => void): () => void {
 }
 export const emitSoloTyping = (e: BotTyping): void => typingSubs.forEach((fn) => fn(e));
 
+const WHEN = /(?<![\p{L}])(?:(đêm qua|tối qua|hồi đêm|last night)|(hôm qua|bữa qua|hôm trước|yesterday)|(?:(?:từ|hồi|lúc) )?nãy(?: giờ)?|sáng nay|hôm nay|this morning|just now|earlier(?: today)?|today)(?![\p{L}])/giu;
+
+/**
+ * A reason kept past its day is read again as if said now: "hôm qua vote t" written on day 2 means day 1 for good.
+ * `day`: the day these words were written.
+ */
+export function pinDays(mind: BotMind, day: number): void {
+  const pin = (s: string) =>
+    s.replace(WHEN, (word, night?: string, before?: string) => {
+      const vi = !/^[a-z ]+$/i.test(word);
+      if (night) return `${vi ? 'đêm' : 'night'} ${day}`;
+      return `${vi ? 'ngày' : 'day'} ${before ? Math.max(1, day - 1) : day}`;
+    });
+  for (const x of [...mind.suspects, ...mind.hunches]) x.why = pin(x.why);
+  mind.memo = mind.memo.map(pin);
+  if (mind.plan) mind.plan = pin(mind.plan);
+}
+
 /** A head as a model (or the code) wrote it: every part optional. */
 export interface HeadIn {
   suspects?: BotSuspect[];
@@ -273,18 +291,22 @@ function fit(store: BotMinds): void {
   let size = bytes(store.thoughts);
   while (size > THOUGHT_BYTES && store.thoughts.length > 1) {
     // second thoughts go first, the oldest of them: what a bot thought at dawn and at its vote tells the story
-    let i = store.thoughts.findIndex((t) => t.when === 'revote');
+    // never the last ballot of a day, or the screen would show one the bot had left
+    let i = store.thoughts.findIndex((t, k) => t.when === 'revote' && store.thoughts.some((u, j) => j > k && u.when === 'revote' && u.playerId === t.playerId && u.day === t.day));
     if (i < 0) i = 0;
     size -= bytes(store.thoughts[i]) + 1;
     store.thoughts.splice(i, 1);
   }
 }
 
+/** A ballot is filed even with nothing thought or said: the result screen must show where it ended up. */
+const isBallot = (t: Pick<BotThought, 'when'>): boolean => t.when === 'vote' || t.when === 'revote';
+
 /** Files one entry. `think` is left empty where the bot had no thought of its own: nothing is made up for it. */
 export function addThought(store: BotMinds, t: Omit<BotThought, 'at'>): BotThought | undefined {
   const { thinkEn, saidEn, said, ...rest } = t;
   const think = oneLine(t.think);
-  if (!think && !said) return undefined;
+  if (!think && !said && !isBallot(t)) return undefined;
   const entry: BotThought = { ...rest, think, ...(said ? { said: oneLine(said) } : {}), ...(think && thinkEn ? { thinkEn: oneLine(thinkEn) } : {}), ...(said && saidEn ? { saidEn: oneLine(saidEn) } : {}), at: ++store.seq };
   store.thoughts.push(entry);
   fit(store);
@@ -363,12 +385,21 @@ export function drawHunches(store: BotMinds, bots: string[], seats: string[], rn
     const i = deck.findIndex((id) => id !== self && !taken.includes(id));
     return i < 0 ? undefined : deck.splice(i, 1)[0];
   };
+  const held = new Set(Object.values(store.minds).flatMap((m) => m.hunches.map((h) => h.why)));
+  // one draw as before; a reason somebody already holds moves along to the next free one
+  const reason = (): string => {
+    const at = Math.floor(rng() * HUNCHES.length) % HUNCHES.length;
+    let why = '';
+    for (let i = 0; i < HUNCHES.length && (!why || held.has(why)); i++) why = HUNCHES[(at + i) % HUNCHES.length][en ? 1 : 0];
+    held.add(why);
+    return why;
+  };
   for (const bot of shuffled(bots)) {
     const mind = mindOf(store, bot);
     if (mind.hunches.length) continue;
     for (let n = rng() < 0.4 ? 2 : 1; n > 0; n--) {
       const id = draw(bot, mind.hunches.map((h) => h.id));
-      if (id) mind.hunches.push({ id, why: HUNCHES[Math.floor(rng() * HUNCHES.length) % HUNCHES.length][en ? 1 : 0] });
+      if (id) mind.hunches.push({ id, why: reason() });
     }
   }
 }

@@ -52,10 +52,11 @@ test('a Wolf with a made-up head writes down no thought of it', async () => {
   t.minds.minds[WOLF] = { day: 1, suspects: [], trusts: [], vote: null, memo: [], hunches: [{ id: VILLAGER, why: 'nhìn hiền quá đâm nghi' }] };
   await t.run({ botId: WOLF, kind: 'think' });
   assert.equal(t.minds.thoughts.length, 0, 'the hunch is its act, not its thought');
+  // the ballot is filed for the result screen, with no thought made up for it
   recordVote(t.minds, WOLF, 1, VILLAGER, { secret: true, names });
-  assert.equal(t.minds.thoughts.length, 0);
+  assert.deepEqual(t.minds.thoughts.map((x) => [x.when, x.think, x.aboutId]), [['vote', '', VILLAGER]]);
   recordVote(t.minds, WOLF, 1, VILLAGER, { secret: true, think: 'treo Huy cho đỡ vướng', thinkEn: 'get rid of Huy', names });
-  assert.deepEqual([t.minds.thoughts[0].think, t.minds.thoughts[0].thinkEn], ['treo Huy cho đỡ vướng', 'get rid of Huy']);
+  assert.deepEqual([t.minds.thoughts[1].think, t.minds.thoughts[1].thinkEn], ['treo Huy cho đỡ vướng', 'get rid of Huy']);
   // a bare hunch is not read back for anybody: it rests on nothing and sounds alike in every head
   const v = table(() => null);
   v.minds.minds[VILLAGER] = { day: 1, suspects: [], trusts: [], vote: null, memo: [], hunches: [{ id: WOLF, why: 'cười lạ' }] };

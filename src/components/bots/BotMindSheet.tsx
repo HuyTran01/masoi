@@ -11,8 +11,8 @@ import { IconButton } from '../ui/Button';
 import { Sheet } from '../ui/Sheet';
 
 const TEXT = {
-  vi: { title: 'Trong đầu họ', close: 'Đóng', night: 'Đêm', day: 'Ngày', said: 'nói', thought: 'nghĩ', act: 'Diễn', twoFaced: 'Nói một đằng, nghĩ một nẻo', vote: 'Đã vote', still: 'Vẫn vote', switch: 'Đổi phiếu sang', you: 'bạn', died: 'chết', prev: 'Người trước', next: 'Người kế' },
-  en: { title: 'Inside their heads', close: 'Close', night: 'Night', day: 'Day', said: 'said', thought: 'thought', act: 'Act', twoFaced: 'Said one thing, meant another', vote: 'Voted for', still: 'Still on', switch: 'Switched to', you: 'you', died: 'died', prev: 'Previous', next: 'Next' },
+  vi: { title: 'Trong đầu họ', close: 'Đóng', night: 'Đêm', day: 'Ngày', said: 'nói', thought: 'nghĩ', act: 'Diễn', twoFaced: 'Nói một đằng, nghĩ một nẻo', vote: 'Đã vote', still: 'Vẫn vote', switch: 'Đổi phiếu sang', blank: 'Bỏ phiếu trắng', you: 'bạn', died: 'chết', prev: 'Người trước', next: 'Người kế' },
+  en: { title: 'Inside their heads', close: 'Close', night: 'Night', day: 'Day', said: 'said', thought: 'thought', act: 'Act', twoFaced: 'Said one thing, meant another', vote: 'Voted for', still: 'Still on', switch: 'Switched to', blank: 'Voted blank', you: 'you', died: 'died', prev: 'Previous', next: 'Next' },
 } as const;
 
 const FACTION_TONE = { villager: 'text-calm', werewolf: 'text-danger', neutral: 'text-accent' } as const;

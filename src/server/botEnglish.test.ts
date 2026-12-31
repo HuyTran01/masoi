@@ -8,6 +8,8 @@ import { buildBotAiPrompt, IN_ENGLISH, parseBotAiDecision, type BotAiView } from
 import { PERSONAS } from '../game/botPersona.ts';
 import { emptyMinds } from '../game/botMind.ts';
 import { recordVote } from '../game/botRun.ts';
+import { askedSeats } from '../game/botAsked.ts';
+import { casualNames, shortNames } from '../game/botVoice.ts';
 import { createSoloTable } from '../game/soloTable.ts';
 import { refreshSoloAi } from '../game/soloAi.ts';
 import type { ChatMessage, Phase, Player, RoleId } from '../types/game.ts';
@@ -267,4 +269,20 @@ test('at an English table a line the model still wrote in Vietnamese is dropped,
   const vote = parseBotAiDecision(view('vote', 'en'), JSON.stringify({ ai: 'Tuấn Kiệt', vi: 'im quá nên nghi' })) as { target?: string; why?: string };
   assert.equal(vote.target, 'b');
   assert.doesNotMatch(vote.why ?? '', /im quá/);
+});
+
+test('a given name that is an English word is said in full at an English table, and still heard short', () => {
+  const names = ['Thảo My', 'Tuấn Kiệt', 'Cu Bin', 'Đức Huy'];
+  const en = shortNames(names, true);
+  assert.deepEqual([...en.values()], ['Thảo My', 'Kiệt', 'Cu Bin', 'Huy']);
+  assert.deepEqual([...shortNames(names).values()], ['My', 'Kiệt', 'Bin', 'Huy']);
+  assert.equal(casualNames('why are u calling Thảo My a wolf', names, undefined, true), 'why are u calling Thảo My a wolf');
+  assert.equal(casualNames('sao gọi Thảo My là sói', names), 'sao gọi My là sói');
+  // what the model is shown is what it writes back
+  const players = names.map((name, i) => ({ id: `p${i}`, name, alive: true }));
+  const asked = (lang: 'en' | 'vi') => buildBotAiPrompt({ kind: 'vote', lang, round: 2, self: { id: 'p1', name: 'Tuấn Kiệt', roleId: 'villager' }, players, chat: [], votes: [{ voter: 'p0', target: 'p3' }] } as BotAiView).user;
+  assert.match(asked('en'), /«Thảo My»/);
+  assert.doesNotMatch(asked('en'), /«My»/);
+  assert.match(asked('vi'), /«My»/);
+  for (const typed of ['My why u vote me', 'why did u vote me, My?', 'My, explain']) assert.equal(askedSeats(typed, players)[0]?.seat.name, 'Thảo My', typed);
 });

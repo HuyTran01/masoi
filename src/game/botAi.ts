@@ -158,7 +158,7 @@ export type BotAiDecision =
   /**
    * A first ballot carries its reason.
    */
-  | { kind: 'vote'; target: string; why?: string; sure?: number; think?: string; thinkEn?: string; }
+  | { kind: 'vote'; target: string; why?: string; sure?: number; think?: string; thinkEn?: string; moved?: boolean }
   /** What was just said, sorted: the code decides what to do about it. */
   | { kind: 'hear'; loai: HeardKind; trung: string[]; y: string }
   | { kind: 'think'; head: HeadIn }
@@ -245,6 +245,20 @@ export function replyFrom(from: string, text: string, botName: string, table?: s
 export function mentionsName(text: string, name: string, table: string[] = [name]): boolean {
   const me = plainName(name);
   return namedSeats(text, table).seats.some((i) => plainName(table[i]) === me);
+}
+
+const DEATH_WORD = /(?<![a-z])(?:chet|die|died|dead|gone|di roi|bi can|mat roi|bay mau)(?![a-z])/;
+const flat = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
+
+/** Whether a line speaks of this player, dead this morning, by any name friends would use. */
+export function namesDead(text: string, name: string, table: string[], en?: boolean): boolean {
+  // "anh" in passing is a pronoun, even with one Anh at the table: only the name in full will do
+  if (/(?<!\p{L})(?:anh|em)$/iu.test(name)) return flat(text).includes(flat(name));
+  const short = shortNames(table, en);
+  const given = short.get(name) ?? name;
+  if (mentionsName(text, name, table) || mentionsName(text, given, table.map((n) => short.get(n) ?? n))) return true;
+  // "vy chet r": two letters are too little to go on, until the line also says somebody died
+  return given !== name && DEATH_WORD.test(flat(text)) && new RegExp(`(?<![a-z])${flat(given).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z])`).test(flat(text));
 }
 
 /** Knowledge shared by every builder: self, public player list, chat. Callers add the private fields. */
@@ -569,9 +583,38 @@ const PRONOUN = /(?<!\p{L})(?:nó|ổng|bả|hắn|đứa đó|no)(?!\p{L})/u;
 const BARE = /^(?:\s|[^\p{L}]|(?:di|nha|nhe|nao|thoi|luon|a|u|ok|oke|ha|do|day|nghe|may|ong|ba|anh|em|chi|ban|tui|t|ae|oi|moi nguoi|ca nha|toi nay|dem nay|hom nay)(?![a-z]))*$/u;
 const toneless = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
 
+// "đừng tha X" is an order against X, the opposite of "tha X"; "chốt" is read by both the bite and the vote
+const NOT_SPARED = /(?<!\p{L})(?:(?:đừng|không|khong|ko|k|hông|hong|chẳng|chang|khỏi)\s+(?:(?:có|co|thể|the|nên|nen|được|duoc)\s+)?(?:tha|chừa)(?:\s+cho)?|(?:don'?t|do not|never)\s+spare)(?!\p{L})/giu;
+// "không cắn X thì cắn ai" asks for X
+const WHO_ELSE = /(?<!\p{L})(?:không|khong|ko|k)\s+(?=(cắn|can|giết|giet|thịt|thit|xử|treo|vote|chốt|chot)\s[^,.;!?]*(?:thì|thi)\s+\1\s+ai(?!\p{L}))/giu;
+// "chừa ai ra chứ Vy phải cắn": whoever one might spare, that names nobody
+const ANYBODY = /(?<!\p{L})(?:tha|chừa|né|trừ)\s+ai(?:\s+(?:ra|cũng được|thì tha))?(?!\p{L})/giu;
+const SWITCH = /(?<!\p{L})(?:(?:chuyển|chuyen|đổi|doi)\s+(?:qua|sang)|switch\s+to)(?!\p{L})/giu;
+const LEAVE_ALONE = /(?<!\p{L})leave\s+([^,.;!?]{1,30}?)\s+alone(?!\p{L})/giu;
+
+/** Turns of phrase that say the opposite of their words, or aim without a verb, put into the reader's words. */
+function plainOrders(line: string, names: string[]): string {
+  const forms = names.flatMap((n) => {
+    const full = plainName(n).normalize('NFC');
+    return [full, full.split(' ').pop()!];
+  });
+  const said = new Set([...forms, ...forms.map(toneless)].map((x) => x.toLowerCase()));
+  let text = line.normalize('NFC');
+  // typed without tones "dung tha" is "đừng tha", unless somebody at the table is called Dung
+  for (const [bare, name] of [['dung', 'dung'], ['khoi', 'khoi']]) {
+    if (!forms.some((x) => toneless(x.toLowerCase()) === name)) text = text.replace(new RegExp(`(?<!\\p{L})${bare}\\s+(?:(?:co|có)\\s+)?tha(?:\\s+cho)?(?!\\p{L})`, 'giu'), 'chốt');
+  }
+  text = text.replace(NOT_SPARED, 'chốt').replace(WHO_ELSE, '').replace(ANYBODY, '').replace(SWITCH, 'chốt').replace(LEAVE_ALONE, 'spare $1');
+  // "not Huy" leaves Huy out; "why not bite Huy" does not
+  return text.replace(/(?<!why )(?<!\p{L})not\s+(\p{L}+(?:\s+\p{L}+)?)/giu, (all, after: string) => {
+    const words = after.toLowerCase().split(/\s+/);
+    return said.has(words[0]) || said.has(words.join(' ')) ? `spare ${after}` : all;
+  });
+}
+
 /** One order to a clause: cut at punctuation, after "… nha|đi" before a new command, and at a second command. */
 function wishClauses(line: string, names: string[], w: WishWords): string[] {
-  const text = line.normalize('NFC').replace(NOT_PEOPLE, ' ').replace(HONORIFIC, '').replace(UNTONED_NO, 'dont');
+  const text = plainOrders(line, names).replace(NOT_PEOPLE, ' ').replace(HONORIFIC, '').replace(UNTONED_NO, 'dont');
   return text.split(/[,.;!?\n]| (?:mà|nhưng|but) /i).flatMap((clause) => {
     // names are blanked in `rest` at the same positions, so one called "Dung" cuts nothing
     const { rest } = namedSeats(clause, names);
@@ -1163,7 +1206,9 @@ function seeded(key: string, n: number): number {
 /** The reason this head holds against somebody; an everyday feeling when it holds none. */
 export function reasonFor(view: BotAiView, id: string): string {
   const held = view.mind?.suspects.find((x) => x.id === id)?.why ?? view.mind?.hunches.find((x) => x.id === id)?.why;
-  return held || HUNCHES[seeded(`${view.self.id}:${view.round}:${id}`, HUNCHES.length)][view.lang === 'en' ? 1 : 0];
+  // no two seats reach for the same words: seven apart each, the list being thirty long
+  const seat = Math.max(0, view.players.findIndex((p) => p.id === view.self.id));
+  return held || HUNCHES[(seat * 7 + seeded(`${view.round}:${id}`, HUNCHES.length)) % HUNCHES.length][view.lang === 'en' ? 1 : 0];
 }
 
 /** People this seat's ballot and suspicions never land on: the untouchable, and whom it checked and found good. */
@@ -1312,7 +1357,9 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
     const caught = view.seen?.filter((x) => x.wolf && alive.has(x.id) && !off.includes(x.id)).map((x) => x.id) ?? [];
     // asked as a villager it may fall on a packmate or its love: it moves at once, standing still would mark it
     const to = caught.length && !caught.includes(picked) ? caught[0] : off.includes(picked) ? offLimits(view) : picked;
-    const reason = to === picked ? why(o.vi) : reasonFor(view, to);
+    // a ballot moved off the seat the model named takes none of what it said or felt about that seat
+    if (to !== picked) return { kind: 'vote', target: to, moved: true };
+    const reason = why(o.vi);
     return { kind: 'vote', target: to, ...(reason ? { why: reason } : {}), ...(o.chac === undefined ? {} : { sure: sure(o.chac) }), ...(think ? { think } : {}), ...(thinkEn ? { thinkEn } : {}) };
   }
 

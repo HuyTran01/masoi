@@ -29,7 +29,7 @@ const SYSTEM_EN = 'You play one person in a game of Werewolf, chatting with frie
 
 /** Names as friends use them (the parser takes a short one back to its seat). */
 const nameOf = (v: BotAiView) => {
-  const short = shortNames(v.players.map((p) => p.name.replace(/[«»]/g, '')));
+  const short = shortNames(v.players.map((p) => p.name.replace(/[«»]/g, '')), v.lang === 'en');
   return (id: string) => {
     const full = v.players.find((p) => p.id === id)?.name.replace(/[«»]/g, '');
     return full ? `«${short.get(full)}»` : '?';
@@ -296,7 +296,7 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
     task = vi ? `Bạn đã hỏi ${r.from}: \"${f.q}\". ${r.from} đáp: \"${r.text}\". ${then[0]}` : `You asked ${r.from}: \"${f.q}\". ${r.from} answered: \"${r.text}\". ${then[1]}`;
   } else if (v.replyTo?.says) {
     const r = v.replyTo;
-    const short = shortNames(v.players.map((x) => x.name));
+    const short = shortNames(v.players.map((x) => x.name), v.lang === 'en');
     const from = short.get(r.from) ?? r.from;
     const said = `\"${r.text}\"`;
     const how = SAID[r.says!];
@@ -324,7 +324,7 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
     if (v.round > 1) task += vi ? ' Nếu có hỏi ai thì hỏi chuyện đã xảy ra thật: phiếu hôm qua, ai đổi phiếu, lời khai, người vừa chết.' : ' If you ask somebody, ask about what really happened: a ballot from yesterday, who switched, a claim, who just died.';
   }
   if (v.pinned?.some((c) => c.wolves.includes(v.self.id) || (c.by === v.self.id && c.wolves.length))) task += vi ? ' Bạn đang dính chuyện lớn (lời khai ở trên): đừng đổi sang chuyện khác, đừng bốc đại tên người khác.' : ' You are in the middle of the claim above: stay on it, do not drag in random names.';
-  if (v.redo) task += vi ? ` (Câu "${v.redo}" nghe văn mẫu hoặc giống người khác, viết câu khác hẳn, ngắn hơn.)` : ` ("${v.redo}" sounded canned or copied: write something different and shorter.)`;
+  if (v.redo) task += vi ? ` (Câu "${v.redo}" nghe văn mẫu hoặc giống người khác: giữ ý cũ, nói kiểu khác, ngắn hơn.)` : ` ("${v.redo}" sounded canned or copied: keep the point, put it another way, shorter.)`;
   const act = vi
     ? 'Có thể thêm "act": {"emote":"laugh|accuse|panic|clap|wave|dance"} hoặc {"prop":"tomato|egg|water|rose","to":"<tên>"}; thường thì bỏ.'
     : 'Optional "act": {"emote":"laugh|accuse|panic|clap|wave|dance"} or {"prop":"tomato|egg|water|rose","to":"<name>"}; usually leave it out.';
@@ -487,10 +487,12 @@ export function buildSayPrompt(v: BotAiView): BotAiPrompt {
   // two times in three: told nothing, most lines began the same way
   const spread = [...`${v.self.id}:${v.round}`].reduce((n, c) => n + c.charCodeAt(0), 0) % 3 !== 0;
   const open = !spread ? '' : vi ? ' Đừng mở đầu bằng \"thôi\".' : ' Do not open with \"ok\" or \"alright\".';
+  // "bỏ phiếu cho X" is voting X: the model wrote it while letting X off
+  const off = vi ? ' Khi tha thì viết "rút phiếu", "tha", "thôi không nghi"; đừng viết "bỏ phiếu cho".' : '';
   const task = vi
     ? {
-        drop: `${heard} Nghe xong bạn không nghi ${cur} nữa: rút phiếu khỏi ${cur}, giờ để trắng. Nhắn một câu cho thấy bạn tha ${cur}, có nhắc tới ý đó.${stock}${open}`,
-        move: !s.cur ? `${heard} Bạn đang để trắng, nghe xong bạn quyết nhắm ${s.to}${s.why ? ` (vì ${s.why})` : ''}. Nhắn một câu nói rõ giờ bạn chỉ ${s.to}, không tha ai.${stock}` : `${heard} Nghe xong bạn không nghi ${cur} nữa: rút phiếu khỏi ${cur}, giờ vote ${s.to}${s.why ? ` (vì ${s.why})` : ''}. Nhắn một câu có nhắc tới ý đó và tên ${s.to}.${stock}${open}`,
+        drop: `${heard} Nghe xong bạn không nghi ${cur} nữa: rút phiếu khỏi ${cur}, giờ để trắng. Nhắn một câu cho thấy bạn tha ${cur}, có nhắc tới ý đó.${off}${stock}${open}`,
+        move: !s.cur ? `${heard} Bạn đang để trắng, nghe xong bạn quyết nhắm ${s.to}${s.why ? ` (vì ${s.why})` : ''}. Nhắn một câu nói rõ giờ bạn chỉ ${s.to}, không tha ai.${stock}` : `${heard} Nghe xong bạn không nghi ${cur} nữa: rút phiếu khỏi ${cur}, giờ vote ${s.to}${s.why ? ` (vì ${s.why})` : ''}. Nhắn một câu có nhắc tới ý đó và tên ${s.to}.${off}${stock}${open}`,
         keep: `${heard} Bạn vẫn chỉ ${cur}. Đáp thẳng vào ý đó.${stock}${s.again ? pressed(true, s.again) : s.told ? ' Lý do của bạn nói rồi, đừng đọc lại: hỏi ngược một câu (ví dụ thế nghi ai).' : s.why ? ` Lý do trong đầu: ${s.why}.` : ''}`,
         why: `${s.from} hỏi sao bạn chỉ ${cur}. Trả lời đúng lý do trong đầu: «${s.why || 'vote bừa'}».${same}`,
         snap: `${s.from} vừa chửi hoặc cà khịa bạn. Đáp một câu bực hoặc chọc lại, đừng nhắc chuyện treo ai.`,
@@ -516,12 +518,13 @@ export function buildSayPrompt(v: BotAiView): BotAiPrompt {
       : ' Before settling you are torn: add "nghi", one line of doubt said first, in your own temper (a hot one snaps at being unsure, a timid one feels sorry, a stubborn one is annoyed that it landed), no decision in it yet, nobody let off, no stock phrase. "say" is the line that settles it, said after.';
   // no room left to say the doubt first: it goes into the one line
   const mixed = !s.mixed ? '' : vi ? ' Một câu, nửa đầu còn lưỡng lự, nửa sau mới chốt.' : ' One line: the first half still unsure, the second half settling it.';
+  const again = !v.redo ? '' : vi ? ` Câu "${v.redo}" chưa dùng được: giữ ý cũ, nói kiểu khác.` : ` "${v.redo}" will not do: keep the point, put it another way.`;
   const shape = s.torn ? (both ? '{"nghi":"...","nghi_en":"...","say":"...","en":"..."}' : '{"nghi":"...","say":"..."}') : both ? '{"say":"...","en":"..."}' : '{"say":"..."}';
   const user = [
     who(v, p, vi),
     ...talk(v, vi),
     `${vi ? 'Phiếu của bạn lúc này' : 'Your vote right now'}: ${now}.`,
-    `${vi ? 'Việc' : 'Task'} [SAY]: ${task} ${vi ? 'Đúng một câu ngắn, đúng giọng bạn.' : 'One short line in your own voice.'}${doubt}${mixed} ${vi ? 'Trả' : 'Reply'} ${shape}${last}`,
+    `${vi ? 'Việc' : 'Task'} [SAY]: ${task} ${vi ? 'Đúng một câu ngắn, đúng giọng bạn.' : 'One short line in your own voice.'}${doubt}${mixed}${again} ${vi ? 'Trả' : 'Reply'} ${shape}${last}`,
   ].join('\n');
   return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: (both ? 120 : 80) * (s.torn ? 2 : 1), temperature: 0.9 };
 }

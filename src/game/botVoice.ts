@@ -36,7 +36,31 @@ export function echoes(line: string, recent: string[]): boolean {
   return recent.slice(-4).some((r) => words(r).slice(0, 3).join(' ') === open);
 }
 
+/** Words that move a ballot: everybody moving one says them. */
+const VOTE_TALK = /(?<![\p{L}])(?:(?:rút|bỏ|giữ|chuyển|đổi|dồn)\s+)?(?:phiếu|vote)(?:\s+(?:khỏi|cho|qua|sang))?(?![\p{L}])|(?<![\p{L}])(?:giờ\s+)?(?:t|tui|tao|mình|em|tớ)\s+(?:vote|chốt|chỉ|bỏ)(?![\p{L}])|(?<![\p{L}])(?:để|bỏ) trắng(?![\p{L}])/giu;
+
+/**
+ * For a line that answers somebody: going back over a point takes its words, so only half the line or more in
+ * somebody else's runs of four is a copy. Names and the words of moving a ballot do not count.
+ */
+export function parrots(line: string, recent: string[], names: string[]): boolean {
+  const skip = new Set(names.flatMap((n) => words(n)));
+  const bare = (s: string) => words(s.normalize('NFC').replace(VOTE_TALK, ' ').replace(CONCEDE, ' ')).filter((w) => !skip.has(w));
+  const mine = bare(line);
+  const theirs = recent.map(bare);
+  // the very same thing is a copy however short
+  if (mine.length && theirs.slice(-4).some((t) => t.join(' ') === mine.join(' '))) return true;
+  if (mine.length < 4) return false;
+  const said = new Set(theirs.flatMap((t) => t.slice(0, Math.max(0, t.length - 3)).map((_, i) => t.slice(i, i + 4).join(' '))));
+  const covered = new Set<number>();
+  for (let i = 0; i + 4 <= mine.length; i++) if (said.has(mine.slice(i, i + 4).join(' '))) for (let k = i; k < i + 4; k++) covered.add(k);
+  return covered.size * 2 >= mine.length;
+}
+const echoed = (line: string, r: LineRules): boolean => (r.answering ? parrots(line, r.recent, r.answering) : echoes(line, r.recent));
+
 export interface LineRules {
+  /** This line answers somebody (or explains a ballot): everybody's names, and the echo rule is the easy one. */
+  answering?: string[];
   /** The last table lines, anybody's. */
   recent: string[];
   /** The speaker's own name: nobody talks about themself by name. */
@@ -201,6 +225,13 @@ function falseSeerClaim(low: string, truth: NonNullable<LineRules['truth']>, who
 /** Words that carry no reason of their own. */
 const FILLER = new Set('t tui tao mình em anh tớ m mày ông bà bạn cậu nó là mà thì đi nha á z v vậy đó đấy quá ghê thế chứ rồi nè ơi ạ nhé i you it the a is to'.split(' '));
 
+const BACK = new Set('ủa ơ hả hử à hỏi ai sao gì v vậy thế lại nữa'.split(' '));
+/** What is left of a cut answer that only hands the question back. */
+export const asksBack = (rest: string, question: string): boolean => {
+  const asked = new Set(words(question));
+  return words(rest).filter((w) => !asked.has(w) && !FILLER.has(w) && !BACK.has(w)).length < 3;
+};
+
 /** A phrase this speaker has already used in two lines: the same reason a third time. */
 export function wornOut(line: string, said: string[]): boolean {
   // one jab of four words is enough to say twice: "cười kiểu khó hiểu" again two minutes later
@@ -218,7 +249,7 @@ export function wornOut(line: string, said: string[]): boolean {
 }
 
 /** Verbal habits: one person may use one in a third of their lines at most, and not right after somebody else did. */
-const TICS: RegExp[] = [/=+\)+/u, ...['hoài', 'ủa', 'ơ', 'nha', 'á', 'h+m+', 'ờ', 'haha', 'huhu', 'trời', 'khoan', 'ghê', 'luôn'].map((w) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${w})(?![\\p{L}\\p{N}])`, 'iu'))];
+const TICS: RegExp[] = [/=+\)+/u, ...['hoài', 'ủa', 'ơ', 'ê', 'nha', 'á', 'h+m+', 'ờ', 'haha', 'huhu', 'trời', 'khoan', 'ghê', 'luôn'].map((w) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${w})(?![\\p{L}\\p{N}])`, 'iu'))];
 
 export function trimTics(line: string, own: string[], last: string): string {
   let s = line;
@@ -347,7 +378,7 @@ export const unworn = (line: string, r: LineRules): string => {
   let cut = false;
   let any = false;
   const kept = line.split(/(?<=[,.?!…])\s+/).flatMap((c) => {
-    if (echoes(c, r.recent) || (r.said && wornOut(c, r.said))) return (cut = any = true), [];
+    if (echoed(c, r) || (r.said && wornOut(c, r.said))) return (cut = any = true), [];
     const rest = cut ? c.replace(LINK, '') : c;
     cut = false;
     return rest ? [rest] : [];
@@ -357,12 +388,12 @@ export const unworn = (line: string, r: LineRules): string => {
 const LINK = /^(?:nên|mà|nhưng|vì|thì|còn|so|but)(?![\p{L}])[\s,]*/iu;
 
 /** A concession ("nói cũng có lý"): what somebody torn says, so a doubt may carry it, once a vote. */
-export const CONCEDE = /c(?:ó|o) l(?:ý|í)|(?:chút|phần) đúng|h(?:ợ|o)p l(?:ý|í)|fair point|makes sense|have a point/giu;
+export const CONCEDE = /c(?:ó|o) l(?:ý|í)(?!\s+do)|(?:chút|phần) đúng|h(?:ợ|o)p l(?:ý|í)|fair point|makes sense|have a point/giu;
 
 /** A line that still hangs the one just let off ("thôi chỉ Cyan", "chốt Cyan đi"); "không vote Cyan", "rút vote Cyan" do not. */
 export const stillOn = (line: string, names: string[]): boolean => {
   const who = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-  const re = new RegExp(`(?<![\\p{L}])(?:chốt|treo|chỉ|vote|bầu|ghim|hang|lynch)(?:\\s+(?:luôn|cho|thằng|con|ông|bà|anh|chị|bạn|b|bác|cậu))?\\s+(?:${who})(?![\\p{L}])(?!\\s+(?:đâu|làm gì|nhầm|oan|(?:là|thì)\\s+(?:mất|phí|lỗ|uổng|thiệt)))`, 'giu');
+  const re = new RegExp(`(?<![\\p{L}])(?:chốt|treo|chỉ|vote|bầu|ghim|hang|lynch|bỏ (?:phiếu|vote) cho)(?:\\s+(?:luôn|cho|thằng|con|ông|bà|anh|chị|bạn|b|bác|cậu))?\\s+(?:${who})(?![\\p{L}])(?!\\s+(?:đâu|làm gì|nhầm|oan|(?:là|thì)(?:\\s+(?:đúng|sẽ|cũng|là|bị))*\\s+(?:mất|phí|lỗ|uổng|thiệt)))`, 'giu');
   const low = line.normalize('NFC');
   return [...low.matchAll(re)].some((m) => !NOT_BEFORE.test(low.slice(0, m.index)) && !/(?:rút|bỏ|nãy|đang|lỡ|đã)(?:\s+[\p{L}]+)?\s*$/iu.test(low.slice(0, m.index)));
 };
@@ -390,14 +421,18 @@ export function lineFault(line: string, r: LineRules): LineFault | null {
   if (r.noBegging && BEGGING.test(line)) return 'begging';
   const bare = words(line).join(' ');
   if (bare && r.own?.some((o) => words(o).join(' ') === bare)) return 'echo';
-  return echoes(line, r.recent) ? 'echo' : null;
+  return echoed(line, r) ? 'echo' : null;
 }
 
-/** Full name -> the last word of it, when nobody else at the table answers to it. */
-export function shortNames(names: string[]): Map<string, string> {
+// given names that are words of their own in an English line: "calling my a wolf?" (no diacritics: "Hà" and "Tí" are safe)
+const ENGLISH_WORD = /^(?:am|an|as|at|be|bin|but|by|can|day|die|do|gay|go|ha|he|hi|him|his|how|if|in|is|it|long|man|may|me|men|my|na|no|not|now|of|on|one|or|our|out|sang|say|see|she|so|son|song|sun|tan|than|the|then|tin|to|too|two|up|us|van|we|who|why|win|yes|you)$/i;
+
+/** Full name -> the last word of it, when nobody else at the table answers to it. `en`: the line is read in English. */
+export function shortNames(names: string[], en?: boolean): Map<string, string> {
   const last = (n: string) => n.split(' ').pop()!;
   // "Lan Anh" is not "Anh": on its own that reads as a pronoun
-  return new Map(names.map((n) => [n, names.filter((x) => last(x) === last(n)).length === 1 && !/^(?:\d+|anh|em)$/i.test(last(n)) ? last(n) : (gluedTail(n, names) ?? n)]));
+  const taken = (w: string) => /^(?:\d+|anh|em)$/i.test(w) || Boolean(en && ENGLISH_WORD.test(w));
+  return new Map(names.map((n) => [n, names.filter((x) => last(x) === last(n)).length === 1 && !taken(last(n)) ? last(n) : (gluedTail(n, names) ?? n)]));
 }
 
 /** "TrầnVăn Huy" beside an "Đức Huy": nobody types all that, it is "Văn Huy". */
@@ -409,9 +444,9 @@ export function gluedTail(name: string, names: string[]): string | undefined {
 }
 
 /** "Minh Khôi ơi" is how nobody talks in a game chat. */
-export function casualNames(line: string, names: string[], sex?: (name: string) => 'ông' | 'bà' | undefined): string {
+export function casualNames(line: string, names: string[], sex?: (name: string) => 'ông' | 'bà' | undefined, en?: boolean): string {
   let s = line.replace(/\s*\(nữ\)/giu, '');
-  for (const [full, short] of shortNames(names)) {
+  for (const [full, short] of shortNames(names, en)) {
     if (full !== short) s = s.split(full).join(short);
     // "t tin bảo nha": a name keeps its capital. A short one only where a person is meant: "ai bảo" is "who says".
     const lower = (x: string) => x.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -548,7 +583,7 @@ const POOLS: Record<Intent, Array<[string, string]>> = {
   hunch: [
     ['chả hiểu sao thấy {n} gian gian', '{n} looks shady, no idea why'],
     ['linh cảm thôi, {t} nghi {n}', 'just a feeling, {n}'],
-    ['{n} nhìn mặt gian lắm =))', '{n} has a shady face lol'],
+    ['{n} nghe gian lắm =))', '{n} sounds shady lol'],
     ['{t} đoán đại là {n}', 'wild guess: {n}'],
     ['không biết sao chứ {t} cấn {n}', 'something about {n} bugs me'],
     ['{n} thử coi', 'how about {n}'],
@@ -821,34 +856,34 @@ export function scriptedLine(intent: Intent, c: ScriptContext): Line | null {
 
 /** First impressions: a look or a feeling about a seat, never something it would have had to say or do. */
 export const HUNCHES: ReadonlyArray<[string, string]> = [
-  ['nhìn gian gian', 'looks shady'],
-  ['cười kiểu khó hiểu', 'has an odd grin'],
+  ['cứ thấy gian gian', 'seems shady'],
+  ['đoán mò mà thấy hợp', 'a wild guess that fits'],
   ['cứ thấy cấn cấn', 'just rubs me wrong'],
-  ['mặt tỉnh quá', 'too calm'],
+  ['bình tĩnh quá đâm ngại', 'too calm for comfort'],
   ['linh cảm không ưa', 'a bad feeling'],
-  ['nhìn hơi lấm lét', 'looks a bit shifty'],
-  ['nhìn hiền quá đâm nghi', 'so innocent it is suspicious'],
+  ['kiểu hơi đáng ngờ', 'a bit shifty'],
+  ['hiền quá đâm nghi', 'so innocent it is suspicious'],
   ['kiểu đang giấu gì đó', 'seems to be hiding something'],
-  ['nhìn né né sao á', 'seems to dodge your eyes'],
+  ['cứ thấy không hợp cạ', 'we just do not click'],
   ['vibe hơi sai sai', 'the vibe is off'],
-  ['cái mặt tỉnh bơ ghét ghê', 'that annoyingly blank face'],
+  ['tự dưng thấy ghét ghê', 'annoys me out of nowhere'],
   ['kiểu biết thừa mà giả ngơ', 'plays dumb but knows'],
-  ['nhìn là thấy không yên tâm', 'just not reassuring'],
+  ['không yên tâm nổi', 'just not reassuring'],
   ['hiền kiểu diễn', 'nice in an acted way'],
-  ['trông như đang tính gì', 'looks like they are plotting'],
-  ['ngồi mà cứ nhấp nhổm', 'fidgety'],
-  ['mắt đảo như rang lạc', 'eyes all over the place'],
+  ['chắc đang tính gì đó', 'must be plotting something'],
+  ['đánh cược vào linh cảm', 'betting on a hunch'],
+  ['trực giác bảo vậy', 'my gut says so'],
   ['tỏ ra vô tư quá đà', 'overdoing the carefree act'],
   ['có mùi mờ ám', 'smells fishy'],
-  ['nhìn gian từ trong trứng', 'born looking shady'],
+  ['gian từ trong trứng', 'born shady'],
   ['chả hiểu sao không ưa nổi', 'cannot say why, just no'],
   ['làm bộ ngây thơ', 'playing the innocent'],
-  ['nhìn mặt là biết có tật', 'guilty face'],
+  ['chắc có tật gì đó', 'has something to be guilty about'],
   ['giác quan thứ sáu mách vậy', 'my sixth sense says so'],
   ['thấy sao sao á', 'something feels weird'],
   ['cái nết hơi lươn', 'a bit slippery'],
-  ['tươi cười đáng ngờ', 'cheerful in a suspicious way'],
-  ['nhìn là thấy có biến', 'looks like trouble'],
+  ['dễ thương quá mức cần thiết', 'nicer than called for'],
+  ['mùi drama đâu đây', 'smells like trouble'],
   ['kiểu người hay lật kèo', 'the type to flip on you'],
   ['nghiêm trọng quá mức', 'way too serious'],
 ];
