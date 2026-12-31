@@ -3,6 +3,7 @@ import type { RefObject } from 'react';
 import type { AgrouMapBiome } from '../../../game/agrouMechanics';
 import type { CameraViewPreset } from '../../../game/fpvCamera';
 import { sampleTerrainHeight } from '../buildAgrouEnvironment';
+import { botSaid, clearTyping, showTyping } from '../../../utils/botTyping';
 import type { AgrouSeatVisual } from '../buildAgrouAdventurer';
 import type { SceneState } from '../scene/useSceneState';
 
@@ -91,6 +92,12 @@ export function installVillageDebugHooks(
       };
     },
     /** Screen boxes (CSS px) of the head and body of every living puppet in sight: e2e/overlap.ts. */
+    /** A bot's line over its head (its dots when `text` is empty), as if the table had said it: e2e/talk-bubbles. */
+    say: (playerId: string, text?: string) => {
+      clearTyping(); // one speaker at a time, whatever the table is saying
+      showTyping({ playerId, channel: 'main', ms: 6000 });
+      if (text) botSaid(playerId, 'main', text);
+    },
     getBodies: () => {
       const st = stateRef.current;
       const canvas = document.querySelector('[data-testid="village-3d-canvas"] canvas, canvas[data-testid="village-3d-canvas"]') ?? document.querySelector('canvas');

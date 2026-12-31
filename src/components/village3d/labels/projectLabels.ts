@@ -195,16 +195,31 @@ export function projectLabels(
   // offset from the CSS default: centred on the plate, sitting on its top edge
   const move = (bubble: HTMLElement, plate: Rect, r: Rect) =>
     (bubble.style.transform = `translate(${Math.round(r.x - (plate.x + plate.w / 2 - r.w / 2))}px, ${Math.round(r.y - (plate.y - r.h))}px)`);
-  // Lines first: they never leave their owner's head, so everything else moves round them.
-  // The small "typing" dots are placed before the sentences: they must stay on their own head to say who is typing.
-  const lines: Rect[] = [];
+  // Lines first, so other bubbles move round them: a line or its "typing" dots cover no face, body, name or button,
+  // or it is not drawn and its owner's plate carries the speaking mark instead. Dots go first (small, and they say
+  // who is typing), then the newest sentence.
+  // ponytail: not `keepClear`: plates stand there all match, a line passes over the lantern cord for a few seconds
+  const clear: Rect[] = [...hudRects(cW, cH, st.phase), ...lanterns, ...faces, ...bodies, ...res.placed];
   const talking = res.placed.flatMap((p) => {
-    const bubble = shown.get(p.id)!.querySelector<HTMLElement>('[data-bubble][data-talk]');
-    return bubble ? [{ p, bubble, dots: Boolean(bubble.querySelector('[data-testid="character-typing-bubble"]')) }] : [];
+    const el = shown.get(p.id)!;
+    delete el.dataset.hushed;
+    // a tomato mark has taken the line's place: the plate still says who is talking
+    if (el.querySelector('[data-unsaid]')) el.dataset.hushed = 'true';
+    const bubble = el.querySelector<HTMLElement>('[data-bubble][data-talk]');
+    return bubble ? [{ p, el, bubble, dots: Boolean(bubble.querySelector('[data-testid="character-typing-bubble"]')), order: Number(bubble.dataset.order) }] : [];
   });
-  for (const { p, bubble } of talking.sort((a, b) => Number(b.dots) - Number(a.dots))) {
-    const r = placeTalk(p, { w: bubble.offsetWidth, h: bubble.offsetHeight }, { w: cW, h: cH }, lines, res.placed.filter((o) => o.id !== p.id));
-    lines.push(r);
+  talking.sort((a, b) => Number(b.dots) - Number(a.dots) || b.order - a.order);
+  // a phone has room for one sentence: the newest
+  const only = Math.min(cW, cH) < 500 ? talking.find((t) => !t.dots) : undefined;
+  for (const { p, el, bubble, dots } of talking) {
+    const old = only && !dots && bubble !== only.bubble;
+    const r = old ? null : placeTalk(p, { w: bubble.offsetWidth, h: bubble.offsetHeight }, { w: cW, h: cH }, clear);
+    bubble.style.visibility = r ? '' : 'hidden';
+    if (!r) {
+      if (!old) el.dataset.hushed = 'true';
+      continue;
+    }
+    clear.push(r);
     taken.push(r);
     bubble.style.setProperty('--tail', `${Math.round(r.tail)}px`);
     move(bubble, p, r);
@@ -212,6 +227,7 @@ export function projectLabels(
   const yieldBubble = (el: HTMLElement, plate: Rect) => {
     const bubble = el.querySelector<HTMLElement>('[data-bubble]:not([data-talk])');
     if (!bubble) return;
+    bubble.style.visibility = ''; // the same node may have held a line with nowhere to go
     const size = { w: bubble.offsetWidth, h: bubble.offsetHeight };
     const r = placeBubble(plate, size, { w: cW, h: cH }, taken);
     taken.push(r);

@@ -242,30 +242,31 @@ for (const [where, x, y] of [['top', 640, 20], ['left', 4, 400], ['right', 1276,
   });
 }
 
-test('a line and its dots sit centred above the plate, whatever stands around', () => {
+test('a line and its dots sit centred above the plate, or slide and rise just enough to cover nothing', () => {
   const view = { w: 390, h: 844 };
   const plate = { x: 150, y: 300, w: 80, h: 24 };
   for (const size of [{ w: 40, h: 24 }, { w: 160, h: 40 }]) {
-    const r = placeTalk(plate, size, view, []);
+    const r = placeTalk(plate, size, view, [plate])!;
     assert.equal(r.x + r.w / 2, 190);
     assert.equal(r.y + r.h, 300 - TALK_TAIL);
     assert.equal(r.x + r.tail, 190);
   }
   // at the edge it slides back on screen, and the tail still points at the plate
-  const edge = placeTalk({ x: 340, y: 300, w: 48, h: 24 }, { w: 160, h: 40 }, view, []);
+  const edge = placeTalk({ x: 340, y: 300, w: 48, h: 24 }, { w: 160, h: 40 }, view, [])!;
   assert.ok(edge.x + edge.w <= view.w);
   assert.equal(edge.x + edge.tail, 364);
-  // another line lifts it, never sideways
-  const first = placeTalk(plate, { w: 160, h: 40 }, view, []);
-  const second = placeTalk({ ...plate, x: 200 }, { w: 160, h: 40 }, view, [first]);
-  assert.ok(second.y + second.h < first.y);
-  assert.equal(second.x + second.w / 2, 240);
-  // somebody else's name beside it: the line slides off that name, its pointer still on its own head
-  const name = { x: 60, y: 250, w: 60, h: 24 };
-  const aside = placeTalk(plate, { w: 160, h: 40 }, view, [], [name]);
-  assert.equal(overlaps(aside, name), false);
-  assert.deepEqual([aside.y, aside.x + aside.tail], [first.y, 190]);
-  // and it takes the free side of a neighbour's line before it is lifted
-  const beside = placeTalk(plate, { w: 160, h: 40 }, view, [{ x: 60, y: first.y, w: 80, h: 40 }]);
-  assert.deepEqual([beside.x, beside.y], [140, first.y]);
+  const size = { w: 160, h: 40 };
+  const home = placeTalk(plate, size, view, [])!;
+  // somebody's face or name beside it: it slides off, its pointer still on its own head
+  const beside = { x: 60, y: home.y, w: 60, h: 24 };
+  const aside = placeTalk(plate, size, view, [beside])!;
+  assert.equal(overlaps(aside, beside), false);
+  assert.deepEqual([aside.y, aside.x + aside.tail], [home.y, 190]);
+  // something just under it: it rises, never more than 24
+  const low = { x: 0, y: home.y + home.h - 10, w: 390, h: 6 };
+  assert.equal(placeTalk(plate, size, view, [low])!.y, home.y - 16);
+  // no clear spot near its owner: not drawn at all
+  assert.equal(placeTalk(plate, size, view, [{ x: 0, y: home.y - 30, w: 390, h: 60 }]), null);
+  // nor when the plate is too high for anything above it
+  assert.equal(placeTalk({ x: 150, y: 20, w: 80, h: 24 }, size, view, []), null);
 });

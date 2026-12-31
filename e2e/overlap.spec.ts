@@ -222,6 +222,76 @@ test('standing up to walk, 12 seats', async ({ page }) => {
   await check(page, 'walking');
 });
 
+// Every seat in turn says the longest line a bubble can hold, and its dots; then the usual lengths of real bot lines
+// (p10, median, p90 of two saved matches). Nothing a line or dots show may cross anything; with no clear spot they are
+// not drawn and the plate carries the speaking mark. The share still drawn is printed (TALK lines).
+const LINES = {
+  longest: 'ủa tui cười hồi nào vậy trời, ông nghi tui hoài dị, đêm qua tui ngủ say như chết luôn, có nghe thấy gì đâu mà ông cứ dí tui hoài vậy chớ',
+  p10: 'ừ, ba người đó là ai',
+  p50: 'Hoàng ơi, tớ vote Hoàng rồi mà, dồn tớ chi dị',
+  p90: 'hả Cyan, lý do gì vậy huhu, mình chỉ thấy Kiệt nghi ông Phước thôi á',
+  dots: '',
+};
+
+async function talkAround(page: Page, tag: string) {
+  const bots = await page.locator('[data-testid="player-nameplate"][data-player-id^="bot_"][data-alive="true"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-player-id')!));
+  for (const [w, h] of SIZES) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(1600);
+    const tally: Record<string, [number, number]> = {};
+    for (const [kind, line] of Object.entries(LINES)) {
+      for (const id of bots) {
+        const plate = page.locator(`[data-testid="player-nameplate"][data-player-id="${id}"]`);
+        if (!(await plate.isVisible())) continue;
+        const bubble = plate.locator(kind === 'dots' ? '[data-testid="character-typing-bubble"]' : '[data-testid="character-speech-bubble"]');
+        let shown = false;
+        // a real line from the table may land in between and be the newer one: say it again
+        for (let go = 0; go < 3; go++) {
+          await page.evaluate(([who, text]) => (window as unknown as { __VILLAGE_DEBUG__: { say: (p: string, t: string) => void } }).__VILLAGE_DEBUG__.say(who, text), [id, line]);
+          await page.waitForTimeout(250);
+          shown = await bubble.isVisible();
+          if (shown || (await plate.getAttribute('data-hushed')) === 'true') break;
+        }
+        // where no bubble is drawn, the plate says who is talking
+        if (!shown) await expect.soft(plate.locator('[data-talk-mark]'), `${tag} ${w}x${h} ${kind} ${id}`).toBeVisible();
+        const t = (tally[kind] ??= [0, 0]);
+        t[1]++;
+        if (!shown) continue;
+        t[0]++;
+        const talk = (s: string) => /character-(speech|typing)-bubble/.test(s);
+        const measure = async () => {
+          const found = await overlaps(page);
+          return { pairs: found.pairs.filter(talk), covered: found.covered.filter(talk) };
+        };
+        // as check() does: plates hold their place for a few passes before moving, only what is still there counts
+        let found = await measure();
+        for (let again = 0; again < 2 && (found.pairs.length || found.covered.length); again++) {
+          await page.waitForTimeout(900);
+          found = await measure();
+        }
+        expect.soft(found, `${tag} ${w}x${h} ${kind} ${id}`).toEqual({ pairs: [], covered: [] });
+      }
+      // let the last line go before the next round
+      await page.waitForTimeout(300);
+    }
+    console.log('TALK', tag, `${w}x${h}`, Object.entries(tally).map(([k, [a, n]]) => `${k} ${a}/${n}`).join(', '));
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+}
+
+for (const size of [8, 12]) {
+  test(`talk bubbles from every seat, ${size} seats: nothing is covered`, async ({ page }) => {
+    await startSolo(page, 'villager', size);
+    await toDay(page, 'talk', false);
+    await setPlayerAlive(page, true);
+    await talkAround(page, `day${size}`);
+    await click(page, 'day-ready-vote-btn');
+    await click(page, 'day-console-go-vote-btn');
+    await expect(page.getByTestId('vote-prints')).toBeVisible({ timeout: 30_000 });
+    await talkAround(page, `vote${size}`);
+  });
+}
+
 // By day the pack tab has the pack's own mic. A click there takes an open mic along; every way back to the village
 // shuts it.
 for (const lang of ['vi', 'en'] as const) {

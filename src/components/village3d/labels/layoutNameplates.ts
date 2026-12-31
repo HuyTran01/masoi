@@ -54,8 +54,11 @@ export function commonPlateMode(players: number, width: number, height: number):
 
 const isFocus = (i: PlateItem) => i.selected || i.speaking || i.mayor || i.hovered;
 
-/** Speech / prop bubbles yield to nameplates: above the owner's plate, else below or beside it, always on screen. */
-export function placeBubble(plate: Rect, size: { w: number; h: number }, viewport: { w: number; h: number }, taken: readonly Rect[]): Rect {
+/**
+ * Speech / prop bubbles yield to nameplates: above the owner's plate, else below or beside it, always on screen.
+ * `spots`: the only places to choose from, best first.
+ */
+export function placeBubble(plate: Rect, size: { w: number; h: number }, viewport: { w: number; h: number }, taken: readonly Rect[], spots?: readonly Rect[]): Rect {
   const at = (x: number, y: number): Rect => ({
     x: Math.max(MARGIN, Math.min(viewport.w - MARGIN - size.w, x)),
     y: Math.max(MARGIN, Math.min(viewport.h - MARGIN - size.h, y)),
@@ -63,7 +66,7 @@ export function placeBubble(plate: Rect, size: { w: number; h: number }, viewpor
   });
   const centred = plate.x + plate.w / 2 - size.w / 2;
   const above = plate.y - size.h - 2;
-  const options = [
+  const options = spots ?? [
     at(centred, above),
     at(centred, plate.y + plate.h + 2),
     at(plate.x + plate.w + 4, plate.y),
@@ -78,40 +81,27 @@ export function placeBubble(plate: Rect, size: { w: number; h: number }, viewpor
 
 /** Room under a spoken line's bubble for its tail. */
 export const TALK_TAIL = 7;
+/** How far a line may rise off its owner's plate and still read as theirs. */
+const TALK_LIFTS = [0, 8, 16, 24];
 
 /**
- * A spoken line, and the dots before it, sit right above their owner's plate so both show in one place. It slides
- * sideways, no further than its pointer can still reach the owner, to clear another line or somebody else's name;
- * only when no such spot is free does another line lift it. `tail` = where the pointer sits under the bubble.
+ * A spoken line, and the dots before it, sit right above their owner's plate so both show in one place. The bubble
+ * may slide sideways as far as its pointer still reaches the owner, or rise a little, to stay off everything in
+ * `taken` (faces, bodies, plates, buttons, other lines). No such spot: null, and the plate says who is talking.
+ * `tail` = where the pointer sits under the bubble.
  */
-export function placeTalk(
-  plate: Rect,
-  size: { w: number; h: number },
-  viewport: { w: number; h: number },
-  lines: readonly Rect[],
-  names: readonly Rect[] = []
-): Rect & { tail: number } {
+export function placeTalk(plate: Rect, size: { w: number; h: number }, viewport: { w: number; h: number }, taken: readonly Rect[]): (Rect & { tail: number }) | null {
   const centre = plate.x + plate.w / 2;
   const onScreen = (x: number) => Math.max(MARGIN, Math.min(viewport.w - MARGIN - size.w, x));
   const home = onScreen(centre - size.w / 2);
-  const sides = [...lines, ...names]
-    .flatMap((o) => [o.x - size.w, o.x + o.w])
-    .map(onScreen)
-    .filter((x) => Math.abs(x + size.w / 2 - centre) <= size.w / 2 - 10);
-  const xs = [home, ...sides.sort((a, b) => Math.abs(a - home) - Math.abs(b - home))];
-  const covered = (r: Rect) =>
-    names.reduce((sum, n) => sum + (overlaps(r, n) ? (Math.min(r.x + r.w, n.x + n.w) - Math.max(r.x, n.x)) * (Math.min(r.y + r.h, n.y + n.h) - Math.max(r.y, n.y)) : 0), 0);
-  let y = plate.y - size.h - TALK_TAIL;
-  let x = home;
-  for (;;) {
-    const free = xs.filter((at) => !lines.some((l) => overlaps({ x: at, y, ...size }, l)));
-    if (free.length) {
-      x = free.reduce((best, at) => (covered({ x: at, y, ...size }) < covered({ x: best, y, ...size }) ? at : best));
-      break;
-    }
-    y = lines.find((l) => overlaps({ x: home, y, ...size }, l))!.y - size.h - TALK_TAIL;
-  }
-  return { x, y: Math.max(MARGIN, y), ...size, tail: Math.max(10, Math.min(size.w - 10, centre - x)) };
+  // beside whatever is in the way, the nearest to centred first
+  const xs = [home, ...taken.flatMap((o) => [o.x - size.w, o.x + o.w]).map(onScreen)]
+    .filter((x) => Math.abs(x + size.w / 2 - centre) <= size.w / 2 - 10)
+    .sort((a, b) => Math.abs(a - home) - Math.abs(b - home));
+  const spots = TALK_LIFTS.flatMap((lift) => xs.map((x) => ({ x, y: plate.y - size.h - TALK_TAIL - lift, ...size }))).filter((s) => s.y >= MARGIN);
+  if (!spots.length) return null;
+  const r = placeBubble(plate, size, viewport, taken, spots);
+  return taken.some((t) => overlaps(r, t)) ? null : { ...r, tail: Math.max(10, Math.min(size.w - 10, centre - r.x)) };
 }
 
 export function layoutNameplates(
