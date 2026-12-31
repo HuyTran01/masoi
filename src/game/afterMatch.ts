@@ -64,6 +64,8 @@ export interface AfterInput {
 }
 
 const wolf = (r: RoleId | undefined) => Boolean(r && ROLES[r]?.faction === 'werewolf');
+/** A Wolf one may call a Wolf: the Traitor is on that side but is no Wolf, and knows no pack. */
+const biter = (r: RoleId | undefined) => wolf(r) && r !== 'traitor';
 
 const bounded = (words: string) => `(?<![\\p{L}])(?:${words})(?![\\p{L}])`;
 const WRONGED = new RegExp(bounded('bị (?:treo |vote )?oan|oan (?:quá|ghê|nghen|nha|thiệt)|(?:t|tui|tao|mình|tớ) (?:là )?dân|i was innocent|i am innocent|wrongly'), 'iu');
@@ -90,7 +92,8 @@ export function afterFault(line: string, view: Pick<BotAiView, 'self' | 'players
     if (/(?<![\p{L}])(?:tưởng|nghĩ|nghi|ngờ|sợ|nếu|thought|if)(?![\p{L}])/u.test(before) || /^\s*(?:hả|à|\?)/u.test(low.slice(m.index! + m[0].length))) continue;
     const no = /không|chẳng|not|(?<![\p{L}])(?:k|ko)(?![\p{L}])/u.test(m[3] ?? '') || /đâu/u.test(m[2]);
     const saysWolf = /sói|wolf/u.test(m[4]);
-    if (wolf(a.roles[who.get(m[1])!]) !== (saysWolf !== no)) return true;
+    const card = a.roles[who.get(m[1])!];
+    if (card !== 'traitor' && wolf(card) !== (saysWolf !== no)) return true;
   }
   // the Seer the village hanged was the real one
   if (a.hook.t === 'wolf_won' && a.hook.feat && 'who' in a.hook.feat && a.roles[a.hook.feat.who] === 'seer' && /tiên tri (?:giả|dỏm)|fake seer/u.test(low)) return true;
@@ -200,12 +203,13 @@ export function pickReactors(i: AfterInput, rng: () => number = Math.random): Ar
   const roleOf = (id: string) => players.find((p) => p.id === id)?.roleId;
   const person = (id: string) => players.some((p) => p.id === id && !p.isBot);
 
-  const featOf = (me: string): WolfFeat | null => {
-    const mine = votes.filter((v) => v.from === me);
+  /** `since`: ballots cast while it still played for the village are no Wolf's deed. */
+  const featOf = (me: string, since: number): WolfFeat | null => {
+    const mine = votes.filter((v) => v.from === me && v.day >= since);
     const fooled = hanged.filter((h) => !wolf(roleOf(h.id)) && mine.some((v) => v.day === h.day && v.to === h.id));
     const best = fooled.find((h) => roleOf(h.id) !== 'villager') ?? fooled[0];
     if (best) return { k: 'hung', day: best.day, who: best.id };
-    const on = votes.find((v) => v.to === me && !hanged.some((h) => h.day === v.day && h.id === me));
+    const on = votes.find((v) => v.day >= since && v.to === me && !hanged.some((h) => h.day === v.day && h.id === me));
     if (on) return { k: 'dodged', day: on.day, by: votes.filter((v) => v.day === on.day && v.to === me).map((v) => v.from).slice(0, 8) };
     for (const m of mine) {
       const by = wolf(roleOf(m.to)) ? [] : votes.filter((v) => v.day === m.day && v.to === m.to && !wolf(roleOf(v.from))).map((v) => v.from);
@@ -228,13 +232,15 @@ export function pickReactors(i: AfterInput, rng: () => number = Math.random): Ar
       // a head's "trusts" outlives its deeds: not of somebody it voted, checked or spoke against
       const seat = players.indexOf(p);
       const against = (id: string) => votes.some((v) => v.from === p.id && v.to === id) || i.accused?.[p.id]?.includes(id) || (story?.ch ?? []).some((c) => c.ev.some((e) => e.t === 'seer' && e.by === seat && players[e.to]?.id === id));
-      const who = !wolf(p.roleId) && i.trusts[p.id]?.find((id) => wolf(roleOf(id)) && !against(id));
+      const who = !wolf(p.roleId) && i.trusts[p.id]?.find((id) => biter(roleOf(id)) && !against(id));
       return who ? { t: 'trusted_wolf', who } : null;
     },
     (p) => {
-      if (!wolf(p.roleId)) return null;
+      if (!biter(p.roleId)) return null;
       const seat = players.indexOf(p);
-      const since = story?.ch?.find((c) => c.ev.some((e) => e.t === 'bite' && e.to === seat && e.out === 'turn'))?.r;
+      // turned by a bite, or the card it copied: a change in the night counts from that day, one by day from the next
+      const turn = story?.ch?.find((c) => c.ev.some((e) => (e.t === 'bite' && e.to === seat && e.out === 'turn') || (e.t === 'heir' && e.by === seat && wolf(e.role))));
+      const since = turn && turn.r + (turn.k === 'day' ? 1 : 0);
       const turned = since ? { since } : {};
       if (winner === 'villagers') {
         const end = hanged.find((x) => x.id === p.id);
@@ -242,20 +248,20 @@ export function pickReactors(i: AfterInput, rng: () => number = Math.random): Ar
       }
       if (winner !== 'werewolves') return null;
       // nothing true to crow about, and it keeps quiet rather than make something up
-      const feat = featOf(p.id);
+      const feat = featOf(p.id, since ?? 0);
       return feat ? { t: 'wolf_won', feat, ...turned } : null;
     },
     (p) => {
       // a Wolf going at a villager was playing its part: nothing to be sorry or surprised about
-      const v = !wolf(p.roleId) && votes.find((x) => x.from === p.id && person(x.to));
+      const v = !wolf(p.roleId) && votes.find((x) => x.from === p.id && person(x.to) && roleOf(x.to) !== 'traitor');
       return v ? { t: 'dogged', who: v.to, day: v.day } : null;
     },
     (p) => {
-      const h = !wolf(p.roleId) && hanged.find((x) => wolf(roleOf(x.id)) && x.by.includes(p.id));
+      const h = !wolf(p.roleId) && hanged.find((x) => biter(roleOf(x.id)) && x.by.includes(p.id));
       return h ? { t: 'caught_wolf', who: h.id, day: h.day } : null;
     },
     (p) => {
-      const found = !wolf(p.roleId) && players.find((x) => wolf(x.roleId));
+      const found = !wolf(p.roleId) && players.find((x) => biter(x.roleId));
       return found ? { t: 'found_out', who: found.id } : null;
     },
   ];

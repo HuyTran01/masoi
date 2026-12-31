@@ -386,11 +386,11 @@ export function buildAfterPrompt(v: BotAiView): BotAiPrompt {
   const me = v.self.id;
   const h = a.hook;
   // every card is up: naming the pack gives nothing away, and a bot that is not told makes one up
-  const mates = Object.keys(a.roles).filter((id) => id !== me && ROLES[a.roles[id]]?.faction === 'werewolf');
+  const mates = Object.keys(a.roles).filter((id) => id !== me && a.roles[id] !== 'traitor' && ROLES[a.roles[id]]?.faction === 'werewolf');
   const pack = mates.length ? (vi ? `Đồng bọn Sói của bạn: ${mates.map(nm).join(', ')}, ngoài ra không còn ai.` : `Your fellow Werewolves: ${mates.map(nm).join(', ')}, and nobody else.`) : vi ? 'Bạn là Sói duy nhất ván này, không có đồng bọn.' : 'You were the only Werewolf: you had no pack.';
   const since = h.t === 'wolf_won' || h.t === 'wolf_caught' ? h.since : undefined;
   const knew = since
-    ? vi ? `Bạn vốn là Bán Sói, chơi phe Dân, rồi bị cắn mới hóa Sói; trước đó bạn không biết đồng bọn.` : `You were the Cursed, playing with the village until a bite turned you; before that you knew no pack.`
+    ? vi ? `Bạn vốn chơi phe Dân, giữa ván mới hóa Sói; trước đó bạn không biết đồng bọn.` : `You started on the village side and turned Werewolf mid-match; before that you knew no pack.`
     : vi ? 'Bạn biết từ đầu nên không có gì bất ngờ.' : 'You knew all along, so nothing surprises you.';
   const f = h.t === 'wolf_won' ? h.feat : undefined;
   const feat = !f
