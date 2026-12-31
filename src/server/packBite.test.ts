@@ -61,6 +61,23 @@ test('names that are also everyday words', () => {
   assert.deepEqual(packVoteWish(['dung treo Vy'], t), { target: null, spare: ['Vy'] });
 });
 
+test('"đừng tha X" orders X, it does not spare X; by day too', () => {
+  for (const line of ['đừng tha Thảo Vy', 'không tha Vy đâu', 'đừng có tha cho Vy', 'khong tha vy', 'dung tha vy', 'đừng chừa Vy', "don't spare Vy", 'không cắn Vy thì cắn ai', 'ko can vy thi can ai', 'chừa ai ra chứ Vy phải cắn', 'tha ai cũng được, cắn Vy']) {
+    assert.deepEqual(wish(line), { target: 'Thảo Vy', spare: [] }, line);
+  }
+  for (const line of ['đừng tha Vy', 'không tha Vy đâu', 'không treo Vy thì treo ai', 'chừa ai ra chứ Vy phải treo']) assert.deepEqual(packVoteWish([line], table), { target: 'Thảo Vy', spare: [] }, line);
+  for (const line of ['leave Huy alone', 'not Huy', 'not Quoc Huy']) {
+    assert.deepEqual(wish(line), { target: null, spare: ['Quốc Huy'] }, line);
+    assert.deepEqual(packVoteWish([line], table), { target: null, spare: ['Quốc Huy'] }, line);
+  }
+  assert.deepEqual(wish('bite Vy not Huy'), { target: 'Thảo Vy', spare: ['Quốc Huy'] });
+  assert.deepEqual(wish('why not bite Huy'), { target: 'Quốc Huy', spare: [] });
+  assert.deepEqual(wish('ko cắn Vy nữa, chuyển qua Kiệt'), { target: 'Tuấn Kiệt', spare: ['Thảo Vy'] });
+  // at a table with a Dung, untoned "dung" is her name: she is asking to spare
+  assert.deepEqual(wish('dung tha vy', [...table, P('Mỹ Dung')]), { target: null, spare: ['Thảo Vy'] });
+  assert.deepEqual(wish('đừng tha Vy', [...table, P('Mỹ Dung')]), { target: 'Thảo Vy', spare: [] });
+});
+
 test('Solo: the pack never fills a spared seat, the human pick on the board stands', () => {
   const players = [P('me', 'werewolf'), P('w2', 'werewolf'), P('a'), P('b')];
   const o = { frenzy: true, claims: undefined, spare: ['a'] };
