@@ -79,8 +79,8 @@ export function AfterTalk({ messages, players, held, reading, peek }: { messages
       const visible = picture && picture.height >= 36 && (!box || (picture.top >= box.top - 1 && picture.bottom <= box.bottom + 1));
       if (visible) {
         const { left, width } = card!.getBoundingClientRect();
-        // a thought may take what the picture can hold; talk takes two lines at most
-        const rows = next.open ? Math.max(2, Math.min(4, Math.floor((picture.height - 12) / LINE_PX))) : 2;
+        // it may take what the picture can hold: two lines cut a real sentence before its point
+        const rows = Math.max(2, Math.min(4, Math.floor((picture.height - 12) / LINE_PX)));
         setAt({ ...next, left, width, bottom: window.innerHeight - picture.bottom + 4, rows });
       }
       timer = window.setTimeout(done, visible ? (next.open ? PEEK_MS : SHOWN_MS) : 0);

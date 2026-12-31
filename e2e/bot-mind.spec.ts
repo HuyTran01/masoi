@@ -335,11 +335,13 @@ test('Online: typing marks, then host and guest read the heads only after the ma
   await host.waitForTimeout(1500);
   // a line that lands while the result is still sliding in (Solo's first one does) must end up on its card
   await host.locator('[data-testid="game-over-modal"] .ui-panel').first().evaluate((el) => void el.animate([{ transform: 'translateY(80vh)' }, { transform: 'none' }], 1200));
-  said(host, 'after-1', chatty.id, 'ơ bà là sói à, t tin bà nhất luôn');
+  said(host, 'after-1', chatty.id, 'ơ bà là sói à, t tin bà nhất luôn, ai ngờ bà dắt cả làng đi một vòng rồi cắn t');
   const bubble = host.getByTestId('after-talk-bubble');
   await expect(bubble).toBeVisible();
   await shot(host, 'online-host-tan-van');
   await inCard(host, 'after-talk-bubble', chatty.id);
+  // two lines cut a real after-match sentence before its point: it takes what the card's picture can hold
+  expect((await bubble.boundingBox())!.height).toBeGreaterThan(44);
   const box = (await bubble.boundingBox())!;
   expect(await bubble.evaluate((el, [x, y]) => el.contains(document.elementFromPoint(x, y)), [box.x + box.width / 2, box.y + box.height / 2])).toBe(false);
   await expect(bubble).toHaveCount(0, { timeout: 8_000 });
