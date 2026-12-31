@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildBotAiPrompt, sanitizeChatLine, type BotAiView } from '../game/botAi.ts';
 import { terseOf, wordCap } from '../game/botDayPrompt.ts';
-import { lineFault, styleLine } from '../game/botVoice.ts';
+import { bareName, lineFault, styleLine } from '../game/botVoice.ts';
 import { PERSONAS } from '../game/botPersona.ts';
 
 const players = ['Minh Khôi', 'Bảo Châu', 'Cyan', 'Lan Anh'].map((name, i) => ({ id: `p${i}`, name, alive: true }));
@@ -54,4 +54,22 @@ test('no bot ends a line with a period; a careful one keeps its capital', () => 
   assert.equal(styleLine('Chưa đủ để treo đâu.', PERSONAS['Minh Khôi']), 'Chưa đủ để treo đâu');
   assert.equal(styleLine('Chưa đủ.', PERSONAS['Bảo Châu']), 'chưa đủ');
   assert.equal(styleLine('khó nói...', PERSONAS['Bảo Châu']), 'khó nói...');
+});
+
+test('a person who asked why or wrote at length is not answered in two words, and a ballot told of has room for the name', () => {
+  const lowest = (over: Partial<BotAiView>) => Math.min(...Array.from({ length: 80 }, (_, i) => cap(view({ ...over, seed: `s${i}` }))));
+  const reply = (text: string, bot?: boolean) => ({ replyTo: { from: 'Cyan', text, toMe: true, ...(bot ? { bot } : {}) } });
+  const long = 't thấy nãy giờ m cứ né hoài mà chẳng nói được cái gì cho ra hồn hết';
+  assert.ok(lowest(reply(long)) >= 5);
+  assert.ok(lowest({ replyTo: { from: 'Cyan', text: 'sao m vote t', toMe: false } }) >= 5);
+  assert.ok(lowest(reply(long, true)) < 5, 'bot to bot stays as drawn');
+  assert.ok(lowest(reply('m vote ai')) < 5);
+  assert.ok(lowest({ event: { t: 'voted', target: 'p2' } as never }) >= 3);
+});
+
+test('a name alone answers only who', () => {
+  const names = ['Minh Khôi', 'Bảo Châu', 'Cyan'];
+  for (const line of ['Bảo á', 'ơ, Châu', 'Khôi hả', 'Cyan']) assert.ok(bareName(line, 'sao hỏi mình vậy?', names), line);
+  assert.ok(!bareName('Khôi á', 'm nghi ai?', names));
+  for (const line of ['ừ', 'k', 'vote Khôi', 'Khôi hiền mà']) assert.ok(!bareName(line, 'm thấy sao?', names), line);
 });

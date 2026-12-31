@@ -279,14 +279,21 @@ export const sayShape = (vi: boolean, cap?: number): string => (cap ? (vi ? `<t�
 export const capNote = (vi: boolean, cap?: number): string => {
   if (!cap) return '';
   // no sample words here: given some, the model typed the sample whatever it was asked
-  if (cap <= 3) return vi ? ` LẦN NÀY GÕ CỤT: chỉ 1 tới ${cap} chữ, trúng đúng chuyện đang nói: hỏi ai thì gõ tên, hỏi có không thì trả lời có hoặc không. Không kèm lý do, đừng gõ câu chung chung.` : ` THIS TIME BE CURT: 1 to ${cap} words, on the very point: asked who, type the name; asked yes or no, say which. No reason, nothing generic.`;
+  if (cap <= 3) return vi ? ` LẦN NÀY GÕ CỤT: chỉ 1 tới ${cap} chữ, trúng đúng chuyện đang nói: hỏi ai thì gõ tên, hỏi có không thì trả lời có hoặc không; không hỏi ai thì đừng gõ mỗi cái tên. Không kèm lý do, đừng gõ câu chung chung.` : ` THIS TIME BE CURT: 1 to ${cap} words, on the very point: asked who, type the name; asked yes or no, say which; not asked who, never a bare name. No reason, nothing generic.`;
   if (cap <= 7) return vi ? ` LẦN NÀY NHẮN NGẮN: tối đa ${cap} chữ, một ý, không kèm lý do.` : ` KEEP IT SHORT THIS TIME: ${cap} words at most, one point, no reason attached.`;
   return vi ? ` LẦN NÀY tối đa ${cap} chữ, đừng viết dài hơn.` : ` ${cap} words at most this time, no longer.`;
 };
 export const ASKS_REASON = /(?<![\p{L}])(?:sao|vì|vi sao|tại|why|how come|lý do|ly do)(?![\p{L}])/iu;
+/** No shorter than this: a person who asked why or wrote at length gets more than a grunt, and a ballot told of carries a name. */
+function floorOf(v: BotAiView): number {
+  const r = v.replyTo;
+  if (r && !r.bot && (r.text.trim().split(/\s+/).length > 12 || ASKS_REASON.test(r.part ?? r.text))) return 5;
+  const event = v.event?.t;
+  return event === 'voted' || event === 'moved' || event === 'rally' ? 3 : 0;
+}
 const drawn = (v: BotAiView, room: Room, task: string): number => {
   const last = v.chat[v.chat.length - 1];
-  return wordCap(room, terseOf(v.self.name.replace(/[«»]/g, '')), `${v.seed}:${v.self.id}:${v.round}:${v.chat.length}:${last?.text}:${task}`);
+  return Math.max(floorOf(v), wordCap(room, terseOf(v.self.name.replace(/[«»]/g, '')), `${v.seed}:${v.self.id}:${v.round}:${v.chat.length}:${last?.text}:${task}`));
 };
 
 const jsonSay = (both: boolean, vi: boolean, cap?: number) =>

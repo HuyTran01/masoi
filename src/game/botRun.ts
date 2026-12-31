@@ -8,7 +8,7 @@ import { ABSTAIN, hasSecret, mentionsName, namesDead, packVoteWish, covered, sai
 import { doomedMate, addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, pinDays, sway, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
 import { ROLES } from './roles.ts';
 import { personaOf, pushedOf, type Persona, type Pushed, honorific, wornHabits } from './botPersona.ts';
-import { isGrunt, isProof, sansProof, sansResult, offBook, ASK_WHOM, againstBallot, saysBlank, stillOn, asksBack, CONCEDE, type LineRules, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, inFull, mostly, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent, ownPronouns, restates, ballotLie, toSelf, offCourse, parroting, dropHabits } from './botVoice.ts';
+import { isGrunt, isProof, sansProof, sansResult, offBook, ASK_WHOM, againstBallot, saysBlank, stillOn, asksBack, CONCEDE, type LineRules, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, inFull, mostly, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent, ownPronouns, restates, ballotLie, toSelf, offCourse, parroting, dropHabits, bareName } from './botVoice.ts';
 import { aboutNight, drawIntent, NIGHT_KINDS, NIGHT_LINES } from './botIntent.ts';
 import { namedSeats } from './autoGM.ts';
 import { ruleAsked } from './botRules.ts';
@@ -991,10 +991,11 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     const readOut = typed.length ? [...typed, typed.join(' ')] : undefined;
     // another bot's line said back to it: whoever wrote what is being answered, it is not this one's to say again
     const aped = (vi: string) => why.t === 'answer' && mostly(vi, [why.text]);
+    const nameOnly = (vi: string) => why.t === 'answer' && Boolean(why.human) && asks(why.text) && bareName(vi, why.text, prep.ready.names);
     // asked for a reason, its own again is what a person says
     const again_why = why.t === 'answer' && ASKS_WHY.test(why.text);
     const parrot = (vi: string) => apes(vi, rules, !again_why);
-    let fault: import('./botVoice.ts').LineFault | 'parrot' | null = (readOut && copies(sansResult(own.vi, rules), readOut)) || aped(sansProof(own.vi, rules)) ? 'echo' : (lineFault(own.vi, rules) ?? (stale(own.vi) ? 'repeat' : null));
+    let fault: import('./botVoice.ts').LineFault | 'parrot' | null = (readOut && copies(sansResult(own.vi, rules), readOut)) || aped(sansProof(own.vi, rules)) ? 'echo' : (lineFault(own.vi, rules) ?? (nameOnly(own.vi) ? 'who' : stale(own.vi) ? 'repeat' : null));
     // a copy, however else it was caught, is put right with another idea
     if ((!fault || fault === 'echo' || fault === 'repeat') && parrot(own.vi)) fault = 'parrot';
     // somebody called out keeps what is new in their answer instead of falling back to a grunt
@@ -1020,7 +1021,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
         if (own && !owed && parrot(own.vi)) return;
         // (the same point once more is not judged here: said as written it still beats a ready-made line)
         const again = own && lineFault(own.vi, rules);
-        if (own && ((readOut && copies(sansResult(own.vi, rules), readOut)) || aped(sansProof(own.vi, rules)))) own = null;
+        if (own && ((readOut && copies(sansResult(own.vi, rules), readOut)) || aped(sansProof(own.vi, rules)) || nameOnly(own.vi))) own = null;
         // a second draft that only sounds like something already said still beats a ready-made line, as written.
         // Anything else wrong with it, or one of its own lines over again, and it goes.
         else if (own && again && !((again === 'echo' || again === 'repeat') && !lineFault(own.vi, { ...rules, recent: [], said: undefined, looks: undefined }))) own = null;
