@@ -96,6 +96,16 @@ export function falseAccount(line: string, truth: NonNullable<LineRules['truth']
     const names = [d, short.get(d) ?? d].map((n) => esc(n)).join('|');
     if (new RegExp(`(?:dồn|chốt|đừng (?:dồn|treo|vote))\\s+(?:(?:hết|vô|vào)\\s+)*(?:${names})(?![\\p{L}\\p{N}])`, 'u').test(low)) return true;
   }
+  // "sao dồn em v" with nobody on them
+  const piled = new RegExp(`(?<![\\p{L}])(?:dồn|dí) (?:(?:vào|hết|cho) )?${ME}(?![\\p{L}\\p{N}])`, 'u').exec(low);
+  if (piled && !/(?<![\p{L}])(?:không|k|ko|chẳng|chả|ai)\s+(?:\p{L}+\s+)?$/u.test(low.slice(0, piled.index)) && ![...truth.voted, ...truth.against].some(([, b]) => b === truth.self)) return true;
+  // "em theo chị Ngân" while Ngân's ballot is somewhere else (mid-vote only: before it "theo" is an opinion)
+  if (truth.mine !== undefined && truth.now) {
+    const after = new RegExp(`(?<![\\p{L}])theo (?:(?:ý|phe|phiếu) )?(?:(?:chị|anh|ông|bà|bạn|thằng|nhỏ|con) )?(${any})(?![\\p{L}\\p{N}])(?!\\s+(?:thì|nói|kể|bảo))`, 'u').exec(low);
+    const them = after && who.get(after[1]);
+    const on = (a: string) => truth.now!.find(([x]) => x === a)?.[1] ?? '';
+    if (after && them && them !== truth.self && !/(?<![\p{L}])(?:không|k|ko|chẳng|chả|đâu)\s+(?:\p{L}+\s+)?$/u.test(low.slice(0, after.index)) && on(them) !== on(truth.self)) return true;
+  }
   return accountFaults(low, truth, who, any) || falseSeerClaim(low, truth, who, any);
 }
 
