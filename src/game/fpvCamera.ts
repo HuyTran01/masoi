@@ -1021,6 +1021,8 @@ export interface GhostFreeFlightResult {
 
 /** The spectral hover of a ghost. It is never sent: each screen adds its own, or a ghost at rest would send forever. */
 export const ghostBob = (elapsedSec: number, phase: number) => Math.sin(elapsedSec * 2.8 + phase) * 0.24;
+/** The hover of a ghost nobody steers. */
+export const wanderBob = (elapsedSec: number, seatIndex: number) => Math.sin(elapsedSec * 2.6 + seatIndex * 1.37) * 0.28;
 
 /**
  * Pure free-flight kinematics for a player's Ghost Soul.
@@ -1231,7 +1233,7 @@ export function computeBotGhostWanderStep(params: {
     nextYaw = facingYaw + diff * (1 - Math.exp(-4.5 * clampedDt));
   }
 
-  const nextY = groundY + 1.65 + Math.sin(elapsedSec * 2.6 + seatIndex * 1.37) * 0.28;
+  const nextY = groundY + 1.65 + wanderBob(elapsedSec, seatIndex);
 
   return {
     nextPos: { x: nextX, y: nextY, z: nextZ },

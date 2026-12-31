@@ -139,3 +139,123 @@ test('a line or its dots is born unseen: nothing shows it before a placement pas
     clearTyping();
   }
 });
+
+test('a hovering ghost keeps one chip in one place; only the drawn height rides the hover', () => {
+  const plate = {
+    dataset: { alive: 'false', mode: 'name' } as Record<string, string>,
+    style: { display: 'none', transform: '', zIndex: '' } as Record<string, string>,
+    querySelector: () => null,
+    offsetWidth: 100,
+    offsetHeight: 44,
+  };
+  const camera = new THREE.PerspectiveCamera(46, 390 / 844, 0.12, 520);
+  camera.position.set(0, 4, 12);
+  camera.lookAt(0, 2, 0);
+  camera.updateMatrixWorld();
+  const screenY = (v: THREE.Vector3) => (1 - v.clone().project(camera).y) * 0.5 * 844;
+  const group = new THREE.Group();
+  group.visible = false;
+  const seat = { playerId: 'p0', group, headGroup: new THREE.Object3D(), ghostGroup: { visible: true }, ghostBobY: 0, homePos: new THREE.Vector3(), worldPos: new THREE.Vector3(0, 3, 0) };
+  // a panel that the chip only just clears while the ghost is at the middle of its hover
+  const height = screenY(seat.worldPos) - 44 - 2;
+  Object.assign(globalThis, { document: { querySelectorAll: (q: string) => (q.includes('pointer-events') ? [{ getBoundingClientRect: () => ({ left: 100, top: 0, width: 190, height }) }] : []) } });
+  const seen = Array.from({ length: 80 }, (_, i) => {
+    const bob = Math.sin((i / 40) * Math.PI * 2) * 0.24;
+    seat.ghostBobY = bob;
+    seat.worldPos.y = 3 + bob;
+    projectLabels(
+      { st: { cameraPreset: 'orbit', phase: 'day_voting_test', userPlayerId: 'nobody' }, activePlayers: [{ id: 'p0' }] } as never,
+      { seats: [seat] } as never,
+      camera,
+      { clientWidth: 390, clientHeight: 844 } as HTMLDivElement,
+      { current: [plate] as never },
+    );
+    const y = Number(/translate3d\([^,]+, (-?\d+)px/.exec(plate.style.transform)![1]);
+    return { mode: plate.dataset.mode, y, off: y - screenY(seat.worldPos) };
+  });
+  assert.deepEqual([...new Set(seen.map((s) => s.mode))], ['dead']);
+  const offs = seen.map((s) => s.off);
+  assert.ok(Math.max(...offs) - Math.min(...offs) <= 2, `the plate slid ${Math.max(...offs) - Math.min(...offs)} px against its ghost`);
+  assert.ok(Math.max(...seen.map((s) => s.y)) - Math.min(...seen.map((s) => s.y)) > 10, 'and it does ride the hover');
+});
+
+test('a ghost chip that had to shrink stays small for a while instead of flipping as it drifts', (t) => {
+  const plate = {
+    dataset: { alive: 'false', mode: 'name' } as Record<string, string>,
+    style: { display: 'none', transform: '', zIndex: '' } as Record<string, string>,
+    querySelector: () => null,
+    get offsetWidth() { return this.dataset.mode === 'pill' ? 28 : 100; },
+    get offsetHeight() { return this.dataset.mode === 'pill' ? 22 : 44; },
+  };
+  const camera = new THREE.PerspectiveCamera(46, 390 / 844, 0.12, 520);
+  camera.position.set(0, 4, 12);
+  camera.lookAt(0, 2, 0);
+  camera.updateMatrixWorld();
+  const group = new THREE.Group();
+  group.visible = false;
+  const seat = { playerId: 'g1', group, headGroup: new THREE.Object3D(), ghostGroup: { visible: true }, ghostBobY: 0, homePos: new THREE.Vector3(), worldPos: new THREE.Vector3(0, 3, 0) };
+  const y = (1 - seat.worldPos.clone().project(camera).y) * 0.5 * 844;
+  let panel = false;
+  // a panel down to just above the number: the full chip does not fit under it
+  Object.assign(globalThis, { document: { querySelectorAll: (q: string) => (panel && q.includes('pointer-events') ? [{ getBoundingClientRect: () => ({ left: 100, top: 0, width: 190, height: y - 30 }) }] : []) } });
+  let now = 50_000;
+  t.mock.method(performance, 'now', () => now);
+  const pass = (blocked: boolean, ms: number) => {
+    panel = blocked;
+    now += ms;
+    projectLabels(
+      { st: { cameraPreset: 'orbit', phase: `ghost_chip_${now}`, userPlayerId: 'nobody' }, activePlayers: [{ id: 'g1' }] } as never,
+      { seats: [seat] } as never,
+      camera,
+      { clientWidth: 390, clientHeight: 844 } as HTMLDivElement,
+      { current: [plate] as never },
+    );
+    return plate.dataset.mode;
+  };
+  assert.equal(pass(false, 0), 'dead');
+  // the layout itself rides out two bad passes before it gives way
+  assert.deepEqual([pass(true, 30), pass(true, 30), pass(true, 30)], ['dead', 'dead', 'pill']);
+  assert.equal(pass(false, 500), 'pill', 'room for a moment is not enough');
+  assert.equal(pass(true, 500), 'pill');
+  assert.deepEqual([pass(true, 4000), pass(true, 30)], ['pill', 'pill'], 'no flash of the full chip while there is still no room');
+  assert.equal(pass(false, 4100), 'dead', 'and it grows back once the hold is over');
+});
+
+test('a ghost chip with room for the name but not the role line keeps the name; it does not blink to the number', (t) => {
+  const plate = {
+    dataset: { alive: 'false', mode: 'name', role: 'true' } as Record<string, string>,
+    style: { display: 'none', transform: '', zIndex: '' } as Record<string, string>,
+    querySelector: () => null,
+    get offsetWidth() { return this.dataset.mode === 'pill' ? 28 : 100; },
+    get offsetHeight() { return this.dataset.mode === 'pill' ? 22 : this.dataset.mode === 'name' ? 24 : 44; },
+  };
+  const camera = new THREE.PerspectiveCamera(46, 390 / 844, 0.12, 520);
+  camera.position.set(0, 4, 12);
+  camera.lookAt(0, 2, 0);
+  camera.updateMatrixWorld();
+  const group = new THREE.Group();
+  group.visible = false;
+  const seat = { playerId: 'g2', group, headGroup: new THREE.Object3D(), ghostGroup: { visible: true }, ghostBobY: 0, homePos: new THREE.Vector3(), worldPos: new THREE.Vector3(0, 3, 0) };
+  const y = (1 - seat.worldPos.clone().project(camera).y) * 0.5 * 844;
+  let panel = false;
+  // a panel down to just above the number: the full chip does not fit under it
+  Object.assign(globalThis, { document: { querySelectorAll: (q: string) => (panel && q.includes('pointer-events') ? [{ getBoundingClientRect: () => ({ left: 100, top: 0, width: 190, height: y - 30 }) }] : []) } });
+  let now = 90_000;
+  t.mock.method(performance, 'now', () => now);
+  const pass = (blocked: boolean, ms: number) => {
+    panel = blocked;
+    now += ms;
+    projectLabels(
+      { st: { cameraPreset: 'orbit', phase: `ghost_name_${now}`, userPlayerId: 'nobody' }, activePlayers: [{ id: 'g2' }] } as never,
+      { seats: [seat] } as never,
+      camera,
+      { clientWidth: 390, clientHeight: 844 } as HTMLDivElement,
+      { current: [plate] as never },
+    );
+    return plate.dataset.mode;
+  };
+  assert.equal(pass(false, 0), 'role');
+  // fifteen seconds under the panel, several holds long
+  const modes = Array.from({ length: 150 }, () => pass(true, 100));
+  assert.deepEqual(modes.filter((m, i) => m !== modes[i - 1]), ['role', 'name']);
+});

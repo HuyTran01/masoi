@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { computeBotGhostWanderStep, ghostBob, stepGhostFreeFlight } from '../../../game/fpvCamera';
+import { computeBotGhostWanderStep, ghostBob, stepGhostFreeFlight, wanderBob } from '../../../game/fpvCamera';
 import { resetRemotePoseSmootherState, stepRemotePoseSmoothing } from '../../../game/remotePoseSmoothing';
 import { sampleTerrainHeight } from '../buildAgrouEnvironment';
 import { getBiomeMaxWalkRadius } from '../vietnamMapsMath';
@@ -51,7 +51,10 @@ export function updateGhostSeat(
     seat.ghostWolfEarsGroup.visible = Boolean(canSeeWolf && isWolfRole);
     seat.ghostEyeMat.color.setHex(canSeeWolf && isWolfRole ? 0xfca5a5 : 0xe0f2fe);
 
+    // zero for an older client's ghost: its hover arrives inside y and cannot be taken apart here
+    seat.ghostBobY = 0;
     if (isMe && isUserGhost) {
+      seat.ghostBobY = ghostBob(elapsedTotal, i * 1.15);
       if (hasMoveInput) {
         st.dashTargetPos = null;
       }
@@ -132,12 +135,16 @@ export function updateGhostSeat(
       seat.ghostWanderTarget = botRes.nextWanderTarget;
       seat.ghostWanderWaitTimer = botRes.nextWaitTimer;
       seat.ghostFacingYaw = botRes.nextFacingYaw;
+      seat.ghostBobY = wanderBob(elapsedTotal, i);
     }
 
     seat.ghostGroup.position.copy(seat.ghostPos);
     // another player's ghost sent without its bob (poseBroadcast): added here, not into ghostPos the smoother reads.
     // An older client still sends the bob inside y, and a second one on top would double the swing.
-    if (!(isMe && isUserGhost) && remotePose?.isGhost && remotePose.noBob) seat.ghostGroup.position.y += ghostBob(elapsedTotal, i * 1.15);
+    if (!(isMe && isUserGhost) && remotePose?.isGhost && remotePose.noBob) {
+      seat.ghostBobY = ghostBob(elapsedTotal, i * 1.15);
+      seat.ghostGroup.position.y += seat.ghostBobY;
+    }
     seat.ghostGroup.rotation.y = seat.ghostFacingYaw;
 
     // Update Fresnel Ghost Shader animation (no ground halo beneath ghosts)
