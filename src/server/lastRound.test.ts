@@ -455,8 +455,10 @@ test('a ballot let off is told as one let off: no "thôi chỉ" to misread, no e
   const prompt = (act: 'drop' | 'move' | 'torn', id: string, mixed = false) =>
     buildBotAiPrompt({ kind: 'chat', lang: 'vi', round: 1, self: { id, name: 'Vy', roleId: 'villager' }, players, chat: [], say: { act, from: 'Cyan', y: 'Cyan xin tha', cur: 'Cyan', ...(act === 'move' ? { to: 'Bảo' } : {}), ...(mixed ? { mixed: true } : {}) } } as BotAiView).user;
   for (const act of ['drop', 'move', 'torn'] as const) assert.ok(!/thôi chỉ|nghe tội thiệt/.test(prompt(act, 'a')), act);
-  assert.match(prompt('drop', 'a'), /rút phiếu khỏi «?Cyan»?, giờ để trắng/);
-  assert.match(prompt('move', 'a'), /giờ vote «?Bảo»?/);
+  // where things stand, and no words of its own to copy
+  assert.match(prompt('drop', 'a'), /«?Cyan»? không còn là người bạn chỉ, và bạn chưa chỉ ai khác/);
+  assert.match(prompt('move', 'a'), /giờ bạn chỉ «?Bảo»?/);
+  for (const act of ['drop', 'move'] as const) assert.ok(!/rút phiếu/.test(prompt(act, 'a')), act);
   const told = ['a', 'b', 'c', 'd', 'e', 'f'].filter((id) => prompt('drop', id).includes('Đừng mở đầu bằng "thôi"')).length;
   assert.equal(told, 4);
   assert.match(prompt('drop', 'a', true), /nửa đầu còn lưỡng lự/);
@@ -721,4 +723,24 @@ test('a closing line that names the ballot it goes with is posted as written', a
     }
   }
   assert.ok(moved > 0);
+});
+
+test('closing lines are asked for a different way each time, and not going along reads the same whoever is called', async () => {
+  const ways: number[] = [];
+  for (let seed = 1; seed <= 4; seed++) {
+    const mine: number[] = [];
+    await pleadAtVote(seed, false, true, { closes: (say) => { const way = (say as { end?: { way: number } }).end?.way; if (way !== undefined) mine.push(way); return 'ừ thôi để trắng'; } });
+    // (a second draft of one line asks with the same number)
+    const lines = [...new Set(mine)];
+    assert.deepEqual(lines, lines.map((_, i) => lines[0] + i), `seed ${seed}: ${mine}`);
+    ways.push(...mine);
+  }
+  assert.ok(new Set(ways).size > 1 && ways.every((w) => w > 0), String(ways));
+  const players = ['Vy', 'Cyan', 'Bảo'].map((name, i) => ({ id: `p${i}`, name, alive: true }));
+  const prompt = (z: string, roleId: 'villager' | 'werewolf', way = 0, how: 'own' | 'self' = 'own') =>
+    buildBotAiPrompt({ kind: 'chat', lang: 'vi', round: 1, self: { id: 'p0', name: 'Vy', roleId }, players, chat: [], say: { act: 'drop', from: 'Cyan', y: 'Cyan rủ dồn Bảo', cur: 'Cyan', end: { how, way, ...(how === 'own' ? { z } : {}) } } } as BotAiView).user;
+  const task = (s: string) => s.slice(s.indexOf('[SAY]'));
+  assert.equal(task(prompt('Bảo', 'villager')), task(prompt('Bảo', 'werewolf')));
+  assert.match(task(prompt('Bảo', 'villager')), /dồn «?Bảo»?\. Bạn không theo/);
+  assert.equal(new Set([0, 1, 2, 3, 4, 5].map((way) => task(prompt('', 'villager', way, 'self')))).size, 6);
 });

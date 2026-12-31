@@ -132,6 +132,8 @@ export interface TableState {
   /** When a ballot last moved with its line, and how many lines have granted the point today. */
   movedAt?: number;
   conceded?: number;
+  /** Closing lines asked for so far: the next one is said another way. */
+  ends?: number;
   /** When the last bot let go of its ballot: the next waits a few seconds. */
   pulledAt?: number;
   /** A Wolf's lines whose private side was asked for, today. */
@@ -307,6 +309,11 @@ export const PRESSES = new RegExp(
     w('cụ thể|cu the|chỗ nào|cho nao|căn cứ|can cu|bằng chứng|chứng cứ|giải thích|giai thich|nói rõ|noi ro|lý do|ly do|dựa (?:vô|vào|đâu)|dua vao|dua vo|(?:lạ|sai|gian|cấn|né) (?:chỗ|gì|sao|đâu)|làm gì (?:lạ|sai|gian)|thấy gì|explain|proof|based on what|what did (?:i|he|she|they)'),
   'iu'
 );
+
+const EMPTY_WORDS = /(?<![\p{L}])(?:t|tao|tui|tớ|tôi|mình|em|m|mày|bạn|ông|bà|cậu|b|á|à|ạ|ơ|ủa|ê|hả|hở|hử|là|sao|gì|thế|vậy|v|z|cơ|chứ|đâu|nha|nhỉ|ta|what|huh|why|me|i|you|so)(?![\p{L}])/giu;
+/** A question with nothing of its own (\"t á?\", \"là sao?\") can only be about what was just said to it. */
+export const bareAsk = (text: string, name: string): boolean =>
+  asks(text) && !/\p{L}/u.test(name.split(' ').reduce((s, part) => s.replace(new RegExp(`(?<![\\p{L}])${part}(?![\\p{L}])`, 'giu'), ' '), text).replace(EMPTY_WORDS, ' '));
 
 const toldKey = (botId: string, from: string) => `${botId}<${from}`;
 /**

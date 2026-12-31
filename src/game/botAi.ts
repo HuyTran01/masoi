@@ -141,18 +141,29 @@ export const BOT_PROPS = ['tomato', 'egg', 'rose', 'water'] as const;
 export type BotAct = { kind: 'emote'; emote: AgrouEmoteId } | { kind: 'prop'; prop: (typeof BOT_PROPS)[number]; to: string };
 
 
-const FIRST_PERSON = /(?<![\p{L}\p{N}'])(?<!(?:một|anh|chị) )(?:t|tao|tui|tớ|tôi|mình|em|i|me|my)(?![\p{L}\p{N}'])/giu;
+const MINE = 't|tao|tui|tớ|tôi|mình|em';
+const firstPerson = (en: boolean) => new RegExp(`(?<![\\p{L}\\p{N}'])(?<!(?:một|anh|chị) )(?:${MINE}${en ? '|i|me|my' : ''})(?![\\p{L}\\p{N}'])`, 'giu');
 /**
- * A point is retold in the third person, and still says \"mình\" for whoever made it: \"Cyan xin mọi người tin mình\". Their
- * name goes there, so the listener cannot read it as its own; a point that still says \"I\" after that is dropped.
+ * A point is retold in the third person, and still says \"mình\" for somebody it named: \"Cyan xin mọi người tin mình\". The
+ * name that leads the clause goes there (else the line's, else the speaker's), so the listener cannot read it as its own;
+ * a point that still says \"I\" after that is dropped. \"my\", \"i\" and \"me\" are pronouns at an English table only, and never
+ * where they are somebody's name.
  */
-export function retold(y: string, names: string[], from: string): string {
-  const who = names.flatMap((n) => [n, n.split(' ').pop()!]).find((n) => y.startsWith(`${n} `)) ?? from;
+export function retold(y: string, names: string[], from: string, en = false): string {
+  const seats = names.flatMap((n) => [n, n.split(' ').pop()!]);
+  const leads = (part: string) => seats.find((n) => part.trimStart().startsWith(`${n} `));
+  const mine = firstPerson(en);
   const out = y
-    .replace(/(?<![\p{L}])(?:tụi|bọn|chúng) (?:mình|t|tao|tui|tớ|tôi|em)(?![\p{L}])/giu, 'mọi người')
-    .replace(/\bI(?:'m| am)\b/g, () => `${who} is`)
-    .replace(FIRST_PERSON, (word) => (!who ? word : word.toLowerCase() === 'my' ? `${who}'s` : who));
-  return out.search(FIRST_PERSON) < 0 ? out : '';
+    .split(/(?<=[,;])/)
+    .map((clause) => {
+      const who = leads(clause) ?? leads(y) ?? from;
+      return clause
+        .replace(/(?<![\p{L}])(?:tụi|bọn|chúng) (?:mình|t|tao|tui|tớ|tôi|em)(?![\p{L}])/giu, 'mọi người')
+        .replace(/(?<![\p{L}])I(?:'m| am)(?![\p{L}])/gu, (was) => (en && who ? `${who} is` : was))
+        .replace(mine, (word) => (!who || seats.includes(word) ? word : word.toLowerCase() === 'my' ? `${who}'s` : who));
+    })
+    .join('');
+  return (out.match(mine) ?? []).every((word) => seats.includes(word)) ? out : '';
 }
 
 /** Asking why, an argument, a plea, an insult, something off topic. */
@@ -162,7 +173,8 @@ export type HeardKind = (typeof HEARD_KINDS)[number];
 /** What a bot has already decided about the line it is now to write. Names are plain names. */
 export const SAY_ACTS = ['drop', 'move', 'keep', 'why', 'snap', 'banter', 'torn'] as const;
 import type { Pushed } from './botPersona.ts';
-export type SayTask = { act: (typeof SAY_ACTS)[number]; from: string; y: string; cur: string; to?: string; why?: string; told?: boolean; torn?: boolean; mixed?: boolean; again?: Again };
+const END_HOWS = ['self', 'follow', 'own', 'skip'] as const;
+export type SayTask = { act: (typeof SAY_ACTS)[number]; from: string; y: string; cur: string; to?: string; why?: string; /** Letting a seat off: what did it, and which way to say so. */ end?: { how: (typeof END_HOWS)[number]; z?: string; way: number }; told?: boolean; torn?: boolean; mixed?: boolean; again?: Again };
 
 /** Pushed on the same thing again: how often this bot has answered that one already, and what it said. */
 export type Again = { n: number; said: string[]; how: Pushed };
@@ -486,7 +498,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   const act = SAY_ACTS.find((a) => a === r.say?.act);
   if (kind === 'chat' && act) {
     const bit = (v: unknown, max: number) => clean(stripBotTag(String(v ?? '')), max);
-    view.say = { act, from: bit(r.say.from, 24), y: bit(r.say.y, 80), cur: bit(r.say.cur, 24), ...(r.say.to ? { to: bit(r.say.to, 24) } : {}), ...(r.say.why ? { why: bit(r.say.why, 100) } : {}), ...(r.say.told === true ? { told: true } : {}), ...(r.say.torn === true ? { torn: true } : {}), ...(r.say.mixed === true ? { mixed: true } : {}), ...againOf(r.say.again) };
+    view.say = { act, from: bit(r.say.from, 24), y: bit(r.say.y, 80), cur: bit(r.say.cur, 24), ...(r.say.to ? { to: bit(r.say.to, 24) } : {}), ...(r.say.why ? { why: bit(r.say.why, 100) } : {}), ...(END_HOWS.includes(r.say.end?.how) ? { end: { how: r.say.end.how, way: Math.abs(Math.trunc(Number(r.say.end.way))) || 0, ...(r.say.end.z ? { z: bit(r.say.end.z, 24) } : {}) } } : {}), ...(r.say.told === true ? { told: true } : {}), ...(r.say.torn === true ? { torn: true } : {}), ...(r.say.mixed === true ? { mixed: true } : {}), ...againOf(r.say.again) };
   }
   if (Array.isArray(r.pinned)) {
     const dayNo = (v: unknown): number | undefined => (Number(v) >= 1 ? Math.min(99, Math.floor(Number(v))) : undefined);
@@ -914,7 +926,7 @@ function quoted(v: BotAiView): BotAiView {
     ...(v.hear ? { hear: v.hear.map(why) } : {}),
     ...(v.record ? { record: v.record.map((x) => (x.last ? { ...x, last: unquote(x.last) } : x)) } : {}),
     ...(v.say
-      ? { say: { ...v.say, from: named(v.say.from), cur: v.say.cur && named(v.say.cur), y: unquote(v.say.y), ...(v.say.to ? { to: named(v.say.to) } : {}), ...(v.say.why ? { why: unquote(v.say.why) } : {}), ...(v.say.again ? { again: { ...v.say.again, said: v.say.again.said.map(unquote) } } : {}) } }
+      ? { say: { ...v.say, from: named(v.say.from), cur: v.say.cur && named(v.say.cur), y: unquote(v.say.y), ...(v.say.to ? { to: named(v.say.to) } : {}), ...(v.say.why ? { why: unquote(v.say.why) } : {}), ...(v.say.end?.z ? { end: { ...v.say.end, z: named(v.say.end.z) } } : {}), ...(v.say.again ? { again: { ...v.say.again, said: v.say.again.said.map(unquote) } } : {}) } }
       : {}),
     ...(v.redo ? { redo: unquote(v.redo) } : {}),
     ...(v.aside ? { aside: unquote(v.aside) } : {}),
@@ -1364,7 +1376,7 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
     const loai = HEARD_KINDS.find((k) => k === String(o.loai ?? '').trim().toLowerCase());
     if (!loai) return null;
     const trung = [...new Set((Array.isArray(o.trung) ? o.trung : []).map(id))].filter((x): x is string => Boolean(x) && view.hear!.some((h) => h.id === x));
-    const y = retold(clean(o.y, 100).replace(/^["«]+|["»]+$/g, ''), view.players.map((p) => p.name), view.args?.[view.args.length - 1]?.from ?? '');
+    const y = retold(clean(o.y, 100).replace(/^["«]+|["»]+$/g, ''), view.players.map((p) => p.name), view.args?.[view.args.length - 1]?.from ?? '', view.lang === 'en');
     return { kind: 'hear', loai, trung, y };
   }
 

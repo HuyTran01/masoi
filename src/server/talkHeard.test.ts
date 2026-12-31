@@ -18,7 +18,13 @@ test('a point retold with "mình" says whose it is, instead of being thrown away
     ['Cyan kêu ngồi một mình nên bị nghi', 'Cyan kêu ngồi một mình nên bị nghi'],
     ['Cyan bảo anh em đừng treo vội', 'Cyan bảo anh em đừng treo vội'],
     ['Cyan says I am a villager, hanging me costs my village', "Cyan says Cyan is a villager, hanging Cyan costs Cyan's village"],
-  ]) assert.equal(retold(y, NAMES, 'Cyan'), want);
+  ]) assert.equal(retold(y, NAMES, 'Cyan', /^Cyan says/.test(y)), want);
+  // a seat called My is not anybody's \"my\", and two names in a line keep their own clause
+  const two = [...NAMES, 'My', 'Vy', 'Huy'];
+  assert.equal(retold('My bảo đổi qua đổi lại vô lý', two, 'Cyan'), 'My bảo đổi qua đổi lại vô lý');
+  assert.equal(retold('My says hanging me is my loss', two, 'Cyan', true), "My says hanging My is My's loss");
+  assert.equal(retold('Huy thúc dồn phiếu sang Vy, Vy hỏi ai vote mình', two, 'Cyan'), 'Huy thúc dồn phiếu sang Vy, Vy hỏi ai vote Vy');
+  assert.equal(retold('Huy bảo đừng vội, treo mình là phí', two, 'Cyan'), 'Huy bảo đừng vội, treo Huy là phí');
   assert.equal(retold('xin đừng treo t', NAMES, ''), '', 'nobody to name it after');
   const view: BotAiView = { kind: 'vote', lang: 'vi', round: 1, self: { id: 'p1', name: 'Khánh Duy', roleId: 'villager' }, players: NAMES.map((name, i) => ({ id: `p${i}`, name, alive: true })), chat: [], revote: { current: 'p0' }, hear: [{ id: 'p1', why: '' }], args: [{ from: 'Cyan', text: 'tin mình đi' }] };
   const got = parseBotAiDecision(view, '{"loai":"xin","trung":[],"y":"xin mọi người tin mình"}');
@@ -67,4 +73,24 @@ test('the same one asking again in a phase is a push, whatever the words; a rule
   assert.equal((await say('t á?', 'Tũn')).asked[0].replyTo?.again, undefined);
   table.voting = true;
   assert.equal((await say('t á?')).asked[0].replyTo?.again, undefined, 'a new phase');
+});
+
+// the lead's nine pairs: a second question is a push only when it presses, or says nothing of its own
+test('a new question from the same one gets its own answer', async () => {
+  for (const [first, second, push] of [
+    ['Vy nghi ai vậy?', 'Vy thấy Khôi sao?', false],
+    ['Vy vote ai?', 'Vy ăn cơm chưa?', false],
+    ['Vy thấy hôm qua sao?', 'mà Vy chơi game này lâu chưa?', false],
+    ['Vy ơi nghi ai?', 'sao hôm qua Vy bỏ trắng?', false],
+    ['sao Vy vote t?', 'Vy có tin Khôi là Tiên Tri không, hả?', false],
+    ['ủa?', 't á?', true],
+    ['sao Vy vote t?', 'là sao?', true],
+    ['sao Vy nghi t?', 'nghi chỗ nào?', true],
+    ['sao Vy vote t?', 'ủa sao vote t?', true],
+  ] as const) {
+    const table = newTable();
+    const go = (asked: string) => turn({ who: 'Thảo Vy', asker: 'Tèo', asked, write: ['t thấy Khôi né câu hỏi hoài', 'thì t linh cảm vậy đó'], table });
+    await go(first);
+    assert.equal(Boolean((await go(second)).asked[0].replyTo?.again), push, `${first} → ${second}`);
+  }
 });
