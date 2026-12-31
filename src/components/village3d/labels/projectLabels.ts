@@ -11,6 +11,9 @@ const _head = new THREE.Vector3();
 let memory: LayoutMemory = new Map();
 let hud: { key: string; rects: Rect[] } = { key: '', rects: [] };
 const hoverUntil = new Map<string, number>();
+/** A flying ghost crosses heads and plates all the time: once its chip has had to shrink it stays that small this long. */
+const SHRUNK_MS = 4000;
+const shrunk = new Map<string, { mode: PlateMode; until: number }>();
 
 /**
  * HUD boxes nameplates must avoid.
@@ -56,6 +59,9 @@ export function projectLabels(
   const faces: Array<Rect & { id: string }> = [];
   const bodies: Array<Rect & { id: string }> = [];
   const shown = new Map<string, HTMLDivElement>();
+  /** How far each ghost's plate is drawn below (+) or above where it was laid out. */
+  const rides = new Map<string, number>();
+  const asked = new Map<string, PlateMode>();
   let ownBubble: { el: HTMLDivElement; x: number; y: number } | null = null;
 
   for (let i = 0; i < MAX_SEATS; i++) {
@@ -85,17 +91,26 @@ export function projectLabels(
       const stele = stelePoint(seat.homePos, 0.55);
       _projVec.set(stele.x, seat.homePos.y + 1.15, stele.z);
     }
+    // A ghost hovers. Which chip and which place are decided as if it held still (else they flip with every bob), and
+    // only the drawn height follows it.
+    const bob = !onTomb && seat.ghostGroup.visible ? seat.ghostBobY : 0;
+    let ride = 0;
+    if (bob) {
+      ride = (1 - _head.copy(_projVec).project(camera).y) * 0.5 * cH;
+      _projVec.y -= bob;
+    }
     _projVec.project(camera);
     const x = (_projVec.x + 1) * 0.5 * cW;
     const y = (-_projVec.y + 1) * 0.5 * cH;
+    if (bob) rides.set(id!, (ride -= y));
     // No plate for yourself (the HUD names you), but other plates still keep off your puppet.
     if (hide || isMeLabel || _projVec.z < -1 || _projVec.z > 1 || x < -40 || x > cW + 40 || y < -40 || y > cH + 40) {
       el.style.display = 'none';
       // Your own emote / prop-hit bubble still floats above your head (the chip itself stays invisible).
       if (isMeLabel && !hide && !isDirectLook && _projVec.z < 1 && el.querySelector('[data-bubble]')) {
         el.style.display = 'flex';
-        el.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0) translate(-50%, -100%)`;
-        ownBubble = { el, x, y };
+        el.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y + ride)}px, 0) translate(-50%, -100%)`;
+        ownBubble = { el, x, y: y + ride };
       }
       if (isMeLabel && !hide && !isDirectLook && seat.group.visible) {
         seat.headGroup.getWorldPosition(_head);
@@ -116,14 +131,25 @@ export function projectLabels(
     const mayor = !numbersOnly && el.dataset.mayor === 'true';
     const hover = !numbersOnly && (hoverUntil.get(id) ?? 0) > now;
     const full = el.dataset.role === 'true' ? 'role' : !alive ? 'dead' : selected || speaking || mayor || hover ? 'focus' : common;
-    const mode: PlateMode = numbersOnly && !selected && !bite ? 'pill' : full;
+    const wanted: PlateMode = numbersOnly && !selected && !bite ? 'pill' : full;
+    const ghost = !onTomb && seat.ghostGroup.visible && !selected;
+    let kept = ghost ? shrunk.get(id!) : undefined;
+    // the hold is over: forget where the small chip sat, or the layout would carry the full one there for a few
+    // passes although there is no room for it
+    if (kept && now >= kept.until) {
+      shrunk.delete(id!);
+      memory.delete(id!);
+      kept = undefined;
+    }
+    const mode: PlateMode = kept && wanted !== 'pill' ? kept.mode : wanted;
+    if (ghost) asked.set(id!, mode);
     el.dataset.mode = mode;
     el.style.display = 'flex';
     const footY = seat.group.visible ? (1 - _projVec.copy(seat.group.position).project(camera).y) * 0.5 * cH + 4 : undefined;
     const standing = alive && seat.group.visible;
     const item: PlateItem = {
       id, x, y, footY, mode, selected, speaking, mayor, hovered: hover, seat: i,
-      depth: camera.position.distanceTo(seat.worldPos),
+      depth: camera.position.distanceTo(_head.copy(seat.worldPos).setY(seat.worldPos.y - bob)),
       w: 0, // measured below
       h: 0,
     };
@@ -177,9 +203,10 @@ export function projectLabels(
       el.style.display = 'none';
       continue;
     }
+    if (asked.has(item.id) && asked.get(item.id) !== p.mode) shrunk.set(item.id, { mode: p.mode, until: now + SHRUNK_MS });
     el.dataset.mode = p.mode;
     el.style.zIndex = String(item.selected || item.speaking ? 30 : Math.max(1, 25 - Math.round(item.depth / 2)));
-    el.style.transform = `translate3d(${Math.round(p.x + p.w / 2)}px, ${Math.round(p.y + p.h)}px, 0) translate(-50%, -100%)`;
+    el.style.transform = `translate3d(${Math.round(p.x + p.w / 2)}px, ${Math.round(p.y + p.h + (rides.get(item.id) ?? 0))}px, 0) translate(-50%, -100%)`;
     const line = el.querySelector<HTMLElement>('[data-leader]');
     if (line) {
       const dx = item.x - (p.x + p.w / 2);

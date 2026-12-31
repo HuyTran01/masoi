@@ -126,6 +126,8 @@ export interface RealtimePlayerPose {
   crouchBlend: number;
   jumpOffset: number;
   isGhost: boolean;
+  /** a ghost's y sent without its hover: the screen that draws it adds its own. Absent from older clients. */
+  noBob?: boolean;
   updatedAt: number;
 }
 
@@ -2214,6 +2216,7 @@ export class RealtimeRoomManager {
       crouchBlend: Math.round(clampNum(input.crouchBlend, 0, 1, 0) * 100) / 100,
       jumpOffset: Math.round(clampNum(input.jumpOffset, 0, 4, 0) * 1000) / 1000,
       isGhost,
+      ...(isGhost && input.noBob ? { noBob: true } : {}),
       updatedAt: now,
     };
 

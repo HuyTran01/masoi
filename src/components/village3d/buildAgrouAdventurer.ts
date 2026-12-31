@@ -107,6 +107,8 @@ export interface AgrouSeatVisual {
   ghostWanderTarget: { x: number; z: number };
   ghostWanderWaitTimer: number;
   worldPos: THREE.Vector3;
+  /** The part of a drawn ghost's height that is its hover: the nameplate is laid out without it. */
+  ghostBobY: number;
   playerId: string;
   /** Shape currently worn (seat look + wardrobe, never the role). */
   look: PuppetStyle;
@@ -823,6 +825,7 @@ export function buildAgrouAdventurerPool(
       ghostWanderTarget: { x: 0, z: 0 },
       ghostWanderWaitTimer: 0,
       worldPos: new THREE.Vector3(),
+      ghostBobY: 0,
       playerId: '',
       look: puppetStyle(seatNumber),
       applyLook,

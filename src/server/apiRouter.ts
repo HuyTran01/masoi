@@ -2380,6 +2380,7 @@ export function createApiRouter(options: ApiRouterOptions) {
               crouchBlend: Number(poseObj.crouchBlend) || 0,
               jumpOffset: Number(poseObj.jumpOffset) || 0,
               isGhost: Boolean(poseObj.isGhost),
+              noBob: Boolean(poseObj.noBob),
             },
             now
           );
