@@ -204,7 +204,7 @@ export function createSoloTable(h: SoloHost) {
     const written = d?.kind === 'chat' && d.vi ? d : null;
     // it has to be heard as the claim it is, about that seat, and accuse nobody the script did not
     const read = written && parseClaim(written.vi!, botId, s.seats);
-    const own = read && read.role === role && !read.wolves.length && (!about || read.goods.includes(about)) ? written : null;
+    const own = read && read.role === role && !read.wolves.length && (!about || read.goods.includes(about)) && read.goods.every((id) => id === about) ? written : null;
     const t = now();
     if (!t) return;
     const persona = personaIn(t, botId);

@@ -6,12 +6,12 @@ import { ABSTAIN, hasSecret, mentionsName, namesDead, packVoteWish, plainName, r
 import { doomedMate, addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, pinDays, sway, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
 import { ROLES } from './roles.ts';
 import { personaOf, pushedOf, type Persona, type Pushed, honorific } from './botPersona.ts';
-import { ASK_WHOM, againstBallot, saysBlank, stillOn, asksBack, CONCEDE, type LineRules, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent, ownPronouns, restates, ballotLie, toSelf } from './botVoice.ts';
+import { isGrunt, isProof, sansProof, offBook, ASK_WHOM, againstBallot, saysBlank, stillOn, asksBack, CONCEDE, type LineRules, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent, ownPronouns, restates, ballotLie, toSelf } from './botVoice.ts';
 import { aboutNight, drawIntent, NIGHT_KINDS, NIGHT_LINES } from './botIntent.ts';
 import { namedSeats } from './autoGM.ts';
 import { ruleAsked } from './botRules.ts';
 import { parseClaim } from './claims.ts';
-import { dayHistory, RETHINK_LINE, SKIP_RALLY, tableAsk, tableDone, toldBefore, noteTold, askedOut, countQuiz, PRESSES, type Verdict, type TableJob, type TableState, type Why, type Says, SILENCE_MS } from './botTable.ts';
+import { ASKS_LOOK, dayHistory, RETHINK_LINE, SKIP_RALLY, tableAsk, tableDone, toldBefore, noteTold, askedOut, countQuiz, PRESSES, type Verdict, type TableJob, type TableState, type Why, type Says, SILENCE_MS } from './botTable.ts';
 
 export type BotSay = { vi: string; en?: string };
 
@@ -113,9 +113,50 @@ const nameIn = (s: Pick<LiveTable, 'seats' | 'en'>, id: string) => {
 /** Who is in that seat. Personas go by the full name: "Kiệt" would silently draw somebody else's temper and voice. */
 export const personaIn = (s: Pick<LiveTable, 'seats'>, id: string): Persona => personaOf(plainName(s.seats.find((p) => p.id === id)?.name ?? '?'));
 
+/**
+ * The check results a bot that claims Seer stands on, one a night, or undefined while it claims nothing. A real Seer's
+ * are what it was shown. A false claim's are what it has said, and on every other night a seat outside its pack found
+ * "villager", the same one however often it is asked. `opening`: whom the claim it is about to make names a Wolf.
+ */
+export function seerBook(view: BotAiView, s: Pick<LiveTable, 'table' | 'matchKey'> & Partial<Pick<LiveTable, 'day'>>, botId: string, opening?: string): NonNullable<BotAiView['looks']> | undefined {
+  const claim = s.table.claims.find((c) => c.by === botId && c.role === 'seer');
+  if (!claim && !opening) return;
+  if (view.self.roleId === 'seer') return (view.seen ?? []).map((x, i) => ({ ...x, night: x.night ?? i + 1 })).sort((a, b) => a.night - b.night);
+  const day = s.day ?? view.round;
+  const book = new Map<number, { id: string; wolf: boolean }>();
+  const told: Array<{ id: string; wolf: boolean; day: number }> = [
+    ...(claim?.wolves ?? []).map((id) => ({ id, wolf: true, day: claim!.on?.[id] ?? claim!.day })),
+    ...(claim?.goods ?? []).map((id) => ({ id, wolf: false, day: claim!.on?.[id] ?? claim!.day })),
+    ...(opening && !claim?.wolves.includes(opening) ? [{ id: opening, wolf: true, day }] : []),
+  ].sort((a, b) => a.day - b.day);
+  const extra: Array<{ id: string; wolf: boolean; night: number }> = [];
+  for (const { id, wolf, day: d } of told) {
+    let n = d;
+    while (n > 0 && book.has(n)) n--;
+    if (n) book.set(n, { id, wolf });
+    else extra.push({ id, wolf, night: d }); // more names than nights: they were said, they stand
+  }
+  const hash = (text: string) => [...text].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261) >>> 0;
+  const used = new Set([botId, ...(view.pack ?? []), ...told.map((x) => x.id)]);
+  for (let night = 1; night <= day; night++) {
+    if (book.has(night)) continue;
+    const gone = new Set((view.facts?.deaths ?? []).filter((d) => d.round < night).map((d) => d.id));
+    const id = view.players
+      .map((p) => p.id)
+      .filter((p) => !used.has(p) && !gone.has(p))
+      .sort((a, b) => hash(`${s.matchKey}:${night}:${botId}:${a}`) - hash(`${s.matchKey}:${night}:${botId}:${b}`))[0];
+    if (!id) continue;
+    used.add(id);
+    book.set(night, { id, wolf: false });
+  }
+  return [...[...book].map(([night, x]) => ({ ...x, night })), ...extra].sort((a, b) => a.night - b.night);
+}
+
 /** Adds the bot's own head and the table's memory to a view. */
 export function dressView(view: BotAiView, s: Pick<LiveTable, 'minds' | 'table' | 'seats' | 'votes' | 'matchKey'> & Partial<Pick<LiveTable, 'chat' | 'dayStartedAt' | 'day'>>, botId: string): BotAiView {
   if (s.table.claims.length) holdClaims(s, botId, view);
+  const looks = seerBook(view, s, botId);
+  if (looks?.length) view.looks = looks;
   const mind = s.minds.minds[botId];
   if (mind) view.mind = mind;
   view.seed = s.matchKey;
@@ -284,6 +325,55 @@ function cast(s: LiveTable, botId: string, target: string): boolean {
 }
 
 /** `casts`: the ballot this bot is about to put in, for a line that goes with it. */
+/** seerBook for whoever only holds the table. */
+function bookOf(s: LiveTable, botId: string, opening?: string): NonNullable<BotAiView['looks']> | undefined {
+  if (!opening && !s.table.claims.some((c) => c.by === botId && c.role === 'seer')) return;
+  const view = s.view('chat', botId);
+  return view ? seerBook(view, s, botId, opening) : undefined;
+}
+
+/**
+ * A result of its book as a ready line in its voice: the true thing to say when nothing better passes. Last night's,
+ * or with `caught` a Wolf it found if one is still alive.
+ */
+function lastLook(s: LiveTable, botId: string, rng: () => number, opening?: string, caught?: boolean): { line: BotSay; id: string; wolf: boolean } | null {
+  const book = bookOf(s, botId, opening);
+  const last = (caught ? [...(book ?? [])].reverse().find((x) => x.wolf && s.seats.some((p) => p.id === x.id && p.alive)) : undefined) ?? book?.at(-1);
+  if (!last) return null;
+  const recent = s.chat.filter((c) => c.senderId === botId).map((c) => c.text);
+  const line = scriptedLine(last.wolf ? 'proofWolf' : 'proofGood', { persona: personaIn(s, botId), name: nameIn(s, last.id), recent, rng });
+  return line && { line: { vi: line.vi, en: line.en }, id: last.id, wolf: last.wolf };
+}
+
+/** The morning's report of a claimed Seer: its own words if they give exactly that result, a ready line if not. */
+async function reportLook(room: BotRoom, job: TableJob): Promise<void> {
+  const prep = room.live((s) => {
+    const last = bookOf(s, job.botId)?.at(-1);
+    const view = last && s.view('chat', job.botId);
+    if (!last || !view) return null;
+    dressView(view, s, job.botId);
+    const who = nameIn(s, last.id);
+    view.intent = last.wolf
+      ? { vi: `Báo kết quả soi đêm qua: bạn soi «${who}» và thấy là Sói.`, en: `Give last night's check: you looked at «${who}» and saw a Werewolf.` }
+      : { vi: `Báo kết quả soi đêm qua: bạn soi «${who}» và thấy là Dân.`, en: `Give last night's check: you looked at «${who}» and saw a Villager.` };
+    return { view, last, ready: ready(s, job.botId, room.now()) };
+  });
+  if (!prep) return;
+  const d = await askSoon(room, prep.view, 'owed');
+  const written = d?.kind === 'chat' ? said(d) : null;
+  const final = room.live((s) => {
+    const read = written && parseClaim(written.vi, job.botId, s.seats, 'seer');
+    const tells = read && (prep.last.wolf ? read.wolves : read.goods).includes(prep.last.id);
+    const own = written && tells && !lineFault(written.vi, { ...ready(s, job.botId, room.now()).rules, recent: [], said: undefined, own: undefined }) ? written : null;
+    const line = own ?? lastLook(s, job.botId, () => room.rng())?.line;
+    // a claim line reads as naming the Wolf it was written for: the report names its own
+    if (line && prep.last.wolf) s.table.claimAt = { ...s.table.claimAt, [job.botId]: prep.last.id };
+    else if (line) delete s.table.claimAt[job.botId];
+    return line && { line, head: own ? 'bot_claim' : 'bot_claim_can' };
+  });
+  if (final) await send(room, job.botId, final.line, final.head, { when: 'dawn' });
+}
+
 function ready(s: LiveTable, botId: string, now: number, casts?: string): Ready {
   const votes = casts === undefined ? s.votes : [...s.votes.filter((v) => v.voterId !== botId), { voterId: botId, targetId: casts }];
   const self = nameIn(s, botId);
@@ -309,6 +399,7 @@ function ready(s: LiveTable, botId: string, now: number, casts?: string): Ready 
       ...(s.table.asked === s.day ? { noAsk: { names: s.seats.filter((p) => !p.bot).map((p) => nameIn(s, p.id)), toOne: false } } : {}),
       noDemand: s.table.demanded,
       truth: {
+        book: bookOf(s, botId)?.map((x) => ({ name: plainName(s.seats.find((p) => p.id === x.id)?.name ?? ''), wolf: x.wolf })),
         first: s.day === 1,
         names: s.seats.map((p) => plainName(p.name)),
         self: plainName(s.seats.find((p) => p.id === botId)?.name ?? ''),
@@ -513,6 +604,16 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
       opts.along?.(s);
       // the ballot may have moved, or landed, since this was written
       plan.line = honest(s, botId, plan.line, personaIn(s, botId), s.seats.map((p) => plainName(p.name)));
+      const opening = idHead.startsWith('bot_claim') ? s.table.claimAt[botId] : undefined;
+      const book = bookOf(s, botId, opening);
+      const invented = book && [plan.line.vi, plan.line.en].some((x) => x && offBook(x, botId, s.seats, book));
+      // a ready line with a key is a shrug or a stock defence: whoever claimed Seer shows its check instead
+      const shrug = Boolean(book && key && /^bot_(reply|follow|ack|defend|accused)/.test(idHead) && isGrunt(key));
+      if (invented || shrug) {
+        const truth = lastLook(s, botId, () => room.rng(), opening, shrug);
+        if (!truth) return false;
+        plan.line = { vi: truth.line.vi, en: truth.line.en };
+      }
       s.post(botId, plan.line, `${idHead}_${room.now().toString(36)}_${(++s.minds.seq).toString(36)}_${botId}`);
       s.table.spoke[botId] = room.now();
       if (isSilenceTalk(plan.line.vi)) s.table.quiet = true;
@@ -653,8 +754,9 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     return { view: v, ready: ready(s, job.botId, room.now()) };
   });
   const owed = why.t === 'answer' && why.human === true;
+  const askedLook = why.t === 'answer' && why.human === true && ASKS_LOOK.test(why.text);
   // the same answer again, turned round, is no answer
-  const stale = (line: string) => told.length > 0 && restates(line, reason ? [...told, reason] : told, prep?.ready.names ?? []);
+  const stale = (line: string) => told.length > 0 && restates(sansProof(line, prep!.ready.rules), reason ? [...told, reason] : told, prep?.ready.names ?? []);
   const pushed = () => (told.length ? pressIntent(told.length, temper) : undefined);
   // (an English room reads the English of a line, so that is what was told)
   const answered = (line: BotSay) => pushedBy && room.live((s) => noteTold(s.table, job.botId, pushedBy, s.en ? line.en || line.vi : line.vi, told));
@@ -684,6 +786,9 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     return;
   }
   if (why.t === 'seed') {
+    if (why.report) return reportLook(room, job);
+    // already claimed: the morning report says what is new, and the script's older result is not said again
+    if (room.live((s) => s.table.claims.some((c) => c.by === job.botId && c.role === 'seer') && (why.claim ?? parseClaim(why.vi, job.botId, s.seats).role) === 'seer')) return;
     if (room.claim?.(job.botId, why) === false) return;
     // a Seer's claim is the loudest line of the match: the bot says it in its own words
     const target = room.live((s) => {
@@ -767,12 +872,12 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     // what is left of a cut line, unless that is only their question back or nothing at all
     const cut = (line: string): string | null => {
       const rest = unworn(line, rules);
-      return rest.split(/\s+/).length >= 3 && !(why.t === 'answer' && (copies(rest, [why.text]) || asksBack(rest, why.text))) && !bareStock(rest, rules.answering ?? []) ? rest : null;
+      return rest.split(/\s+/).length >= 3 && (isProof(rest, rules) || (!(why.t === 'answer' && (copies(rest, [why.text]) || asksBack(rest, why.text))) && !bareStock(rest, rules.answering ?? []))) ? rest : null;
     };
     // most of the line being their words is reading it out, however the echo rule was eased
     // the pieces and the whole burst: a payload cut up with " / " is still their words
     const readOut = typed.length ? [...typed, typed.join(' ')] : undefined;
-    let fault = readOut && copies(own.vi, readOut) ? 'echo' : (lineFault(own.vi, rules) ?? (stale(own.vi) ? 'repeat' : null));
+    let fault = readOut && copies(sansProof(own.vi, rules), readOut) ? 'echo' : (lineFault(own.vi, rules) ?? (stale(own.vi) ? 'repeat' : null));
     // somebody called out keeps what is new in their answer instead of falling back to a grunt
     if (called && (fault === 'echo' || fault === 'repeat')) {
       const rest = cut(own.vi);
@@ -792,12 +897,12 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
         own = spoken(d);
         // (the same point once more is not judged here: said as written it still beats a ready-made line)
         const again = own && lineFault(own.vi, rules);
-        if (own && readOut && copies(own.vi, readOut)) own = null;
+        if (own && readOut && copies(sansProof(own.vi, rules), readOut)) own = null;
         // a second draft that only sounds like something already said still beats a ready-made line, as written.
         // Anything else wrong with it, or one of its own lines over again, and it goes.
         else if (own && again && !((again === 'echo' || again === 'repeat') && !lineFault(own.vi, { ...rules, recent: [], said: undefined, looks: undefined }))) own = null;
-        // nothing usable: a short word instead
-        if (!own) {
+        // nothing usable: a short word instead (whom it looked at has its own true answer, below)
+        if (!own && !(askedLook && room.live((s) => bookOf(s, job.botId)))) {
           const short = ruleLine(why, prep.ready.persona, () => room.rng()) ?? room.live(shortLine);
           if (short && (await send(room, job.botId, short, why.t === 'answer' && why.follow ? 'bot_follow_can' : owed ? 'bot_reply' : 'bot_ack', { when: 'dawn' }))) answered(short);
           return;
@@ -819,13 +924,21 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     for (let i = 0; (free || opener) && i < 6 && out && lineFault(out.vi, r.rules); i++) out = draw();
     return out;
   };
-  let line = own ? { vi: own.vi, en: own.en } : room.live(canned);
+  // asked whom it checked, a claimed Seer says so at once: a line that dodges gives way to last night's result
+  const looked = askedLook
+      ? room.live((s) => {
+          const read = own && parseClaim(own.vi, job.botId, s.seats, 'seer');
+          return read && (read.wolves.length || read.goods.length) ? null : lastLook(s, job.botId, () => room.rng());
+        })
+      : null;
+  if (looked) own = null;
+  let line = looked ? looked.line : own ? { vi: own.vi, en: own.en } : room.live(canned);
   // one impatient canned line a day is enough
   if (!own && !free && why.t === 'nudge' && !room.live((s) => (s.table.nudged === s.day ? false : (s.table.nudged = s.day)))) return;
   // the canned lines pass the same checks: no third time for a reason, no second remark about silence
   if (!own && !owed && line && why.t !== 'rally' && why.t !== 'accused' && room.live((s) => lineFault(line!.vi, ready(s, job.botId, room.now()).rules))) return;
   // somebody is waiting: they still get an answer, never one that would not pass as a written line
-  if (!own && owed && line && room.live((s) => !clean(line!.vi, ready(s, job.botId, room.now()).rules))) line = ruleLine(why, prep.ready.persona, () => room.rng()) ?? room.live(shortLine);
+  if (!own && !looked && owed && line && room.live((s) => !clean(line!.vi, ready(s, job.botId, room.now()).rules))) line = ruleLine(why, prep.ready.persona, () => room.rng()) ?? room.live(shortLine);
   if (!line) return;
   const when = room.live((s) => (s.phase === 'day_voting' ? ('vote' as const) : ('dawn' as const))) ?? 'dawn';
   // "_can": a line of its own argues nothing, so nobody spends a call weighing it
@@ -928,10 +1041,12 @@ async function claimLine(room: BotRoom, job: TableJob, prep: { view: BotAiView; 
   const to = room.live((s) => ({ name: nameIn(s, target), full: plainName(s.seats.find((p) => p.id === target)?.name ?? ''), day: s.day }));
   if (!to) return;
   prep.view.event = { t: 'mustClaim', by: '', at: to.name };
+  const looks = room.live((s) => bookOf(s, job.botId, target));
+  if (looks?.length) prep.view.looks = looks;
   const d = await askSoon(room, prep.view, 'owed');
   let line = d?.kind === 'chat' ? said(d) : null;
   // it has to name the one it caught
-  if (line && (!namedSeats(line.vi, [to.full]).seats.length || lineFault(line.vi, { ...prep.ready.rules, said: undefined, truth: { ...prep.ready.rules.truth!, seer: true } }))) line = null;
+  if (line && (!namedSeats(line.vi, [to.full]).seats.length || lineFault(line.vi, { ...prep.ready.rules, said: undefined, truth: { ...prep.ready.rules.truth!, seer: true, book: room.live((s) => bookOf(s, job.botId, target)?.map((x) => ({ name: plainName(s.seats.find((p) => p.id === x.id)?.name ?? ''), wolf: x.wolf }))) } }))) line = null;
   const own = line;
   const final = room.live((s) => {
     s.table.claimAt = { ...s.table.claimAt, [job.botId]: target };

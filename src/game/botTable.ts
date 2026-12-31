@@ -44,7 +44,10 @@ export type Why =
   | { t: 'rally'; at: string; id: string }
   /** A line the rule-based bots prepared (a Seer's claim): the model writes its own, this one stands in. */
   /** A claim the rule-based script wants made. `vi` names a caught Wolf or is empty; `about` is a seat found clean. */
-  | { t: 'seed'; vi: string; en?: string; claim?: RoleId; about?: string };
+  | { t: 'seed'; vi: string; en?: string; claim?: RoleId; about?: string; report?: boolean };
+
+/** "đêm qua soi ai", "check ai ra gì", "who did you check": put to whoever says they are the Seer. */
+export const ASKS_LOOK = /(?<![\p{L}])(?:soi|check|coi)\s+(?:(?:được|đc|trúng)\s+)?(?:ai|đứa nào|con nào|thằng nào|người nào|gì)(?![\p{L}])|(?<![\p{L}])(?:soi|check)(?:ed)?\b[^.!?]{0,20}(?:ra (?:gì|sao)|thế nào|sao rồi)|(?<![\p{L}])(?:ai|gì)\b[^.!?]{0,12}(?:soi|check) (?:ai|được|ra)|who (?:did|have) (?:you|u) (?:check|inspect)|what did (?:you|u) (?:see|check|find)/iu;
 
 export interface TableJob {
   at: number;
@@ -460,7 +463,9 @@ function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: 
     const oldest = owed.sort((a, b) => Number(owedTo(a).asked ?? false) - Number(owedTo(b).asked ?? false) || (owedTo(a).since ?? 0) - (owedTo(b).since ?? 0))[0];
     t.jobs = t.jobs.filter((j) => !humanAnswer(j) || owedTo(j).pid !== owedTo(oldest).pid);
   }
-  const picked = many ? named.slice(0, 1) : [...named];
+  // asked whom they checked, naming no bot: whoever claimed Seer answers, not somebody drawn
+  const seers = ASKS_LOOK.test(text) && !named.some((s) => s.bot) ? ctx.seats.filter((s) => s.bot && s.alive && t.claims.some((c) => c.by === s.id && c.role === 'seer')) : [];
+  const picked = seers.length ? seers : many ? named.slice(0, 1) : [...named];
   // somebody already owing another person an answer is not drawn for this one too
   let pool = ctx.seats.filter((s) => s.bot && s.alive && s.id !== from.id && !picked.includes(s) && !t.jobs.some((j) => humanAnswer(j) && j.botId === s.id));
   // a line that asks somebody by name is theirs: nobody is drawn to chime in
@@ -846,6 +851,9 @@ export function tableSync(t: TableState, ctx: TableCtx): boolean {
     Object.assign(t, newTable(), newMatch ? {} : { total: t.total, argued: t.argued, backed: t.backed, switched: t.switched, seen: t.seen, claims: t.claims, cast: t.cast, claimAt: t.claimAt, newbie: t.newbie, taught: t.taught, used: t.used, spent: t.spent, waited: t.waited, intents: { drawn: [], aimed: t.intents?.aimed ?? {} } }, { key, day: ctx.day, dayAt: ctx.now, lineAt: ctx.now });
     ctx.seats.filter((s) => s.bot && s.alive).forEach((s, i) => t.jobs.push({ at: ctx.now + i * 120, botId: s.id, kind: 'think' }));
     t.nextTalk = ctx.now + 2500 + ctx.rng() * 2000;
+    // whoever claimed Seer gives last night's result every morning, as a person would
+    ctx.seats.filter((s) => s.bot && s.alive && t.claims.some((c) => c.by === s.id && c.role === 'seer'))
+      .forEach((s, i) => tableAsk(t, s.id, { t: 'seed', vi: '', claim: 'seer', report: true }, ctx.now + 4000 + i * 2500 + ctx.rng() * 3000));
   }
   if (ctx.phase === 'day_voting' && !t.voting) {
     t.voting = true;

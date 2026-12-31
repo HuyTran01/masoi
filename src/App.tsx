@@ -4369,7 +4369,8 @@ export default function App() {
           aiBrainRef.current,
           livingBotSeer.id,
           result.seerInspection.playerId,
-          result.seerInspection.isWerewolf
+          result.seerInspection.isWerewolf,
+          round
         );
       }
       if (

@@ -81,11 +81,11 @@ export const humanNightThinkMs = (stepRemainingMs: number): number => Math.floor
 
 
 /** What this bot Seer has really seen. */
-function seerChecks(match: OnlineMatchState, botId: string): Array<{ id: string; wolf: boolean }> {
+function seerChecks(match: OnlineMatchState, botId: string): NonNullable<BotAiView['seen']> {
   const memory = botSeerMemory(match, botId);
   const seen = new Map<string, boolean>(memory.checked.map((id) => [id, memory.wolves.includes(id)]));
   for (const id of memory.wolves) seen.set(id, true);
-  return [...seen].map(([id, wolf]) => ({ id, wolf }));
+  return [...seen].map(([id, wolf]) => ({ id, wolf, night: match.nightsByBotSeer?.[id] }));
 }
 
 /** The one language every person at the table reads, if they share one. */

@@ -184,6 +184,8 @@ export interface OnlineMatchState {
   /** Cursed player id -> night (round) of the bite that turned them into a Wolf (server-only, used for bot prompts). */
   cursedWolfSince?: Record<string, number>;
   checkedIdsByBotSeer?: string[];
+  /** The night each of those looks was taken. */
+  nightsByBotSeer?: Record<string, number>;
   pendingDawnBeforePlayers?: Player[];
   pendingDawnKilledIds?: string[];
   pendingDawnNightResult?: NightResult;
@@ -1483,6 +1485,7 @@ function advanceNightStepOrResolveDawn(
   if (botSeer) claimBotSeerMemory(match, botSeer.id);
   if (botSeer && result.seerInspection) {
     (match.checkedIdsByBotSeer ??= []).push(result.seerInspection.playerId);
+    (match.nightsByBotSeer ??= {})[result.seerInspection.playerId] = match.round;
     const found = result.seerInspection.playerId;
     if (result.seerInspection.isWerewolf && !botSeer.hasUsedPower && !match.knownWolfIdsByBotSeer.includes(found)) {
       match.knownWolfIdsByBotSeer.push(found);
@@ -1510,6 +1513,7 @@ function keepBotSeerKnowledge(match: OnlineMatchState, before: Player[]): Player
   if (seer && before.find((b) => b.id === seer.id)?.roleId === 'seer') return seer;
   match.knownWolfIdsByBotSeer = [];
   match.checkedIdsByBotSeer = [];
+  match.nightsByBotSeer = {};
   return undefined;
 }
 
@@ -1660,6 +1664,7 @@ function claimBotSeerMemory(match: OnlineMatchState, seatId: string): void {
   match.botSeerId = seatId;
   match.knownWolfIdsByBotSeer = [];
   match.checkedIdsByBotSeer = [];
+  match.nightsByBotSeer = {};
 }
 
 const livingBotSeerId = (match: OnlineMatchState): string | undefined =>
@@ -1680,6 +1685,7 @@ export function standInFor(match: OnlineMatchState, ctx: MatchRoomBridge, userId
   for (const look of seen) {
     if ((match.checkedIdsByBotSeer ?? []).includes(look.playerId)) continue;
     (match.checkedIdsByBotSeer ??= []).push(look.playerId);
+    (match.nightsByBotSeer ??= {})[look.playerId] = look.round;
     if (look.isWerewolf && !match.knownWolfIdsByBotSeer.includes(look.playerId)) match.knownWolfIdsByBotSeer.push(look.playerId);
   }
   if (match.phase === 'night' && !match.gate) takeOverNightStep(match, ctx, userId);
