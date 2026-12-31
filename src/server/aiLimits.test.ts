@@ -111,6 +111,14 @@ test('Solo: the server applies the chat cap and the network cap, and both show i
   assert.deepEqual((await t.log()).map((r) => [r.cap, r.mode, r.n]), [['chat', 'solo', 10], ['ip', 'solo', 4]]);
 });
 
+test('a value that cannot be read as text is bad input, not a server error', async () => {
+  const t = await setup();
+  const trap = { toString: 1, valueOf: 1 };
+  const view = { kind: 'chat', lang: 'vi', round: 1, self: { id: 'a', name: 'A', roleId: 'villager' }, players: [{ id: 'a', name: 'A', alive: true }], chat: [] };
+  for (const bad of [{ round: trap }, { history: [trap] }, { chat: [{ from: 'A', text: trap }] }, { players: [{ id: 'a', name: trap, alive: true }] }, { self: trap }])
+    assert.equal((await t.req('POST', '/api/ai/solo', { view: { ...view, ...bad } })).status, 400, JSON.stringify(bad));
+});
+
 test('without a login the caps can be neither read nor changed', async () => {
   const t = await setup();
   assert.equal((await t.req('GET', '/api/admin/ai')).status, 401);

@@ -200,29 +200,6 @@ function freshLine(pool: Line[], rng: () => number, avoid?: string): Line {
   return from[Math.floor(rng() * from.length) % from.length];
 }
 
-const ASKS_TABLE = /\?|？|(^|\s)(ai|sao|gì|nào)(\s|$|[,.!])|who|why|what|how/i;
-
-/** Scripted village answer (AI off / failed): says nothing about anybody's role. */
-export function scriptedTableReply(humanText: string, avoid?: string, rng: () => number = Math.random): Line {
-  return freshLine(
-    ASKS_TABLE.test(humanText)
-      ? [
-          { vi: 'Mình chưa dám chắc, để nghe thêm một lượt đã.', en: 'I am not sure yet, let me hear one more round.' },
-          { vi: 'Câu hỏi hay đấy. Còn bạn đang nghi ai?', en: 'Good question. Who do you suspect?' },
-          { vi: 'Theo mình cứ nhìn vào phiếu của mọi người là rõ dần.', en: 'Watch how people vote and it will get clearer.' },
-          { vi: 'Mình cũng đang thắc mắc chuyện đó đây.', en: 'I have been wondering about that too.' },
-        ]
-      : [
-          { vi: 'Ừ, mình nghe đây. Bạn nói rõ thêm được không?', en: 'I hear you. Can you say a bit more?' },
-          { vi: 'Ghi nhận nhé, để xem mọi người nghĩ sao.', en: 'Noted. Let us see what the others think.' },
-          { vi: 'Cũng có lý, nhưng mình cần thêm chút nữa mới tin.', en: 'Fair enough, but I need a bit more to be convinced.' },
-          { vi: 'Được, mình sẽ để ý chuyện đó.', en: 'Alright, I will keep an eye on that.' },
-        ],
-    rng,
-    avoid
-  );
-}
-
 /** After the match: everybody is back at one table and a bot still answers. */
 export function scriptedAfterMatchReply(avoid?: string, rng: () => number = Math.random): Line {
   return freshLine(
@@ -301,19 +278,6 @@ export function scriptedPackDayReply(wish: { name: string; spare: boolean; agree
             { vi: `Mình ngại ${n}, dân chưa nghi mà mình đẩy là lộ.`, en: `Not keen on ${n}: nobody suspects them, pushing shows our hand.` },
           ];
   return freshLine(pool, rng, avoid);
-}
-
-/** A bot leading the vote with no line from the model still answers for itself. */
-export function scriptedDefence(avoid?: string, rng: () => number = Math.random): Line {
-  return freshLine(
-    [
-      { vi: 'Khoan đã, treo mình thì phí một phiếu. Xem lại ai đang im đi.', en: 'Wait, hanging me wastes the vote. Look at who has been quiet.' },
-      { vi: 'Mình không làm gì mờ ám cả, mọi người nghĩ kỹ rồi hãy bỏ phiếu.', en: 'I have done nothing shady, think before you vote.' },
-      { vi: 'Dồn vào mình nhanh quá đấy. Ai khởi xướng thì nên xem lại người đó.', en: 'You piled on me very fast. Look at whoever started it.' },
-    ],
-    rng,
-    avoid
-  );
 }
 
 /** A pack bot whose ballot is already in, asked for another name: it says it is keeping it. */

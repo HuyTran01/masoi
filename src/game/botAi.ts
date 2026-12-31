@@ -7,7 +7,7 @@ import { aimedSeats, namedSeats } from './autoGM.ts';
 import { roleClaims } from './claims.ts';
 export { parseClaim, roleClaims } from './claims.ts';
 import { witchCanPoison } from './rules.ts';
-import { HUNCHES } from './botVoice.ts';
+import { HUNCHES, shortNames } from './botVoice.ts';
 import { claimsAbsentRole, givesSelfAway, steerOffMates } from './wolfTell.ts';
 import { personaOf } from './botPersona.ts';
 import { cleanOldFriend, type OldFriend } from './oldFriends.ts';
@@ -44,7 +44,7 @@ export interface BotAiView {
   /** GM announcements (sys) and table talk, oldest first. */
   chat: Array<{ from: string; text: string; sys?: boolean }>;
   /** Chat only: a human just addressed the table; the bot must answer THAT message (defend if accused, answer if asked). */
-  replyTo?: { from: string; text: string; toMe: boolean; followUp?: boolean };
+  replyTo?: { from: string; text: string; toMe: boolean };
   /** Chat only: a player just threw a prop at this bot (react naturally to that prop). */
   hitBy?: { from: string; prop: (typeof BOT_PROPS)[number] };
   /** Chat only: this bot is leading the lynch vote; it must defend itself (names are public: the voters). */
@@ -67,7 +67,6 @@ export interface BotAiView {
   /** Earlier days in short, built by the code from public record only. */
   history?: string[];
   /** Chat only: a couple of things to talk about, to take or leave. */
-  topics?: string[];
   /** Role claims made out loud, pinned for the whole match (botTable.ts). */
   pinned?: Array<{ by: string; role: RoleId; day: number; wolves: string[]; goods: string[]; replies: Array<{ id: string; text: string }>; dead?: string }>;
   /** Why this line is wanted now: named by a claim, a claim to react to, or the last call before the vote closes. */
@@ -354,7 +353,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   }
   if (kind === 'chat' && r.replyTo && typeof r.replyTo === 'object') {
     const text = clean(stripBotTag(String(r.replyTo.text ?? '')), 200);
-    if (text) view.replyTo = { from: clean(stripBotTag(String(r.replyTo.from ?? '')), 24) || '?', text, toMe: Boolean(r.replyTo.toMe), ...(r.replyTo.followUp ? { followUp: true } : {}) };
+    if (text) view.replyTo = { from: clean(stripBotTag(String(r.replyTo.from ?? '')), 24) || '?', text, toMe: Boolean(r.replyTo.toMe) };
   }
   if (kind === 'chat' && r.defend && typeof r.defend === 'object') {
     const by = Array.isArray(r.defend.by) ? r.defend.by.map(String).filter((x: string) => ids.has(x) && x !== selfId).slice(0, MAX_PLAYERS) : [];
@@ -400,7 +399,6 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   if (mind) view.mind = mind;
   if (Array.isArray(r.history)) view.history = r.history.slice(-3).map((x: unknown) => clean(x, 400)).filter(Boolean);
   if (kind === 'chat' && r.nudge === true) view.nudge = true;
-  if (kind === 'chat' && Array.isArray(r.topics)) view.topics = r.topics.slice(0, 2).map((x: unknown) => clean(x, 120)).filter(Boolean);
   if (Array.isArray(r.pinned)) {
     const known = (v: unknown): string[] => (Array.isArray(v) ? v.map(String).filter((x) => ids.has(x)).slice(0, 4) : []);
     view.pinned = r.pinned
@@ -417,9 +415,14 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
       }));
   }
   const ev = r.event as any;
-  if (ev && (ev.t === 'accused' || ev.t === 'claim' || ev.t === 'rally' || ev.t === 'mustClaim')) view.event = { t: ev.t, by: clean(ev.by, 24), at: clean(ev.at, 24) };
+  if (ev && ['accused', 'claim', 'rally', 'mustClaim', 'voted', 'moved'].includes(ev.t)) view.event = { t: ev.t, by: clean(ev.by, 24), at: clean(ev.at, 24) };
   if (Array.isArray(r.acts)) view.acts = r.acts.slice(-4).map((x: unknown) => clean(x, 80)).filter(Boolean);
   if (kind === 'chat' && r.redo) view.redo = clean(r.redo, 200) || undefined;
+  // what the game drew for an unprompted line: it goes into the task, so one bounded line in each language
+  if (kind === 'chat' && r.intent && typeof r.intent === 'object') {
+    const vi = clean(r.intent.vi, 320);
+    if (vi) view.intent = { vi, en: clean(r.intent.en, 320) || vi };
+  }
   if (kind === 'think' && r.aside) view.aside = clean(r.aside, 200) || undefined;
   // an earlier match is small talk: never beside an answer, a defence or a claim, and never where a ballot or a head is made
   if (kind === 'chat' && !r.replyTo && !r.defend && !r.hitBy && !r.event && !view.wolfChannel) {
@@ -706,6 +709,9 @@ const unquote = (s: string): string =>
 const named = (s: string): string => `«${unquote(s)}»`;
 
 function quoted(v: BotAiView): BotAiView {
+  const words = (s: string) => (unquote(s) ? `"${unquote(s)}"` : '');
+  const why = <T extends { why: string }>(x: T): T => ({ ...x, why: words(x.why) });
+  const m = v.mind;
   const line = (c: { from: string; text: string }) => ({ from: named(c.from), text: unquote(c.text) });
   // Our own night notes carry names too.
   const mem = (s: string) => v.players.reduce((out, p) => (p.name ? out.split(p.name).join(named(p.name)) : out), s);
@@ -721,10 +727,22 @@ function quoted(v: BotAiView): BotAiView {
     ...(v.args ? { args: v.args.map(line) } : {}),
     ...(v.redo ? { redo: unquote(v.redo) } : {}),
     ...(v.aside ? { aside: unquote(v.aside) } : {}),
-    ...(v.topics ? { topics: v.topics.map(unquote) } : {}),
     ...(v.acts ? { acts: v.acts.map(unquote) } : {}),
     ...(v.pinned ? { pinned: v.pinned.map((c) => ({ ...c, replies: c.replies.map((x) => ({ ...x, text: unquote(x.text) })) })) } : {}),
-    ...(v.history ? { history: v.history.map((h) => mem(unquote(h))) } : {}),
+    ...(v.history ? { history: v.history.map((h) => words(mem(unquote(h)))) } : {}),
+    ...(m
+      ? {
+          mind: {
+            ...m,
+            suspects: m.suspects.map(why),
+            hunches: m.hunches.map(why),
+            vote: m.vote && why(m.vote),
+            memo: m.memo.map(words),
+            ...(m.plan ? { plan: words(m.plan) } : {}),
+            ...(m.mood ? { mood: words(m.mood) } : {}),
+          },
+        }
+      : {}),
     ...(v.mem ? { mem: v.mem.map(mem) } : {}),
   };
 }
@@ -974,7 +992,11 @@ function spokenWords(view: BotAiView, o: Record<string, any>, vote?: { to: strin
   const absent = view.deck
     ? Object.values(ROLES).filter((r) => !view.deck!.includes(r.id)).flatMap((r) => [r.name.vi, r.name.en, ...(r.id === 'villager' ? ['dân thường'] : [])])
     : [];
-  const tells = (x: string | null) => x !== null && (HABIT_TELL.test(x) || givesSelfAway(x, names, view.replyTo?.text) || claimsAbsentRole(x, absent));
+  const spared = untouchable(view).map((id) => view.players.find((p) => p.id === id)?.name ?? '').filter(Boolean);
+  // by the name in full or as friends say it: "Vy" is too short for the name reader to guess on its own
+  const short = shortNames(names);
+  const spares = (x: string) => REFUSES.test(x) && spared.some((n) => mentionsName(x, n, names) || mentionsName(x, short.get(n) ?? n, names.map((f) => short.get(f) ?? f)));
+  const tells = (x: string | null) => x !== null && (HABIT_TELL.test(x) || spares(x) || givesSelfAway(x, names, view.replyTo?.text) || claimsAbsentRole(x, absent));
   if (tells(vi) || tells(en)) return { vi: null, en: null, dropped: true };
   if (!wolfSide(view)) return { vi, en, dropped: false };
   const mate = (id: string) => id !== view.self.id && Boolean(view.pack?.includes(id));
@@ -1020,6 +1042,9 @@ function offLimits(view: BotAiView): string {
 
 /** "t không bao giờ vote Đức": the habit line read out loud, which says who is never voted and so who is mate or love. */
 const HABIT_TELL = /(?:không|ko|k|chả|chẳng|hông)\s+(?:bao giờ|đời nào)\s+(?:mà\s+)?(?:vote|treo|bỏ phiếu)|thói quen (?:của )?(?:t|tui|tao|mình|tớ)(?!\p{L})|i(?:'ll| will)? never (?:vote|hang)|habit of mine/iu;
+
+/** A flat "not voting, not hanging": harmless about most people, the habit read out about a mate or a love. */
+const REFUSES = /(?:^|[^\p{L}])(?:không|ko|k|chả|chẳng|hông)\s+(?:vote|treo)(?!\p{L})/iu;
 
 /** Words that would put the pack into a head that is meant to pass for a villager's. */
 const PACK_WORD = /đồng (?:bọn|đội|loã)|(?<!\p{L})bầy(?!\p{L})|phe sói|cùng phe|packmate|wolf ?pack|our pack|fellow wol/iu;

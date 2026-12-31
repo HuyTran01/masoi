@@ -212,7 +212,11 @@ export function createAdminApi(o: {
         if (on) o.ai.noteCap('solo', 'ip');
         return json({ ok: false, code: 'RATE_LIMITED' }, 429);
       }
-      const view = body ? sanitizeBotAiView(body.view) : null;
+      // a value that cannot even be read as text ({"toString": 1}) throws inside: that is bad input, not our fault
+      let view = null;
+      try {
+        view = body ? sanitizeBotAiView(body.view) : null;
+      } catch {}
       if (!view) return json({ ok: false, code: 'BAD_INPUT' }, 400);
       // Near the day's ceiling idle talk gives way first: ballots, night moves and answers to the player go on.
       const idle = view.kind === 'think' || (view.kind === 'chat' && typeof body?.replyN !== 'number');
