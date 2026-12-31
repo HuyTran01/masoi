@@ -1,6 +1,7 @@
 // The table's turn-taking, the same for Solo and Online: who speaks, when, and who thinks again. Pure: it takes what
 // happened and hands back the jobs that are due (botRun.ts carries them out). Its state is plain data kept with the
 // match, so a room that slept picks up where it was.
+import { shortNames } from './botVoice.ts';
 import { namedSeats } from './autoGM.ts';
 import { claimHead, mindOf, type BotMinds, type Claim } from './botMind.ts';
 import { callsForBot, HOLD_MS } from './chatChannels.ts';
@@ -64,8 +65,8 @@ export interface TableState {
   /** Unprompted bot lines, and nudges, so far today. */
   own: number;
   nudges: number;
-  /** Bot-to-bot replies since a person last spoke. */
-  chain: number;
+  /** The exchange running now: who has spoken in it, how many lines it may hold, when the last one came. */
+  thread?: { by: string[]; size: number; at: number };
   /** Lines per player: whole match, and today. */
   total: Record<string, number>;
   today: Record<string, number>;
@@ -74,6 +75,8 @@ export interface TableState {
   demanded: boolean;
   /** Body language seen lately ("Huy ném trứng Vy"). */
   acts: string[];
+  /** Gestures already told of this match. */
+  noted?: string[];
   /** What today's unprompted lines were drawn about, and how often each seat was their target this match. */
   intents: IntentLog;
   /** Lines about the night just gone, today. */
@@ -112,7 +115,7 @@ export interface TableState {
 
 export const newTable = (): TableState => ({
   key: '', day: 0, voting: false, seen: [], jobs: [], busy: {}, owed: {}, crosstalk: -1e15, spoke: {}, rethought: {}, pend: {},
-  dayAt: 0, lineAt: 0, nextTalk: 0, own: 0, nudges: 0, chain: 0, total: {}, today: {}, quiet: false, demanded: false, acts: [], intents: { drawn: [], aimed: {} }, defended: [], argued: [], switched: [],
+  dayAt: 0, lineAt: 0, nextTalk: 0, own: 0, nudges: 0, total: {}, today: {}, quiet: false, demanded: false, acts: [], intents: { drawn: [], aimed: {} }, defended: [], argued: [], switched: [],
   claims: [], asides: {}, voteAt: 0, piled: false, allIn: false, hurried: false, shout: {}, cast: [], claimAt: {}, cap: 0, held: false,
 });
 
@@ -195,7 +198,16 @@ function queue(t: TableState, job: TableJob): void {
 }
 
 function namedIn(text: string, seats: Seat[]): Seat[] {
-  return namedSeats(text, seats.map((s) => s.name)).seats.map((i) => seats[i]);
+  const all = seats.map((s) => s.name);
+  const found = namedSeats(text, all).seats.map((i) => seats[i]);
+  const short = shortNames(all);
+  // in the order the line says them: \"Vy, sao m vote Nam\" calls Vy first
+  const low = text.normalize('NFC').toLowerCase();
+  const at = (s: Seat) => {
+    const i = [s.name, short.get(s.name)!].map((n) => low.indexOf(n.toLowerCase())).filter((x) => x >= 0);
+    return i.length ? Math.min(...i) : low.length;
+  };
+  return found.sort((a, b) => at(a) - at(b));
 }
 
 function weight(t: TableState, ctx: TableCtx, s: Seat): number {
@@ -220,9 +232,18 @@ const humanAnswer = (j: TableJob) => j.kind === 'talk' && j.why?.t === 'answer' 
 /** \"sao vote t\", \"ai vote tui\": the one to answer is one that did. */
 const ASKS_VOTERS = /(?:sao|vì sao|vi sao|tại sao|tai sao|why)[^?.!]{0,30}(?:vote|phiếu|phieu|nghi|treo)|(?:ai|đứa nào|dua nao|who)[^?.!]{0,15}(?:vote|voted|phiếu|phieu)|(?:vote|bỏ phiếu|bo phieu) (?:t|tui|tôi|toi|mình|minh|tao|em|anh|me)\b/i;
 
+/** The line starts by calling this seat, by its full name or the one friends use. */
+function opensWith(text: string, name: string, all: string[]): boolean {
+  const spoken = [name, shortNames(all).get(name) ?? name].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return new RegExp(`^\\s*(?:(?:ê|ơ|này|alo) )?(?:(?:ông|bà|anh|chị|bạn) )?(?:${spoken.join('|')})(?![\\p{L}])(?:\\s+ơi|\\s*[,:]|\\s+(?:sao|vì))`, 'iu').test(text);
+}
+
 function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: number): void {
   let named = namedIn(text, ctx.seats).filter((s) => s.bot && s.alive && s.id !== from.id).slice(0, 3);
-  if (ASKS_VOTERS.test(text)) {
+  // "Gia Bảo ơi sao vote Đức Anh": the one spoken to answers, not the one spoken about
+  const to = named.find((s) => opensWith(text, s.name, ctx.seats.map((x) => x.name)));
+  if (to) named = [to];
+  if (!to && ASKS_VOTERS.test(text)) {
     const voters = ctx.seats.filter((s) => s.bot && s.alive && ctx.votes.some((v) => v.voterId === s.id && v.targetId === from.id));
     if (voters.length) {
       const asked = named.filter((s) => voters.includes(s));
@@ -259,15 +280,19 @@ function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: 
   );
 }
 
-function rethinkSoon(t: TableState, ctx: TableCtx, botId: string, lead: boolean): void {
+function rethinkSoon(t: TableState, ctx: TableCtx, botId: string, lead: boolean, human: boolean): void {
   const gap = lead ? LEAD_GAP_MS : RETHINK_GAP_MS;
-  const wait = pause(ctx, lead ? 900 + ctx.rng() * 700 : 2500 + ctx.rng() * 5000);
+  // a short vote leaves no time for a long think
+  const short = Boolean(ctx.endsAt) && ctx.endsAt - ctx.now < 30_000;
+  const wait = pause(ctx, short ? 2500 + ctx.rng() * 1500 : lead ? 900 + ctx.rng() * 700 : 2500 + ctx.rng() * 5000);
   let at = Math.max(ctx.now + wait, (t.rethought[botId] ?? -Infinity) + gap);
   // every argument is weighed before the vote closes
   if (ctx.endsAt) at = Math.max(ctx.now + pause(ctx, 800), Math.min(at, ctx.endsAt - (lead ? 4000 : 6000)));
   const job = t.jobs.find((j) => j.botId === botId && j.kind === 'rethink');
   if (job) {
     job.at = Math.min(job.at, at);
+    // one already due would answer a person in the same breath: it takes its few seconds like any other
+    if (short && human) job.at = Math.max(job.at, ctx.now + wait);
     job.lead ||= lead;
   } else t.jobs.push({ at, botId, kind: 'rethink', ...(lead ? { lead } : {}) });
 }
@@ -340,13 +365,13 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
   t.lineAt = Math.max(t.lineAt, line.at);
   t.spoke[from.id] = line.at;
   const named = namedIn(line.text, ctx.seats).filter((s) => s.id !== from.id);
+  t.acts = t.acts.filter((a) => !GESTURES.some((g) => a.endsWith(g) && line.text.toLowerCase().includes(g)));
   if (ACCUSES.test(line.text)) {
     for (const s of named) t.argued.push({ day: t.day, by: from.id, at: s.id });
     t.argued = t.argued.slice(-30);
   }
   if (!ACCUSES.test(line.text) || DEFENDS.test(line.text)) for (const s of named) t.backed = [...(t.backed ?? []), { day: t.day, by: from.id, at: s.id }].slice(-30);
   const human = !from.bot;
-  if (human) t.chain = 0;
   const news = !line.id.startsWith(RETHINK_LINE) && claimed(t, ctx, from, line);
   const words = line.text.trim().split(/\s+/).length;
 
@@ -367,34 +392,86 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
     for (const s of [...voters, ...rally]) {
       (t.pend[s.id] ??= []).push({ from: from.name, text: line.text });
       t.pend[s.id] = t.pend[s.id].slice(-6);
-      rethinkSoon(t, ctx, s.id, s === lead);
+      rethinkSoon(t, ctx, s.id, s === lead, human);
     }
     if (human) {
       // whoever answers for the vote has answered; a second voice only now and then
-      if (!news && (!lead || (!ASKS_VOTERS.test(line.text) && ctx.rng() < 0.3))) replies(t, ctx, from, line.text, 1);
+      const calledOther = named.some((s) => s.bot && s.alive && !voters.includes(s));
+      if (!news && (!lead || calledOther || (!ASKS_VOTERS.test(line.text) && ctx.rng() < 0.3))) replies(t, ctx, from, line.text, 1);
       return;
     }
   }
   if (news) {
+    // the claim is its own thread: the accused and two others already have their turn
+    t.thread = { by: [from.id], size: 3, at: line.at };
     t.nextTalk = Math.max(t.nextTalk, ctx.now + 8000);
     return;
   }
 
   if (human) {
     const r = ctx.rng();
+    // the person's thread goes first: whatever the bots were about to say to each other waits
+    t.jobs = t.jobs.filter((j) => !(j.why?.t === 'answer' && !j.why.human));
+    t.thread = { by: [from.id], size: 3, at: line.at };
     replies(t, ctx, from, line.text, r < 0.6 ? 1 : r < 0.88 ? 2 : 3);
     t.nextTalk = Math.max(t.nextTalk, ctx.now + 8000);
     return;
   }
-  // A bot's line may get one back from whoever it went at; two bots do not ping-pong for long.
-  if (t.chain >= 2 || line.id.startsWith(RETHINK_LINE)) return;
-  const back = named.filter((s) => s.bot && s.alive);
-  // a canned grunt that names nobody is left alone: "ừ" answered with "hmm" is two machines talking
-  const pool = back.length ? back : line.id.includes('_can_') ? [] : free(t, ctx).filter((s) => s.id !== from.id);
-  if (!pool.length || ctx.rng() >= (back.length ? (ACCUSES.test(line.text) ? 0.75 : 0.45) : 0.12)) return;
-  const s = weighted(pool, (x) => weight(t, ctx, x), ctx.rng)!;
-  t.chain++;
-  queue(t, { at: ctx.now + pause(ctx, 2200 + ctx.rng() * 3000), botId: s.id, kind: 'talk', why: { t: 'answer', from: from.name, text: line.text, toMe: back.includes(s) } });
+  follow(t, ctx, from, line, named);
+}
+
+/** The opening line and two or three after it. */
+const threadSize = (ctx: TableCtx) => 3 + Math.floor(ctx.rng() * 2);
+const asks = (text: string): boolean => /\?|(?<![\p{L}])(?:sao|hả)(?![\p{L}])/iu.test(text);
+const GESTURES = ['cười', 'chỉ tay', 'hoảng', 'vỗ tay', 'vẫy', 'nhảy'];
+/** No thread runs longer; chiming in stops earlier, at the size drawn for it. */
+const THREAD_MAX = 5;
+/** A thread that has been quiet this long is over. */
+const THREAD_GAP_MS = 20_000;
+/** How many threads the bots open by themselves in a day; each runs to its own size. */
+export const openCap = (bots: number): number => Math.round(bots * 0.2) + 1;
+
+/**
+ * People talk in threads: a line opens one, and the next two to four belong to it. Whoever it names answers first;
+ * with nobody named, or once they have, somebody else chips in, picked by what its head makes of the subject.
+ */
+function follow(t: TableState, ctx: TableCtx, from: Seat, line: TableLine, named: Seat[]): void {
+  // the talk clock's lines open a thread others chip into; a stray line (a shout, a defence) starts one that only the
+  // person it names answers, and an answer never restarts a full one
+  const opens = /^bot_(open|chat|nudge)/.test(line.id);
+  const answers = /^bot_(answer|reply)/.test(line.id);
+  if (opens || !t.thread || line.at - t.thread.at > THREAD_GAP_MS || (!answers && t.thread.by.length >= THREAD_MAX)) t.thread = { by: [], size: opens ? threadSize(ctx) : 1, at: line.at };
+  const th = t.thread;
+  th.by.push(from.id);
+  th.at = line.at;
+  // a question put to somebody is answered even by a full thread
+  if (th.by.length >= THREAD_MAX && !(named.length && asks(line.text))) return;
+  // the exchange gets to run before anybody opens another
+  if (th.by.length < th.size) t.nextTalk = Math.max(t.nextTalk, ctx.now + 7000);
+  const bots = ctx.seats.filter((s) => s.bot && s.alive);
+  // two people do not go at each other for more than four lines
+  const tail = th.by.slice(-4);
+  const worn = (id: string) => tail.length === 4 && tail.every((x) => x === from.id || x === id);
+  const called = named.filter((s) => s.bot && s.alive && !worn(s.id));
+  let next: Seat | undefined = called[0];
+  // "m nghi t là sao?": nobody is named, but it is put to the one just answered
+  if (!next && !named.length && /^bot_(answer|reply)/.test(line.id) && asks(line.text) && /(?<![\p{L}])(?:m|mày|ông|bà|bạn|cậu)(?![\p{L}])/iu.test(line.text))
+    next = bots.find((s) => s.id === th.by[th.by.length - 2] && s.id !== from.id && !worn(s.id));
+  const toMe = Boolean(next);
+  if (!next) {
+    // a vote announcement or a grunt that names nobody is left alone, as is a thread already waiting for a reply
+    if (th.by.length >= th.size || line.id.startsWith(RETHINK_LINE) || (line.id.includes('_can_') && !named.length) || t.jobs.some((j) => j.why?.t === 'answer')) return;
+    const about = named[0]?.id ?? from.id;
+    const view = (id: string) => {
+      const mind = ctx.minds.minds[id];
+      return mind?.suspects.some((x) => x.id === about) || mind?.trusts.includes(about) ? 2.5 : 1;
+    };
+    const rest = free(t, ctx).filter((s) => s.id !== from.id && !th.by.includes(s.id));
+    next = weighted(rest, (x) => weight(t, ctx, x) * view(x.id), ctx.rng)!;
+    if (!next) return;
+  }
+  queue(t, { at: ctx.now + pause(ctx, 900 + ctx.rng() * 2100), botId: next.id, kind: 'talk', why: { t: 'answer', from: from.name, text: line.text, toMe } });
+  t.nextTalk = Math.max(t.nextTalk, ctx.now + 9000);
 }
 
 /**
@@ -455,9 +532,9 @@ export function tableSync(t: TableState, ctx: TableCtx): boolean {
   t.allIn = t.voting && ctx.seats.every((s) => !s.alive || ctx.votes.some((v) => v.voterId === s.id && v.targetId));
   if (t.voting && !t.piled && (t.hurried || (t.allIn && ctx.now >= t.voteAt + pause(ctx, ALL_IN_MS)) || (ctx.endsAt && ctx.now >= lastCallAt(t, ctx.endsAt)))) lastCall(t, ctx);
 
-  // The talk clock: lines of their own, spread over the whole phase.
+  // The talk clock: opens a new thread when the last one has run out.
   const bots = ctx.seats.filter((s) => s.bot && s.alive);
-  const cap = Math.round(bots.length * 0.8) + 2;
+  const cap = openCap(bots.length);
   t.cap = cap;
   t.held = Boolean(ctx.held);
   if (ctx.now - t.crosstalk < 2.5 * HOLD_MS) return false;
@@ -471,8 +548,9 @@ export function tableSync(t: TableState, ctx: TableCtx): boolean {
     const spare = ctx.held && silent && t.own >= cap && t.own < cap + MORE_LINES;
     if (pool.length && (nudge ? t.nudges < 4 : t.own < cap || spare)) {
       const s = weighted(pool, (x) => weight(t, ctx, x), ctx.rng)!;
+      // a nudge opens a thread like any other line: it comes out of the same day's talk
       if (nudge) t.nudges++;
-      else t.own++;
+      t.own++;
       queue(t, { at: ctx.now, botId: s.id, kind: 'talk', why: nudge ? { t: 'nudge' } : t.own <= 2 && !t.voting ? { t: 'open' } : { t: 'chat' } });
       // on a held day, a line that comes to nothing is tried again shortly after, not a whole silence later
       t.lineAt = nudge ? ctx.now : ctx.held && silent ? ctx.now - SILENCE_MS + 2000 : t.lineAt;
@@ -582,6 +660,12 @@ export function tableHurry(t: TableState, now: number): void {
 
 /** Something the whole yard saw. */
 export function tableNote(t: TableState, what: string): void {
+  // a gesture is news once a match: the fourth tease about somebody pointing is a machine
+  const gesture = GESTURES.find((g) => what.endsWith(g));
+  if (gesture) {
+    if (t.noted?.includes(gesture)) return;
+    t.noted = [...(t.noted ?? []), gesture];
+  }
   t.acts = [...t.acts, what].slice(-4);
 }
 

@@ -90,11 +90,13 @@ const SWAY = {
  * reason (unset: it hit nobody's in particular).
  * ponytail: the rates are fitted to the target table (31/12); tune here and measure with cham/ep.sh.
  */
-export function sway(vote: BotVoteReason, texts: string[], kind: string | undefined, lay: keyof typeof SWAY.ly, rng: () => number, hit?: boolean): boolean {
+export function sway(vote: BotVoteReason, texts: string[], kind: string | undefined, lay: keyof typeof SWAY.ly, rng: () => number, hit?: boolean, quick?: boolean): boolean {
   const said = (s: string) => s.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const fresh = [...new Set(texts.map(said))].filter((x) => x && !vote.lines?.includes(x));
   vote.lines = [...(vote.lines ?? []), ...fresh].slice(-20);
   if (!fresh.length || (kind !== 'ly' && kind !== 'xin')) return false;
+  // no time left to be worn down: somebody easy or ordinary who was never sure lets go on the first fair sentence
+  if (quick && lay !== 'stubborn' && vote.sure <= 2) return true;
   const firm = vote.sure >= 4 ? 0.4 : vote.sure === 3 ? 0.7 : 1;
   const aimed = hit === undefined ? 1 : hit ? 1.2 : 0.85;
   vote.doubt = 1 - (1 - (vote.doubt ?? 0)) * (1 - Math.min(0.95, SWAY[kind][lay] * firm * aimed));
@@ -157,6 +159,8 @@ export interface BotMind {
   thinkEn?: string;
   /** Talked out of suspecting these: a claim alone does not put them back on top. */
   eased?: string[];
+  /** Names it was asked to vote and made up its mind about today: the last call does not ask again. */
+  weighed?: string[];
 }
 
 /** Stored with the match (Online: match state; Solo: the tab's snapshot). */

@@ -788,6 +788,11 @@ const unaccented = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').repl
  */
 const GAME_WORDS = /^(sói|soi|dân|dan)$/;
 
+/** "An", "My", "Vy" are also pieces of other words: written small they are a name only where a person is meant. */
+const BEFORE_NAME = /(?:(?<![\p{L}])(?:vote|treo|soi|nghi|tin|chọn|dồn|bỏ|ông|bà|anh|chị|bạn)\s+|@)$/u;
+const AFTER_NAME = /^(?:\s+(?:ơi|à|sao)(?![\p{L}])|\s*,)/u;
+const NOT_A_NAME = /^\s+(?:toàn|ủi|tâm|ninh|nhàn|lành|vui|phận|sinh|bài)(?![\p{L}])/u;
+
 export function namedSeats(text: string, names: string[], given = true): { seats: number[]; rest: string } {
   const typed = text.normalize('NFC');
   let rest = typed.toLowerCase();
@@ -807,6 +812,10 @@ export function namedSeats(text: string, names: string[], given = true): { seats
       rest = rest.replace(found, (hit: string, at: number) => {
         // somebody called "Sói" or "Dân" is meant only when written as a name: every village line says sói and dân
         if (GAME_WORDS.test(hit) && typed[at] === hit[0]) return hit;
+        if (/^\p{L}{2}$/u.test(hit)) {
+          const after = typed.slice(at + hit.length).toLowerCase();
+          if (NOT_A_NAME.test(after) || (typed[at] === hit[0] && !BEFORE_NAME.test(typed.slice(0, at).toLowerCase()) && !AFTER_NAME.test(after))) return hit;
+        }
         hits++;
         return ' '.repeat(hit.length); // same length: positions still match `text`
       });
@@ -820,7 +829,7 @@ export function namedSeats(text: string, names: string[], given = true): { seats
       full.flatMap((n, i): Array<[string, number]> => {
         const parts = n.split(/\s+/);
         const last = parts[parts.length - 1];
-        return parts.length > 1 && last.length >= 3 ? [[last, i]] : [];
+        return parts.length > 1 && last.length >= 2 ? [[last, i]] : [];
       })
     );
   }
@@ -839,7 +848,8 @@ export function aimedSeats(text: string, names: string[], verbs: RegExp, given =
   const last = [...all.rest.matchAll(verbs)].pop();
   if (!last) return { ...all, verb: false };
   const after = text.normalize('NFC').slice(last.index + last[0].length);
-  const hit = namedSeats(after, names, given).seats;
+  // the verb stays in front as context: a two-letter name typed small is one only after such a word
+  const hit = namedSeats(`vote${after}`, names, given).seats;
   return { rest: all.rest, verb: true, seats: hit.length ? hit : PARTICLES.test(unaccented(after)) ? all.seats : [] };
 }
 
