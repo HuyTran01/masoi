@@ -304,7 +304,8 @@ export function noteSaid(store: BotMinds, botId: string, day: number, when: BotT
   const mind = store.minds[botId];
   const think = oneLine(mind?.think);
   const told = store.thoughts.some((t) => t.playerId === botId && t.day === day && t.think === think);
-  return addThought(store, { playerId: botId, day, when, think: told ? '' : think, thinkEn: mind?.thinkEn, said, saidEn });
+  // filed as day talk even while the vote is open: only a ballot's own entry may read "voted for" (botStory.ballot)
+  return addThought(store, { playerId: botId, day, when: when === 'night' ? when : 'dawn', think: told ? '' : think, thinkEn: mind?.thinkEn, said, saidEn });
 }
 
 /** The result screen's data, in both modes: nothing at all before the match is over. */

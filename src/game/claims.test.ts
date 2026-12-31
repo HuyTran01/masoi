@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractChatVoteSignals } from './autoGM.ts';
 import { ABSTAIN, packVoteWish, parseBotAiDecision } from './botAi.ts';
-import { parseClaim } from './claims.ts';
+import { parseClaim, saysItChecked } from './claims.ts';
+import { VILLAGE_NAMES } from './villageNames.ts';
 
 const P = ['Cyan', 'Minh Khôi', 'Tuấn Kiệt', 'Bảo Trâm', 'Lan Anh', 'Đức Anh'].map((name) => ({ id: name, name }));
 const K = 'Minh Khôi';
@@ -105,4 +106,65 @@ test('a player named like a word of the game is a person when voted or named, an
   assert.deepEqual(read('t nghi Sói nha'), ['Sói']);
   for (const line of ['t là tiên tri, Sói là sói', 't soi Sói ra sói']) assert.deepEqual(parseClaim(line, 'Cyan', players).wolves, ['Sói'], line);
   assert.deepEqual(parseClaim('t soi Khôi ra sói', 'Cyan', players).wolves, ['Minh Khôi']);
+});
+
+// A given name that reads like "I": Minh/mình, Anh/anh, Chi/chị, Em/em, and Ánh once the tones are gone.
+const LOOKALIKES = ['Nhật Minh', 'Minh Khôi', 'Đức Anh', 'Linh Chi', 'Tú Em', 'Ngọc Ánh', 'Anh Khoai'];
+const tones = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');
+/** A table with that seat, and the word it goes by. */
+const seated = (name: string) => {
+  const words = name.split(' ');
+  const short = words.find((w) => /^(minh|anh|chi|em|ánh)$/i.test(w)) ?? words[words.length - 1];
+  return { short, seats: ['Cyan', 'Tuấn Kiệt', 'Bảo Trâm', name].map((n) => ({ id: n, name: n })) };
+};
+const ABOUT_SOMEBODY = [
+  '{X} nhận tiên tri kìa', '{X} là tiên tri hả mn', 'Trâm với {X} cùng nhận tiên tri', '{X} nhận tiên tri rồi', '{X} khai tiên tri kìa',
+  'ê {X} tiên tri mà sao im', '{X} là phù thủy đó', 'tin {X} là tiên tri nha', '{y} nhan tien tri kia', 'chị {X} là bảo vệ',
+  '{X} là thợ săn đó mn', 'ông {X} khai phù thủy kìa', 'bà {X} nhận bảo vệ rồi', '{X} tiên tri đó, đừng treo', 'ủa {X} là già làng hả',
+  'ơ {X} nhận phù thủy sao giờ mới nói', '{X} là tiên tri thiệt không ta', '{X} nhận vai tiên tri mà chỉ Kiệt', '{X} khai là phù thủy nha mn', 'mn ơi {X} tiên tri đó',
+  'thằng {X} là thợ săn đó', 'Kiệt và {X} cùng khai tiên tri', '{X} cũng nhận tiên tri nữa kìa', 'tin {x} la tien tri di', '{x} tien tri do mn',
+  '{x} khai phu thuy roi', 'ong {x} la bao ve do', 'thấy {X} là tiên tri uy tín hơn', '{X} mới là phù thủy', 'chính {X} là tiên tri',
+  '{X} soi Kiệt ra sói kìa', '{X} soi Kiệt là dân đó',
+];
+const ABOUT_MYSELF = [
+  't là tiên tri', 'mình là tiên tri nha', 'anh là tiên tri nè', 'minh la tien tri nha', 't cũng nhận tiên tri',
+  'em là phù thủy', 'T là tiên tri nè', 'Mình là phù thủy', 'tui là thợ săn đó', 'tao là tiên tri, soi Kiệt ra sói',
+  'tớ là bảo vệ nha', 'tôi là Tiên Tri', 'mk là tt nè', 'chị là phù thủy nha', 'em nhận tiên tri',
+  'anh khai là thợ săn', 't tiên tri đây', 't phu thuy ne', 'toi la tien tri', 'mình mới là tiên tri',
+  'chính mình là tiên tri', 'tiên tri đây', 'phù thủy nè mn', 'thật ra t là già làng', 'thiệt em là bảo vệ á',
+  't soi Kiệt ra sói', 'tui vừa soi Kiệt là dân', 'mình nhận vai phù thủy', 'i am the seer', 'lên tiếng luôn, t là tiên tri',
+  'đêm qua soi Kiệt ra sói và t là tiên tri',
+];
+
+test('claims: a given name is never taken for the speaker', () => {
+  const wrong: string[] = [];
+  for (const name of [...LOOKALIKES, ...VILLAGE_NAMES]) {
+    const { short, seats } = seated(name);
+    for (const t of ABOUT_SOMEBODY) {
+      const line = t.replace('{X}', short).replace('{x}', tones(short).toLowerCase()).replace('{y}', tones(short).toLowerCase());
+      if (parseClaim(line, 'Cyan', seats).role) wrong.push(`${name}: ${line}`);
+    }
+  }
+  assert.deepEqual(wrong.slice(0, 20), [], `${wrong.length} lines read as the speaker's own claim`);
+});
+
+test('claims: "I" is still heard beside every village name', () => {
+  const missed: string[] = [];
+  for (const name of VILLAGE_NAMES) {
+    const { seats } = seated(name);
+    for (const line of ABOUT_MYSELF) if (!parseClaim(line, 'Cyan', seats).role) missed.push(`${name}: ${line}`);
+  }
+  assert.deepEqual(missed.slice(0, 20), [], `${missed.length} claims missed`);
+});
+
+test('claims: "I" with a toneless namesake seated, and words that only fold to "I"', () => {
+  const table = ['Cyan', 'Nhật Minh', 'Đức Anh', 'Linh Chi', 'Tú Em'].map((n) => ({ id: n, name: n }));
+  for (const line of ['t là tiên tri', 'mình là tiên tri nha', 'minh la tien tri nha', 't cũng nhận tiên tri', 'chị là phù thủy nha'])
+    assert.ok(parseClaim(line, 'Cyan', table).role, line);
+  // "ảnh" is him, "tới" and "tối" are not "tôi": no seat needed
+  for (const line of ['ảnh là tiên tri đó', 'tới tiên tri soi', 'tối tiên tri soi ai']) assert.equal(parseClaim(line, 'Cyan', []).role, undefined, line);
+  // your own name is still you
+  assert.equal(parseClaim('Anh là tiên tri nè', 'Đức Anh', table).role, 'seer');
+  assert.equal(saysItChecked('Minh soi Kiệt ra sói', 'Cyan', table), false);
+  assert.equal(saysItChecked('t soi Kiệt ra sói', 'Cyan', table), true);
 });

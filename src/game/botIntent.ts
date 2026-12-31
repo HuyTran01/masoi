@@ -24,6 +24,8 @@ export interface Draw {
   at?: string;
   vi: string;
   en: string;
+  /** The morning's first word on a death: the line has to say this name. */
+  dead?: string;
 }
 
 /** What the table has already drawn: today's, except `aimed`, which lasts the match. */
@@ -139,12 +141,18 @@ export function drawIntent(log: IntentLog, c: IntentCtx, rng: () => number): Dra
       !(STOCK.includes(d.kind) ? log.drawn : recent).some((r) => r.kind === d.kind) &&
       (d.at === undefined || (d.at !== tired && (alive.get(d.at)!.bot || (log.aimed[d.at] ?? 0) <= least)))
   );
+  // people sit down and say who died before anything else: until a line has, it is all a line can be about
+  const dead = c.victim ? nm(c.victim) : undefined;
+  const last = log.drawn[log.drawn.length - 1];
+  const owed =
+    dead && dead !== ME && !c.nightDone && !(last && NIGHT_KINDS.includes(last.kind)) && !c.lines.some((l) => l.text.toLowerCase().includes(dead.toLowerCase()));
   // three recent kinds out of seven that need nothing: something is always open
-  const pool = open.length ? open : out.filter((d) => d.at === undefined);
+  const pool = owed ? out.filter((d) => NIGHT_KINDS.includes(d.kind)) : open.length ? open : out.filter((d) => d.at === undefined);
   let at = rng() * pool.reduce((n, d) => n + d.w, 0);
   const picked = pool.find((d) => (at -= d.w) <= 0) ?? pool[pool.length - 1];
   log.drawn = [...log.drawn, { kind: picked.kind, ...(picked.at ? { at: picked.at } : {}) }].slice(-8);
   if (picked.at) log.aimed[picked.at] = (log.aimed[picked.at] ?? 0) + 1;
   const { w: _w, ...draw } = picked;
-  return { ...draw, vi: draw.vi.split(ME).join('bạn'), en: draw.en.split(ME).join('you') };
+  const out_ = { ...draw, vi: draw.vi.split(ME).join('bạn'), en: draw.en.split(ME).join('you') };
+  return owed ? { ...out_, vi: `${out_.vi} Gọi đúng tên ${dead}.`, en: `${out_.en} Say the name ${dead}.`, dead } : out_;
 }

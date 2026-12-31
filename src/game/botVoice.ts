@@ -96,7 +96,7 @@ export function falseAccount(line: string, truth: NonNullable<LineRules['truth']
   if (truth.first && /(?:vote|treo)[^.?!]{0,20}(?:hôm|bữa) qua|(?:hôm|bữa) qua[^.?!]{0,20}(?:vote|treo)/u.test(low)) return true;
   // a bot that never looked at anybody does not turn into a Seer because a model said so
   const listed = truth.names.map((name) => ({ id: name, name }));
-  if (truth.seer === false && (saysItChecked(line) || parseClaim(line, truth.self, listed).role === 'seer')) return true;
+  if (truth.seer === false && (saysItChecked(line, truth.self, listed) || parseClaim(line, truth.self, listed).role === 'seer')) return true;
   // and nobody calls a pile-on they are not part of
   if (truth.mine) {
     const call = new RegExp(`(?:dồn|chốt)\\s+(?:(?:hết|vô|vào)\\s+)*(${any})(?![\\p{L}\\p{N}])`, 'u').exec(low);

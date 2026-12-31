@@ -7,7 +7,7 @@ import { coupleHeld, coupleHeldLine, heirIds, type MatchStory } from '../game/ma
 import type { BotThought } from '../game/botMind';
 import { cleanThoughts, readingOrder, teaserThought } from '../game/botStory';
 import { plainName } from '../game/botAi';
-import { AfterTalk } from './bots/AfterTalk';
+import { ThoughtPeek, useAfterLine } from './bots/AfterTalk';
 import { BotMindSheet } from './bots/BotMindSheet';
 import { ThoughtMark } from './bots/ThoughtMark';
 import { getPersonalGameOverResult } from '../game/rules';
@@ -132,6 +132,16 @@ export function GameOverModal({
   const mindIds = React.useMemo(() => new Set(order), [order]);
   const [mind, setMind] = React.useState<{ id: string; at?: number } | null>(null);
   const teaserName = plainName(players.find((p) => p.id === teaser?.playerId)?.name ?? '');
+  // What a bot says now takes the teaser's strip, whole: no bubble over a face, nothing cut.
+  const [peeking, setPeeking] = React.useState(false);
+  const said = useAfterLine(messages, players, held || Boolean(mind) || peeking);
+  // a short screen has no height to give the line, but free scene beside the panel: it goes there
+  const aside = said && window.matchMedia('(max-height: 500px)').matches;
+  const line = said && (
+    <p data-testid="after-talk-line" aria-hidden className={`rounded-cut border-2 border-ink bg-ivory px-2.5 py-0.5 font-semibold leading-snug text-ink [overflow-wrap:anywhere] motion-safe:animate-toast-in ${aside ? 'ml-2 min-w-0 flex-1 self-end text-caption' : 'shrink-0 order-2 min-h-11 content-center text-caption [@media(max-height:700px)]:!text-[12px]'}`}>
+      <b>{plainName(players.find((p) => p.id === said.playerId)?.name ?? '')}</b>: {said.text}
+    </p>
+  );
   // The teaser never costs a card: where it would push the panel into scrolling, the marks on the cards say it alone.
   const teaserRef = React.useRef<HTMLButtonElement>(null);
   const fitTeaser = () => {
@@ -157,7 +167,7 @@ export function GameOverModal({
       data-testid="game-over-modal"
       className={`fixed inset-0 z-50 flex items-end sm:items-stretch sm:justify-start sm:p-6 [@media(max-height:500px)]:!justify-start [@media(max-height:500px)]:!p-2 [@media(max-height:400px)]:!py-1 pointer-events-auto${held ? ' invisible' : ''}`}
     >
-      <div className={`ui-panel ${held ? '' : 'animate-sheet-up'} ${personalResult.won ? '' : '!bg-none'} flex flex-col w-full max-h-[86dvh] [@media(max-height:700px)_and_(min-height:501px)]:max-sm:!max-h-[94dvh] overflow-hidden sm:max-h-none sm:w-[35rem] [@media(max-height:500px)]:!w-[59vw] [@media(max-height:500px)]:min-w-[min(100%,20rem)] [@media(max-height:500px)]:!max-h-none [@media(max-height:500px)]:self-stretch pb-[env(safe-area-inset-bottom)]`}>
+      <div className={`ui-panel ${held ? '' : 'animate-sheet-up'} ${personalResult.won ? '' : '!bg-none'} flex flex-col w-full max-h-[86dvh] [@media(max-height:700px)_and_(min-height:501px)]:max-sm:!max-h-[94dvh] overflow-hidden ${said ? '[@media(max-height:700px)_and_(min-height:501px)]:max-sm:!max-h-[99dvh] ' : ''}sm:max-h-none sm:w-[35rem] [@media(max-height:500px)]:!w-[59vw] [@media(max-height:500px)]:min-w-[min(100%,20rem)] [@media(max-height:500px)]:!max-h-none [@media(max-height:500px)]:self-stretch pb-[env(safe-area-inset-bottom)]`}>
         {/* Scrolling body; the buttons are a separate footer so they never sit on top of the cards. */}
         {/* Short landscape: the panel takes the left 59% so the 3D scene (winners cheering) shows on the right; one column, scrolls. */}
         {/* Sized so up to 8 role cards are all in view on a desktop and an upright phone; more than that scrolls. */}
@@ -187,7 +197,7 @@ export function GameOverModal({
                 )}
               </h3>
               <p data-testid="gameover-reason" className={`text-body [@media(max-height:400px)]:!text-caption font-bold leading-snug text-balance ${TITLE_TONE[winner] ?? 'text-fg'}`}>{verdict === 'none' ? how.replace(/^./, (c) => c.toUpperCase()) : tx.title[winner]}</p>
-              {gameResult.eloDelta === null && <p data-testid="gameover-elo-info" className="text-[12px] text-fg-muted [@media(max-height:500px)]:hidden">{eloNote}</p>}
+              {gameResult.eloDelta === null && <p data-testid="gameover-elo-info" className={`text-[12px] text-fg-muted [@media(max-height:500px)]:hidden${said ? ' [@media(max-height:700px)]:hidden' : ''}`}>{eloNote}</p>}
             </div>
           </div>
 
@@ -203,6 +213,8 @@ export function GameOverModal({
               mindIds={mindIds} onOpenMind={(id) => setMind({ id })} />
           </div>
 
+          {!aside && line}
+
           {teaser && (
             // One line to make the cards worth tapping. A screen too short for it keeps the marks on the cards only.
             <button
@@ -211,7 +223,7 @@ export function GameOverModal({
               data-testid="mind-teaser"
               aria-haspopup="dialog"
               onClick={() => setMind({ id: teaser.playerId, at: teaser.at })}
-              className="shrink-0 order-2 flex min-w-0 items-center gap-2 min-h-11 rounded-cut border-2 border-ink bg-indigo-900 px-2.5 py-0.5 text-left text-ivory cursor-pointer [@media(max-height:500px)]:hidden"
+              className={`shrink-0 order-2 flex min-w-0 items-center gap-2 min-h-11 rounded-cut border-2 border-ink bg-indigo-900 px-2.5 py-0.5 text-left text-ivory cursor-pointer [@media(max-height:500px)]:hidden${said ? ' !hidden' : ''}`}
             >
               <ThoughtMark className="shrink-0 w-6 h-6" />
               <span className="min-w-0 flex-1 text-caption leading-snug line-clamp-2 [overflow-wrap:anywhere]">
@@ -223,7 +235,7 @@ export function GameOverModal({
 
           {(keyMoments.length > 0 || couple) && (
             // Above the cards, newest first: the death that ended the match is the first line.
-            <section data-testid="gameover-moments" className={`shrink-0 min-w-0 space-y-1 order-2 ${couple ? '' : '[@media(max-height:500px)]:hidden'}`}>
+            <section data-testid="gameover-moments" className={`shrink-0 min-w-0 space-y-1 order-2 ${couple ? '' : `[@media(max-height:500px)]:hidden${said ? ' [@media(max-height:700px)]:hidden' : ''}`}`}>
               <h4 className="sr-only">{tx.moments}</h4>
               <ul className="space-y-1 text-[0.875rem] leading-snug">
                 {keyMoments.map((ev) => (
@@ -285,7 +297,8 @@ export function GameOverModal({
           </div>
         </div>
       </div>
-      <AfterTalk messages={messages} players={players} held={held} reading={Boolean(mind)}
+      {aside && line}
+      <ThoughtPeek held={held} reading={Boolean(mind)} onUp={setPeeking}
         // a screen with no room for the teaser line: its thought grows out of the card for a moment instead
         peek={teaser && { playerId: teaser.playerId, text: teaser.think, label: `${teaserName} ${tx.thought}`, needed: () => !teaserRef.current?.offsetParent, open: () => setMind({ id: teaser.playerId, at: teaser.at }) }} />
       {mind && <BotMindSheet table={table} order={order} lang={lang} startId={mind.id} startAt={mind.at} onClose={() => setMind(null)} />}

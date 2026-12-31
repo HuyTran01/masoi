@@ -14,6 +14,7 @@ import { newTable, tableAsk, tableDone, tableDue, tableNextAt, tableSync, type T
 import { emptyMinds } from '../game/botMind.ts';
 import { nailedBy, sway } from '../game/botMind.ts';
 import { createSoloTable } from '../game/soloTable.ts';
+import { createAIMatchBrain } from '../game/smartAI.ts';
 import type { ChatMessage, Player, RoleId } from '../types/game.ts';
 
 const flush = async () => {
@@ -692,3 +693,57 @@ test('a quiet table never wakes more than 120 times a minute, spent or not', () 
 /** The same numbers every run, without touching Math.random. */
 let seedAt = 7;
 const seededRng = () => (seedAt = (seedAt * 48271) % 2147483647) / 2147483647;
+
+const morning = async (dead: number[]) => {
+  const players = CAST.slice(0, 7).map(([name, roleId], i) => ({ id: `p${i}`, name, roleId, isAlive: !dead.includes(i), isBot: i > 0, avatar: '' })) as Player[];
+  const brain = createAIMatchBrain(players, 'classic_deduction', 'p0', () => 0.5);
+  brain.dawnDeathHistory = [{ round: 2, victimIds: dead.map((i) => `p${i}`) }] as never;
+  const messages: ChatMessage[] = [];
+  const minds: BotMinds = { seq: 0, minds: {}, thoughts: [] };
+  const dayAt = Date.now();
+  let said = 0;
+  const table = createSoloTable({
+    matchId: () => 1,
+    round: () => 2,
+    lang: () => 'vi',
+    phase: () => 'day_discussion',
+    players: () => players,
+    messages: () => messages,
+    votes: () => [],
+    brain: () => brain,
+    mayorId: () => null,
+    mem: () => undefined,
+    dayStartedAt: () => dayAt,
+    endsAt: () => dayAt + 90_000,
+    minds: () => minds,
+    post: (msg) => messages.push(msg),
+    vote: () => true,
+    // a model that never names the dead, whatever it is asked
+    ask: (view) => Promise.resolve(view.kind === 'chat' ? { kind: 'chat' as const, vi: ['buồn ngủ quá trời', 'ván này rối ghê', 'mạng lag thật chứ', 'đói bụng rồi nha', 'chờ coi sao đã'][said++ % 5] } : null),
+    replyNth: () => 0,
+    act: () => {},
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  });
+  for (let at = 0; at < 60_000; at += 500) {
+    table.tick();
+    await flush();
+    mock.timers.tick(500);
+  }
+  return { players, lines: messages.map((m) => m.text) };
+};
+
+withClock('the first thing the table says on a morning with a death is about the dead, by name', async () => {
+  for (const dead of [[3], [2, 0]]) {
+    const { players, lines } = await morning(dead);
+    // the person first, where the person is among the dead
+    const name = players[dead.includes(0) ? 0 : dead[0]].name;
+    assert.ok(lines.length > 1, 'the table talks');
+    assert.ok(lines[0].includes(name), `${name}: ${lines.join(' | ')}`);
+    assert.ok(lines.filter((l) => l.includes(name)).length <= 2, lines.join(' | '));
+  }
+});
+
+withClock('a quiet morning opens however the table likes', async () => {
+  const { lines } = await morning([]);
+  assert.ok(lines[0] && !/(đi rồi à|chết rồi|cắn)/.test(lines[0]), lines[0]);
+});

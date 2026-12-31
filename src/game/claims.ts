@@ -31,6 +31,45 @@ const ROLE_ID: Record<string, RoleId> = {
   'tien tri': 'seer', tt: 'seer', seer: 'seer', 'phu thuy': 'witch', witch: 'witch', 'bao ve': 'bodyguard', bodyguard: 'bodyguard',
   'tho san': 'hunter', hunter: 'hunter', 'gia lang': 'elder', elder: 'elder', 'than tinh yeu': 'cupid', cupid: 'cupid',
 };
+// Many given names read like "I" (Minh/mình, Anh/anh, Chi/chị, Em/em; Ánh with the tones gone), and a claim wrongly
+// pinned on somebody is worse than one missed: in doubt the word is that person, not the speaker.
+/** What "I" folds to (the words CLAIMS and I_CHECKED match), and the ways it is really spelled. */
+const I_FOLDED = new Set(['t', 'toi', 'tui', 'tao', 'tau', 'to', 'minh', 'mk', 'mik', 'em', 'anh', 'chi']);
+const I_SPELT = new Set(['t', 'toi', 'tôi', 'tui', 'tao', 'tau', 'to', 'tớ', 'minh', 'mình', 'mk', 'mik', 'em', 'anh', 'chi', 'chị']);
+/** No name is spelled this way. */
+const ONLY_I = new Set(['tôi', 'tớ', 'mình', 'chị']);
+/** "I" only when a whole line is typed without tones. */
+const TONELESS_I = new Set(['toi', 'to', 'minh', 'chi']);
+/** What may stand between "I" and the role (FILL), folded: a name can fold to one (Cưng/cũng). */
+const FILL_FOLDED = new Set(['moi', 'chinh', 'len', 'xin', 'cung', 'that', 'thiet', 'day', 'nay', 'thi']);
+const CALLED = /(?<![\p{L}\p{N}])(?:với|voi|và|va|ê|e|tin|ông|ong|bà|ba|anh|chị|chi|bạn|ban|thằng|thang|con)\s+$/iu;
+const TALKED_OF = /(?<![\p{L}\p{N}])(?:kìa|kia|hả|ha|rồi|roi|đó|do)(?![\p{L}\p{N}])/iu;
+/** "Huy với em", "Kiệt và tui": two people. */
+const JOINED = /(?<![\p{L}\p{N}])(?:với|voi|và|va|lẫn|and|&|\+)\s*$/u;
+
+/** The line with every word that only looks like "I" struck out, same length. `players` are the seats at the table. */
+export function selfOnly(text: string, senderId: string, players: Array<{ id: string; name?: string }>): string {
+  const typed = text.normalize('NFC');
+  const plain = fold(typed.toLowerCase()) === typed.toLowerCase();
+  // your own name is still you
+  const spelt = new Set(players.filter((p) => p.id !== senderId).flatMap((p) => (p.name ?? '').replace(/\s*\(bot\)\s*$/i, '').normalize('NFC').toLowerCase().split(/\s+/)));
+  const names = new Set([...spelt].map(fold));
+  return typed.replace(/[\p{L}\p{M}]+/gu, (word, at: number) => {
+    const low = word.toLowerCase();
+    const key = fold(low);
+    if (!I_FOLDED.has(key)) return FILL_FOLDED.has(key) && word[0] !== low[0] && spelt.has(low) ? '§'.repeat(word.length) : word;
+    const somebody =
+      !I_SPELT.has(low) || // "ảnh", "tới", "Ánh": another word altogether
+      (names.has(key) &&
+        !ONLY_I.has(low) &&
+        (word[0] !== low[0] || // written as a name
+          (!plain && TONELESS_I.has(low)) ||
+          CALLED.test(typed.slice(0, at)) ||
+          TALKED_OF.test(typed.slice(at + word.length).split(/[.,!?;\n]/)[0])));
+    return somebody ? '§'.repeat(word.length) : word;
+  });
+}
+
 /** "t soi ..." said by somebody who never named a role is still a Seer speaking. Not "anh soi", "chị soi": those are "you". */
 const I_CHECKED = /\b(?:(?:t|toi|tui|tao|tau|to|minh|mk|mik|em)\s+(?:(?:vua|moi|da|cung)\s+)*(?:soi|checked)|i (?:checked|inspected))\b/;
 
@@ -106,7 +145,8 @@ export function aboutOnly(text: string, players: Array<{ name?: string }>): stri
 }
 
 /** "I looked": a check reported in the first person, whether or not it names a result. */
-export const saysItChecked = (line: string) => !asks(line) && I_CHECKED.test(fold(line.normalize('NFC').toLowerCase()));
+export const saysItChecked = (line: string, senderId: string, players: Array<{ id: string; name?: string }>) =>
+  !asks(line) && I_CHECKED.test(fold(selfOnly(line, senderId, players).toLowerCase()));
 
 export function parseClaim(text: string, senderId: string, players: Array<{ id: string; name?: string }>, held?: RoleId): ClaimRead {
   const out: ClaimRead = { wolves: [], goods: [] };
@@ -118,28 +158,43 @@ export function parseClaim(text: string, senderId: string, players: Array<{ id: 
     return { ...p, name: `${name}q` };
   });
   const r = reader(players);
-  const line = text.normalize('NFC').toLowerCase().replace(/@/g, ' ');
+  const typed = text.normalize('NFC').replace(/@/g, ' ');
+  const line = typed.toLowerCase();
+  // the same line, for what the speaker says of themselves
+  const mine = selfOnly(typed, senderId, players).toLowerCase();
   const plain = fold(line) === line;
-  const stated = (line.match(/[^.!?;\n]+[.!?;]*/g) ?? []).filter((s) => !asks(s));
-  if (!stated.length) return out;
+  const SENTENCE = /[^.!?;\n]+[.!?;]*/g;
   // "Cyan ơi" speaks to somebody, it is not about them (unless no other name is there)
   const vocative = new RegExp(`(?<![\\p{L}\\p{N}])(?:${r.any})\\s+(?:ơi|oi)(?![\\p{L}\\p{N}])`, 'gu');
   const reported = new RegExp(`(?<![\\p{L}\\p{N}])(?:${r.any})\\s+(?:(?:cũng|đã|vừa|lại|cứ|mới)\\s+)*(?:${REPORTS})(?![\\p{L}\\p{N}])`, 'u');
-  const blanked = (clause: string) => r.names.reduce((s, n) => (n.includes(' ') ? s.split(n).join(' ').split(fold(n)).join(' ') : s), clause);
+  const blanked = (clause: string) =>
+    r.names.reduce((s, n) => (n.includes(' ') ? s.split(n).join(' '.repeat(n.length)).split(fold(n)).join(' '.repeat(n.length)) : s), clause);
 
   // typed without tones, "ma" is "mà" (but), except in "ma soi"
   const but = plain ? /[,.!?;:\n]|\s(?:ma(?!\s+soi)|nhung|chu|but)\s/u : /[,.!?;:\n]|\s(?:mà|nhưng|chứ|but)\s/u;
-  const clauses = stated.flatMap((s) => s.split(but)).map((c) => c.trim()).filter(Boolean);
-  for (const clause of clauses) {
-    const said = fold(blanked(clause));
+  const own = mine.match(SENTENCE) ?? [];
+  // each clause as typed, beside the same clause with the other people's "I" struck out
+  const pairs = (line.match(SENTENCE) ?? []).flatMap((s, i) => {
+    if (asks(s)) return [];
+    const other = own[i].split(but);
+    return s.split(but).map((c, j) => [c.trim(), other[j].trim()]).filter(([c]) => c);
+  });
+  if (!pairs.length) return out;
+  const clauses = pairs.map(([c]) => c);
+  for (const [clause, self] of pairs) {
+    const said = fold(blanked(self));
     if (SUPPOSES.test(said) || asks(clause)) continue;
-    const word = CLAIMS.map((re) => re.exec(said)?.[1]).find(Boolean);
-    if (word) {
-      out.role = ROLE_ID[word];
-      break;
-    }
+    const hit = CLAIMS.map((re) => re.exec(said)).find(Boolean);
+    if (!hit) continue;
+    // "Huy với em cùng nhận": never the speaker's own claim
+    const before = self.slice(0, hit.index);
+    const joined = JOINED.exec(before);
+    // a name alone in front of the joiner, or "cùng" after it: "soi Kiệt và t là tiên tri" is still mine
+    if (joined && (/\bcung\b/.test(hit[0]) || new RegExp(`^\\s*(?:${r.any})\\s*$`, 'u').test(before.slice(0, joined.index)))) continue;
+    out.role = ROLE_ID[hit[1]];
+    break;
   }
-  const implied = !held && !out.role && I_CHECKED.test(fold(line));
+  const implied = !held && !out.role && I_CHECKED.test(fold(mine));
   if ((out.role ?? held) !== 'seer' && !implied) return out;
 
   const checking = out.role === 'seer' || CHECKS.test(fold(line));

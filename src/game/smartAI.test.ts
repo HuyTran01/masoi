@@ -1017,3 +1017,20 @@ test('[Privacy] a rule bot that is no wolf votes the same whatever side its love
     });
   assert.deepEqual(votes('werewolf', 'villager'), votes('villager', 'werewolf')); // as many wolves in both
 });
+
+test('a given name read like "I" files no claim for the person', () => {
+  const players = makeRoster([
+    ['u1', 'Cyan', 'villager'],
+    ['b1', 'Nhật Minh', 'villager'],
+    ['b2', 'Tuấn Kiệt', 'werewolf'],
+    ['b3', 'Bảo Trâm', 'seer'],
+  ]);
+  const claimsAfter = (line: string) => {
+    const brain = createAIMatchBrain(players, 'classic_deduction', 'u1', makeSeededRng(1));
+    generateHumanChatResponses(brain, line, players, 1, 'vi', makeSeededRng(1));
+    return brain.publicClaims.filter((c) => c.speakerId === 'u1').map((c) => c.claimedRole);
+  };
+  assert.deepEqual(claimsAfter('tin Minh là tiên tri nha'), []);
+  assert.deepEqual(claimsAfter('ê Minh tiên tri mà sao im'), []);
+  assert.deepEqual(claimsAfter('mình là tiên tri nha'), ['seer']);
+});

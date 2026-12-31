@@ -336,19 +336,25 @@ test('Online: typing marks, then host and guest read the heads only after the ma
     await readHeads(page, name === 'guest', wolf.id);
   }
 
-  // the table still talks: the line pops over its card, takes no tap, and goes
+  // the table still talks: the line takes the teaser's strip, whole, with its speaker, and covers no card
   await host.waitForTimeout(1500);
-  // a line that lands while the result is still sliding in (Solo's first one does) must end up on its card
-  await host.locator('[data-testid="game-over-modal"] .ui-panel').first().evaluate((el) => void el.animate([{ transform: 'translateY(80vh)' }, { transform: 'none' }], 1200));
-  said(host, 'after-1', chatty.id, 'ơ bà là sói à, t tin bà nhất luôn, ai ngờ bà dắt cả làng đi một vòng rồi cắn t');
-  const bubble = host.getByTestId('after-talk-bubble');
-  await expect(bubble).toBeVisible();
+  const spoken = 'ơ bà là sói à, t tin bà nhất luôn, ai ngờ bà dắt cả làng đi một vòng rồi cắn t';
+  said(host, 'after-1', chatty.id, spoken);
+  const bubble = host.locator('[data-testid="after-talk-line"], [data-testid="after-talk-bubble"]');
+  await expect(bubble).toContainText(spoken);
+  await expect(bubble).toContainText(chatty.name.replace(/\s*\(bot\)$/i, ''));
   await shot(host, 'online-host-tan-van');
-  await inCard(host, 'after-talk-bubble', chatty.id);
-  // two lines cut a real after-match sentence before its point: it takes what the card's picture can hold
-  expect((await bubble.boundingBox())!.height).toBeGreaterThan(44);
-  const box = (await bubble.boundingBox())!;
-  expect(await bubble.evaluate((el, [x, y]) => el.contains(document.elementFromPoint(x, y)), [box.x + box.width / 2, box.y + box.height / 2])).toBe(false);
+  expect(
+    await bubble.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const clipped = [el, ...el.querySelectorAll('*')].filter((e) => e.scrollHeight > e.clientHeight + 1 && getComputedStyle(e).overflow !== 'visible').length;
+      const covered = [...document.querySelectorAll('[data-seat-card]')].filter((c) => {
+        const b = c.getBoundingClientRect();
+        return r.left < b.right - 0.5 && b.left < r.right - 0.5 && r.top < b.bottom - 0.5 && b.top < r.bottom - 0.5;
+      }).length;
+      return { clipped, covered };
+    })
+  ).toEqual({ clipped: 0, covered: 0 });
   await expect(bubble).toHaveCount(0, { timeout: 8_000 });
 
   await host.getByTestId('gameover-online-rematch-btn').click();
@@ -444,7 +450,7 @@ test('Solo from the first night to the result, the bots answered by a stand-in m
 
   // the table still talks, by the model
   await expect.poll(() => model.asked.filter((v) => v.after).length, { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
-  await expect(page.getByTestId('after-talk-bubble')).toContainText('SAU-VÁN', { timeout: 20_000 });
+  await expect(page.getByTestId('after-talk-line')).toContainText('SAU-VÁN', { timeout: 20_000 });
   await shot(page, 'solo-ai-ketqua');
 
   // and the heads hold what the game's own code filed
