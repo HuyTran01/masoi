@@ -216,7 +216,12 @@ export function projectLabels(
       line.style.display = p.leader ? 'block' : 'none';
       line.style.width = `${Math.hypot(dx, dy)}px`;
       line.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
-      if (p.leader) leaders.push({ x: Math.min(item.x, p.x + p.w / 2), y: Math.min(item.y, p.y + p.h), w: Math.abs(dx), h: Math.abs(dy) });
+      // small boxes along it: one box round a slanting line would wall off everything beside it
+      const steps = p.leader ? Math.ceil(Math.hypot(dx, dy) / 16) : 0;
+      for (let k = 0; k < steps; k++) {
+        const [x, y] = [p.x + p.w / 2 + (dx * (dx < 0 ? k + 1 : k)) / steps, p.y + p.h + (dy * (dy < 0 ? k + 1 : k)) / steps];
+        leaders.push({ x, y, w: Math.abs(dx) / steps + 1, h: Math.abs(dy) / steps });
+      }
     }
   }
 
