@@ -291,7 +291,13 @@ function pickTop<T>(items: T[], score: (item: T) => number, rng: () => number): 
 
 /** A scripted line carrying a claim has just appeared in the chat. */
 export function hearClaim(brain: AIMatchBrain, speakerId: string, claimedRole: RoleId): void {
-  for (const c of brain.publicClaims) if (c.speakerId === speakerId && c.claimedRole === claimedRole) delete c.unheard;
+  for (const c of brain.publicClaims) {
+    if (c.speakerId !== speakerId || c.claimedRole !== claimedRole || !c.unheard) continue;
+    delete c.unheard;
+    brain.spokenCounts[speakerId] = (brain.spokenCounts[speakerId] ?? 0) + 1;
+    // only now has the table something to hold against (or for) whom it names
+    if (c.targetId && c.checkResult) adjustPublicSuspicion(brain, c.targetId, c.checkResult === 'wolf' ? CLAIM_SUSPICION : -28);
+  }
 }
 
 function addPublicClaim(brain: AIMatchBrain, claim: PublicRoleClaim): void {
@@ -1454,7 +1460,6 @@ export function generateScheduledDiscussionBeats(
   ) => {
     const uniqueText = claimUniqueRoundLine(brain, round, [text], rng);
     usedSpeakers.add(speaker.id);
-    brain.spokenCounts[speaker.id] = (brain.spokenCounts[speaker.id] ?? 0) + 1;
     recordPublicChatMessage(brain, {
       senderId: speaker.id,
       senderName: speaker.name,
@@ -1566,7 +1571,6 @@ export function generateScheduledDiscussionBeats(
     if (frameTarget) {
       brain.wolfBluffPlan.hasClaimed = true;
       brain.wolfBluffPlan.targetVillagerId = frameTarget.id;
-      adjustPublicSuspicion(brain, frameTarget.id, CLAIM_SUSPICION);
       pushBeat(
         reservedBluffWolf,
         tr(lang, {
@@ -1595,7 +1599,6 @@ export function generateScheduledDiscussionBeats(
       const target = alive.find((p) => p.id === livingWolfCheck[0])!;
       realSeerClaimedId = botSeer.id;
       realSeerAccusedId = target.id;
-      adjustPublicSuspicion(brain, target.id, CLAIM_SUSPICION);
       const text = tr(lang, {
         vi: `Tôi nói luôn: tôi là Tiên Tri thật! Đêm qua tôi đã soi ${target.name} và kết quả là MA SÓI — đề nghị cả làng treo cổ ${target.name} ngay hôm nay!`,
         en: `Stepping forward now: I am the real Seer! I inspected ${target.name} and saw WEREWOLF — we must vote ${target.name} out today!`,
@@ -1610,7 +1613,6 @@ export function generateScheduledDiscussionBeats(
       const shouldHardClaim = brain.activeStoryline === 'twin_seers' || round >= 2;
       if (shouldHardClaim) {
         realSeerClaimedId = botSeer.id;
-        adjustPublicSuspicion(brain, target.id, -28);
         const text = tr(lang, {
           vi: `Tôi nhận vai Tiên Tri để dẫn bàn: tôi đã soi ${target.name} thuộc phe Dân Làng (người tốt). Nếu có ai khác nhận Tiên Tri thì chắc chắn là Sói giả!`,
           en: `Claiming Seer to anchor town: I checked ${target.name} as GOOD (Villager side). Anyone counter-claiming Seer is a lying Wolf!`,
@@ -1656,7 +1658,6 @@ export function generateScheduledDiscussionBeats(
     if (frameTarget) {
       brain.wolfBluffPlan.hasClaimed = true;
       brain.wolfBluffPlan.targetVillagerId = frameTarget.id;
-      adjustPublicSuspicion(brain, frameTarget.id, CLAIM_SUSPICION);
       const text = realSeerClaimedId
         ? tr(lang, {
           vi: `Khoan đã! Đừng tin lời giả mạo — TÔI mới là Tiên Tri thật! Đêm qua tôi soi chính ${frameTarget.name} ra MA SÓI, họ đang cố đóng kịch để lừa cả làng!`,
@@ -1991,7 +1992,6 @@ export function generateGallowsDefenseBeat(
       round,
     });
   }
-  brain.spokenCounts[leader.id] = (brain.spokenCounts[leader.id] ?? 0) + 1;
 
   return {
     delayMs: 2500,
@@ -2296,7 +2296,6 @@ export function generateHumanChatResponses(
   ) => {
     const text = claimUniqueRoundLine(brain, round, candidates, rng);
     used.add(bot.id);
-    brain.spokenCounts[bot.id] = (brain.spokenCounts[bot.id] ?? 0) + 1;
     recordPublicChatMessage(brain, {
       senderId: bot.id,
       senderName: bot.name,
