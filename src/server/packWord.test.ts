@@ -103,7 +103,7 @@ test('every scripted answer in the pack\'s channel about a bite binds what it sa
 
 test('the fallback word of a move is said in each mouth\'s own way and still binds it', () => {
   for (const xung of new Set(Object.values(PERSONAS).map((p) => p.xung))) {
-    const line = toSelf('t đổi qua Thảo Vy nha', xung);
+    const line = toSelf('t đổi qua vote Thảo Vy nha', xung);
     assert.equal(read(line).target, 'p2', line);
   }
 });

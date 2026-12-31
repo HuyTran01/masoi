@@ -690,7 +690,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
       const canned = draw(s.table.used ?? []) ?? (why.must ? draw([]) : null);
       if (canned) return { text: { vi: canned.vi, en: canned.en }, head: 'shout_can' };
       // a move that has to be told is told, whatever is left in the pool
-      return why.must ? { text: { vi: toSelf(`t đổi qua ${why.at} nha`, r.persona.xung), en: `switching to ${why.at}` }, head: 'shout_can' } : null;
+      return why.must ? { text: { vi: toSelf(`t đổi qua vote ${why.at} nha`, r.persona.xung), en: `switching my vote to ${why.at}` }, head: 'shout_can' } : null;
     });
     if (line) await send(room, job.botId, line.text, why.must ? `${RETHINK_LINE}moved${line.head === 'shout' ? '' : '_can'}` : `${RETHINK_LINE}${line.head}`, { when: 'vote' });
     return;
