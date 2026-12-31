@@ -7,7 +7,7 @@ import { getDyingWolfVictimsForWitch } from '../game/rules.ts';
 import { ROLES } from '../game/roles.ts';
 import { buildBaseView, buildPublicFacts, followsPack, hideNewWolves, inferAct, mentionsName, packFor, packVoteWish, plainName, replyFrom, toGhostTalk, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
 import { emptyMinds, mindOf, nightThought, type BotTyping } from '../game/botMind.ts';
-import { pickReactors, runAfterTalk } from '../game/afterMatch.ts';
+import { matchBallots, pickReactors, runAfterTalk } from '../game/afterMatch.ts';
 import { blindBallot, dressView, lateLine, recordVote, runTableJob, shoutsVote, type AskFor, type BotRoom, type LiveTable } from '../game/botRun.ts';
 import { CAMPFIRE_ABSTAIN_ID } from '../game/agrouMechanics.ts';
 import { newTable, tableAsk, tableDue, tableNextAt, tableNote, tablePending, tableSync, type TableJob } from '../game/botTable.ts';
@@ -479,7 +479,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
             const pick = picks.find((x) => x.botId === botId);
             if (!bot || !pick || !m.gameResult) return null;
             const view = buildOnlineBotView('chat', room, m, bot);
-            view.after = { hook: pick.hook, winner: m.gameResult.winner, roles: Object.fromEntries(m.players.map((p) => [p.id, p.roleId])) };
+            view.after = { hook: pick.hook, winner: m.gameResult.winner, roles: Object.fromEntries(m.players.map((p) => [p.id, p.roleId])), ballots: matchBallots(m.story, m.players) };
             return view;
           }),
         name: (id) => plainName(rooms.getMatchState(code)?.players.find((p) => p.id === id)?.name ?? ''),

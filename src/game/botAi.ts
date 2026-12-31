@@ -12,7 +12,7 @@ import { claimsAbsentRole, givesSelfAway, steerOffMates } from './wolfTell.ts';
 import { personaOf } from './botPersona.ts';
 import { cleanOldFriend, type OldFriend } from './oldFriends.ts';
 import { cleanAfter, type AfterView } from './afterMatch.ts';
-import { buildAfterPrompt, buildGhostPrompt, buildPackPrompt, buildTalkPrompt, buildThinkPrompt, buildVotePrompt, seatOrder } from './botDayPrompt.ts';
+import { buildAfterPrompt, buildGhostPrompt, buildHearPrompt, buildPackPrompt, buildSayPrompt, buildTalkPrompt, buildThinkPrompt, buildVotePrompt, seatOrder } from './botDayPrompt.ts';
 import type { BotMind, HeadIn } from './botMind.ts';
 import { CAMPFIRE_ABSTAIN_ID } from './agrouMechanics.ts';
 import type { AgrouEmoteId } from './agrouMechanics.ts';
@@ -59,7 +59,13 @@ export interface BotAiView {
   /** Set here for the villager-eyed question: names left out of what it picks from (packmates, its love). */
   hide?: string[];
   /** `claimed`: who, as the only Seer claimant, named the one voted. */
+  /** What a first ballot or a turn to hear is about: see `hear`. */
   revote?: { current: string; claimed?: string };
+  /** Set with `revote`: the ones voting that seat and why. The turn only sorts what was heard. */
+  hear?: Array<{ id: string; why: string }>;
+  say?: SayTask;
+  /** Chat only: what each living seat has done today, all of it public. */
+  record?: Array<{ id: string; said: number; last?: string; against: string[]; backed: string[] }>;
   /** Re-think only: the lines that have to be weighed, oldest first. */
   args?: Array<{ from: string; text: string }>;
   /** The bot's OWN head (botMind.ts). Its honest private line never goes into a prompt. */
@@ -129,6 +135,14 @@ export type BotAct = { kind: 'emote'; emote: AgrouEmoteId } | { kind: 'prop'; pr
 
 type Said = { vi?: string; en?: string };
 
+/** Asking why, an argument, a plea, an insult, something off topic. */
+export const HEARD_KINDS = ['hoi', 'ly', 'xin', 'chui', 'lac'] as const;
+export type HeardKind = (typeof HEARD_KINDS)[number];
+
+/** What a bot has already decided about the line it is now to write. Names are plain names. */
+export const SAY_ACTS = ['drop', 'move', 'keep', 'why', 'snap', 'banter'] as const;
+export type SayTask = { act: (typeof SAY_ACTS)[number]; from: string; y: string; cur: string; to?: string; why?: string; told?: boolean };
+
 export type BotAiDecision =
   | { kind: 'night'; step: BotAiStep; target?: string | null; second?: string | null; lovers?: [string, string]; heal?: string | null; poison?: string | null; think?: string; thinkEn?: string }
   /**
@@ -136,6 +150,8 @@ export type BotAiDecision =
    * would go, and what it types when it hesitates, keeps or moves; the caller's rule decides which happens.
    */
   | { kind: 'vote'; target: string; why?: string; sure?: number; think?: string; thinkEn?: string; heard?: number; hesitate?: Said; keep?: Said; move?: Said }
+  /** What was just said, sorted: the code decides what to do about it. */
+  | { kind: 'hear'; loai: HeardKind; trung: string[]; y: string }
   | { kind: 'think'; head: HeadIn }
   | { kind: 'chat'; vi?: string; en?: string; act?: BotAct };
 
@@ -395,10 +411,27 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
       .map((c: any) => ({ from: clean(stripBotTag(String(c?.from ?? '')), 24) || '?', text: clean(stripBotTag(String(c?.text ?? '')), 200) }))
       .filter((c: { text: string }) => c.text);
   }
+  if (kind === 'vote' && view.revote && Array.isArray(r.hear))
+    view.hear = r.hear
+      .filter((h: any) => ids.has(String(h?.id)))
+      .slice(0, 20)
+      .map((h: any) => ({ id: String(h.id), why: clean(h.why, 100) }));
   const mind = cleanMind(r.mind, ids);
   if (mind) view.mind = mind;
   if (Array.isArray(r.history)) view.history = r.history.slice(-3).map((x: unknown) => clean(x, 400)).filter(Boolean);
   if (kind === 'chat' && r.nudge === true) view.nudge = true;
+  if (kind === 'chat' && Array.isArray(r.record)) {
+    const known = (v: unknown) => (Array.isArray(v) ? v.map(String).filter((x) => ids.has(x)).slice(0, 4) : []);
+    view.record = r.record
+      .filter((x: any) => ids.has(String(x?.id)))
+      .slice(0, 20)
+      .map((x: any) => ({ id: String(x.id), said: Math.max(0, Math.min(99, Math.floor(Number(x.said)) || 0)), ...(x.last ? { last: clean(x.last, 160) } : {}), against: known(x.against), backed: known(x.backed) }));
+  }
+  const act = SAY_ACTS.find((a) => a === r.say?.act);
+  if (kind === 'chat' && act) {
+    const bit = (v: unknown, max: number) => clean(stripBotTag(String(v ?? '')), max);
+    view.say = { act, from: bit(r.say.from, 24), y: bit(r.say.y, 80), cur: bit(r.say.cur, 24), ...(r.say.to ? { to: bit(r.say.to, 24) } : {}), ...(r.say.why ? { why: bit(r.say.why, 100) } : {}), ...(r.say.told === true ? { told: true } : {}) };
+  }
   if (Array.isArray(r.pinned)) {
     const known = (v: unknown): string[] => (Array.isArray(v) ? v.map(String).filter((x) => ids.has(x)).slice(0, 4) : []);
     view.pinned = r.pinned
@@ -621,7 +654,8 @@ export interface BotAiPrompt {
   maxTokens: number;
   temperature: number;
   /** Idle talk: the provider is asked not to reason first (a third of the time, a tenth of the tokens). */
-  quick?: boolean;
+  /** true: no reasoning at all. 'low': a short one, for a turn that ran out of tokens thinking. */
+  quick?: boolean | 'low';
 }
 
 /**
@@ -725,6 +759,11 @@ function quoted(v: BotAiView): BotAiView {
     ...(v.replyTo ? { replyTo: { ...v.replyTo, ...line(v.replyTo) } } : {}),
     ...(v.hitBy ? { hitBy: { ...v.hitBy, from: named(v.hitBy.from) } } : {}),
     ...(v.args ? { args: v.args.map(line) } : {}),
+    ...(v.hear ? { hear: v.hear.map(why) } : {}),
+    ...(v.record ? { record: v.record.map((x) => (x.last ? { ...x, last: unquote(x.last) } : x)) } : {}),
+    ...(v.say
+      ? { say: { ...v.say, from: named(v.say.from), cur: v.say.cur && named(v.say.cur), y: unquote(v.say.y), ...(v.say.to ? { to: named(v.say.to) } : {}), ...(v.say.why ? { why: unquote(v.say.why) } : {}) } }
+      : {}),
     ...(v.redo ? { redo: unquote(v.redo) } : {}),
     ...(v.aside ? { aside: unquote(v.aside) } : {}),
     ...(v.acts ? { acts: v.acts.map(unquote) } : {}),
@@ -757,12 +796,14 @@ export function buildBotAiPrompt(raw: BotAiView): BotAiPrompt {
     if (view.after) return { ...buildAfterPrompt(view), quick: true };
     if (view.ghostChannel) return { ...buildGhostPrompt(view), quick: true };
     if (view.wolfChannel) return buildPackPrompt(view);
+    if (view.say) return { ...buildSayPrompt(view), quick: true };
     // asked, accused or piled on: that answer is worth thinking about
     const weighty = view.defend || view.replyTo?.toMe || view.event?.t === 'accused' || view.event?.t === 'mustClaim';
     return { ...buildTalkPrompt(view), ...(weighty ? {} : { quick: true }) };
   }
   if (view.kind === 'think') return buildThinkPrompt(view);
   if (view.kind === 'vote') {
+    if (view.hear) return buildHearPrompt(view);
     const others = view.players.filter((p) => p.alive && p.id !== view.self.id).map((p) => p.id);
     const open = others.filter((id) => !view.hide?.includes(id));
     return buildVotePrompt(view, open.length ? open : others);
@@ -1025,11 +1066,14 @@ export function reasonFor(view: BotAiView, id: string): string {
   return held || HUNCHES[seeded(`${view.self.id}:${view.round}:${id}`, HUNCHES.length)][view.lang === 'en' ? 1 : 0];
 }
 
+/** People this seat's ballot and suspicions never land on: the untouchable, and whom it checked and found good. */
+const spares = (v: BotAiView): string[] => [...untouchable(v), ...(v.seen ?? []).filter((x) => !x.wolf).map((x) => x.id)];
+
 /**
  * A ballot that fell on somebody this seat never votes for: the next one in its head, else the most voted of the rest.
  */
 function offLimits(view: BotAiView): string {
-  const off = untouchable(view);
+  const off = spares(view);
   const open = view.players.filter((p) => p.alive && p.id !== view.self.id && !off.includes(p.id) && p.id !== view.revote?.current);
   if (!open.length) return view.revote?.current ?? ABSTAIN;
   const held = [...(view.mind?.suspects ?? []), ...(view.mind?.hunches ?? [])].find((x) => open.some((p) => p.id === x.id));
@@ -1072,7 +1116,7 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
   };
   const alive = new Set(view.players.filter((p) => p.alive).map((p) => p.id));
   const me = view.self.id;
-  const off = untouchable(view);
+  const off = spares(view);
   // a private sentence is shown as written at the end: the prompt's seat codes and English office turn back into words
   const seats = (s: string) =>
     s.replace(/\bP\d+\b/g, (m) => view.players.find((p) => p.id === byLabel.get(m))?.name ?? m).replace(/\bmayor\b/gi, (m) => (view.lang === 'en' ? m : 'Thị Trưởng'));
@@ -1126,6 +1170,15 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
       ...(thinkEn ? { thinkEn } : {}),
     };
     return Object.keys(head).length ? { kind: 'think', head } : null;
+  }
+
+  if (view.kind === 'vote' && view.hear) {
+    const loai = HEARD_KINDS.find((k) => k === String(o.loai ?? '').trim().toLowerCase());
+    if (!loai) return null;
+    const trung = [...new Set((Array.isArray(o.trung) ? o.trung : []).map(id))].filter((x): x is string => Boolean(x) && view.hear!.some((h) => h.id === x));
+    // retold by name: a bit that still says "t" or "mình" would be read out as the listener's own
+    const y = clean(o.y, 100).replace(/^["«]+|["»]+$/g, '');
+    return { kind: 'hear', loai, trung, y: /(?<![\p{L}\p{N}'])(?:t|tao|tui|tớ|tôi|mình|em|i|me)(?![\p{L}\p{N}'])/iu.test(y) ? '' : y };
   }
 
   if (view.kind === 'vote') {

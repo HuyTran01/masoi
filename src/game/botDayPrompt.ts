@@ -158,6 +158,32 @@ function talk(v: BotAiView, vi: boolean): string[] {
   return lines.length ? [vi ? 'Chat gần đây:' : 'Recent chat:', ...lines.map((c) => `${c.from}: "${c.text}"`)] : [vi ? 'Hôm nay chưa ai nhắn gì.' : 'Nobody has typed anything today.'];
 }
 
+/** What the people this line is about have really done today: the model may say that and nothing else about them. */
+function facts(v: BotAiView, vi: boolean, task: string): string[] {
+  if (!v.record) return [];
+  const nm = nameOf(v);
+  const plain = (s: string) => s.replace(/[«»]/g, '');
+  const short = shortNames(v.players.map((x) => x.name));
+  const low = task.toLowerCase();
+  const about = v.players.filter((x) => x.id !== v.self.id && x.alive && [x.name, short.get(x.name) ?? x.name].some((n) => new RegExp(`(?<![\\p{L}])${plain(n).toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'u').test(low))).slice(0, 2);
+  const names = (ids: string[]) => ids.map(nm).join(', ');
+  const vote = (id: string) => {
+    const t = v.votes?.find((x) => x.voter === id)?.target;
+    return t === undefined ? (vi ? 'chưa vote ai' : 'has not voted') : t === ABSTAIN ? (vi ? 'bỏ phiếu trắng' : 'voted blank') : `vote ${nm(t)}`;
+  };
+  const lines = v.record
+    .filter((x) => about.some((y) => y.id === x.id))
+    .map((x) =>
+      vi
+        ? `- ${nm(x.id)}: ${vote(x.id)}; ${x.against.length ? `đã cà ${names(x.against)}` : 'chưa cà ai'}; ${x.backed.length ? `đã bênh ${names(x.backed)}` : 'chưa bênh ai'}; ${x.said ? `nhắn ${x.said} câu, mới nhất: "${x.last}"` : 'chưa nhắn câu nào'}.`
+        : `- ${nm(x.id)}: ${vote(x.id)}; ${x.against.length ? `has gone at ${names(x.against)}` : 'has gone at nobody'}; ${x.backed.length ? `has stood up for ${names(x.backed)}` : 'has stood up for nobody'}; ${x.said ? `typed ${x.said} lines, the last: "${x.last}"` : 'has typed nothing'}.`
+    );
+  return [
+    ...(v.votes?.length ? [] : [vi ? 'Hôm nay chưa ai vote, kể cả bạn: đừng nói ai đã vote.' : 'Nobody has voted today, you included: say nobody did.']),
+    ...(lines.length ? [vi ? 'Sổ hôm nay (chỉ được kể đúng thế này, không thêm chuyện ai đã làm gì):' : 'Today on record (tell it only as it is, add nothing anybody did):', ...lines] : []),
+  ];
+}
+
 const jsonSay = (both: boolean, vi: boolean) => (both ? '"vi":"<câu tiếng Việt>","en":"<same in casual English>"' : vi ? '"say":"<câu của bạn>"' : '"say":"<your message>"');
 
 const MEMORY_TEXT = {
@@ -197,7 +223,7 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
       : `«${v.event.by}» just claimed Seer and named YOU a Werewolf. Fight it right now in your own way (deny, question them, call them a liar, or claim a role).`;
   } else if (v.event?.t === 'claim') {
     task = vi
-      ? `«${v.event.by}» vừa khai vai và chỉ mặt «${v.event.at}» là Sói. Tin hay ngờ thì tuỳ bạn, nhưng phải nói một câu về chuyện này.`
+      ? `«${v.event.by}» (đang còn sống) vừa khai vai và chỉ mặt «${v.event.at}» là Sói. Tin hay ngờ thì tuỳ bạn, nhưng phải nói một câu về chuyện này.`
       : `«${v.event.by}» just claimed a role and named «${v.event.at}» a Werewolf. Believe it or doubt it, but say something about it.`;
   } else if (v.event?.t === 'voted' || v.event?.t === 'moved') {
     task = vi
@@ -218,7 +244,7 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
     const ask = r.toMe
       ? vi ? `${r.from} vừa nhắn cho bạn: "${r.text}". Trả lời ${r.from}.` : `${r.from} just said to you: "${r.text}". Answer ${r.from}.`
       : vi ? `${r.from} vừa nhắn: "${r.text}". Phản ứng theo kiểu bạn (đồng tình, chọc, cãi, hỏi lại hay ừ cho qua).` : `${r.from} just said: "${r.text}". React your way (agree, tease, push back, ask, or just "ok").`;
-    const why = vi ? ' Nếu bị hỏi sao vote/sao nghi: nói đúng lý do trong đầu bạn; không có thì nhận là vote bừa. Chuyện ngoài game thì cười một tiếng, chọc một câu hay ừ cho qua; đừng chúc mừng, động viên như trợ lý rồi lái về ván.' : ' If asked why you vote or suspect: give exactly the reason in your head, or admit it is a blind pick. Off-topic chat gets a laugh, a tease or an "ok", never a polite assistant reply that steers back to the game.';
+    const why = vi ? ' Nếu bị hỏi sao vote/sao nghi: nói đúng lý do trong đầu bạn (đổi lời được, không đổi ý, không chế lý do khác); không có thì nhận là vote bừa. Chuyện ngoài game thì cười một tiếng, chọc một câu hay ừ cho qua; đừng chúc mừng, động viên như trợ lý rồi lái về ván.' : ' If asked why you vote or suspect: give exactly the reason in your head, or admit it is a blind pick. Off-topic chat gets a laugh, a tease or an "ok", never a polite assistant reply that steers back to the game.';
     task = ask + (joke ? (vi ? ' Họ xin chuyện cười: kể một chuyện cực ngắn có đáp án.' : ' They want a joke: tell one very short one with a punchline.') : why);
   } else {
     const what = v.intent ? (vi ? v.intent.vi : v.intent.en) : vi ? 'Nói một điều về ván này.' : 'Say one thing about this match.';
@@ -230,7 +256,10 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
     ? 'Có thể thêm "act": {"emote":"laugh|accuse|panic|clap|wave|dance"} hoặc {"prop":"tomato|egg|water|rose","to":"<tên>"}; thường thì bỏ.'
     : 'Optional "act": {"emote":"laugh|accuse|panic|clap|wave|dance"} or {"prop":"tomato|egg|water|rose","to":"<name>"}; usually leave it out.';
   if (v.oldFriend) task += ` ${oldFriendLine(v, vi)}`;
-  const user = [who(v, p, vi), ...table(v, vi), ...secret(v, vi), ...head(v, vi), ...talk(v, vi), `${vi ? 'Việc' : 'Task'} [CHAT]: ${task} ${act} ${vi ? 'Trả' : 'Reply'} {${jsonSay(both, vi)}}`].join('\n');
+  // while the vote is open the ballot stands right above the task, so the line never says otherwise
+  const held = v.votes?.find((x) => x.voter === v.self.id)?.target;
+  const ballot = held === undefined ? [] : [`${vi ? 'Phiếu của bạn lúc này' : 'Your vote right now'}: ${held === ABSTAIN ? (vi ? 'trắng (không chỉ ai)' : 'nobody') : nm(held)}.`];
+  const user = [who(v, p, vi), ...table(v, vi), ...secret(v, vi), ...head(v, vi), ...talk(v, vi), ...facts(v, vi, task), ...ballot, `${vi ? 'Việc' : 'Task'} [CHAT]: ${task} ${act} ${vi ? 'Trả' : 'Reply'} {${jsonSay(both, vi)}}`].join('\n');
   return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: (both ? 220 : 130) + (joke ? 90 : 0), temperature: 1 };
 }
 
@@ -286,6 +315,9 @@ export function buildAfterPrompt(v: BotAiView): BotAiPrompt {
     who(v, p, vi),
     vi ? `Ván vừa xong, bài đã lật hết. ${winner}. Bạn cầm vai ${roleOf(me)}.` : `The match is over and every card is up. ${winner}. You were the ${roleOf(me)}.`,
     `${vi ? 'Chuyện của bạn' : 'What happened to you'}: ${fact}`,
+    ...(a.ballots?.length
+      ? [`${vi ? 'Bảng phiếu ngày cuối (nói ai vote ai thì đúng như đây)' : 'The last ballots (if you say who voted whom, say it as it is)'}: ${a.ballots.filter((b) => b[0] === a.ballots![a.ballots!.length - 1][0]).map(([, x, y]) => `${nm(x)}→${y === ABSTAIN ? (vi ? 'trắng' : 'blank') : nm(y)}`).join(', ')}.`]
+      : []),
     ...(talkSoFar.length ? [`${vi ? 'Vừa nhắn' : 'Just typed'}: ${talkSoFar.map((c) => `${c.from}: "${c.text}"`).join(' | ')}`] : []),
     `${vi ? 'Việc' : 'Task'} [AFTER]: ${task} ${vi ? 'Trả' : 'Reply'} {${jsonSay(both, vi)}}`,
   ].join('\n');
@@ -307,7 +339,8 @@ export function buildThinkPrompt(v: BotAiView): BotAiPrompt {
     ? `Sáng rồi, nghĩ thầm (không ai thấy). ${act} Nghi tối đa 3, tin tối đa 2, chọn trong: ${names}. Ai ít nói không tự nhiên thành đáng nghi.${day1} Trả ${shape}`
     : `It is morning, think to yourself (nobody sees). ${act} Up to 3 suspects and 2 trusts among: ${names}. Being quiet does not make someone a suspect.${day1} Reply ${shape}`;
   const user = [who(v, p, vi), ...table(v, vi), ...secret(v, vi), ...head(v, vi), ...talk(v, vi), `${vi ? 'Việc' : 'Task'} [THINK]: ${v.aside ? asideTask(v, vi) : english(v, task)}`].join('\n');
-  return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: v.aside ? 150 : v.lang === 'both' ? 380 : 320, temperature: 0.9 };
+  // at full effort it sometimes spent every token thinking and answered nothing (4 of 128 turns)
+  return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: v.aside ? 150 : v.lang === 'both' ? 380 : 320, temperature: 0.9, quick: 'low' };
 }
 
 /** The first ballot of a day, or what a voter makes of the arguments it has just heard. */
@@ -344,6 +377,62 @@ Reply {"nghe":0-3,${line('ngap')},${line('giu')},${line('doi')},"ai":"<name|${sk
   }
   const user = [who(v, p, vi), ...table(v, vi), ...secret(v, vi), ...head(v, vi), ...talk(v, vi), `${vi ? 'Việc' : 'Task'} [${v.revote ? 'REVOTE' : 'VOTE'}]: ${task}`].join('\n');
   return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: v.revote ? (both ? 260 : 170) : both ? 170 : 120, temperature: 0.8 };
+}
+
+/**
+ * What was just said to the ones voting somebody, sorted once for the whole table. Sorting only: who lets go is decided
+ * by the code, and each bot's sentence is written afterwards.
+ */
+export function buildHearPrompt(v: BotAiView): BotAiPrompt {
+  const vi = v.lang !== 'en';
+  const nm = nameOf(v);
+  const cur = nm(v.revote!.current);
+  const voters = (v.hear ?? []).map((h) => `${nm(h.id)}${h.why ? ` (${vi ? 'vì' : 'because'} ${h.why})` : ''}`).join(', ');
+  const said = (v.args ?? []).map((a) => `${a.from}: "${a.text}"`).join('\n');
+  const shape = '{"loai":"hoi|ly|xin|chui|lac","trung":["<name>"],"y":"<...>"}';
+  const user = vi
+    ? `Bàn Ma Sói đang bỏ phiếu. Đang chỉ ${cur}: ${voters}.\nVừa nghe:\n${said}\nĐừng chấm điểm, chỉ xếp loại cả đoạn vừa nghe.\n"loai": "hoi" = hỏi vì sao hoặc hỏi ngược, chưa đưa lý lẽ; "ly" = đưa lý lẽ (chỉ chỗ vô lý, cái hại nếu treo, chuyện đã xảy ra, ai đáng nghi hơn); "xin" = xin, thề, than, kể khổ, kêu mọi người tin; "chui" = chửi, cà khịa, dỗi, "kệ mấy người"; "lac" = chuyện ngoài lề, không dính tới ván.\n"trung": tên những người đang chỉ ${cur} mà lý do của họ bị đoạn đó bẻ trúng (không ai thì []).\n"y": kể lại ý đắt nhất bằng ngôi thứ ba, gọi người nói bằng tên, tối đa 12 chữ, không chép nguyên câu, không viết "t", "tui", "mình" (ví dụ "Huy bảo treo Huy là mất một dân").\nViệc [HEAR]: Trả ${shape}`
+    : `A Werewolf table is voting. Pointing at ${cur}: ${voters}.\nJust heard:\n${said}\nDo not score it, only sort what was just heard.\n"loai": "hoi" = asks why or asks back, no argument yet; "ly" = argues (a hole in the case, the cost of hanging, something that happened, somebody more suspicious); "xin" = begs, swears, sulks, asks to be trusted; "chui" = insults, jabs, "whatever"; "lac" = off topic.\n"trung": the ones pointing at ${cur} whose own reason this knocks down ([] if none).\n"y": the strongest point retold in the third person, naming the speaker, at most 12 words, never copied, never "I" or "me" (for example "Huy says hanging Huy costs a villager").\nTask [HEAR]: Reply ${shape}`;
+  return { system: 'Return only one JSON object.', user, maxTokens: 120, temperature: 0, quick: true };
+}
+
+/** One sentence for something already decided: the model does not weigh anything here. */
+export function buildSayPrompt(v: BotAiView): BotAiPrompt {
+  const vi = v.lang !== 'en';
+  const both = v.lang === 'both';
+  const p = personaOf(v.self.name.replace(/[«»]/g, ''));
+  const s = v.say!;
+  // the heard point comes retold by name, so nothing of the speaker's "t" is there to read back as one's own
+  const heard = s.y ? `${vi ? 'Ý vừa nghe' : 'What you just heard'}: ${s.y}.` : vi ? `${s.from} vừa nói chuyện đó.` : `${s.from} just made that point.`;
+  const stock = vi ? ' Nói bằng lời của bạn, đừng đọc lại câu của họ. Cấm viết "cũng có lý", "nghe cũng xuôi", "cũng đúng".' : ' Use your own words, never read theirs back. Never write "fair point", "makes sense" or "you have a point".';
+  const same = vi ? ' Được đổi lời nhưng đúng ý đó, không thêm lý do khác.' : ' Put it your way, but it is that reason and no other.';
+  const cur = s.cur || (vi ? 'trắng' : 'nobody');
+  const now = s.act === 'drop' ? (vi ? 'trắng (không chỉ ai)' : 'nobody') : s.act === 'move' ? s.to! : cur;
+  const task = vi
+    ? {
+        drop: `${heard} Nghe xong bạn xuôi: thôi chỉ ${cur}, giờ để trắng. Nhắn một câu cho thấy bạn đã xuôi và tha, có nhắc tới ý đó.${stock}`,
+        move: `${heard} Nghe xong bạn xuôi: thôi chỉ ${cur}, chuyển sang ${s.to}${s.why ? ` (vì ${s.why})` : ''}. Nhắn một câu, có nhắc tới ý đó và tên ${s.to}.${stock}`,
+        keep: `${heard} Bạn vẫn chỉ ${cur}. Đáp thẳng vào ý đó.${stock}${s.told ? ' Lý do của bạn nói rồi, đừng đọc lại: hỏi ngược một câu (ví dụ thế nghi ai).' : s.why ? ` Lý do trong đầu: ${s.why}.` : ''}`,
+        why: `${s.from} hỏi sao bạn chỉ ${cur}. Trả lời đúng lý do trong đầu: «${s.why || 'vote bừa'}».${same}`,
+        snap: `${s.from} vừa chửi hoặc cà khịa bạn. Đáp một câu bực hoặc chọc lại, đừng nhắc chuyện treo ai.`,
+        banter: `${s.from} nói chuyện ngoài lề. Đáp một câu phiếm, đừng nhắc chuyện treo ai.`,
+      }[s.act]
+    : {
+        drop: `${heard} It won you over: you stop pointing at ${cur} and point at nobody. One line that shows you let them off and touches that point.${stock}`,
+        move: `${heard} It won you over: you leave ${cur} for ${s.to}${s.why ? ` (because ${s.why})` : ''}. One line touching that point and naming ${s.to}.${stock}`,
+        keep: `${heard} You stay on ${cur}. Answer that very point.${stock}${s.told ? ' You have given your reason already: do not repeat it, ask something back.' : s.why ? ` Your reason: ${s.why}.` : ''}`,
+        why: `${s.from} asks why you point at ${cur}. Answer with the reason in your head: «${s.why || 'a blind pick'}».${same}`,
+        snap: `${s.from} just insulted or jabbed you. One annoyed or teasing line back, nothing about hanging anybody.`,
+        banter: `${s.from} said something off topic. One small-talk line back, nothing about hanging anybody.`,
+      }[s.act];
+  const shape = both ? '{"say":"...","en":"..."}' : '{"say":"..."}';
+  const user = [
+    who(v, p, vi),
+    ...talk(v, vi),
+    `${vi ? 'Phiếu của bạn lúc này' : 'Your vote right now'}: ${now}.`,
+    `${vi ? 'Việc' : 'Task'} [SAY]: ${task} ${vi ? 'Đúng một câu ngắn, đúng giọng bạn.' : 'One short line in your own voice.'} ${vi ? 'Trả' : 'Reply'} ${shape}`,
+  ].join('\n');
+  return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: both ? 120 : 80, temperature: 0.9 };
 }
 
 /** A DEAD bot answering in the Ghost channel: omniscient spectator banter, only ever read by other ghosts. */

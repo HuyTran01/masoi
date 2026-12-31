@@ -283,7 +283,7 @@ function fakeAi(coldStart = false) {
     },
     decide(view: BotAiView) {
       // the table's idle talk and private turns are not what these tests drive
-      if (view.kind === 'think' || (view.kind === 'chat' && !view.defend && !view.hitBy && view.replyTo?.from !== 'Human' && !view.wolfChannel && !view.ghostChannel)) return Promise.resolve(null);
+      if (view.kind === 'think' || (view.kind === 'chat' && !view.say && !view.defend && !view.hitBy && view.replyTo?.from !== 'Human' && !view.wolfChannel && !view.ghostChannel)) return Promise.resolve(null);
       return new Promise<unknown>((resolve) => pending.push({ view, resolve }));
     },
   };
@@ -515,10 +515,10 @@ test('online: a human accusing a bot gets an LLM answer from THAT bot, to that m
   assert.deepEqual(call.view.replyTo, { from: 'Human', text: `${botName(a2)} ơi, tao nghi mày là sói, sao đêm qua mày im thế?`, toMe: true });
   assert.equal(call.view.lang, 'vi'); // the one language this table reads
   assert.ok(call.view.players.every((p) => !p.name.includes('(Bot)')) && !call.view.self.name.includes('(Bot)'), 'the model never sees the "(Bot)" lobby suffix');
-  call.resolve({ kind: 'chat', vi: 'Tôi ngủ say cả đêm, bạn có bằng chứng gì không?', en: 'I slept all night, got any proof?' });
+  call.resolve({ kind: 'chat', vi: 'Ngủ say cả đêm mà, có bằng chứng gì không?', en: 'I slept all night, got any proof?' });
   await settle();
   const posted = mgr.getRoom('AI-REPLY')!.chatMessages.filter((x) => x.senderId === a2).pop()!;
-  assert.equal(posted.text.toLowerCase(), 'tôi ngủ say cả đêm, bạn có bằng chứng gì không?');
+  assert.equal(posted.text.toLowerCase(), 'ngủ say cả đêm mà, có bằng chứng gì không?');
   assert.equal(posted.textEn, 'I slept all night, got any proof?');
 
   // the bot's own line does not trigger another answer
@@ -751,15 +751,20 @@ test('online: while voting is open a human argument makes bots reconsider (chang
   mgr.postChat('AI-REVOTE', { id: 'h9', senderId: 'u_h', senderName: 'Human', text: `${name} ơi, tôi là dân, đừng vote tôi!`, timestamp: Date.now() });
   await settle();
   const again = ai.pending.filter((p) => p.view.kind === 'vote');
-  // no cap: everybody voting the speaker weighs it
-  assert.equal(again.length, m().dayVotes.filter((v) => v.targetId === 'u_h').length);
-  const mine = again.find((p) => p.view.self.id === a)!;
-  assert.equal(mine.view.revote?.current, 'u_h');
-  assert.ok(mine.view.args?.some((x) => x.text.includes('đừng vote tôi')), 'the plea itself is what is weighed');
-  mine.resolve({ kind: 'vote', target: ABSTAIN, heard: 3 });
+  // one call sorts it for the whole table, and no voter is left out of it
+  assert.equal(again.length, 1);
+  assert.deepEqual(again[0].view.hear!.map((h) => h.id).sort(), m().dayVotes.filter((v) => v.targetId === 'u_h').map((v) => v.voterId).sort());
+  assert.equal(again[0].view.revote?.current, 'u_h');
+  assert.ok(again[0].view.args?.some((x) => x.text.includes('đừng vote tôi')), 'the plea itself is what is sorted');
+  again[0].resolve({ kind: 'hear', loai: 'xin', trung: [], y: 'đừng vote tôi' });
   await settle();
-  assert.equal(m().dayVotes.find((v) => v.voterId === a)?.targetId, ABSTAIN, 'persuaded: the bot abstains');
-  assert.equal(mgr.getRoom('AI-REVOTE')!.votes[a], ABSTAIN);
+  // the code has decided; what is left is one line for each to write
+  const lines = ai.pending.filter((p) => p.view.say);
+  assert.ok(lines.some((p) => p.view.self.id === a && p.view.say!.act !== 'keep'), lines.map((p) => p.view.say!.act).join());
+  for (const p of lines.splice(0)) p.resolve({ kind: 'chat', vi: 'thôi tha cho đó' });
+  await settle();
+  assert.notEqual(m().dayVotes.find((v) => v.voterId === a)?.targetId, 'u_h', 'persuaded: the bot lets go');
+  assert.notEqual(mgr.getRoom('AI-REVOTE')!.votes[a], 'u_h');
 });
 
 test('online: bot night reasoning waits like a person (think time) and the persisted reply budget survives a restart', async () => {
@@ -806,7 +811,8 @@ test('idle chat asks for no reasoning; a gateway that refuses the field is calle
   const idle = buildBaseView('chat', 'vi', 1, ps[0], ps, []);
   assert.equal(buildBotAiPrompt(idle).quick, true);
   assert.ok(!buildBotAiPrompt({ ...idle, replyTo: { from: 'Zq3x', text: 'sao vote t', toMe: true } }).quick, 'asked directly: it may think');
-  assert.ok(!buildBotAiPrompt(buildBaseView('think', 'vi', 1, ps[0], ps, [])).quick);
+  // a private thought reasons briefly: at full effort it sometimes spent every token and answered nothing
+  assert.equal(buildBotAiPrompt(buildBaseView('think', 'vi', 1, ps[0], ps, [])).quick, 'low');
   assert.ok(!buildBotAiPrompt({ ...buildBaseView('vote', 'vi', 1, ps[0], ps, []), revote: { current: 'p3' } }).quick);
   assert.ok(await svc.decide(idle, 'online', 'm'));
   assert.deepEqual(sent.map((b) => b.reasoning_effort), ['none', undefined]);
@@ -899,7 +905,7 @@ test('online: bot hit by a human-thrown prop replies via AI (once per bot per ro
   const call = ai.pending.find((p) => p.view.kind === 'chat' && p.view.hitBy?.prop === 'tomato');
   assert.ok(call, 'bot hit by tomato asks AI to reply');
   assert.equal(call!.view.self.id, target);
-  call!.resolve({ kind: 'chat', vi: 'Sao ném cà chua vào tôi vậy!', en: 'Why throw a tomato at me!' });
+  call!.resolve({ kind: 'chat', vi: 'Sao ném cà chua vậy trời!', en: 'Why throw a tomato at me!' });
   await settle();
   assert.ok(chats.some((x) => x.senderId === target && x.text.includes('cà chua')));
   // Second throw at the SAME bot in the SAME round does not trigger a second AI reply.
@@ -968,9 +974,12 @@ test('online: a bot leading the lynch vote defends itself once, then its voters 
   const again = ai.pending.filter((p) => p.view.kind === 'vote' && p.view.revote);
   assert.ok(again.length >= 1 && again.every((p) => voters.includes(p.view.self.id) && p.view.revote!.current === m().dayVotes.find((v) => v.voterId === p.view.self.id)!.targetId));
   assert.ok(again.some((p) => /mình là dân thật/i.test(buildBotAiPrompt(p.view).user)), 'the defence is what they weigh');
-  again[0].resolve({ kind: 'vote', target: ABSTAIN, heard: 3 });
+  const voter = again[0].view.self.id;
+  again[0].resolve({ kind: 'hear', loai: 'ly', trung: [], y: 'ngồi im thôi' });
   await settle();
-  assert.equal(m().dayVotes.find((v) => v.voterId === again[0].view.self.id)?.targetId, ABSTAIN, 'persuaded voter abstains');
+  for (const p of ai.pending.filter((x) => x.view.say)) p.resolve({ kind: 'chat', vi: 'thôi ngồi im thì tha' });
+  await settle();
+  assert.notEqual(m().dayVotes.find((v) => v.voterId === voter)?.targetId, target, 'persuaded voter lets go');
   // once per round per bot: another poke does not make the same bot defend again
   ai.pending.splice(0);
   mgr.postChat('AI-DEFEND', { id: 'zz', senderId: 'u_h', senderName: 'Human', text: 'ok', timestamp: Date.now() });

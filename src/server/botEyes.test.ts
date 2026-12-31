@@ -20,6 +20,7 @@ import { startPast } from './testGate.ts';
 import type { ChatMessage, Player, RoleId } from '../types/game.ts';
 
 const MARK = 'ZQMARK';
+// the faked clock starts in the past: a line still waiting when it is handed back then fires at once, not in 15 days
 const flush = async () => {
   for (let i = 0; i < 20; i++) await null;
 };
@@ -30,6 +31,8 @@ function secretEyed(v: BotAiView, user: string): boolean {
   if (v.after) return false;
   // the private question (what was really on its mind) sees with its own eyes, claimed or not; only the result screen reads it
   if (v.aside) return true;
+  // sorting what was heard and writing a decided line print no role at all: they must be as clean as a villager's
+  if (v.hear || v.say) return false;
   if (v.event?.t === 'mustClaim' || v.pinned?.some((c) => c.by === v.self.id)) return false;
   return !/\(role: Villager\)/.test(user) || /người yêu|your lover/i.test(user);
 }
@@ -53,6 +56,7 @@ function leaky() {
     const t = (s: string) => (secret ? `${MARK} ${s}` : s);
     const to = (s: string) => (secret ? `${s} ${MARK}` : s);
     const raw = {
+      loai: ['ly', 'xin', 'hoi', 'chui', 'lac'][n % 5], trung: [to(who)], y: t('mẩu'),
       say: t(`${who} hơi lạ`), en: t('odd'), vi: t('thấy lạ lạ'), think: t('để coi sao'), think_en: t('we will see'),
       nghi: [{ ai: to(who), muc: 5, vi: t('cấn cấn') }], tin: [to(next)], vote: { ai: to(who), vi: t('linh cảm'), chac: 5 },
       dinh: t('im đã'), tam: t('bình thường'), nho: t('nhớ vậy'), ai: to(who), doi: t('thôi đổi'), nghe: 3, target: to(who),
@@ -151,7 +155,7 @@ test('Online: give one seat a role and it is asked, word for word, what it was a
 });
 
 test('Online over the wire: no packet before the result carries a private field, to a player, a rejoin or a stranger', async () => {
-  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_800_000_000_000 });
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_700_000_000_000 });
   try {
     const store = new MemoryStateStore();
     await store.setJSON('admin/ai', { ...DEFAULT_AI_SETTINGS, enabled: true, online: true, provider: 'workers_ai', model: 'x', perMatchLimit: 1000, dailyLimit: 10_000, netDailyLimit: 10_000 });
@@ -219,7 +223,7 @@ const CASTS: RoleId[][] = [
 
 for (const [i, cast] of CASTS.entries()) {
   test(`Online match ${i + 1}: nothing a secret-eyed answer says is read by the village before the end`, async () => {
-    mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 });
+    mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
     try {
       const model = leaky();
       const ai = { invalidate() {}, noteFallback() {}, peek: () => true, warm: () => Promise.resolve(), chatAllowed: () => true, decide: async (v: BotAiView) => model.answer(v) };
@@ -264,7 +268,7 @@ for (const [i, cast] of CASTS.entries()) {
 
 for (const [i, cast] of CASTS.entries()) {
   test(`Solo match ${i + 1}: the same, through the Solo table`, async () => {
-    mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 });
+    mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
     try {
       const model = leaky();
       // the Solo table only asks when the server says Solo AI is on
