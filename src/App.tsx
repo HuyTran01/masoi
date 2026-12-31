@@ -195,9 +195,9 @@ import {
 } from './game/smartAI';
 import { botEyes } from './game/soloAi';
 import { dealSoloDeck } from './game/soloDeal';
-import { buildNightMemory, packFor, inferAct, plainName, planBotVoteSlots, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, toWolfTalk, followsPack, packBallot, packSwitchLine, packVoteWish, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
+import { buildNightMemory, packFor, inferAct, plainName, planBotVoteSlots, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, toWolfTalk, followsPack, apartLine, bareAgreement, breaksWord, keepsApart, packBallot, packDayWish, packHeld, packSwitchLine, packVoteWish, takeBackLine, type PackLine, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
 import { matchNote } from './utils/serverText';
-import { GHOST_REPLIERS, isTalk, canSeeGhostChat, canSeeWolfChat, replyMayUseAi, scriptedAfterMatchReply, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, tabAtPhaseChange, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, joinChat, writeDraft, carryDraft, type ChatChannel, type ChatDrafts, lastPackLine } from './game/chatChannels';
+import { GHOST_REPLIERS, isTalk, canSeeGhostChat, canSeeWolfChat, replyMayUseAi, scriptedAfterMatchReply, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedPackVoted, tabAtPhaseChange, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, joinChat, writeDraft, carryDraft, type ChatChannel, type ChatDrafts, lastPackLine } from './game/chatChannels';
 import { createReplyLane, REPLY_QUIET_MS, type ReplyLane } from './game/replyLane';
 import { isPackRole, packBiteWish, soloSpeakers, tabSpeakers } from './game/chatChannels';
 import { aiPackBites, askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
@@ -2920,30 +2920,71 @@ export default function App() {
 
   /** Solo's living pack: a Cursed bitten last night has not met it yet. */
   const soloPack = () => playersRef.current.filter((p) => canSeeWolfChat(p) && (cursedWolfSince.get(p.id) ?? 0) < aiCtxRef.current.round);
-  /** What I asked the pack for in today's channel. */
-  const soloWish = () =>
-    packVoteWish(
-      messagesRef.current.filter((m) => m.isWolf && m.senderId === me.id && m.timestamp >= dayStartedAtRef.current).map((m) => m.text),
-      playersRef.current
-    );
+  /** Pack lines of `senderId` that may speak of today's ballot: everything since the last verdict, last night's too. */
+  const soloPackLines = (...senderIds: string[]): Array<PackLine & { from: string }> => {
+    const msgs = messagesRef.current;
+    let from = msgs.length;
+    while (from > 0 && !/^(lynch|tie)_/.test(msgs[from - 1].id)) from--;
+    return msgs
+      .slice(from)
+      .filter((m) => m.isWolf && senderIds.includes(m.senderId))
+      .map((m) => ({ text: m.text, night: phaseRef.current === 'night' || m.timestamp < dayStartedAtRef.current, from: m.senderId }));
+  };
+  /** What I asked the pack to do with its ballots today. */
+  const soloWish = () => packDayWish(soloPackLines(me.id), playersRef.current);
+  /** What one packmate has itself said it will do today, less what my later order overrules. */
+  const soloWord = (botId: string) =>
+    packHeld(soloPackLines(botId, me.id).map((l) => ({ ...l, mine: l.from === botId })), playersRef.current);
+  const soloLiving = () => playersRef.current.filter((p) => p.isAlive).map((p) => p.id);
   const soloPrey = () => {
     const pack = soloPack();
     return playersRef.current.filter((p) => p.isAlive && !pack.some((w) => w.id === p.id)).map((p) => p.id);
   };
   const lastBotLine = (channel: ChatChannel) =>
     [...messagesRef.current].reverse().find((m) => !m.isSystem && m.senderId !== me.id && channelOfMessage(m) === channel)?.text;
-  const sayHidden = (channel: 'wolf' | 'ghost', bot: Player, text: string, id: string) =>
-    setMessages((prev) => [
-      ...prev,
-      {
-        id,
-        senderId: bot.id,
-        senderName: channel === 'ghost' ? `👻 ${bot.name}` : bot.name,
-        text,
-        timestamp: Date.now(),
-        ...(channel === 'ghost' ? { isGhost: true } : { isWolf: true }),
-      },
-    ]);
+  /** A bot's pack line as it may be said: never a promise its cast ballot denies, not a third wolf on one name. */
+  const soloPackSay = (botId: string, text: string): string => {
+    const c = aiCtxRef.current;
+    let said = packDayWish([{ text, night: phaseRef.current === 'night' }], playersRef.current, true);
+    const ballot = phaseRef.current === 'day_voting' ? votesRef.current.find((v) => v.voterId === botId)?.targetId : undefined;
+    if (ballot) return breaksWord(said, ballot) ? scriptedPackVoted()[c.lang] : text;
+    // a bare "ok" to my order is said with the name, or as the refusal it is
+    const order = phaseRef.current === 'night' || !bareAgreement(text, said) ? null : soloWish();
+    const asked = order && playersRef.current.find((p) => p.id === (order.target ?? order.spare[0]));
+    if (asked) {
+      text = scriptedPackDayReply({ name: plainName(asked.name), spare: !order.target, agree: followsPack(botId, c.round, asked.id) })[c.lang];
+      said = packDayWish([{ text, night: false }], playersRef.current, true);
+    }
+    const named = playersRef.current.find((p) => p.id === said.target);
+    if (!named) return text;
+    const standing = soloPack().filter((p) => p.id !== botId && (votesRef.current.some((v) => v.voterId === p.id && v.targetId === named.id) || soloWord(p.id).target === named.id)).length;
+    return keepsApart(botId, c.round, named.id, standing) ? apartLine(plainName(named.name))[c.lang] : text;
+  };
+  const sayHidden = (channel: 'wolf' | 'ghost', bot: Player, line: string, id: string) => {
+    const text = channel === 'wolf' ? soloPackSay(bot.id, line) : line;
+    const msg = {
+      id,
+      senderId: bot.id,
+      senderName: channel === 'ghost' ? `👻 ${bot.name}` : bot.name,
+      text,
+      timestamp: Date.now(),
+      ...(channel === 'ghost' ? { isGhost: true } : { isWolf: true }),
+    };
+    // the ref too: the next packmate's line is checked against this one before the next render
+    messagesRef.current = [...messagesRef.current, msg];
+    setMessages((prev) => [...prev, msg]);
+  };
+  // A pack bot whose ballot went against its word says so in the channel, once: the new line is its word.
+  useEffect(() => {
+    if (gameMode === 'online' || phase !== 'day_voting') return;
+    for (const bot of soloPack().filter((p) => p.isBot)) {
+      const ballot = votes.find((v) => v.voterId === bot.id)?.targetId;
+      const all = packDayWish(soloPackLines(bot.id), playersRef.current, true);
+      if (!ballot || !breaksWord(all, ballot) || ballot === soloWish().target) continue;
+      const named = playersRef.current.find((p) => p.id === ballot);
+      sayHidden('wolf', bot, takeBackLine(named ? plainName(named.name) : null)[aiCtxRef.current.lang], `bot_wolf_back_${round}_${bot.id}_${Date.now().toString(36)}`);
+    }
+  }, [votes, phase, gameMode]);
   const askHidden = async (channel: 'wolf' | 'ghost', bot: Player, replyN: number): Promise<string | undefined> => {
     const c = aiCtxRef.current;
     let view: BotAiView;
@@ -2965,7 +3006,7 @@ export default function App() {
       const c = aiCtxRef.current;
       const current = votesRef.current.find((v) => v.voterId === bot.id)?.targetId;
       if (!current) continue; // not voted yet: its own slot sees the wish
-      const want = packBallot(bot.id, c.round, current, soloWish(), soloPrey(), votesRef.current);
+      const want = packBallot(bot.id, c.round, current, soloWish(), soloPrey(), votesRef.current, soloWord(bot.id), soloLiving());
       const rk = `${mid}:${c.round}:${bot.id}`;
       const last = revoteLastRef.current.get(rk);
       const tries = revoteCountRef.current.get(rk) ?? 0;
@@ -4874,8 +4915,9 @@ export default function App() {
   /** A pack bot's ballot: what I asked for, else along with the village when a packmate is going down anyway. */
   const soloPackVote = (botId: string, pick: string, mayor: string | null, votes: Array<{ voterId: string; targetId: string }>) => {
     const wish = soloWish();
-    const bus = !wish.target && doomedMate({ me: botId, round, pack: soloPack().map((p) => p.id), lover: playersRef.current.find((p) => p.id === botId)?.loverId, votes, mayorId: mayor, living: playersRef.current.filter((p) => p.isAlive).length });
-    return bus && !wish.spare.includes(bus) ? bus : packBallot(botId, round, pick, wish, soloPrey(), votes);
+    const own = soloWord(botId);
+    const bus = !wish.target && !own.target && !own.spare.length && doomedMate({ me: botId, round, pack: soloPack().map((p) => p.id), lover: playersRef.current.find((p) => p.id === botId)?.loverId, votes, mayorId: mayor, living: playersRef.current.filter((p) => p.isAlive).length });
+    return bus && !wish.spare.includes(bus) ? bus : packBallot(botId, round, pick, wish, soloPrey(), votes, own, soloLiving());
   };
   const scheduleBotDayVotes = useCallback(
     (mayor: string | null, wolfIds: string[]) => {

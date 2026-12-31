@@ -1,7 +1,7 @@
 import { headBallot } from '../game/bigTable.ts';
 import { doomedMate } from '../game/botMind.ts';
 import { hideNewWolves } from '../game/botAi.ts';
-import { buildNightMemory, packBallot, packVoteWish, planBotVoteSlots, type PackWish } from '../game/botAi.ts';
+import { apartLine, bareAgreement, breaksWord, buildNightMemory, followsPack, keepsApart, packBallot, packDayWish, packHeld, plainName, planBotVoteSlots, takeBackLine, type PackLine, type PackWish } from '../game/botAi.ts';
 import type {
   GhostNightSpectatorView,
   HunterShotRecord,
@@ -16,7 +16,7 @@ import type {
   VoteRecord,
 } from '../types/game.ts';
 import { ROLES } from '../game/roles.ts';
-import { canSeeWolfChat, packBiteWish } from '../game/chatChannels.ts';
+import { canSeeWolfChat, packBiteWish, scriptedPackDayReply } from '../game/chatChannels.ts';
 import { emptyStory, type MatchStory, recordDay, recordNight } from '../game/matchStory.ts';
 import type { MatchHistoryRecord } from './socialStore.ts';
 import { emptyMinds, thoughtsForResult, type BotMinds, type BotThought } from '../game/botMind.ts';
@@ -411,6 +411,7 @@ function syncVotesMap(match: OnlineMatchState, ctx: MatchRoomBridge): void {
   for (const v of match.dayVotes) {
     if (v.voterId && v.targetId) ctx.votes[v.voterId] = v.targetId;
   }
+  takeBackPackWords(match, ctx);
 }
 
 function getLivingActorsForStep(
@@ -1906,22 +1907,79 @@ export function nextVotingEventAt(match: OnlineMatchState, ctx: VoteCtx): number
   return t;
 }
 
-/** What the living human wolves asked the pack for in today's channel. */
+/** Pack lines that may speak of today's ballot (last night's included), of the senders `by` picks. */
+function packLines(match: OnlineMatchState, chat: RealtimeChatMessage[], by: (p: Player) => boolean): Array<PackLine & { from: string }> {
+  const since = match.nightStartedAt ?? match.dayStartedAt ?? 0;
+  const dawn = match.phase === 'night' ? Infinity : (match.dayStartedAt ?? 0);
+  return chat
+    .filter((m) => m.isWolf && m.timestamp >= since && match.players.some((p) => p.id === m.senderId && p.isAlive && isInPack(match, p) && by(p)))
+    .map((m) => ({ text: m.text, night: m.timestamp < dawn, from: m.senderId }));
+}
+
+/** What the living human wolves asked the pack to do with its ballots today. */
 export function packWishToday(match: OnlineMatchState, chat: RealtimeChatMessage[]): PackWish {
-  const lines = chat.filter(
-    (m) => m.isWolf && m.timestamp >= (match.dayStartedAt ?? 0) && match.players.some((p) => p.id === m.senderId && !isAuto(match, p) && p.isAlive && isInPack(match, p))
-  );
-  return packVoteWish(lines.map((m) => m.text), match.players);
+  return packDayWish(packLines(match, chat, (p) => !isAuto(match, p)), match.players);
+}
+
+/** What one packmate has itself said it will do with its ballot today, less what a person's later order overrules. */
+export function packWordOf(match: OnlineMatchState, chat: RealtimeChatMessage[], id: string): PackWish {
+  const lines = packLines(match, chat, (p) => p.id === id || !isAuto(match, p));
+  return packHeld(lines.map((l) => ({ ...l, mine: l.from === id })), match.players);
+}
+
+/** Packmates other than `botId` who have promised `targetId` or are voting for it. */
+export function packStanding(match: OnlineMatchState, chat: RealtimeChatMessage[], botId: string, targetId: string): number {
+  return match.players.filter(
+    (p) => p.id !== botId && p.isAlive && isInPack(match, p) && (match.dayVotes.some((v) => v.voterId === p.id && v.targetId === targetId) || packWordOf(match, chat, p.id).target === targetId)
+  ).length;
+}
+
+/**
+ * A bot's line for the pack as it may be said: never a promise its cast ballot denies (`kept` then), and not as the
+ * third wolf standing on one name (see keepsApart).
+ */
+export function packSay(match: OnlineMatchState, chat: RealtimeChatMessage[], botId: string, line: { vi: string; en: string }, kept: () => { vi: string; en: string }): { vi: string; en: string } {
+  let said = packDayWish([{ text: line.vi, night: match.phase === 'night' }], match.players, true);
+  const ballot = match.phase === 'day_voting' ? match.dayVotes.find((v) => v.voterId === botId)?.targetId : undefined;
+  if (ballot) return breaksWord(said, ballot) ? kept() : line;
+  const order = match.phase === 'night' || !bareAgreement(line.vi, said) ? null : packWishToday(match, chat);
+  const asked = order && match.players.find((p) => p.id === (order.target ?? order.spare[0]));
+  if (asked) {
+    line = scriptedPackDayReply({ name: plainName(asked.name), spare: !order.target, agree: followsPack(botId, match.round, asked.id) });
+    said = packDayWish([{ text: line.vi, night: false }], match.players, true);
+  }
+  const t = said.target;
+  const named = match.players.find((p) => p.id === t);
+  return named && keepsApart(botId, match.round, named.id, packStanding(match, chat, botId, named.id)) ? apartLine(plainName(named.name)) : line;
+}
+
+/** A bot wolf whose ballot went against its word says so in the pack channel, once: the new line is its word. */
+function takeBackPackWords(match: OnlineMatchState, ctx: MatchRoomBridge): void {
+  if (match.phase !== 'day_voting') return;
+  for (const v of match.dayVotes) {
+    const bot = match.players.find((p) => p.id === v.voterId);
+    // a seat covered for a person who left says nothing in their name
+    if (!bot || !v.targetId || !bot.isAlive || !speaksFor(match, bot) || !isInPack(match, bot)) continue;
+    // everything it said counts here: only doing what the person asked needs no word about it
+    const said = packDayWish(packLines(match, ctx.chatMessages, (p) => p.id === bot.id), match.players, true);
+    if (!breaksWord(said, v.targetId) || v.targetId === packWishToday(match, ctx.chatMessages).target) continue;
+    const id = `bot_wolf_back_${match.matchId}_${match.round}_${bot.id}_`;
+    // never the same take-back twice in a row, should a line ever fail to read back
+    if ([...ctx.chatMessages].reverse().find((c) => c.id.startsWith(id))?.id.startsWith(`${id}${v.targetId}_`)) continue;
+    const line = takeBackLine(v.targetId === CAMPFIRE_ABSTAIN_ID ? null : plainName(match.players.find((p) => p.id === v.targetId)?.name ?? '?'));
+    ctx.appendChat({ id: `${id}${v.targetId}_${Date.now().toString(36)}`, senderId: bot.id, senderName: bot.name, text: line.vi, textEn: line.en, timestamp: Date.now(), isSystem: false, isGhost: false, isWolf: true });
+  }
 }
 
 /** A bot's scripted ballot; a wolf bot takes the pack's wish into account. */
-export function packPick(match: OnlineMatchState, bot: Player, pick: string, wish: PackWish): string {
+export function packPick(match: OnlineMatchState, bot: Player, pick: string, wish: PackWish, chat: RealtimeChatMessage[] = []): string {
   if (!isInPack(match, bot)) return pick;
-  // what the pack's person asked for comes first; else a packmate going down anyway may get this vote too
+  // its own word first, then what the pack's person asked for; else a packmate going down anyway may get this vote too
   const alive = match.players.filter((p) => p.isAlive);
-  const bus = !wish.target && doomedMate({ me: bot.id, round: match.round, pack: alive.filter((p) => isInPack(match, p)).map((p) => p.id), lover: bot.loverId, votes: match.dayVotes, mayorId: match.mayorId, living: alive.length });
+  const own = packWordOf(match, chat, bot.id);
+  const bus = !wish.target && !own.target && !own.spare.length && doomedMate({ me: bot.id, round: match.round, pack: alive.filter((p) => isInPack(match, p)).map((p) => p.id), lover: bot.loverId, votes: match.dayVotes, mayorId: match.mayorId, living: alive.length });
   if (bus && !wish.spare.includes(bus)) return bus;
-  return packBallot(bot.id, match.round, pick, wish, match.players.filter((p) => p.isAlive && !isInPack(match, p)).map((p) => p.id), match.dayVotes);
+  return packBallot(bot.id, match.round, pick, wish, alive.filter((p) => !isInPack(match, p)).map((p) => p.id), match.dayVotes, own, alive.map((p) => p.id));
 }
 
 /** Whom the rule-based vote would have this bot pick, seen the way the board stands. */
@@ -1959,7 +2017,7 @@ function castDueBotVotes(match: OnlineMatchState, ctx: MatchRoomBridge, now: num
     // asked per slot: two bots due on the same tick must see each other's ballot
     const pick = (e.head && headPick(match, bot)) || scriptedBallot(match, chatSignals, e.botId, match.dayVotes);
     if (!pick) continue;
-    match.dayVotes = castSingleDayVote(match.dayVotes, e.botId, packPick(match, bot, pick, packWishToday(match, ctx.chatMessages)));
+    match.dayVotes = castSingleDayVote(match.dayVotes, e.botId, packPick(match, bot, pick, packWishToday(match, ctx.chatMessages), ctx.chatMessages));
     changed = true;
   }
   if (changed) {

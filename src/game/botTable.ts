@@ -338,8 +338,9 @@ const waits = (t: TableState, j: TableJob, now: number) => (humanAnswer(j) ? tal
 const worth = (w?: Why): number => (w?.t === 'answer' && w.human ? 3 : w?.t === 'accused' || w?.t === 'defend' ? 2 : w?.t === 'claim' || w?.t === 'rally' || w?.t === 'hit' || (w?.t === 'answer' && w.asked) ? 1 : 0);
 
 function queue(t: TableState, job: TableJob): void {
-  // a scripted claim has a place of its own: merged with anything else, the Seer never spoke
-  const seed = (j: TableJob) => j.why?.t === 'seed';
+  // a scripted claim, and word of a ballot that left what was said, each have a place of their own: merged with
+  // anything else they were never said
+  const seed = (j: TableJob) => j.why?.t === 'seed' || (j.why?.t === 'voted' && Boolean(j.why.must));
   // what two people are owed by the same bot stays two answers
   const other = (j: TableJob) => humanAnswer(j) && humanAnswer(job) && owedTo(j).pid !== owedTo(job).pid;
   const i = t.jobs.findIndex((j) => j.botId === job.botId && j.kind === job.kind && seed(j) === seed(job) && !other(j));

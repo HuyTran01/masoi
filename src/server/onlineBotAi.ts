@@ -26,6 +26,7 @@ import {
   speaksFor,
   isInPack,
   packPick,
+  packSay,
   scriptedBallot,
   packWishToday,
   type OnlineMatchState,
@@ -293,7 +294,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         const changed = rooms.withLive(code, (r, m, bridge) => {
           const bot = m.players.find((p) => p.id === botId);
           // what the pack asked for moves the ballot by name: its words are in no question
-          const to = bot ? packPick(m, bot, d.target, packWishToday(m, r.chatMessages)) : d.target;
+          const to = bot ? packPick(m, bot, d.target, packWishToday(m, r.chatMessages), r.chatMessages) : d.target;
           if (m.dayVotes.some((v) => v.voterId === botId && v.targetId) || !applyBotAiVote(m, bridge, expect, botId, to)) return false;
           const name = (id: string) => plainName(m.players.find((p) => p.id === id)?.name ?? '?');
           const secret = bot?.roleId !== 'villager';
@@ -783,12 +784,14 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       code,
       (_room, m, bridge) => {
         if (m.matchId !== j.expect.matchId || (channel !== 'main' && m.phase === 'game_over')) return false;
+        // read at the moment it is posted: two packmates composing at once must not both take the last place
+        const line = channel === 'wolf' ? packSay(m, _room.chatMessages, ready.live.id, ready.line as { vi: string; en: string }, () => scriptedPackVoted()) : ready.line;
         msg = {
           id: j.id,
           senderId: ready.live.id,
           senderName: channel === 'ghost' ? `👻 ${ready.live.name}` : ready.live.name,
-          text: ready.line.vi!,
-          textEn: ready.line.en,
+          text: line.vi!,
+          textEn: line.en,
           timestamp: Date.now(),
           isSystem: false,
           isGhost: channel === 'ghost',
