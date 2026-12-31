@@ -130,7 +130,7 @@ export function buildSoloView(kind: BotAiView['kind'], i: SoloViewInput, step?: 
   if (i.bot.loverId) view.lover = i.bot.loverId;
   const checks = i.brain?.seerChecksByBot[i.bot.id];
   if (i.bot.roleId === 'seer' && checks) {
-    view.seen = Object.entries(checks).map(([id, v]) => ({ id, wolf: v === 'wolf' }));
+    view.seen = Object.entries(checks).map(([id, v]) => ({ id, wolf: v === 'wolf', night: i.brain!.seerNights?.[id] }));
   }
   if (step === 'witch') {
     view.witch = {

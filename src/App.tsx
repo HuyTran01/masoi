@@ -735,6 +735,8 @@ export default function App() {
   const timeUp = useSyncExternalStore(countdown.subscribe, () => countdown.get() <= 0);
   const [wolfPupFrenzy, setWolfPupFrenzy] = useState<boolean>(false);
   const [elderSealActive, setElderSealActive] = useState<boolean>(false);
+  const elderSealRef = useRef(false);
+  elderSealRef.current = elderSealActive;
   const [matchInstanceId, setMatchInstanceId] = useState<number>(1);
   const lastAutoAdvancedKeyRef = useRef<string>('');
   const botVoteTimeoutRef = useRef<number | null>(null);
@@ -1198,6 +1200,7 @@ export default function App() {
       dayStartedAt: () => dayStartedAtRef.current,
       endsAt: () => (countdown.get() > 0 ? Date.now() + countdown.get() * 1000 : 0),
       held: () => clockHeldRef.current,
+      sealed: () => elderSealRef.current,
       closed: () => phaseRef.current === 'day_voting' && isResolvingVoteRef.current,
       minds: () => botMindsRef.current,
       post: (msg) => {
@@ -4416,7 +4419,8 @@ export default function App() {
           aiBrainRef.current,
           livingBotSeer.id,
           result.seerInspection.playerId,
-          result.seerInspection.isWerewolf
+          result.seerInspection.isWerewolf,
+          round
         );
       }
       if (

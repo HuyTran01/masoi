@@ -165,6 +165,8 @@ export interface AIMatchBrain {
 
   // Strictly ROLE-PRIVATE memory (scoped per botId — never read across roles!)
   seerChecksByBot: Record<string, Record<string, 'wolf' | 'good'>>;
+  /** The night of each of those looks, by seat looked at. */
+  seerNights?: Record<string, number>;
   witchHealedByBot: Record<string, string[]>;
   witchPoisonedByBot: Record<string, string | null>;
   wolfBluffPlan: WolfBluffPlan;
@@ -556,8 +558,11 @@ export function recordBotSeerInspection(
   brain: AIMatchBrain,
   seerBotId: string,
   targetId: string,
-  isWerewolf: boolean
+  isWerewolf: boolean,
+  night?: number
 ): void {
+  // the first call of a night has the round; a later sync of the same look leaves it
+  if (night) (brain.seerNights ??= {})[targetId] ??= night;
   if (!brain.seerChecksByBot[seerBotId]) {
     brain.seerChecksByBot[seerBotId] = {};
   }

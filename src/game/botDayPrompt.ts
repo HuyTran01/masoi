@@ -175,7 +175,13 @@ function secret(v: BotAiView, vi: boolean): string[] {
   if (v.self.roleId === 'seer') out.push(vi ? 'Soi trúng Sói mà làng sắp treo nhầm, hoặc bạn đang bị dồn, thì khai Tiên Tri và nói rõ soi ai ra gì.' : 'If you caught a Wolf and the village is about to hang the wrong one, or you are cornered, claim Seer and say what you saw.');
   if (v.newWolf) out.push(vi ? 'Bạn là Kẻ Bị Nguyền vừa bị cắn: giờ là Sói nhưng chưa biết đồng bọn, đừng đoán hay bênh ai.' : 'You were the Cursed and were bitten: now a Werewolf, you do not know the others yet.');
   if (v.lover) out.push(vi ? `Bạn đang yêu ${nm(v.lover)}; che chở người đó.` : `You are lovers with ${nm(v.lover)}; protect them.`);
-  if (v.seen?.length) out.push(`${vi ? 'Bạn đã soi' : 'Your seer checks'}: ${v.seen.map((s) => `${nm(s.id)}=${s.wolf ? (vi ? 'SÓI' : 'WEREWOLF') : vi ? 'dân' : 'villager'}`).join(', ')}.`);
+  // The one exception to writing with a villager's eyes: a bot that has claimed Seer is told the results it stands on,
+  // or it makes one up when asked. A false claim gets a list of the same shape, so its answers sound the same.
+  if (v.looks?.length) {
+    const list = v.looks.map((s) => `${vi ? 'đêm' : 'night'} ${s.night ?? '?'} ${nm(s.id)} ${s.wolf ? (vi ? 'SÓI' : 'WEREWOLF') : vi ? 'dân' : 'villager'}`).join(', ');
+    out.push(vi ? `Bạn đã soi: ${list}. Ai hỏi thì nói đúng như vậy, không thêm ai. Bị hỏi soi ai thì trả lời ngay, không né.` : `Your checks: ${list}. If asked, tell exactly these and nobody else. Asked whom you checked, answer at once, no dodging.`);
+    if (v.sealed) out.push(vi ? `Từ đêm ${v.sealed} phe Dân mất quyền: bạn không soi được nữa, không có kết quả mới.` : `From night ${v.sealed} the village's powers are gone: you look at nobody any more.`);
+  } else if (v.seen?.length) out.push(`${vi ? 'Bạn đã soi' : 'Your seer checks'}: ${v.seen.map((s) => `${nm(s.id)}=${s.wolf ? (vi ? 'SÓI' : 'WEREWOLF') : vi ? 'dân' : 'villager'}`).join(', ')}.`);
   if (v.mem?.length) out.push(`${vi ? 'Đêm qua bạn (bí mật)' : 'Last night you (secret)'}: ${v.mem.join(' ')}`);
   return out;
 }

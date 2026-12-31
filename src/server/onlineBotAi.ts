@@ -82,11 +82,11 @@ export const humanNightThinkMs = (stepRemainingMs: number): number => Math.floor
 
 
 /** What this bot Seer has really seen. */
-function seerChecks(match: OnlineMatchState, botId: string): Array<{ id: string; wolf: boolean }> {
+function seerChecks(match: OnlineMatchState, botId: string): NonNullable<BotAiView['seen']> {
   const memory = botSeerMemory(match, botId);
   const seen = new Map<string, boolean>(memory.checked.map((id) => [id, memory.wolves.includes(id)]));
   for (const id of memory.wolves) seen.set(id, true);
-  return [...seen].map(([id, wolf]) => ({ id, wolf }));
+  return [...seen].map(([id, wolf]) => ({ id, wolf, night: match.nightsByBotSeer?.[id] }));
 }
 
 /** The one language every person at the table reads, if they share one. */
@@ -452,6 +452,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
             votes: m.dayVotes,
             chat: publicLines(room),
             checks: (id) => (m.players.find((p) => p.id === id)?.roleId === 'seer' ? seerChecks(m, id) : undefined),
+            sealed: m.elderSealActive,
             lean: (id) => scriptedBallot(m, extractChatVoteSignals(room.chatMessages, m.players), id, []),
             view: (kind, botId) => {
               const bot = m.players.find((p) => p.id === botId && speaksFor(m, p) && p.isAlive);
@@ -559,6 +560,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         votes: match.dayVotes,
         minds,
         checks: (id) => (match.players.find((p) => p.id === id)?.roleId === 'seer' ? seerChecks(match, id) : undefined),
+        sealed: match.elderSealActive,
         rng: () => rooms.rng(),
         pace: (ms) => o.paceMs?.(ms) ?? 0,
       });

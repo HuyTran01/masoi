@@ -795,11 +795,13 @@ test('every ready line, in every voice and both tongues, passes the readers the 
             const c = parseClaim(text, 'p1', seats);
             if (intent === 'seerClaim') (c.role === 'seer' && c.wolves.includes('p0')) || bad('claim not heard');
             else if (intent === 'goodClaim') (c.role === 'seer' && c.goods.includes('p0') && !c.wolves.length) || bad('clean check not heard');
+            // said by a bot that has already claimed, so it is read with the role known
+            else if (intent === 'proofWolf' || intent === 'proofGood') { const r = parseClaim(text, 'p1', seats, 'seer'); (intent === 'proofWolf' ? r.wolves : r.goods).includes('p0') || bad('check not heard'); }
             else if (intent === 'roleClaim') c.role === 'hunter' || bad('role not heard');
             else if (c.role || c.wolves.length) bad('reads as a claim');
             const at = stances(text, seats);
-            if (['suspect', 'hunch', 'switch', 'shout', 'rally', 'seerClaim'].includes(intent)) at.backed.some((x) => x.id === 'p0') && bad('stands up for the one it names');
-            else if (['dawnDeath', 'goodClaim', 'greet', 'rose'].includes(intent)) at.against.length && bad('accuses');
+            if (['suspect', 'hunch', 'switch', 'shout', 'rally', 'seerClaim', 'proofWolf'].includes(intent)) at.backed.some((x) => x.id === 'p0') && bad('stands up for the one it names');
+            else if (['dawnDeath', 'goodClaim', 'proofGood', 'greet', 'rose'].includes(intent)) at.against.length && bad('accuses');
             for (const held of voting.includes(intent) ? ['Tùng'] : intent === 'blank' ? [null] : ['Cyan', null, undefined])
               if (ballotLie(text, held, names, true)) bad(`lies about the ballot held on ${held}`);
           }

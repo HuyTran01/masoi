@@ -98,6 +98,8 @@ export interface LineRules {
   /** What really happened, to hold a line's account of it against. */
   truth?: {
     names: string[]; self: string; voted: Array<[string, string]>; claimed: string[]; dead?: string[]; mine?: string; seer?: boolean; now?: Array<[string, string]>;
+    /** A speaker that has claimed Seer: the only check results it may tell, by name. */
+    book?: Array<{ name: string; wolf: boolean }>;
     /** Day 1: there is no earlier ballot to speak of. */
     first?: boolean;
     /** Who has gone at whom, and stood up for whom, out loud. */
@@ -177,6 +179,13 @@ export function deniesBallot(line: string, self: string, voted: Array<[string, s
   return false;
 }
 
+/** A line from a claimed Seer telling a result that is not in its book. */
+export function offBook(line: string, self: string, seats: Array<{ id: string; name?: string }>, book: Array<{ id: string; wolf: boolean }>): boolean {
+  const read = parseClaim(line, self, seats, 'seer');
+  const has = (id: string, wolf: boolean) => book.some((b) => b.id === id && b.wolf === wolf);
+  return read.wolves.some((id) => !has(id, true)) || read.goods.some((id) => !has(id, false));
+}
+
 /**
  * A line saying somebody voted somebody who never did, or that somebody claimed Seer who never claimed: one bot would
  * take it from another as fact and vote on it.
@@ -193,6 +202,7 @@ export function falseAccount(line: string, truth: NonNullable<LineRules['truth']
   // a bot that never looked at anybody does not turn into a Seer because a model said so
   const listed = truth.names.map((name) => ({ id: name, name }));
   if (truth.seer === false && (saysItChecked(line, truth.self, listed) || parseClaim(line, truth.self, listed).role === 'seer')) return true;
+  if (truth.book && offBook(line, truth.self, listed, truth.book.map((b) => ({ id: b.name, wolf: b.wolf })))) return true;
   // and nobody calls a pile-on they are not part of
   if (truth.mine) {
     const call = new RegExp(`(?:dồn|chốt)\\s+(?:(?:hết|vô|vào)\\s+)*(${any})(?![\\p{L}\\p{N}])`, 'u').exec(low);
@@ -449,12 +459,26 @@ export function againstBallot(line: string, held: 'keeps' | 'left' | 'moved', to
 /** A line that calls for a blank ballot ("đừng bỏ trắng" does not). */
 export const saysBlank = (line: string): boolean => said(line.normalize('NFC').toLowerCase(), /(?:để|bỏ|vote|bầu) (?:phiếu )?trắng|phiếu trắng|\bskip\b|abstain/giu);
 
+const PROOF = /(?<![\p{L}])(?:soi|check(?:ed)?|tiên tri|seer)(?![\p{L}])/iu;
+/**
+ * A clause carrying a claimed Seer's claim or result. A person cornered says it over and over, so it never counts as
+ * repeating: a real Seer had its proof cut six times in seven lines and was hanged.
+ */
+export function isProof(clause: string, r: LineRules): boolean {
+  if (!r.truth?.book) return false;
+  if (PROOF.test(clause)) return true;
+  const read = parseClaim(clause, r.truth.self, r.truth.names.map((name) => ({ id: name, name })), 'seer');
+  return read.wolves.length > 0 || read.goods.length > 0;
+}
+/** The line without its proof. */
+export const sansProof = (line: string, r: LineRules): string => (r.truth?.book ? line.split(/(?<=[,.?!…])\s+/).filter((c) => !isProof(c, r)).join(' ') : line);
+
 /** The clauses of a line that were not said already: one worn phrase should not cost the whole answer. */
 export const unworn = (line: string, r: LineRules): string => {
   let cut = false;
   let any = false;
   const kept = line.split(/(?<=[,.?!…])\s+/).flatMap((c) => {
-    if (echoed(c, r) || (r.said && wornOut(c, r.said))) return (cut = any = true), [];
+    if (!isProof(c, r) && (echoed(c, r) || (r.said && wornOut(c, r.said)))) return (cut = any = true), [];
     const rest = cut ? c.replace(LINK, '') : c;
     cut = false;
     return rest ? [rest] : [];
@@ -526,12 +550,16 @@ export function lineFault(line: string, r: LineRules): LineFault | null {
   if (r.truth && !r.truth.past && PAST.test(line)) return 'false';
   // nobody waits for a Seer who has already spoken up
   if (r.truth?.claimed.length && WAIT_SEER.test(line)) return 'false';
-  if (r.said && wornOut(line, r.said)) return 'repeat';
+  // proof may be said again and again: only the very line it just said is held back
+  const rest = sansProof(line, r);
+  const proof = rest !== line;
+  if (proof && r.said?.length && words(r.said[r.said.length - 1]).join(' ') === words(line).join(' ')) return 'echo';
+  if (r.said && wornOut(rest, r.said)) return 'repeat';
   if (r.truth && falseAccount(line, r.truth)) return 'false';
   if (r.noBegging && BEGGING.test(line)) return 'begging';
   const bare = words(line).join(' ');
-  if (bare && r.own?.some((o) => words(o).join(' ') === bare)) return 'echo';
-  return echoed(line, r) || (r.theirs && readsOut(line, r.theirs)) ? 'echo' : null;
+  if (!proof && bare && r.own?.some((o) => words(o).join(' ') === bare)) return 'echo';
+  return (rest && echoed(rest, r)) || (rest && r.theirs && readsOut(rest, r.theirs)) ? 'echo' : null;
 }
 
 // given names that are words of their own in an English line: "calling my a wolf?" (no diacritics: "Hà" and "Tí" are safe)
@@ -655,6 +683,10 @@ export type Intent =
   | 'smalltalk'
   | 'claim'
   | 'seerClaim'
+  // a claimed Seer asked, accused or cornered: the check again, never a grunt
+  | 'noMoreLooks'
+  | 'proofWolf'
+  | 'proofGood'
   | 'roleClaim'
   | 'goodClaim'
   | 'teased'
@@ -699,6 +731,9 @@ export const POOLS: Record<Intent, Array<[string, string]>> = {
   smalltalk: [['ngày đầu bỏ trắng đi', 'day one, just skip'], ['treo đại 1 đứa đi', 'just hang someone, we need info'], ['tiên tri có gì thì nói đi', 'seer, speak up if you got something'], ['ai có vai im nha', 'power roles stay quiet ok'], ['ván này mấy sói v', 'how many wolves this game?'], ['{t} dân nha khỏi soi', 'i am a villager, do not bother checking'], ['buồn ngủ r, chốt lẹ đi', 'getting sleepy, decide already'], ['đêm nay chắc tới {t}', 'bet i am next tonight'], ['làng này toàn diễn viên', 'this village is all actors']],
   claim: [['{n} nói gì đi kìa', '{n} u got named, talk'], ['{n} tính sao', 'well {n}?']],
   shout: [['vote {n} nha', 'voting {n}'], ['{n} nha mn', '{n}, people'], ['ờ {n} đi', 'ok, {n}'], ['{n} á', '{n} from me']],
+  proofWolf: [['{t} nhắc lại: soi {n} ra sói', 'once more: i checked {n}, wolf'], ['kết quả soi của {t}: {n} là sói', 'my check: {n} is a wolf']],
+  proofGood: [['{t} nhắc lại: soi {n} ra dân', 'once more: i checked {n}, villager'], ['kết quả soi của {t}: {n} là dân', 'my check: {n} is a villager']],
+  noMoreLooks: [['{t} hết soi được rồi nha', 'no more checks from me'], ['từ đêm qua {t} không soi được nữa', 'i could not look at anybody last night'], ['mất quyền rồi, {t} hết soi', 'power is gone, no more checks'], ['hết soi rồi mn ơi', 'that was my last check, folks']],
   seerClaim: [['{t} là tiên tri nè, {n} là sói đó', 'i am the Seer, {n} is a Wolf'], ['{t} tiên tri, soi {n} ra sói', 'im seer. {n} is a wolf'], ['{t} là tiên tri, soi ra {n} là sói nha', 'seer here, checked {n}, wolf'], ['khai luôn: {t} tiên tri, {n} là sói', 'ok im the seer, {n} is wolf'], ['{n} là sói đó, {t} là tiên tri, soi rồi', '{n} is a Wolf, i am the Seer, i checked']],
   roleClaim: [['đừng treo, {t} là {n}', 'dont hang me, im the {n}'], ['khoan, {t} là {n} nha', 'wait, i am the {n}'], ['khai luôn, {t} là {n}', 'fine. im the {n}'], ['{t} là {n} thật á', 'no seriously im {n}']],
   goodClaim: [['{t} là tiên tri nè, soi {n} ra dân', 'i am the Seer, i checked {n}: Villager'], ['khai luôn: {t} là tiên tri, {n} là dân', 'saying it now: i am the Seer and {n} is a Villager']],
@@ -748,6 +783,8 @@ export const VOICE_OF: Record<string, Voice> = {
 
 export const VOICES: Record<Voice, Partial<Record<string, Array<[string, string]>>>> = {
   cut: {
+    proofWolf: [['{n} sói. {t} soi', '{n} wolf. checked'], ['soi r. {n} sói', 'checked. {n} wolf'], ['{t} soi {n}: sói', 'i checked {n}: wolf']],
+    proofGood: [['{t} soi {n} ra dân', 'checked {n}: villager'], ['{t} soi {n}: dân', 'i checked {n}: villager'], ['soi {n} ra dân r', 'checked {n}, villager']],
     rule: [['{w}. v đó', '{w}. thats it']],
     admit: [['đoán thôi', 'just guessing']],
     pushedSnap: [['nói r', 'told you']],
@@ -765,6 +802,8 @@ export const VOICES: Record<Voice, Partial<Record<string, Array<[string, string]
     noIdea: [['chưa có', 'nothing yet']],
   },
   nong: {
+    proofWolf: [['{t} soi {n} ra sói đó, chốt đi', 'i checked {n}, wolf, lock it'], ['nói thẳng: {n} là sói, {t} soi rồi', 'straight up: {n} is a wolf, i checked'], ['tiên tri là {t}, {n} là sói, hết', 'i am the seer, {n} is a wolf, done']],
+    proofGood: [['{t} soi {n} ra dân đó, đừng cãi', 'i checked {n}, villager, no arguing'], ['nói thẳng: {t} soi {n} ra dân rồi', 'straight up: i checked {n}, a villager'], ['tiên tri là {t}, soi {n} ra dân, hết', 'i am the seer, checked {n}: villager, done']],
     rule: [['luật đó: {w}', 'rule is: {w}']],
     admit: [['đoán đại đó, được chưa', 'its a guess, happy now']],
     pushedSnap: [['hỏi mãi, {t} nói rồi còn gì', 'how many times, i told you']],
@@ -783,6 +822,8 @@ export const VOICES: Record<Voice, Partial<Record<string, Array<[string, string]
     smalltalk: [['chốt lẹ đi trời', 'can we hurry up']],
   },
   mem: {
+    proofWolf: [['{t} soi {n} ra sói thiệt mà', 'i really did check {n}, a wolf'], ['{n} là sói á, {t} soi rồi mà', '{n} is a wolf, i checked'], ['tin {t} đi, soi {n} ra sói đó', 'trust me, i checked {n}: wolf']],
+    proofGood: [['{t} soi {n} ra dân thiệt mà', 'i really did check {n}, a villager'], ['{t} soi {n} rồi, ra dân á', 'i checked {n}, a villager'], ['tin {t} đi, soi {n} ra dân đó', 'trust me, i checked {n}: villager']],
     rule: [['nè {m}, {w} á', 'here you go: {w}']],
     admit: [['{t} đoán thôi á, đừng giận nha', 'just a guess, dont be mad']],
     pushedSnap: [['{t} nói rồi mà, sao hỏi hoài vậy', 'i already told you, why keep asking']],
@@ -800,6 +841,8 @@ export const VOICES: Record<Voice, Partial<Record<string, Array<[string, string]
     noIdea: [['{t} chưa dám nghi ai', 'i dont wanna guess yet']],
   },
   khia: {
+    proofWolf: [['soi {n} ra sói r, khỏi diễn', 'checked {n}: wolf, drop the act'], ['{n} sói nha, {t} soi tận mặt =))', '{n} is a wolf, saw it myself lol'], ['{t} tiên tri, {n} sói, cãi i', 'im seer, {n} wolf, argue']],
+    proofGood: [['soi {n} ra dân r, đừng cãi =))', 'checked {n}: villager, no arguing'], ['{t} soi {n} tận mặt, ra dân nha', 'checked {n} myself: villager'], ['tiên tri {t} soi {n} ra dân, khỏi bàn', 'im seer, checked {n}: villager']],
     rule: [['nghe nè: {w}', 'listen up: {w}']],
     admit: [['bằng chứng là linh tính =))', 'my evidence is vibes lol']],
     pushedSnap: [['hỏi nữa tính phí á', 'next question costs money']],
@@ -818,6 +861,8 @@ export const VOICES: Record<Voice, Partial<Record<string, Array<[string, string]
     smalltalk: [['làng này diễn giỏi ghê', 'oscar for this whole village']],
   },
   ky: {
+    proofWolf: [['{t} nhắc lại: soi {n} ra sói', 'once more: i checked {n}, wolf'], ['kết quả soi của {t}: {n} là sói', 'my check: {n} is a wolf'], ['{t} là tiên tri, {n} là sói, soi rõ rồi', 'i am the seer, {n} is a wolf, checked']],
+    proofGood: [['{t} nhắc lại: soi {n} ra dân', 'once more: i checked {n}, villager'], ['kết quả soi của {t}: {n} là dân', 'my check: {n} is a villager'], ['{t} là tiên tri, soi {n} ra dân rõ rồi', 'i am the seer, checked {n}: villager']],
     rule: [['Luật thế này: {w}.', 'The rule: {w}.']],
     admit: [['Nói thật là {t} đang đoán.', 'Honestly, it is a guess.']],
     pushedSnap: [['{t} trả lời rồi.', 'I have answered that.']],
@@ -835,6 +880,8 @@ export const VOICES: Record<Voice, Partial<Record<string, Array<[string, string]
     noIdea: [['Chưa có gì chắc cả.', 'Nothing solid yet.']],
   },
   nghi: {
+    proofWolf: [['sao còn nghi? {t} soi {n} ra sói mà', 'why still doubt? i checked {n}: wolf'], ['{n} là sói, {t} soi rồi, ai cãi hộ vậy', '{n} is a wolf, i checked, who is defending them'], ['hỏi thiệt, {t} soi {n} ra sói sao không tin', 'seriously, i checked {n}: wolf, why not believe']],
+    proofGood: [['sao còn nghi? {t} soi {n} ra dân mà', 'why still doubt? i checked {n}: villager'], ['{t} soi {n} ra dân rồi, đừng nghi oan', 'i checked {n}, a villager, do not doubt it'], ['hỏi thiệt, {t} soi {n} ra dân rồi mà', 'seriously, i checked {n}: villager already']],
     rule: [['{w}. hỏi chi vậy?', '{w}. why do you ask?']],
     admit: [['chưa chắc gì đâu, {t} đoán thôi', 'nothing sure, only a guess']],
     pushedSnap: [['sao gặng {t} mãi thế?', 'why keep grilling me?']],
@@ -925,6 +972,10 @@ function inMouth(line: string, persona: Persona, voice: Voice | undefined): stri
   s = s.replace(/(^|[.!?…]\s+)(\p{Ll})/gu, (_, before: string, first: string) => before + first.toUpperCase());
   return /[\p{L}\p{N}]$/u.test(s) ? `${s}.` : s;
 }
+
+const GRUNTS: readonly Intent[] = ['answer', 'ack', 'defend', 'whyRandom', 'noIdea', 'admit', 'pushedSnap', 'pushedLaugh', 'pushedDodge', 'pushedAskBack'];
+/** A ready line that says nothing of what the speaker knows. */
+export const isGrunt = (key: string): boolean => GRUNTS.some((i) => [POOLS[i], ...Object.values(VOICES).map((v) => v[i])].some((pool) => pool?.some(([vi]) => vi === key)));
 
 /** A canned line of the pack or of the dead, as this one would type it. */
 export const inVoice = (vi: string, name: string): string => {

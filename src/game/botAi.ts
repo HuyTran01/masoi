@@ -39,7 +39,12 @@ export interface BotAiView {
   /** Ballot: names a claim pointed at whose word this head does not take. */
   holdout?: string[];
   lover?: string;
-  seen?: Array<{ id: string; wolf: boolean }>;
+  /** `night`: which night the look was taken. */
+  seen?: Array<{ id: string; wolf: boolean; night?: number }>;
+  /** A bot that has claimed Seer: the results it tells, one a night (botRun.ts seerBook). A false claim has one too. */
+  looks?: Array<{ id: string; wolf: boolean; night?: number }>;
+  /** The first night without the power, for a claimed Seer. */
+  sealed?: number;
   witch?: { healLeft: boolean; poisonLeft: boolean; victims: string[] };
   banned?: string[];
   frenzy?: boolean;
@@ -402,12 +407,14 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   if (Array.isArray(r.deck)) view.deck = [...new Set<RoleId>(r.deck.filter((x: unknown) => typeof x === 'string' && Object.hasOwn(ROLES, x)))];
   if (r.lover && ids.has(String(r.lover))) view.lover = String(r.lover);
   if (Array.isArray(r.holdout)) view.holdout = r.holdout.map(String).filter((x: string) => ids.has(x)).slice(0, 20);
-  if (Array.isArray(r.seen)) {
-    view.seen = r.seen
+  for (const key of ['seen', 'looks'] as const) {
+    if (!Array.isArray(r[key])) continue;
+    view[key] = r[key]
       .filter((s: any) => ids.has(String(s?.id)))
       .slice(0, MAX_PLAYERS)
-      .map((s: any) => ({ id: String(s.id), wolf: Boolean(s.wolf) }));
+      .map((s: any) => ({ id: String(s.id), wolf: Boolean(s.wolf), ...(Number.isInteger(s.night) && s.night > 0 && s.night < 100 ? { night: s.night } : {}) }));
   }
+  if (Number.isInteger(r.sealed) && r.sealed > 0 && r.sealed < 100) view.sealed = r.sealed;
   if (r.witch && typeof r.witch === 'object') {
     view.witch = { healLeft: Boolean(r.witch.healLeft), poisonLeft: Boolean(r.witch.poisonLeft), victims: idList(r.witch.victims) };
   }
