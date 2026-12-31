@@ -56,6 +56,9 @@ export interface Claim {
   by: string;
   role: RoleId;
   day: number;
+  /** The last later day the claimer spoke to it again, and the later days of checks reported after `day`. */
+  said?: number;
+  on?: Record<string, number>;
   /** A claimed Seer's checks. */
   wolves: string[];
   goods: string[];
@@ -67,7 +70,7 @@ type Death = { id: string; round: number; how?: string };
 
 /** A claimed Seer bitten the very night after speaking: as good as proven. */
 export const claimProven = (c: Claim, deaths: Death[]): boolean =>
-  c.role === 'seer' && deaths.some((d) => d.id === c.by && d.how === 'night' && d.round === c.day + 1);
+  c.role === 'seer' && deaths.some((d) => d.id === c.by && d.how === 'night' && d.round === (c.said ?? c.day) + 1);
 
 /** The one unanswered Seer claim this head believes about `target`: a ballot resting on it needs far more than a plea. */
 export function nailedBy(claims: Claim[], mind: Pick<BotMind, 'suspects' | 'trusts'>, botId: string, target: string): Claim | undefined {
@@ -189,6 +192,11 @@ export function claimHead(
       else bump(x, o.seed !== undefined && holdsOut(mind, `hold:${o.seed}:${botId}:${x}`, x, c.by, o.stubborn) ? 2 : contested || o.stubborn ? 3 : 4, o.en ? `${o.name(c.by)} claims Seer and named them` : `${o.name(c.by)} nhận tiên tri chỉ mặt`);
     }
   }
+  // one of two claimed Seers bitten for it: whoever else claimed is almost surely lying
+  const real = seers.find((c) => claimProven(c, o.deaths));
+  if (real)
+    for (const c of seers)
+      if (c !== real) bump(c.by, 4, o.en ? `${o.name(real.by)} claimed Seer and got bitten, so ${o.name(c.by)} is surely lying` : `${o.name(real.by)} khai tiên tri xong bị cắn, ${o.name(c.by)} cũng nhận thì chắc là xạo`);
 }
 
 export interface BotMind {

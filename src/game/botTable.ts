@@ -222,7 +222,9 @@ const GOES_AT = new RegExp(w('nghi|ngờ|vote|voting|voted|bầu|bỏ phiếu|tr
 const NOT_SO = new RegExp(`${w("không|ko|k|chưa|chả|chẳng|hông|not|don't|dont|never|hết|isn't|isnt|ain't")}\\s+(?:\\p{L}+\\s+)?${w('nghi|vote|treo|dồn|chốt|dí|sus|suspect|wolf|sói|tin|trust')}`, 'iu');
 // "dồn Anh hoài chi dữ vậy": asking them to stop, not joining in
 const PILING = /(?<![\p{L}])(?:dồn|dí)(?![\p{L}])(?:\s+\p{L}+){0,2}?\s+(?:chi|dữ vậy|dữ dị|dữ nha|lẹ dữ)(?![\p{L}])/iu;
-const STANDS_BY = new RegExp(`${w('đừng|bênh|binh|tin|dân|ổn|oan|tha|đúng(?! khi)|có lý|hiền|tốt|sạch|vô tội|leave|trust|innocent|clean')}|${w('không|ko|k|chưa|not')} (?:phải )?(?:là )?${w('sói|wolf')}|(?:isn't|isnt|ain't) (?:a )?(?:wolf)`, 'iu');
+const STANDS_BY = new RegExp(`${w('đừng|bênh|binh|tin|dân|ra dan|la dan|villager|ổn|oan|tha|đúng(?! khi)|có lý|hiền|tốt|sạch|vô tội|leave|trust|innocent|clean')}|${w('không|ko|k|chưa|not')} (?:phải )?(?:là )?${w('sói|wolf')}|(?:isn't|isnt|ain't) (?:a )?(?:wolf)`, 'iu');
+// "không phải dân", "not a villager": the word for clean, denied
+const NOT_CLEAN = /(?<![\p{L}])(?:không|ko|k|chưa|not|isn't|isnt|ain't)\s+(?:phải\s+|phai\s+)?(?:là\s+|la\s+|a\s+)?(?:dân|dan|villager)(?![\p{L}])/iu;
 // "không tin Kiệt", "đừng tin nó": distrust is a charge ("không tin Kiệt là sói" is not)
 const DISTRUST = /(?<![\p{L}])(?:đừng|dung|không|ko|k|chưa|chả|don't|dont|never)\s+(?:\p{L}+\s+)?(?:tin|trust)(?![\p{L}])/iu;
 // "t tin Huy là sói" stands by nobody
@@ -242,6 +244,9 @@ const THAT_ONE = new RegExp(w('bả|ổng|ông|bà|nó|m|mày|u|you'), 'iu');
 export function stances(text: string, seats: Seat[]): { against: Seat[]; backed: Seat[] } {
   const short = shortNames(seats.map((s) => s.name));
   const names = seats.flatMap((s) => [s.name, short.get(s.name)!]).map((n) => n.normalize('NFC').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  // typed without tones "soi" is also the Seer's verb: in front of a name it is looking at somebody, not calling a wolf
+  const bare = names.map((n) => n.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd'));
+  const looks = new RegExp(`(?<!(?:ra|la|là)\\s)${w('soi')}(?=\\s+(?:(?:ra|thử|thu|được|duoc)\\s+)?${w([...names, ...bare].join('|'))})`, 'giu');
   // "Huy vote", "ông cứ dí": somebody else is the one doing it
   const other = new RegExp(`${w([...names, 'ông|bà|anh|chị|bạn|cậu|m|mày|nó|hắn|you|u|he|she|they'].join('|'))}\\s+(?:${w('đã|mới|vừa|cũng|cứ|lại|từng|sao|hôm qua|nãy|giờ|hoài|just|also|still|been|keeps?')}\\s+)*$`, 'iu');
   const against: Seat[] = [];
@@ -277,8 +282,8 @@ export function stances(text: string, seats: Seat[]): { against: Seat[]; backed:
     }
     const shady = SHADY.test(clause);
     const distrust = DISTRUST.test(clause) && !CALLS_WOLF.test(clause);
-    const stands = !distrust && !CALLS_WOLF.test(clause) && STANDS_BY.test(clause) && !shady && !NOT_SO.test(clause.replace(/(?:không|ko|k|chưa|not|isn't|isnt|ain't) (?:phải )?(?:là |a |the )?(?:sói|wolf)/giu, ''));
-    const charges = distrust || !stands && !NOT_SO.test(clause.replace(/(?<![\p{L}])ai (?:còn )?chưa (?:vote|treo)(?![\p{L}])/iu, '')) && !(PILING.test(clause) && !atMe) && (asked ? shady && !YES_NO.test(clause) && !verb : shady || (WOLFISH.test(clause) && !report) || (Boolean(verb) && !report && !/(?<![\p{L}])bị (?:treo|vote|dồn)/iu.test(clause)));
+    const stands = !distrust && !CALLS_WOLF.test(clause) && !NOT_CLEAN.test(clause) && STANDS_BY.test(clause) && !shady && !NOT_SO.test(clause.replace(/(?:không|ko|k|chưa|not|isn't|isnt|ain't) (?:phải )?(?:là |a |the )?(?:sói|wolf)/giu, ''));
+    const charges = distrust || !stands && !NOT_SO.test(clause.replace(/(?<![\p{L}])ai (?:còn )?chưa (?:vote|treo)(?![\p{L}])/iu, '')) && !(PILING.test(clause) && !atMe) && (asked ? shady && !YES_NO.test(clause) && !verb : shady || (WOLFISH.test(clause.replace(looks, 'check')) && !report) || (Boolean(verb) && !report && !/(?<![\p{L}])bị (?:treo|vote|dồn)/iu.test(clause)));
     if (charges) add(against, them);
     if (stands && !asked) add(backed, them);
     if (asked || charges) carried = [];
@@ -512,8 +517,14 @@ function claimed(t: TableState, ctx: TableCtx, from: Seat, line: TableLine): boo
   const c: Claim | undefined = newRole ? { by: from.id, role: newRole, day: t.day, wolves: [], goods: [], replies: [] } : had;
   if (!c) return false;
   const fresh = said.wolves.filter((id) => !c.wolves.includes(id));
+  const cleared = said.goods.filter((id) => !c.goods.includes(id));
   c.wolves.push(...fresh);
-  c.goods.push(...said.goods.filter((id) => !c.goods.includes(id)));
+  c.goods.push(...cleared);
+  // when it was last said (a bite that night proves it), and on which day each later check was told
+  if (t.day > c.day && (said.role || said.wolves.length || said.goods.length)) {
+    c.said = t.day;
+    for (const id of [...fresh, ...cleared]) (c.on ??= {})[id] = t.day;
+  }
   if (newRole) t.claims = [...t.claims.filter((x) => x.by !== from.id), c].slice(-4);
   const counter = Boolean(newRole && t.claims.some((x) => x.by !== from.id && x.role === newRole));
   if (!fresh.length && !counter) return false;

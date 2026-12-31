@@ -51,10 +51,19 @@ function claimLines(v: BotAiView, vi: boolean): string[] {
   const you = (id: string) => (id === me ? (vi ? 'bạn' : 'you') : nm(id));
   const lines = (v.pinned ?? []).map((c) => {
     const role = ROLES[c.role].name[vi ? 'vi' : 'en'];
-    const wolves = c.wolves.length ? (vi ? `, bảo soi ra ${c.wolves.map(you).join(', ')} là SÓI` : `, says ${c.wolves.map(you).join(', ')} is a WEREWOLF`) : '';
-    const goods = c.goods.length ? (vi ? `, bảo ${c.goods.map(you).join(', ')} là dân` : `, says ${c.goods.map(you).join(', ')} is clean`) : '';
+    // each check under the day it was told
+    const told = (d: number) => {
+      const wolves = c.wolves.filter((id) => (c.on?.[id] ?? c.day) === d);
+      const goods = c.goods.filter((id) => (c.on?.[id] ?? c.day) === d);
+      return [
+        wolves.length ? (vi ? `, bảo soi ra ${wolves.map(you).join(', ')} là SÓI` : `, says ${wolves.map(you).join(', ')} is a WEREWOLF`) : '',
+        goods.length ? (vi ? `, bảo ${goods.map(you).join(', ')} là dân` : `, says ${goods.map(you).join(', ')} is clean`) : '',
+      ].join('');
+    };
+    const days = [...new Set([...Object.values(c.on ?? {}), ...(c.said ? [c.said] : [])])].sort((a, b) => a - b);
+    const later = days.map((d) => ` ${vi ? 'Ngày' : 'Day'} ${d} ${you(c.by)} ${told(d) ? `${vi ? 'báo thêm' : 'added'}${told(d)}` : vi ? 'nhắc lại' : 'said it again'}.`).join('');
     const replies = c.replies.map((x) => ` ${you(x.id)} ${vi ? 'đáp' : 'answered'}: \"${x.text}\".`).join('');
-    return `- ${vi ? 'Ngày' : 'Day'} ${c.day}: ${you(c.by)} ${vi ? 'nhận là' : 'claimed'} ${role}${wolves}${goods}.${replies}${c.dead ? ` ${vi ? 'Sau đó' : 'Then'} ${you(c.by)} ${c.dead}.` : ''}`;
+    return `- ${vi ? 'Ngày' : 'Day'} ${c.day}: ${you(c.by)} ${vi ? 'nhận là' : 'claimed'} ${role}${told(c.day)}.${later}${replies}${c.dead ? ` ${vi ? 'Sau đó' : 'Then'} ${you(c.by)} ${c.dead}.` : ''}`;
   });
   // a rule about a case that has not happened gets told back as if it had: give only the ones that apply
   const claims = v.pinned ?? [];
