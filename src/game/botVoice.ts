@@ -441,6 +441,40 @@ export function againstBallot(line: string, held: 'keeps' | 'left' | 'moved', to
   return said(low, LETS_OFF) || /(?<![\p{L}])(?:không|k|ko|hông) (?:có )?(?:vote|bầu|treo) (?:m|mày|ông|bà|bạn|cậu|anh|chị|em)(?![\p{L}])|có (?:vote|bầu|treo) [^.!?]{0,12}đâu/u.test(low);
 }
 
+// still not sold on somebody ("chưa dám tin", "thiệt hay diễn", "sói nào mà chẳng vậy")
+const DOUBTS = /(?<![\p{L}])(?:chưa(?: dám| hẳn)? (?:tin|chắc|yên tâm)|(?:vẫn|còn) (?:nghi|chưa (?:tin|chắc|yên tâm)|lăn tăn|để ý|thấy (?:lạ|sao sao|cấn|gian))|sói nào|diễn|thiệt hay|thật hay|ai (?:mà )?(?:chả|chẳng|cũng) (?:nói|chối|kêu) (?:được|vậy)|(?:muốn|bắt) [^,.?!]{0,16}tin thì|đừng vội (?:xin|đòi)|(?:thấy|nghe)(?: cũng)?(?: hơi)? (?:lạ|kỳ|kì|chướng|gian|sus|đáng ngờ)|kỳ kỳ|chướng tai|(?:đỡ|che|bao che) (?:dùm|giùm|cho)|don'?t (?:trust|believe)|not (?:convinced|sure)|still (?:suspect|doubt))(?![\p{L}])/iu;
+const PRAISE = /(?<![\p{L}])(?:ổn hơn|(?:nói|nghe)(?: cũng)? (?:ổn|hợp lý|có lý|thuyết phục|tin được)|sounds (?:right|convincing))(?![\p{L}])/iu;
+const LET_GO = '(?:(?:bỏ|thôi|hết|không|hông|ko|k) nghi|tha(?: cho)?)(?: (?:ông|bà|bạn|anh|chị|em))?';
+const namesIn = (text: string, forms: string[]) => forms.some((n) => new RegExp(`(?<![\\p{L}])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'iu').test(text));
+
+/**
+ * A ballot that has left a seat, said aloud: whoever reads only this line must take it that the doubt is over. `left`
+ * and `to` are the ways each is called (`to` empty: the ballot is blank now), `others` everybody else.
+ */
+export function offCourse(line: string, left: string[], to: string[], others: string[]): boolean {
+  const low = line.normalize('NFC');
+  // the new seat has to be named, and not spoken well of
+  if (to.length && (!namesIn(low, to) || low.split(/[,.?!…]+/).some((c) => namesIn(c, to) && PRAISE.test(c)))) return true;
+  if (!left.length) return false;
+  // \"t bỏ nghi Kiệt\" when it is Cyan that was let off
+  if (others.some((n) => new RegExp(`(?<![\\p{L}])${LET_GO} ${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'iu').test(low))) return true;
+  return low.split(/(?<=[.?!…])\s+/).some((sentence) => {
+    const asks = /[?？]/.test(sentence);
+    // blank: all of it is about the one let off unless it names somebody else
+    if (!to.length) return (namesIn(sentence, left) || !namesIn(sentence, others)) && (asks || DOUBTS.test(sentence));
+    if (asks && namesIn(sentence, left) && !namesIn(sentence, to)) return true;
+    // \"đáng nghi hơn Cyan\" still has Cyan under suspicion
+    if (left.some((n) => new RegExp(`(?<![\\p{L}])hơn (?:(?:ông|bà|bạn) )?${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'iu').test(sentence))) return true;
+    // moved: a clause is about the last seat named up to it
+    let about = false;
+    return sentence.split(/[,…]+/).some((clause) => {
+      if (namesIn(clause, to) || namesIn(clause, others)) about = false;
+      if (namesIn(clause, left)) about = true;
+      return about && DOUBTS.test(clause);
+    });
+  });
+}
+
 /** A line that calls for a blank ballot ("đừng bỏ trắng" does not). */
 export const saysBlank = (line: string): boolean => said(line.normalize('NFC').toLowerCase(), /(?:để|bỏ|vote|bầu) (?:phiếu )?trắng|phiếu trắng|\bskip\b|abstain/giu);
 
