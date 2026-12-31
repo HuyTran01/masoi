@@ -55,3 +55,14 @@ test('a short name that opens another seat\'s name is not used', () => {
   assert.equal(short.get('Thảo Vy'), 'Thảo Vy');
   assert.equal(shortNames(['Gia Bảo', 'Bảo Châu']).get('Gia Bảo'), 'Bảo', 'what a person types is still read');
 });
+
+test('a ballot pulled back that never moved is not explained', () => {
+  const lan = recall('p2');
+  assert.equal(misremembers('ủa em loạn hồi nào đâu ta, em rút vì nghe Kiệt đổi ý thôi chớ', lan), true);
+  assert.equal(misremembers('t đã đổi phiếu vì Linh nói nghe hợp lý', lan), true);
+  // saying it as the ballot is being moved, or after it did move
+  assert.equal(misremembers('ok tui rút vì nghe Kiệt nói cũng có lý nha', lan), false);
+  assert.equal(misremembers('thôi tui đổi phiếu vì Kiệt đây', lan), false);
+  const moved = recallOf({ known, switched: [{ day: 2, by: 'p2', from: 'p1', to: 'p4' }] }, 'p2', 3, shortNames)!;
+  assert.equal(misremembers('em rút vì nghe Kiệt đổi ý thôi chớ', moved), false);
+});
