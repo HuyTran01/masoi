@@ -757,8 +757,11 @@ test('online: while voting is open a human argument makes bots reconsider (chang
   // the code has decided; what is left is one line for each to write
   const lines = ai.pending.filter((p) => p.view.say);
   assert.ok(lines.some((p) => p.view.self.id === a && p.view.say!.act !== 'keep'), lines.map((p) => p.view.say!.act).join());
-  for (const p of lines.splice(0)) p.resolve({ kind: 'chat', vi: 'thôi tha cho đó' });
-  await settle();
+  // the ballot goes with the closing line, so it waits for it (and for the one rewrite of a line that skips the point)
+  for (let i = 0; i < 2; i++) {
+    for (const p of ai.pending.filter((x) => x.view.say)) p.resolve({ kind: 'chat', vi: 'thôi tha cho đó' });
+    await settle();
+  }
   assert.notEqual(m().dayVotes.find((v) => v.voterId === a)?.targetId, 'u_h', 'persuaded: the bot lets go');
   assert.notEqual(mgr.getRoom('AI-REVOTE')!.votes[a], 'u_h');
 });

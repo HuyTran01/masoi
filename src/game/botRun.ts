@@ -5,7 +5,7 @@ import { ABSTAIN, hasSecret, mentionsName, packVoteWish, plainName, reasonFor, t
 import { doomedMate, addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, sway, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
 import { ROLES } from './roles.ts';
 import { personaOf, type Persona, honorific } from './botPersona.ts';
-import { againstBallot, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent } from './botVoice.ts';
+import { againstBallot, saysBlank, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent } from './botVoice.ts';
 import { aboutNight, drawIntent, NIGHT_KINDS, NIGHT_LINES } from './botIntent.ts';
 import { namedSeats } from './autoGM.ts';
 import { parseClaim } from './claims.ts';
@@ -368,9 +368,9 @@ function fallbackLine(s: LiveTable, botId: string, why: Why, r: Ready, rng: () =
 const RUSHED_MS = 3000;
 /** Between two lines on the table. */
 const LINE_GAP_MS = 2500;
-const OWED_LINE = /^bot_(reply|claim|seed|defend|accused|rv_said)/;
+const OWED_LINE = /^bot_(reply|claim|seed|defend|accused|rv_said|rv_moved)/;
 
-async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, opts: { when: 'dawn' | 'vote' | 'revote' }): Promise<boolean> {
+async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, opts: { when: 'dawn' | 'vote' | 'revote'; along?: (s: LiveTable) => void }): Promise<boolean> {
   const plan = room.live((s) => {
     if (!s.seats.some((p) => p.id === botId && p.alive && p.bot)) return null;
     const persona = personaIn(s, botId);
@@ -396,7 +396,7 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
     if (wait) await room.sleep(wait);
   }
   // a phone cannot read a line a second: what can wait does, what says nothing is dropped
-  const urgent = /^bot_(reply|claim|seed|defend)/.test(idHead);
+  const urgent = /^bot_(reply|claim|seed|defend|rv_moved)/.test(idHead);
   // grunts, ready-made vote reports and idle openers; a ready-made answer or defence says something and waits
   const cheap = /^bot_ack|^bot_(voted|chat|open|nudge|rv_said|rv_shout)_can$/.test(idHead);
   for (let i = 0; !urgent && i < 8; i++) {
@@ -420,6 +420,8 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
       // somebody else typed the very same words while this one was typing
       if (s.chat.slice(-3).some((c) => c.text === plan.line.vi)) return false;
       // the count is the match's own: the same match gives the same ids
+      // a ballot that goes with a line moves in the same step as the line
+      opts.along?.(s);
       s.post(botId, plan.line, `${idHead}_${room.now().toString(36)}_${(++s.minds.seq).toString(36)}_${botId}`);
       s.table.spoke[botId] = room.now();
       if (isSilenceTalk(plan.line.vi)) s.table.quiet = true;
@@ -542,10 +544,12 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
       // "bỏ Nam" reads as taking the vote off Nam
       const names = r.names.flatMap((n) => [n, n.split(' ').pop()!]).join('|');
       if (own && !lineFault(own.vi, r.rules) && !new RegExp(`(?<![\\p{L}])bỏ\\s+(?:${names})(?![\\p{L}])`, 'iu').test(own.vi)) return { text: own, head: 'shout' };
-      const canned = scriptedLine(why.moved ? 'switch' : 'shout', { persona: r.persona, name: why.at, recent: r.rules.recent, rng: () => room.rng(), used: s.table.used ?? [] });
+      const draw = (used: string[]) => scriptedLine(why.moved ? 'switch' : 'shout', { persona: r.persona, name: why.at, recent: r.rules.recent, rng: () => room.rng(), used });
+      const again = why.must && !draw(s.table.used ?? []) ? draw([]) : null;
+      const canned = again ? { vi: again.vi, en: again.en } : draw(s.table.used ?? []);
       return canned ? { text: canned, head: 'shout_can' } : null;
     });
-    if (line) await send(room, job.botId, line.text, `${RETHINK_LINE}${line.head}`, { when: 'vote' });
+    if (line) await send(room, job.botId, line.text, why.must ? `${RETHINK_LINE}moved${line.head === 'shout' ? '' : '_can'}` : `${RETHINK_LINE}${line.head}`, { when: 'vote' });
     return;
   }
   if (why.t === 'seed') {
@@ -674,7 +678,7 @@ export function lateLine(names: string[], recent: string[], rng: () => number, u
 
 /** A line that goes with a new ballot names that ballot or nobody. */
 function fitsBallot(line: string, target: string, seats: Array<{ id: string; name: string }>, from: string[]): boolean {
-  if (target !== ABSTAIN && /bỏ (?:phiếu )?trắng|\bskip\b|abstain/i.test(line)) return false;
+  if (target !== ABSTAIN && saysBlank(line)) return false;
   const low = line.toLowerCase();
   const named = seats.filter((p) => low.includes(plainName(p.name).toLowerCase()));
   return !named.length || named.some((p) => p.id === target) || named.every((p) => from.includes(plainName(p.name)));
@@ -740,6 +744,9 @@ async function pile(room: BotRoom, job: TableJob): Promise<void> {
     const level = (id: string) => mind.suspects.find((x) => x.id === id)?.level ?? 0;
     // a reason as solid as the new one keeps it where it is; on the leading name only proof (5) moves it
     const solid = own.length ? undefined : mind.suspects.find((x) => x.level >= (current === targets[0] ? 5 : 4) && may(x.id) && x.level > level(current));
+    // said aloud where it stands this vote: nothing but a check or a solid reason moves it after that
+    const stood = Boolean(s.table.stood?.includes(job.botId));
+    if (stood && !own.length && !solid) return null;
     let target = bus ?? own[0] ?? (job.calls && may(targets[0]) ? targets[0] : solid?.id);
     if (!target) {
       // already on a front runner, or holding a check of its own: it stays
@@ -755,14 +762,14 @@ async function pile(room: BotRoom, job: TableJob): Promise<void> {
     const claimed = s.table.claims.some((c) => c.by === job.botId && c.role === 'seer');
     if (target === current || !s.vote(job.botId, target)) return null;
     const who = nameIn(s, target);
-    const why = own.length ? (claimed ? (s.en ? 'I checked' : 't soi ra') : reasonFor(view, target)) : ((bus ? mind.suspects.find((x) => x.id === bus)?.why : solid?.why) ?? (s.en ? 'rallying so it does not tie' : 'dồn phiếu cho khỏi hòa'));
+    const why = own.length ? (claimed ? (s.en ? 'I checked' : 't soi ra') : reasonFor(view, target)) : ((bus ? mind.suspects.find((x) => x.id === bus)?.why : solid?.why) ?? (s.en ? ['rallying so it does not tie', 'going with the crowd', 'out of time, just picking'] : ['dồn phiếu cho khỏi hòa', 'hùa theo số đông', 'sắp hết giờ, chốt đại'])[(job.botId.charCodeAt(job.botId.length - 1) + s.day) % 3]!);
     s.table.switched = [...s.table.switched, { day: s.day, by: job.botId, from: current, to: target }].slice(-30);
     mind.vote = { target, why, sure: own.length && claimed ? 5 : (solid?.level ?? 2) };
     noteVote(mind, s.day, who, why, s.en);
     // closing ranks to break a tie says nothing the ballot does not
     const told = !wolfSide(view) && (own.length || solid);
     addThought(s.minds, { playerId: job.botId, day: s.day, when: 'revote', think: told ? (s.en ? `rallying on ${who}, ${why}` : `dồn ${who}, ${why}`) : '', aboutId: target });
-    if (room.rng() < 0.3) tableAsk(s.table, job.botId, { t: 'voted', at: who, id: target, moved: true }, room.now() + 600);
+    if (room.rng() < 0.3 || stood) tableAsk(s.table, job.botId, { t: 'voted', at: who, id: target, moved: true, ...(stood ? { must: true } : {}) }, room.now() + 600);
     return null;
   });
 }
@@ -784,6 +791,13 @@ function heardOnce(room: BotRoom, table: TableState, key: string, view: BotAiVie
 
 /** The least time between two bots letting go of their ballots: a table does not move as one. */
 const PULL_GAP_MS = 6000;
+/** How often each kind of bot lets its doubt be heard before it settles. */
+const TORN = { easy: 0.6, normal: 0.5, stubborn: 0.35 } as const;
+/** Bots a vote that waver out loud, and the least time on the clock for it. */
+const TORN_A_VOTE = 2;
+const TORN_MIN_MS = 9000;
+/** Faults of manner: a line that moves a ballot is still said with one of these, on its second draft. */
+const MANNER = new Set(['echo', 'repeat', 'stock']);
 /** A line that agrees without saying anything: not written for somebody who has just been moved. */
 /** Why a written line was not said: a playtest reads this to count the lines thrown away for nothing. */
 export const dropped: { on?: (who: string, why: string, line: string) => void } = {};
@@ -832,6 +846,8 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     const mind = mindOf(s.minds, job.botId);
     const vote = mind.vote!;
     const persona = personaIn(s, job.botId);
+    // drawn before any role, pack or love is looked at, both every time: who hesitates out loud tells nothing
+    const [hesitates, pause] = [room.rng() < TORN[persona.lay], 3000 + room.rng() * 2000];
     const seats = s.seats.map((p) => ({ id: p.id, name: p.name, isAlive: p.alive }));
     // "vote Huy đi" / "bỏ trắng đi": where the speaker asks the ballot to go
     const wish = packVoteWish(texts, seats).target;
@@ -848,7 +864,10 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     // under a rally a bot moves once: asked again, the ones that could not go there would be the ones still moving
     // said by a person, at some length, with the vote about to close
     const short = Boolean(s.endsAt) && s.endsAt - room.now() < SHORT_VOTE_MS && args.some((a) => a.text.trim().split(/\s+/).length >= 4 && s.seats.some((p) => !p.bot && plainName(p.name) === a.from));
+    const doubted = vote.doubt;
     const moved = !proof && !nailed && !(wish && mind.eased?.length) && sway(vote, texts, kind, persona.lay, () => room.rng(), aimed, short);
+    // nearly let go: the doubt grew and stopped just short
+    const near = !moved && current !== ABSTAIN && vote.doubt !== doubted && vote.hold !== undefined && vote.hold - (vote.doubt ?? 0) < 0.25;
     let target = current;
     if (moved) {
       if (wish) mind.weighed = [...new Set([...(mind.weighed ?? []), wish])];
@@ -866,7 +885,12 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     const voters = (view.hear ?? []).map((h) => ({ id: h.id, sure: mindOf(s.minds, h.id).vote?.sure ?? 2 })).sort((a, b) => b.sure - a.sure || a.id.localeCompare(b.id));
     const reason = target === ABSTAIN || target === current ? '' : ([...mind.suspects, ...mind.hunches].find((x) => x.id === target)?.why ?? '');
     let act: SayTask['act'] | undefined;
+    const torn = hesitates && (target !== current || near) && (s.table.wavered?.length ?? 0) < TORN_A_VOTE && !s.table.wavered?.includes(job.botId) && (!s.endsAt || s.endsAt - room.now() >= TORN_MIN_MS);
+    if (torn) s.table.wavered = [...(s.table.wavered ?? []), job.botId];
     if (target !== current) act = target === ABSTAIN ? 'drop' : 'move';
+    else if (torn) act = 'torn';
+    // a ballot for nobody that stays there has nothing to hold on to: a line about it named the one just spared
+    else if (current === ABSTAIN) act = undefined;
     // a question put to somebody else by name is theirs to answer
     else if (d?.loai === 'hoi') act = voters[0]?.id === job.botId && !namedSeats(last.text, s.seats.map((p) => p.name)).seats.some((i) => s.seats[i].bot && !voters.some((v) => v.id === s.seats[i].id)) ? 'why' : undefined;
     else if (!job.lead) act = undefined;
@@ -891,6 +915,7 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
       ...(act === 'move' ? { to: full(target) } : {}),
       ...((act === 'move' ? reason : vote.why) ? { why: act === 'move' ? reason : vote.why } : {}),
       ...(vote.told ? { told: true } : {}),
+      ...(torn && target !== current ? { torn: true } : {}),
     };
     let ask: BotAiView | undefined;
     if (say) {
@@ -901,7 +926,7 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
         ask = v;
       }
     }
-    return { target, say, ask, wait, reason };
+    return { target, say, ask, wait, reason, pause };
   });
   if (!plan) return;
 
@@ -912,10 +937,14 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     const wait = room.pace?.(plan.wait) ?? plan.wait;
     if (wait) await room.sleep(wait);
   }
-  const cast = room.live((s) => {
+  let done = false;
+  const move = (s: LiveTable): boolean => {
+    if (done) return true;
     const mind = mindOf(s.minds, job.botId);
     if (moved) {
       if (s.phase !== 'day_voting' || !s.vote(job.botId, plan.target)) return false;
+      done = true;
+      if (plan.target === ABSTAIN) s.table.stood = [...(s.table.stood ?? []), job.botId];
       mind.eased = [...new Set([...(mind.eased ?? []), current])];
       mind.suspects = mind.suspects.map((x) => (x.id === current ? { ...x, level: Math.min(x.level, 2) } : x));
       s.table.switched = [...s.table.switched, { day: s.day, by: job.botId, from: current, to: plan.target }].slice(-30);
@@ -928,16 +957,20 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
       addThought(s.minds, { playerId: job.botId, day: s.day, when: 'revote', think: wolfSide(view) ? '' : heard, ...(plan.target === ABSTAIN ? {} : { aboutId: plan.target }) });
     }
     return true;
-  });
-  if (!cast) return;
-  let answer2 = await written2;
+  };
+  // the clock does not wait for a slow model: the ballot is in before the last two seconds, line or no line
+  const inTime = <T>(p: Promise<T>): Promise<T | null> => {
+    const left = room.live((s) => (s.endsAt ? s.endsAt - room.now() : Infinity)) ?? 0;
+    return moved && Number.isFinite(left) ? Promise.race([p, room.sleep(Math.max(0, left - 4000)).then(() => null)]) : p;
+  };
+  let answer2 = await inTime(written2);
 
   // whether a written line may be said, and if not, why
   const judge = (answer: BotAiDecision | null) =>
     room.live((s) => {
       const r = ready(s, job.botId, room.now());
       const raw = answer?.kind === 'chat' ? said(answer) : undefined;
-      if (!raw || !plan.say) return { r, line: undefined, fault: 'none', loose: false };
+      if (!raw || !plan.say) return { r, line: undefined, fault: 'none', loose: false, rough: undefined };
       const vi = ownSelf(raw.vi, r.persona.xung);
       // the line is asked to pick up the speaker's own words: repeating them is not an echo here
       const rules = { ...r.rules, recent: r.rules.recent.filter((x) => !texts.includes(x)) };
@@ -960,25 +993,63 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
       if (fault) dropped.on?.(names[s.seats.findIndex((p) => p.id === job.botId)] ?? '', fault, raw.vi);
       // letting go without a word of what was just heard: worth one rewrite, not worth silence
       const loose = !fault && moved && Boolean(plan.say.y) && !touches(vi, plan.say.y, names);
-      return { r, line: fault ? undefined : { ...raw, vi }, fault, loose };
+      // only its manner is wrong: the clauses already heard are cut when enough is left, nothing else may be off
+      let rough: BotSay | undefined;
+      if (fault && MANNER.has(fault) && !copies(raw.vi, texts)) {
+        const rest = unworn(vi, rules);
+        const kept = rest.split(/\s+/).length >= 3 ? rest : vi;
+        const fine =
+          !lineFault(kept, { ...rules, recent: [], said: undefined, looks: undefined }) &&
+          !(moved && (againstBallot(kept, plan.target === ABSTAIN ? 'left' : 'moved', nameIn(s, plan.target)) || !fitsBallot(kept, plan.target, s.seats.map((p) => ({ id: p.id, name: p.name })), [last.from, plan.say.cur])));
+        if (fine) rough = { ...raw, vi: kept };
+      }
+      return { r, line: fault ? undefined : { ...raw, vi }, fault, loose, rough };
     });
-  if (!plan.say) return;
+  if (!plan.say) {
+    room.live(move);
+    return;
+  }
   let checked = judge(answer2);
   if (!checked) return;
-  if (checked.loose && plan.ask && answer2?.kind === 'chat') {
-    answer2 = await askSoon(room, { ...plan.ask, redo: answer2.vi ?? '' }, 'rethink');
+  const doubt = answer2?.kind === 'chat' ? answer2.torn : undefined;
+  if ((checked.loose || (moved && checked.fault && answer2)) && plan.ask && answer2?.kind === 'chat') {
+    answer2 = await inTime(askSoon(room, { ...plan.ask, redo: answer2.vi ?? answer2.en ?? '' }, 'rethink'));
     const again = judge(answer2);
-    if (again?.line) checked = again;
+    if (again?.line || (moved && again?.rough && !checked.line)) checked = again;
+  }
+  // the doubt is heard first, then a few seconds, then the ballot and the closing line together
+  // asked while there was time; said only if there still is
+  if (plan.say.torn && doubt && (room.live((s) => (s.endsAt ? s.endsAt - room.now() : Infinity)) ?? 0) >= TORN_MIN_MS) {
+    const first = room.live((s) => {
+      const r = ready(s, job.botId, room.now());
+      const raw = said(doubt);
+      if (!raw) return null;
+      const vi = ownSelf(raw.vi, r.persona.xung);
+      const names = s.seats.map((p) => plainName(p.name));
+      // no verdict in it yet: it lets nobody off and names no new seat
+      const fine = !lineFault(vi, { ...r.rules, recent: r.rules.recent.filter((x) => !texts.includes(x)) }) && !copies(vi, texts) && !bareStock(vi, names) && !saysBlank(vi) && !againstBallot(vi, 'keeps');
+      return fine ? { ...raw, vi } : null;
+    });
+    if (first && (await send(room, job.botId, first, `${RETHINK_LINE}torn`, { when: 'revote' }))) {
+      const time = room.live((s) => (s.endsAt ? s.endsAt - room.now() - 4000 : Infinity)) ?? 0;
+      const wait = Math.max(0, Math.min(room.pace?.(plan.pause) ?? plan.pause, time));
+      if (wait) await room.sleep(wait);
+    }
   }
   const line = room.live((s) => {
     const mind = mindOf(s.minds, job.botId);
     if (!plan.say) return null;
     if (mind.vote && (plan.say.act === 'why' || plan.say.act === 'keep')) mind.vote.told = true;
     if (checked.line) return checked.line;
+    if (moved && checked.rough) return checked.rough;
     const r = checked.r;
     const canned = (intent: Intent, about?: string, why?: string) => {
-      const l = scriptedLine(intent, { persona: r.persona, name: about, why: why ? { vi: why, en: why } : undefined, recent: r.rules.recent, rng: () => room.rng(), used: s.table.used ?? [] });
-      return l && clean(l.vi, r.rules) ? l : null;
+      const draw = (used: string[]) => scriptedLine(intent, { persona: r.persona, name: about, why: why ? { vi: why, en: why } : undefined, recent: r.rules.recent, rng: () => room.rng(), used });
+      const l = draw(s.table.used ?? []);
+      if (l && clean(l.vi, r.rules)) return l;
+      // a ballot that moves always has a word with it, heard before or not (without its mark, or send refuses it)
+      const again = moved ? draw([]) : null;
+      return again && { vi: again.vi, en: again.en };
     };
     switch (plan.say.act) {
       case 'drop':
@@ -991,11 +1062,19 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
         return canned('keep');
       case 'snap':
         return canned('ack');
+      // doubt has no ready-made words
+      case 'torn':
+        return null;
       default:
         return canned('smalltalk');
     }
   });
-  if (line) await send(room, job.botId, line, `${RETHINK_LINE}said${checked.line ? '' : '_can'}`, { when: 'revote' });
+  const own = Boolean(line && (line === checked.line || line === checked.rough));
+  const head = `${RETHINK_LINE}${moved ? 'moved' : 'said'}${own ? '' : '_can'}`;
+  // a phase about to close gets the ballot first: typing must not cost the move
+  if (moved && (room.live((s) => (s.endsAt ? s.endsAt - room.now() : Infinity)) ?? 0) < 6000) room.live(move);
+  if (line && (await send(room, job.botId, line, head, { when: 'revote', along: (s) => (move(s), (s.table.stood = [...new Set([...(s.table.stood ?? []), job.botId])])) }))) return;
+  room.live(move);
 }
 
 export async function runTableJob(room: BotRoom, job: TableJob): Promise<void> {

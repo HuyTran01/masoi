@@ -83,6 +83,12 @@ const SWAY = {
   xin: { easy: 0.65, normal: 0.26, stubborn: 0.07 },
 } as const;
 
+/** The same on a clock too short to be worn down: likelier, and still not certain. */
+const QUICK_SWAY = {
+  ly: { easy: 0.9, normal: 0.7, stubborn: 0.4 },
+  xin: { easy: 0.85, normal: 0.6, stubborn: 0.2 },
+} as const;
+
 /**
  * Whether what was just heard makes this bot let go. An argument or a plea adds to its doubt; it lets go once the doubt
  * passes how firm it happens to be today, so bots of one temperament leave at different moments. A question, an insult
@@ -95,11 +101,9 @@ export function sway(vote: BotVoteReason, texts: string[], kind: string | undefi
   const fresh = [...new Set(texts.map(said))].filter((x) => x && !vote.lines?.includes(x));
   vote.lines = [...(vote.lines ?? []), ...fresh].slice(-20);
   if (!fresh.length || (kind !== 'ly' && kind !== 'xin')) return false;
-  // no time left to be worn down: somebody easy or ordinary who was never sure lets go on the first fair sentence
-  if (quick && lay !== 'stubborn' && vote.sure <= 2) return true;
   const firm = vote.sure >= 4 ? 0.4 : vote.sure === 3 ? 0.7 : 1;
   const aimed = hit === undefined ? 1 : hit ? 1.2 : 0.85;
-  vote.doubt = 1 - (1 - (vote.doubt ?? 0)) * (1 - Math.min(0.95, SWAY[kind][lay] * firm * aimed));
+  vote.doubt = 1 - (1 - (vote.doubt ?? 0)) * (1 - Math.min(0.95, (quick ? QUICK_SWAY : SWAY)[kind][lay] * firm * aimed));
   vote.hold ??= rng();
   return vote.doubt > vote.hold;
 }

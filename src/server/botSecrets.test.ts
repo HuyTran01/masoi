@@ -492,11 +492,16 @@ test('a slipped pronoun is put right, a stock phrase with something to it passes
   assert.equal(touches('thôi tha nha', 'Cyan bảo treo Cyan là mất một dân', ['Cyan']), false);
 });
 
-test('with the vote about to close one fair sentence is enough for the soft and the unsure', () => {
+test('with the vote about to close one fair sentence moves the soft far more often than the stubborn, and nobody for certain', () => {
   const vote = (sure: number) => ({ target: 'a', why: 'x', sure });
-  for (const lay of ['easy', 'normal'] as const) assert.equal(sway(vote(2), ['nghĩ lại đi mà'], 'xin', lay, () => 0.99, undefined, true), true, lay);
-  assert.equal(sway(vote(2), ['nghĩ lại đi mà'], 'xin', 'stubborn', () => 0.99, undefined, true), false);
-  assert.equal(sway(vote(3), ['nghĩ lại đi mà'], 'xin', 'normal', () => 0.99, undefined, true), false);
+  // likely, never certain: each temperament lets go of a plea and of an argument at its own rate on a short clock
+  for (const [kind, rates] of [['ly', [0.9, 0.7, 0.4]], ['xin', [0.85, 0.6, 0.2]]] as const)
+    for (const [i, lay] of (['easy', 'normal', 'stubborn'] as const).entries()) {
+      assert.equal(sway(vote(2), ['nghĩ lại đi mà'], kind, lay, () => rates[i] - 0.01, undefined, true), true, `${kind} ${lay}`);
+      assert.equal(sway(vote(2), ['nghĩ lại đi mà'], kind, lay, () => rates[i] + 0.01, undefined, true), false, `${kind} ${lay}`);
+    }
+  // somebody surer of it lets go less readily
+  assert.equal(sway(vote(3), ['nghĩ lại đi mà'], 'xin', 'normal', () => 0.5, undefined, true), false);
   assert.equal(sway(vote(2), ['đồ điên'], 'chui', 'easy', () => 0, undefined, true), false);
 });
 

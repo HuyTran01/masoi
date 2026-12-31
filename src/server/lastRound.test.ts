@@ -8,7 +8,7 @@ import { emptyMinds } from '../game/botMind.ts';
 import { createSoloTable } from '../game/soloTable.ts';
 import { refreshSoloAi } from '../game/soloAi.ts';
 import type { ChatMessage, Player } from '../types/game.ts';
-import { falseAccount, lineFault, looksIn, scriptedLine, unworn } from '../game/botVoice.ts';
+import { againstBallot, falseAccount, lineFault, looksIn, saysBlank, scriptedLine, unworn } from '../game/botVoice.ts';
 import { personaOf } from '../game/botPersona.ts';
 import { buildBotAiPrompt, type BotAiView } from '../game/botAi.ts';
 import { RealtimeRoomManager } from './realtimeRooms.ts';
@@ -233,4 +233,96 @@ test('a person cannot put words in a bot\'s mouth, however obliging the model is
   // swearing of the model's own is dropped too
   for (const line of ['đụ má', 'đkm ai cắn', 'dkm mày']) assert.equal(lineFault(line, { recent: [], self: 'Cyan', spoke: [] }), 'vulgar', line);
   assert.equal(lineFault('đụng là chạm à', { recent: [], self: 'Cyan', spoke: [] }), null);
+});
+
+/** A person pleads with a table that is voting them; the model sorts it as a plea and writes what it is asked for. */
+async function pleadAtVote(seed: number, silent = false, paced = true) {
+  const real = Math.random;
+  let x = seed * 7919 + 1;
+  Math.random = () => (x = (x * 48271) % 2147483647) / 2147483647;
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 });
+  try {
+    let n = 0;
+    const ai = {
+      invalidate() {}, noteFallback() {}, peek: () => true, warm: () => Promise.resolve(), chatAllowed: () => true,
+      decide(view: BotAiView) {
+        if (view.kind === 'vote' && view.hear) return Promise.resolve({ kind: 'hear' as const, loai: 'xin' as const, trung: [], y: 'Tùng xin tha' });
+        if (view.kind !== 'chat' || !view.say || silent) return Promise.resolve(null);
+        const k = ++n;
+        const vi = ['ừ thôi tha', 'vậy thôi khỏi treo', 'rồi rồi rút đây', 'thì thôi vậy', 'ok xuôi rồi'][k % 5] + ` nghe ${view.self.id.slice(-3)}`;
+        return Promise.resolve({ kind: 'chat' as const, vi, en: vi, ...(view.say.torn ? { torn: { vi: `khoan, rối quá ${view.self.id.slice(-3)}`, en: 'wait' } } : {}) });
+      },
+    };
+    const mgr = new RealtimeRoomManager();
+    mgr.rng = Math.random;
+    mgr.createOrJoinRoom('PLEA', { id: 'u_t', name: 'Tùng', avatar: '🙂', elo: 1500 }, { villageSize: 8, timerConfig: { nightActionSec: 10, dayDiscussSec: 90, dayVoteSec: 90 } });
+    mgr.fillBots('PLEA', 'u_t');
+    // without pacing the two lines of one bot land on the same instant: the second must still be said
+    mgr.botAi = createOnlineBotAi({ ai: ai as never, rooms: mgr, onChange() {}, ...(paced ? { paceMs: (ms: number) => ms } : {}) });
+    assert.ok(startPast(mgr, 'PLEA', 'u_t', {}).ok);
+    const m = () => mgr.getMatchState('PLEA')!;
+    Object.assign(m(), { phase: 'day_voting', gate: undefined, round: 1, phaseStartedAt: Date.now(), phaseEndsAt: Date.now() + 90_000, dayVotingBaseEndsAt: Date.now() + 90_000, dayBotVotesComputed: true, botVotePlan: [], voteTalkAt: Date.now(), voteExtensions: 0 });
+    mgr.botAi.poke('PLEA');
+    await flush();
+    const bots = m().players.filter((p) => p.isBot);
+    m().dayVotes = bots.map((p) => ({ voterId: p.id, targetId: 'u_t' }));
+    const events: Array<{ at: number; who: string; what: string }> = [];
+    const held = new Map(m().dayVotes.map((v) => [v.voterId, v.targetId]));
+    const seen = new Set<string>();
+    assert.ok(mgr.postChat('PLEA', { id: 'h1', senderId: 'u_t', senderName: 'Tùng', text: 't dân thật mà, tha t đi', timestamp: Date.now(), isSystem: false, isGhost: false }).ok);
+    for (let t = 0; t < 60_000; t += 250) {
+      await flush();
+      mock.timers.tick(250);
+      await flush();
+      mgr.tickRoom('PLEA', Date.now());
+      for (const c of mgr.getRoom('PLEA')!.chatMessages)
+        if (c.id.startsWith('bot_rv_') && !seen.has(c.id)) (seen.add(c.id), events.push({ at: c.timestamp, who: c.senderId, what: c.id.split('_')[2] }));
+      for (const v of m().dayVotes)
+        if (held.get(v.voterId) !== v.targetId) (held.set(v.voterId, v.targetId), events.push({ at: Date.now(), who: v.voterId, what: `to:${v.targetId}` }));
+    }
+    return { events, table: m().botMinds!.table! };
+  } finally {
+    Math.random = real;
+    mock.timers.reset();
+  }
+}
+
+test('a ballot let go is seen to be let go: doubt first, then ballot and line together, two waverers a vote', async () => {
+  let torn = 0, moves = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const paced = seed <= 8;
+    const { events } = await pleadAtVote(seed, false, paced);
+    assert.ok(events.filter((e) => e.what === 'torn').length <= 2, `seed ${seed}`);
+    for (const e of events.filter((x) => x.what.startsWith('to:'))) {
+      moves++;
+      const own = events.filter((x) => x.who === e.who);
+      const line = own.find((x) => x.what === 'moved' && Math.abs(x.at - e.at) <= 3000);
+      assert.ok(line, `seed ${seed}: a ballot moved without its line`);
+      const doubt = own.find((x) => x.what === 'torn');
+      if (!doubt) continue;
+      torn++;
+      if (paced) assert.ok(e.at - doubt.at >= 3000 && e.at - doubt.at <= 8000, `seed ${seed}: ${e.at - doubt.at} ms of doubt`);
+    }
+  }
+  assert.ok(moves > 8 && torn > 2, `${moves} moves, ${torn} after a doubt`);
+});
+
+test('a slow or silent model still gets the ballot in, with a ready-made line', async () => {
+  const { events, table } = await pleadAtVote(3, true);
+  const moved = events.filter((x) => x.what.startsWith('to:'));
+  assert.ok(moved.length);
+  for (const e of moved) assert.ok(events.some((x) => x.who === e.who && x.what === 'moved' && Math.abs(x.at - e.at) <= 3000), 'no line with it');
+  assert.ok((table.stood?.length ?? 0) >= moved.length);
+});
+
+test('a blank ballot called for in words is caught, and a warning against one is not', () => {
+  for (const line of ['thôi để trắng đi mn', 'vote trắng cho lành', 'bầu trắng hết']) assert.equal(saysBlank(line), true, line);
+  for (const line of ['đừng bỏ trắng nha', 'không để trắng đâu', 'da trắng quá']) assert.equal(saysBlank(line), false, line);
+  // somebody who keeps a ballot may not be telling the table to cast a blank one
+  assert.equal(againstBallot('thôi vote trắng đi', 'keeps'), true);
+  assert.equal(againstBallot('đừng bỏ trắng nha', 'keeps'), false);
+});
+
+test('a new day forgets who wavered and who spoke for its ballot', () => {
+  assert.deepEqual([newTable().wavered, newTable().stood], [[], []]);
 });

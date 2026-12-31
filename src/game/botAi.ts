@@ -146,8 +146,8 @@ export const HEARD_KINDS = ['hoi', 'ly', 'xin', 'chui', 'lac'] as const;
 export type HeardKind = (typeof HEARD_KINDS)[number];
 
 /** What a bot has already decided about the line it is now to write. Names are plain names. */
-export const SAY_ACTS = ['drop', 'move', 'keep', 'why', 'snap', 'banter'] as const;
-export type SayTask = { act: (typeof SAY_ACTS)[number]; from: string; y: string; cur: string; to?: string; why?: string; told?: boolean };
+export const SAY_ACTS = ['drop', 'move', 'keep', 'why', 'snap', 'banter', 'torn'] as const;
+export type SayTask = { act: (typeof SAY_ACTS)[number]; from: string; y: string; cur: string; to?: string; why?: string; told?: boolean; torn?: boolean };
 
 export type BotAiDecision =
   | { kind: 'night'; step: BotAiStep; target?: string | null; second?: string | null; lovers?: [string, string]; heal?: string | null; poison?: string | null; think?: string; thinkEn?: string }
@@ -158,7 +158,8 @@ export type BotAiDecision =
   /** What was just said, sorted: the code decides what to do about it. */
   | { kind: 'hear'; loai: HeardKind; trung: string[]; y: string }
   | { kind: 'think'; head: HeadIn }
-  | { kind: 'chat'; vi?: string; en?: string; act?: BotAct };
+  /** `torn`: asked of somebody about to let go, the sentence of doubt said before the closing one. */
+  | { kind: 'chat'; vi?: string; en?: string; act?: BotAct; torn?: { vi?: string; en?: string } };
 
 export const ABSTAIN = CAMPFIRE_ABSTAIN_ID;
 const MAX_PLAYERS = 24;
@@ -448,7 +449,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   const act = SAY_ACTS.find((a) => a === r.say?.act);
   if (kind === 'chat' && act) {
     const bit = (v: unknown, max: number) => clean(stripBotTag(String(v ?? '')), max);
-    view.say = { act, from: bit(r.say.from, 24), y: bit(r.say.y, 80), cur: bit(r.say.cur, 24), ...(r.say.to ? { to: bit(r.say.to, 24) } : {}), ...(r.say.why ? { why: bit(r.say.why, 100) } : {}), ...(r.say.told === true ? { told: true } : {}) };
+    view.say = { act, from: bit(r.say.from, 24), y: bit(r.say.y, 80), cur: bit(r.say.cur, 24), ...(r.say.to ? { to: bit(r.say.to, 24) } : {}), ...(r.say.why ? { why: bit(r.say.why, 100) } : {}), ...(r.say.told === true ? { told: true } : {}), ...(r.say.torn === true ? { torn: true } : {}) };
   }
   if (Array.isArray(r.pinned)) {
     const known = (v: unknown): string[] => (Array.isArray(v) ? v.map(String).filter((x) => ids.has(x)).slice(0, 4) : []);
@@ -993,6 +994,7 @@ export function sanitizeChatLine(raw: unknown, view: BotAiView): string | null {
     .replace(LINK_RE, '')
     .replace(/^#+\s+/gm, '')
     .replace(/[*_`~>\[\]{}|\\«»]/g, '')
+    .replace(/(^|\s)=+(?=\s|$)/g, '$1')
     .replace(/\s+/g, ' ')
     .replace(/^["'“”«»\s]+|["'“”«»\s]+$/g, '')
     .trim();
@@ -1172,8 +1174,11 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
     const act = view.ghostChannel || view.after ? null : parseAct(o.act, view);
     const { vi, en, dropped } = spokenWords(view, o);
     if (dropped) return { kind: 'chat' };
-    if (view.lang === 'both') return vi || en ? { kind: 'chat', vi: vi ?? en!, en: en ?? vi!, ...(act ? { act } : {}) } : null;
-    return vi ? { kind: 'chat', [view.lang]: vi, ...(act ? { act } : {}) } : null;
+    // the doubt goes through the same checks as anything said
+    const first = view.say?.torn && typeof o.nghi === 'string' ? spokenWords(view, { say: o.nghi, vi: o.nghi, en: o.nghi_en }) : undefined;
+    const torn = first && !first.dropped && (first.vi ?? first.en) ? { torn: view.lang === 'both' ? { vi: first.vi ?? first.en!, en: first.en ?? first.vi! } : { [view.lang]: first.vi! } } : {};
+    if (view.lang === 'both') return vi || en ? { kind: 'chat', vi: vi ?? en!, en: en ?? vi!, ...(act ? { act } : {}), ...torn } : null;
+    return vi ? { kind: 'chat', [view.lang]: vi, ...(act ? { act } : {}), ...torn } : null;
   }
 
   // A Wolf's head is the face it puts on: whatever in it names the pack or owns up is dropped.
