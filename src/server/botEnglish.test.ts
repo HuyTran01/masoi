@@ -39,7 +39,8 @@ const LINES = ['what do you think?', 'why vote me?', 'I am a villager, trust me'
 const flush = async () => {
   for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r));
 };
-mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.now() });
+// a fixed clock as well as fixed lots: the same run every time
+mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_800_000_000_000 });
 
 for (const ai of [true, false])
   test(`an English Online table, AI ${ai ? 'on' : 'off'}`, async () => {

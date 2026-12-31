@@ -594,6 +594,10 @@ export function createAiService(o: {
      * round). Answers share `perMatchLimit` with night moves, table talk and votes, so past CHAT_SHARE of it the canned
      * lines answer and the rest stays for the game.
      */
+    /** The match's cap and what it has used, for a table that hands its calls out a day at a time. */
+    matchUse(match: string | AiWho): { cap: number; spent: number } | undefined {
+      return cfg ? { cap: cfg.perMatchLimit, spent: spent(typeof match === 'string' ? match : (match.key ?? '')) } : undefined;
+    },
     chatAllowed(match: string | AiWho, answered = 0, share = CHAT_SHARE, reserve = 0): boolean {
       if (!cfg) return true;
       const key = typeof match === 'string' ? match : (match.key ?? '');

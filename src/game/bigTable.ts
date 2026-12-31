@@ -1,0 +1,97 @@
+// A table over twelve seats cannot ask the model for everybody: ten a day are asked, chosen by what everybody can see,
+// and the match's cap is handed out a day at a time. Nothing here reads a role.
+import { namedSeats } from './autoGM.ts';
+import type { BotMind } from './botMind.ts';
+import type { TableState } from './botTable.ts';
+import type { AskFor } from './botRun.ts';
+
+export const isBigTable = (seats: number): boolean => seats > 12;
+/** Bots a day that get a ballot from the model, and as many a morning thought. */
+export const ASKERS = 10;
+/** About what one day of a big table costs: night moves, ballots, a dozen lines. */
+const DAY_CALLS = 24;
+/** Kept for a person's question and claims on every day still to come. */
+const OWED_A_DAY = 4;
+
+const hash = (s: string): number => {
+  let h = 2166136261;
+  for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  return (h ^ (h >>> 13)) >>> 0;
+};
+
+/**
+ * The days a cap is planned over, how many ballots a day the model is asked for, and what is held for days past the
+ * plan. A cap that cannot pay for every day the table may last asks for eight ballots, so later days still talk.
+ */
+function plan(cap: number, seats: number): { days: number; ballots: number; tail: number } {
+  // few matches go past eight days: planning further would starve every day to feed days that rarely come
+  const full = Math.min(8, Math.ceil((seats - 2) / 2));
+  const days = Math.max(1, Math.min(full, Math.floor(cap / DAY_CALLS)));
+  // a match can outlast the plan (tied votes, saves): a whole small day is kept for it, less when the cap is tight
+  return days < full ? { days, ballots: 8, tail: 6 } : { days, ballots: ASKERS, tail: 24 };
+}
+/** Calls not to be touched today because later days need them. */
+const later = (cap: number, seats: number, day: number): number => {
+  const p = plan(cap, seats);
+  return day <= p.days ? OWED_A_DAY * (p.days - day) + p.tail : 0;
+};
+
+/**
+ * How many of the match's calls may be spent by now for a rank. Day 1 is worth a day and a half (it is when a person
+ * stays or leaves) and what a day does not spend stays for the next. Under a person's answers and claims come the
+ * ballots, then hearing arguments, then talk, then private thought.
+ */
+export function dayLimit(o: { cap: number; seats: number; day: number; what: AskFor; ballotsDue: number }): number {
+  if (o.what === 'owed') return o.cap - later(o.cap, o.seats, o.day);
+  const p = plan(o.cap, o.seats);
+  const last = o.day >= p.days;
+  const byNow = last ? o.cap - later(o.cap, o.seats, o.day) : Math.floor(((o.cap - p.tail) / (p.days + 0.5)) * (o.day + 0.5));
+  const above = o.what === 'rethink' ? 2 : o.what === 'chatter' ? (last ? 8 : 5) : 14;
+  return byNow - Math.min(o.ballotsDue, p.ballots) - above;
+}
+
+/** Ballots the model is asked for today. */
+export const ballotAsks = (cap: number, seats: number, day: number, spent: number): number =>
+  Math.max(0, Math.min(plan(cap, seats).ballots, cap - spent - later(cap, seats, day)));
+
+export interface Room {
+  matchKey: string;
+  day: number;
+  seats: Array<{ id: string; name: string; alive: boolean; bot: boolean }>;
+  votes: Array<{ voterId: string; targetId: string }>;
+  chat: Array<{ senderId: string; text: string }>;
+  table: TableState;
+}
+
+/**
+ * Today's askers, fixed at the first look: whoever is being voted, was just named, has talked a lot or claimed a role,
+ * and lots for the rest. The lots are drawn from the match, day and seat, so no role can move them.
+ */
+export function askers(r: Room, kind: 'vote' | 'think', max = ASKERS): string[] {
+  const had = r.table.picked?.[kind];
+  if (had && had.day === r.day) return had.ids;
+  const bots = r.seats.filter((s) => s.bot && s.alive);
+  const score = new Map(bots.map((s) => [s.id, 0]));
+  const add = (id: string, n: number) => score.has(id) && score.set(id, score.get(id)! + n);
+  // today's ballots; in the morning, the ones from before
+  if (r.votes.length) for (const v of r.votes) add(v.targetId, 4);
+  else for (const [, at] of (r.table.cast ?? []).slice(-r.seats.length)) add(at, 2);
+  const names = r.seats.map((s) => s.name);
+  for (const line of r.chat.slice(-8)) for (const i of namedSeats(line.text, names).seats) if (r.seats[i].id !== line.senderId) add(r.seats[i].id, 3);
+  for (const s of bots) add(s.id, Math.min(3, r.table.today?.[s.id] ?? 0));
+  for (const c of r.table.claims) add(c.by, 5);
+  const lot = (id: string) => hash(`${r.matchKey}:${r.day}:${kind}:${id}`);
+  const ids = bots.map((s) => s.id).sort((a, b) => score.get(b)! - score.get(a)! || lot(a) - lot(b)).slice(0, max);
+  (r.table.picked ??= {})[kind] = { day: r.day, ids };
+  return ids;
+}
+
+/** Whether this bot was left out of today's ballot asks: it then votes its own head and keeps quiet while the vote runs. */
+export const leftOut = (table: TableState, day: number, botId: string): boolean => table.picked?.vote?.day === day && !table.picked.vote.ids.includes(botId);
+
+/** The ballot of a bot nobody asks: the name it doubts most. `off`: whom it never votes. */
+export function headBallot(mind: BotMind | undefined, me: string, alive: string[], off: string[] = []): string | undefined {
+  if (!mind) return;
+  const may = (id: string) => id !== me && alive.includes(id) && !off.includes(id) && !mind.holds?.[id];
+  return [...[...mind.suspects].sort((a, b) => b.level - a.level), ...mind.hunches].find((x) => may(x.id))?.id;
+}

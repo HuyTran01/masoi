@@ -122,7 +122,8 @@ export function doomedMate(
   if (!o.pack) return;
   const weight = (id: string) => (id === o.mayorId ? 2 : 1);
   const cast = o.votes.filter((v) => v.voterId !== o.me && v.targetId);
-  const out = Math.max(0, o.living - 1 - cast.length);
+  // a mayor yet to vote brings two
+  const out = Math.max(0, o.living - 1 - cast.length) + (o.mayorId && o.mayorId !== o.me && !cast.some((v) => v.voterId === o.mayorId) ? 1 : 0);
   const tally = new Map<string, number>();
   for (const v of cast) tally.set(v.targetId, (tally.get(v.targetId) ?? 0) + weight(v.voterId));
   return o.pack.find((x) => {

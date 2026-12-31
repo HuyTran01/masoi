@@ -1,3 +1,4 @@
+import { headBallot } from '../game/bigTable.ts';
 import { doomedMate } from '../game/botMind.ts';
 import { hideNewWolves } from '../game/botAi.ts';
 import { buildNightMemory, packBallot, packVoteWish, planBotVoteSlots, type PackWish } from '../game/botAi.ts';
@@ -237,7 +238,7 @@ export interface OnlineMatchState {
    * Staggered bot votes of the open vote phase. askAt = when the LLM is asked, at = scripted fallback moment.
    * Persisted so a hibernating DO keeps the schedule; an entry is removed once that bot has voted.
    */
-  botVotePlan?: Array<{ botId: string; askAt: number; at: number; asked?: boolean }>;
+  botVotePlan?: Array<{ botId: string; askAt: number; at: number; asked?: boolean; head?: boolean }>;
   /** Last human vote / table talk while voting is open (early end waits for a quiet moment) and how often the vote was extended for talk. */
   voteTalkAt?: number;
   voteExtensions?: number;
@@ -1932,6 +1933,14 @@ export function scriptedBallot(match: OnlineMatchState, chatSignals: ReturnType<
   ).find((v) => v.voterId === botId)?.targetId;
 }
 
+/** A big table's bot that no model is asked for votes its own head; a Seer's checks still rule its ballot. */
+function headPick(match: OnlineMatchState, bot: Player): string | undefined {
+  const seen = botSeerMemory(match, bot.id);
+  if (seen.wolves.some((id) => match.players.some((p) => p.id === id && p.isAlive))) return;
+  const off = [bot.loverId ?? '', ...(isInPack(match, bot) ? match.players.filter((p) => isInPack(match, p)).map((p) => p.id) : []), ...seen.checked];
+  return headBallot(match.botMinds?.minds[bot.id], bot.id, match.players.filter((p) => p.isAlive).map((p) => p.id), off);
+}
+
 /** Scripted fallback votes whose moment has come (bots the LLM did not answer for, or AI off). */
 function castDueBotVotes(match: OnlineMatchState, ctx: MatchRoomBridge, now: number): boolean {
   const plan = match.botVotePlan;
@@ -1945,7 +1954,7 @@ function castDueBotVotes(match: OnlineMatchState, ctx: MatchRoomBridge, now: num
     const bot = match.players.find((p) => p.id === e.botId);
     if (!bot || !bot.isAlive || match.dayVotes.some((v) => v.voterId === e.botId && v.targetId)) continue;
     // asked per slot: two bots due on the same tick must see each other's ballot
-    const pick = scriptedBallot(match, chatSignals, e.botId, match.dayVotes);
+    const pick = (e.head && headPick(match, bot)) || scriptedBallot(match, chatSignals, e.botId, match.dayVotes);
     if (!pick) continue;
     match.dayVotes = castSingleDayVote(match.dayVotes, e.botId, packPick(match, bot, pick, packWishToday(match, ctx.chatMessages)));
     changed = true;

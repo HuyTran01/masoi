@@ -83,7 +83,8 @@ export function drawIntent(log: IntentLog, c: IntentCtx, rng: () => number): Dra
 
   for (const s of c.switched.slice(-3)) {
     const [from, to] = [s.from, s.to].map((id) => (id === ABSTAIN ? 'trắng' : nm(id)));
-    add('tease', 2.5, `Chọc ${nm(s.by)}: vừa đổi phiếu từ ${from} sang ${to}.`, `Tease ${nm(s.by)}: just moved their vote from ${from} to ${to}.`, s.by);
+    const [was, now] = [s.from, s.to].map((id) => (id === ABSTAIN ? 'nobody' : nm(id)));
+    add('tease', 2.5, `Chọc ${nm(s.by)}: vừa đổi phiếu từ ${from} sang ${to}.`, `Tease ${nm(s.by)}: just moved their vote from ${was} to ${now}.`, s.by);
   }
   const first = c.votes.find((v) => v.voterId !== c.me && v.targetId !== ABSTAIN);
   if (first) add('tease', 2, `Chọc ${nm(first.voterId)}: bỏ phiếu vào ${nm(first.targetId)} nhanh nhất bàn.`, `Tease ${nm(first.voterId)}: fastest ballot at the table, on ${nm(first.targetId)}.`, first.voterId);

@@ -55,9 +55,15 @@ function claimLines(v: BotAiView, vi: boolean): string[] {
     const replies = c.replies.map((x) => ` ${you(x.id)} ${vi ? 'đáp' : 'answered'}: \"${x.text}\".`).join('');
     return `- ${vi ? 'Ngày' : 'Day'} ${c.day}: ${you(c.by)} ${vi ? 'nhận là' : 'claimed'} ${role}${wolves}${goods}.${replies}${c.dead ? ` ${vi ? 'Sau đó' : 'Then'} ${you(c.by)} ${c.dead}.` : ''}`;
   });
-  const tips = vi
-    ? 'Ai chơi cũng biết: bị Tiên Tri chỉ mặt là chuyện lớn nhất bàn, tin hay cãi cũng phải nói. Hai người cùng nhận một vai thì có một đứa láo. Khai Tiên Tri xong bị chết ngay đêm đó thì gần như chắc là thật, người bị họ chỉ rất đáng nghi.'
-    : 'Every player knows: a Seer naming somebody is the biggest thing at the table, believe it or fight it but speak. Two people claiming one role means one lies. A claimed Seer who dies that very night was almost surely real, and whoever they named is very suspect.';
+  // a rule about a case that has not happened gets told back as if it had: give only the ones that apply
+  const claims = v.pinned ?? [];
+  const twice = claims.some((c, i) => claims.some((d, j) => j > i && d.role === c.role && d.by !== c.by));
+  const proven = claims.some((c) => c.role === 'seer' && /ngay đêm đó|that very night/.test(c.dead ?? ''));
+  const tips = [
+    vi ? 'Ai chơi cũng biết: bị Tiên Tri chỉ mặt là chuyện lớn nhất bàn, tin hay cãi cũng phải nói.' : 'Every player knows: a Seer naming somebody is the biggest thing at the table, believe it or fight it but speak.',
+    ...(twice ? [vi ? 'Hai người cùng nhận một vai thì có một đứa láo.' : 'Two people claiming one role means one lies.'] : []),
+    ...(proven ? [vi ? 'Đứa khai Tiên Tri đã bị cắn chết ngay đêm đó nên gần như chắc là thật, người bị họ chỉ rất đáng nghi.' : 'The claimed Seer died that very night, so was almost surely real: whoever they named is very suspect.'] : []),
+  ].join(' ');
   return [vi ? 'Lời khai đã nói trước làng (nhớ suốt ván, có thể láo):' : 'Claims made to the village (remembered all match, may be lies):', ...lines, tips];
 }
 
@@ -221,7 +227,7 @@ const SAID: Record<NonNullable<NonNullable<BotAiView['replyTo']>['says']>, [stri
   ],
   tease: ['{from} mới chơi, vừa nhờ dạy: {said}. Đứa khác đang dạy rồi: bạn chỉ chọc một câu cho vui. Không dạy lại, không hỏi họ nghi ai.', '{from} is new and asked to be taught: {said}. Somebody else is teaching: you only rib them in one friendly line. No second lesson, no asking whom they suspect.'],
   rude: ['{from} vừa chửi đùa: {said}. Đùa lại hoặc cà khịa một câu như bạn bè. Không dỗ dành kiểu tổng đài, không khuyên bảo, không hỏi họ nghi ai.', '{from} just swore for fun: {said}. Joke or jab back in one line like a friend. No soothing, no advice, no asking whom they suspect.'],
-  clean: ['{from} vừa tự nhận mình không phải Sói: {said}. Ai cũng nói được câu đó: bắt bẻ cho vui một câu, đúng giọng bạn. Không hỏi họ nghi ai.', '{from} just said they are no wolf: {said}. Anybody can say that: call it out for fun in one line, your own way. No asking whom they suspect.'],
+  clean: ['{from} đang kêu oan: {said}. Đáp đúng chuyện kêu oan trong một câu, đúng giọng bạn: chưa tin thì bắt bẻ, tin thì bênh, hoặc hỏi oan chỗ nào. Không dạy luật, không chọc chuyện họ chửi, không hỏi họ nghi ai.', '{from} is pleading innocence: {said}. Answer the plea in one line, your own way: doubt it, back them, or ask what is unfair. No lesson, nothing about their swearing, no asking whom they suspect.'],
   ok: ['{from} chỉ ừ cho qua: {said}. Ừ lại hoặc chọc nhẹ, vài chữ. Không hỏi họ nghi ai.', '{from} only said okay: {said}. A few words back, maybe a light jab. No asking whom they suspect.'],
 };
 

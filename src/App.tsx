@@ -2846,7 +2846,8 @@ export default function App() {
       replyLater(() => {
         const bots = playersRef.current.filter((p) => p.isBot);
         const bot = bots[Math.floor(Math.random() * bots.length)];
-        if (bot && matchInstanceIdRef.current === mid) {
+        // once the model has had its say at the reunion, nothing ready-made follows
+        if (bot && matchInstanceIdRef.current === mid && !messagesRef.current.some((m) => m.id.startsWith(`bot_after_${mid}_`))) {
           const avoid = [...messagesRef.current].reverse().find((m) => !m.isSystem && m.senderId !== me.id && !m.isWolf && !m.isGhost)?.text;
           const text = scriptedAfterMatchReply(avoid)[aiCtxRef.current.lang];
           setMessages((prev) => [...prev, { id: `bot_after_${Date.now()}`, senderId: bot.id, senderName: bot.name, text, timestamp: Date.now() }]);
@@ -4934,7 +4935,8 @@ export default function App() {
         if (!botNow) return void botVoteSlotsRef.current.pending.delete(botId);
         let target: string | null = null;
         let decided: BotAiDecision | null = null;
-        if (aiOn) {
+        const turn = aiOn ? soloTable.turn(botId) : { ask: false, head: undefined };
+        if (turn.ask) {
           const c = aiCtxRef.current;
           const view = soloTable.dress(buildSoloView('vote', {
             ...factCtx(),
@@ -4965,7 +4967,8 @@ export default function App() {
         after(0, () => {
           if (stale() || !botVoteSlotsRef.current.pending.has(botId)) return;
           // what the pack was asked for moves an AI ballot by name: its words are in no question
-          const pick = target && soloPack().some((p) => p.id === botId) ? soloPackVote(botId, target, mayor, votesRef.current) : (target ?? scriptedPick(botId));
+          const own = target ?? turn.head;
+          const pick = own && soloPack().some((p) => p.id === botId) ? soloPackVote(botId, own, mayor, votesRef.current) : (own ?? scriptedPick(botId));
           if (pick) cast(botId, pick, decided);
         });
       };

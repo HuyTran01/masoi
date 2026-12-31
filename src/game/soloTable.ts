@@ -1,5 +1,7 @@
 // Solo's side of the bots' table: the same turn-taking and jobs as Online (botTable.ts, botRun.ts), with the tab's own
 // match in place of the server's. App hands in how to read and change it.
+import { ASKERS, askers, ballotAsks, dayLimit, headBallot, isBigTable } from './bigTable.ts';
+import type { AskFor } from './botRun.ts';
 import { buildSoloView, soloAiOn } from './soloAi.ts';
 import { plainName, type BotAct, type BotAiDecision, type BotAiView } from './botAi.ts';
 import { casualNames, scriptedLine, shortNames, styleLine, typingMs } from './botVoice.ts';
@@ -46,6 +48,8 @@ export interface SoloHost {
   sleep(ms: number): Promise<void>;
 }
 
+/** Calls a Solo match on a big table gives itself: under 200 with the nights of a long match and the reunion on top. */
+const SOLO_CAP = 180;
 const isDay = (p: Phase) => p === 'day_discussion' || p === 'day_voting';
 /** How long the line about an earlier match waits for the model before the ready one is said. */
 const GREET_WAIT_MS = 9000;
@@ -116,8 +120,27 @@ export function createSoloTable(h: SoloHost) {
   const answerLate = (): void => {
     const bots = h.players().filter((p) => p.isBot && p.isAlive);
     if (!bots.length || h.phase() === 'game_over') return;
-    const { at, line } = lateLine(bots.map((b) => b.name), h.messages().slice(-10).map((m) => m.text), Math.random);
+    const table = h.minds().table;
+    const late = lateLine(bots.map((b) => b.name), h.messages().slice(-10).map((m) => m.text), Math.random, table?.used ?? []);
+    if (!late) return;
+    const { at, line } = late;
+    if (table) table.used = [...(table.used ?? []), (line as { key?: string }).key ?? line.vi];
     h.post({ id: `bot_reply_late_${Date.now().toString(36)}_${bots[at].id}`, senderId: bots[at].id, senderName: bots[at].name, text: h.lang() === 'en' ? line.en ?? line.vi : line.vi, timestamp: Date.now() });
+  };
+
+  /** Solo has no cap per match, only a day's allowance per network: a big table gives itself one. */
+  const within = (what: AskFor): boolean => {
+    const seats = h.players().length;
+    if (!isBigTable(seats)) return true;
+    const table = (h.minds().table ??= newTable());
+    const bots = h.players().filter((p) => p.isBot && p.isAlive).length;
+    // night moves are asked outside the table: four a day are set aside for them
+    return (table.spent ?? 0) + 4 * h.round() < dayLimit({ cap: SOLO_CAP, seats, day: h.round(), what, ballotsDue: h.phase() === 'day_discussion' ? Math.min(ASKERS, bots) : 0 });
+  };
+  const spend = (what: AskFor): boolean => {
+    if (!within(what)) return false;
+    if (isBigTable(h.players().length)) h.minds().table!.spent = (h.minds().table!.spent ?? 0) + 1;
+    return true;
   };
 
   const room = (matchId: number, round: number): BotRoom => ({
@@ -132,7 +155,8 @@ export function createSoloTable(h: SoloHost) {
       if (h.matchId() === matchId) fn(h.minds());
     },
     act: h.act,
-    ask: (view, what) => (soloAiOn() ? h.ask(view, what === 'owed' ? h.replyNth() : undefined) : Promise.resolve(null)),
+    ask: (view, what) => (soloAiOn() && spend(what) ? h.ask(view, what === 'owed' ? h.replyNth() : undefined) : Promise.resolve(null)),
+    dry: (what) => soloAiOn() && !within(what),
     live: (fn) => {
       const s = h.matchId() === matchId && h.round() === round ? live() : null;
       return s ? fn(s) : undefined;
@@ -361,6 +385,24 @@ export function createSoloTable(h: SoloHost) {
       const s = live();
       const seats = h.players().map((p) => ({ id: p.id, name: plainName(p.name), alive: p.isAlive, bot: Boolean(p.isBot) }));
       return blindBallot(s ? dressView(view, s, botId) : dressView(view, { minds, table: (minds.table ??= newTable()), seats, votes: h.votes(), matchKey: minds.id ?? '' }, botId));
+    },
+    /** How a bot's ballot is made today: by the model, or (a big table's others) out of its own head. */
+    turn(botId: string): { ask: boolean; head?: string } {
+      const players = h.players();
+      if (!isBigTable(players.length)) return { ask: true };
+      const minds = h.minds();
+      const table = (minds.table ??= newTable());
+      const n = ballotAsks(SOLO_CAP, players.length, h.round(), (table.spent ?? 0) + 4 * h.round());
+      const s = live();
+      if (s && askers(s, 'vote', n).includes(botId)) {
+        table.spent = (table.spent ?? 0) + 1;
+        return { ask: true };
+      }
+      const bot = players.find((p) => p.id === botId)!;
+      const seen = checks(botId);
+      if (seen?.some((c) => c.wolf && players.some((p) => p.id === c.id && p.isAlive))) return { ask: false };
+      const pack = bot.roleId === 'werewolf' || bot.roleId === 'wolf_pup' ? players.filter((p) => p.roleId === 'werewolf' || p.roleId === 'wolf_pup').map((p) => p.id) : [];
+      return { ask: false, head: headBallot(minds.minds[botId], botId, players.filter((p) => p.isAlive).map((p) => p.id), [bot.loverId ?? '', ...pack, ...(seen?.filter((c) => !c.wolf).map((c) => c.id) ?? [])]) };
     },
     /** Something the whole yard saw (a tomato, a dance). */
     note(what: string): void {
