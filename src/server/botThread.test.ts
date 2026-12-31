@@ -76,3 +76,17 @@ test('somebody asked by name mid-vote answers, though others are the ones voting
     assert.ok(t.jobs.some((j) => j.botId === 'p5' && j.why?.t === 'answer'), `seed ${seed}: ${t.jobs.map((j) => `${j.botId}:${j.kind}`).join(' ')}`);
   }
 });
+
+test('a two-letter name is still a name: "Vy, sao m vote Nam" is hers to answer', () => {
+  const t = newTable();
+  const chat: TableLine[] = [];
+  const table = seats.map((x) => ({ ...x }));
+  let now = 100_000;
+  const ctx = (): TableCtx => ({ now, matchKey: 'm', day: 2, phase: 'day_discussion', endsAt: 0, seats: table, chat, dayStartedAt: 0, votes: [], minds: emptyMinds(), rng: seeded(7) });
+  tableSync(t, ctx());
+  t.jobs = [];
+  now += 1000;
+  chat.push({ id: 'bot_chat_x_1_p2', senderId: 'p2', text: 'Vy, hôm qua sao m vote Nam vậy?', at: now });
+  tableSync(t, ctx());
+  assert.deepEqual(t.jobs.filter((j) => j.kind === 'talk' && j.why?.t === 'answer').map((j) => j.botId), ['p1']);
+});

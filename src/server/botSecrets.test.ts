@@ -509,3 +509,11 @@ test('nobody complains of a pile-on that is not there, or follows somebody whose
   assert.equal(falseAccount('em theo chị Ngân á', { ...truth, now: [['Kim Ngân', 'Cyan'], ['Gia Bảo', 'Cyan']] }), false);
   assert.equal(falseAccount('em không theo chị Ngân đâu', truth), false);
 });
+
+test('a bot still on somebody neither lets them go in words nor says it has nobody', () => {
+  const truth = { names: ['Khánh Linh', 'Hoàng Nam'], self: 'Hoàng Nam', claimed: [], seer: false, voted: [['Hoàng Nam', 'Khánh Linh']] as Array<[string, string]>, mine: 'Khánh Linh' };
+  assert.equal(falseAccount('thì tui cũng xuôi, thôi bỏ Linh đi', truth), true);
+  assert.equal(falseAccount('tui chưa nghĩ ra ai cả', truth), true);
+  assert.equal(falseAccount('không bỏ Linh đâu', truth), false);
+  assert.equal(falseAccount('tui bỏ phiếu cho Linh', truth), false);
+});

@@ -187,7 +187,21 @@ function queue(t: TableState, job: TableJob): void {
 }
 
 function namedIn(text: string, seats: Seat[]): Seat[] {
-  return namedSeats(text, seats.map((s) => s.name)).seats.map((i) => seats[i]);
+  const all = seats.map((s) => s.name);
+  const found = namedSeats(text, all).seats.map((i) => seats[i]);
+  // "Vy" is too short for the name reader: written with its capital at this table, it is her
+  const short = shortNames(all);
+  for (const s of seats) {
+    const n = short.get(s.name)!;
+    if (n !== s.name && n.length < 3 && !found.includes(s) && new RegExp(`(?<![\\p{L}])${n}(?![\\p{L}])`, 'u').test(text)) found.push(s);
+  }
+  // in the order the line says them: \"Vy, sao m vote Nam\" calls Vy first
+  const low = text.normalize('NFC').toLowerCase();
+  const at = (s: Seat) => {
+    const i = [s.name, short.get(s.name)!].map((n) => low.indexOf(n.toLowerCase())).filter((x) => x >= 0);
+    return i.length ? Math.min(...i) : low.length;
+  };
+  return found.sort((a, b) => at(a) - at(b));
 }
 
 function weight(t: TableState, ctx: TableCtx, s: Seat): number {

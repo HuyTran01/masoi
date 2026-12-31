@@ -91,6 +91,13 @@ export function falseAccount(line: string, truth: NonNullable<LineRules['truth']
     const call = new RegExp(`(?:dồn|chốt)\\s+(?:(?:hết|vô|vào)\\s+)*(${any})(?![\\p{L}\\p{N}])`, 'u').exec(low);
     if (call && who.get(call[1]) !== truth.mine) return true;
   }
+  // still on somebody: no "bỏ Linh" and no "chưa nghĩ ra ai"
+  if (truth.mine) {
+    const names = [truth.mine, short.get(truth.mine) ?? truth.mine].map(esc).join('|');
+    const off = new RegExp(`(?<![\\p{L}])(?:bỏ|tha|rút) (?:(?:ông|bà|anh|chị|bạn) )?(?:${names})(?![\\p{L}\\p{N}])`, 'u').exec(low);
+    if (off && !/(?<![\p{L}])(?:không|k|ko|chưa|chẳng|chả|đâu|sao)\s+(?:\p{L}+\s+)?$/u.test(low.slice(0, off.index))) return true;
+    if (/(?<![\p{L}])(?:chưa|k|ko|không) (?:nghĩ ra|biết (?:vote|bầu|chọn|treo)) ai(?![\p{L}])/u.test(low)) return true;
+  }
   // nobody piles onto, or pleads for, somebody already dead
   for (const d of truth.dead ?? []) {
     const names = [d, short.get(d) ?? d].map((n) => esc(n)).join('|');
