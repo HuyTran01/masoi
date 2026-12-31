@@ -49,6 +49,9 @@ async function day(deck: RoleId[], seed: number, o: { ai: boolean; seerIs?: Role
     mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({ solo: o.ai })));
     await refreshSoloAi(true);
     said = 0;
+    // `fixed`: one number for every draw, so two worlds that draw a different number of times still compare. Set before
+    // the brain: the script's personalities are drawn there, and a test must play the same match every run.
+    Math.random = o.fixed === undefined ? lcg(seed + 99) : () => o.fixed!;
     const players = deck.map((roleId, i) => ({ id: `p${i}`, name: NAMES[i], roleId, isAlive: true, isBot: i > 0, avatar: '' })) as Player[];
     const round = 1 + (seed % 3);
     const story = STORIES[seed % STORIES.length];
@@ -85,8 +88,6 @@ async function day(deck: RoleId[], seed: number, o: { ai: boolean; seerIs?: Role
       act: () => {},
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     });
-    // `fixed`: one number for every draw, so two worlds that draw a different number of times still compare
-    Math.random = o.fixed === undefined ? lcg(seed + 99) : () => o.fixed!;
     const run = async (ms: number) => {
       for (let at = 0; at < ms; at += 500) {
         table.tick();
@@ -145,10 +146,12 @@ test('a Seer turned Villager in the same match: every line before the claim is t
       const fixed = seed / 7;
       const seer = await day(deck, seed + d * 10, { ai: false, fixed });
       const plain = await day(deck, seed + d * 10, { ai: false, seerIs: 'villager', fixed });
-      const claimAt = seer.lines.findIndex((m) => m.id.startsWith('bot_claim'));
-      const before = (seer.lines.slice(0, claimAt < 0 ? undefined : claimAt)).map((m) => `${m.senderId}: ${m.text}`);
-      assert.deepEqual(plain.lines.slice(0, before.length).map((m) => `${m.senderId}: ${m.text}`), before, `deck ${d} seed ${seed}`);
-      compared += before.length;
+      // up to the first claim of either world: a Wolf may bluff where no Seer is, and that is a claim too
+      const claimAt = (d: Day) => d.lines.findIndex((m) => m.id.startsWith('bot_claim'));
+      const cut = Math.min(...[seer, plain].map((d) => (claimAt(d) < 0 ? d.lines.length : claimAt(d))));
+      const words = (d: Day) => d.lines.slice(0, cut).map((m) => `${m.senderId}: ${m.text}`);
+      assert.deepEqual(words(plain), words(seer), `deck ${d} seed ${seed}`);
+      compared += cut;
     }
   }
   assert.ok(compared > 60, `${compared} lines compared`);
