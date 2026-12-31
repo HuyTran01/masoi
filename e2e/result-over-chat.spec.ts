@@ -225,6 +225,11 @@ test('Solo: the vote is confirmed, the chat opened, and the match ends under it'
   await page.getByTestId('hud-chat-btn').tap({ timeout: 5000 });
   await expect(page.getByTestId('chat-drawer')).toBeVisible();
   await expect.poll(() => resultSeen(page), { timeout: 60_000 }).toBe(true); // as above
+  // what is said now is filed under the end of the match, not under one more night
+  await page.getByTestId('gameover-open-chat-btn').tap();
+  await page.getByTestId('chat-message-input').fill('ván hay quá');
+  await page.getByTestId('chat-send-btn').tap();
+  await expect(page.getByTestId('chat-message-list')).toContainText('Tàn ván');
 });
 
 // The news goes over the chat, not over what the player keeps above the chat.

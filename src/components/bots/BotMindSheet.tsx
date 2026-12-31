@@ -137,7 +137,7 @@ export function BotMindSheet({ table, order, lang, startId, startAt, onClose }: 
           }}
         >
           {chaptersOf(thoughts, id).map((ch) => {
-            const { note, dead } = chapterNote(table, ch.k, ch.day, lang);
+            const { note, dead } = chapterNote(table, ch.k, ch.day, lang, id);
             return (
               <section key={`${ch.k}${ch.day}`} className="space-y-2">
                 <h3 className={`sticky -top-2 z-10 flex flex-wrap items-center gap-x-1.5 rounded-cut px-2 py-1 font-title text-body ${ch.k === 'night' ? 'bg-indigo-950 text-ivory' : 'bg-surface-2 text-fg'}`}>

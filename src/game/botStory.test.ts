@@ -55,6 +55,12 @@ test('a night and a day say what came of them, and the death list does not say i
   assert.deepEqual(chapterNote(at([{ t: 'bite', to: 1, out: 'dead' }, { t: 'poison', by: 2, to: 3 }]), 'night', 1, 'vi'), { note: `cắn ${p(1)}, chết`, dead: [p(3)] });
   assert.deepEqual(chapterNote(at([{ t: 'lynch', to: 2, votes: 3 }, { t: 'grief', to: 4, with: 2 }]), 'night', 1, 'vi'), { note: `treo ${p(2)}`, dead: [p(4)] });
   assert.equal(chapterNote(at([{ t: 'spared', tie: true }]), 'night', 1, 'en').note, 'nobody hanged');
+  assert.deepEqual(chapterNote(at([{ t: 'bite', to: 0, out: 'guard' }]), 'night', 1, 'vi'), { note: `cắn hụt ${p(0)}`, dead: [] });
+  assert.equal(chapterNote(at([{ t: 'bite', to: 0, out: 'guard' }]), 'night', 1, 'en').note, `failed to bite ${p(0)}`);
+  // on the hanged one's own page the name is not said
+  assert.equal(chapterNote(at([{ t: 'lynch', to: 2, votes: 3 }]), 'night', 1, 'vi', players[2].id).note, 'bị treo');
+  assert.equal(chapterNote(at([{ t: 'lynch', to: 2, votes: 3 }]), 'night', 1, 'en', players[2].id).note, 'hanged');
+  assert.equal(chapterNote(at([{ t: 'lynch', to: 2, votes: 3 }]), 'night', 1, 'vi', players[1].id).note, `treo ${p(2)}`);
   assert.deepEqual(chapterNote(at([]), 'night', 1, 'vi'), { note: '', dead: [] });
 });
 

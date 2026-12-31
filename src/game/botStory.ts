@@ -102,25 +102,29 @@ export function contrary(said: string, think: string, others: string[], secret: 
 }
 
 const BITTEN = {
-  vi: { dead: 'chết', guard: 'được đỡ', heal: 'được cứu', turn: 'hóa Sói', elder: 'không chết' },
-  en: { dead: 'died', guard: 'guarded', heal: 'saved', turn: 'turned', elder: 'survived' },
+  vi: { dead: 'chết', heal: 'được cứu', turn: 'hóa Sói', elder: 'không chết' },
+  en: { dead: 'died', heal: 'saved', turn: 'turned', elder: 'survived' },
 } as const;
 
 /**
  * What a night or day came to, in a few words beside its label: whom the pack bit and what came of it, whom the village
- * hanged. `dead`: who else went out of the game then. Game over only: the story holds every secret.
+ * hanged. `dead`: who else went out of the game then. `own`: whose page it is, never named as hanged on it. Game over
+ * only: the story holds every secret.
  */
-export function chapterNote(table: MindTable, k: 'night' | 'day', day: number, lang: Language): { note: string; dead: string[] } {
+export function chapterNote(table: MindTable, k: 'night' | 'day', day: number, lang: Language, own?: string): { note: string; dead: string[] } {
   const ev = table.story?.ch?.find((c) => c.k === k && c.r === day)?.ev ?? [];
   const name = (seat: number) => (table.players[seat] ? plainName(table.players[seat].name) : '');
   const told = new Set<number>();
   const parts = ev.flatMap((e) => {
-    if (e.t === 'bite' && name(e.to) && e.out in BITTEN.vi) {
+    if (e.t === 'bite' && name(e.to) && (e.out === 'guard' || e.out in BITTEN.vi)) {
       if (e.out === 'dead') told.add(e.to);
+      // the bodyguard's save reads as a miss
+      if (e.out === 'guard') return [`${lang === 'vi' ? 'cắn hụt' : 'failed to bite'} ${name(e.to)}`];
       return [`${lang === 'vi' ? 'cắn' : 'bit'} ${name(e.to)}, ${BITTEN[lang][e.out]}`];
     }
     if (e.t === 'lynch' && name(e.to)) {
       told.add(e.to);
+      if (table.players[e.to].id === own) return [lang === 'vi' ? 'bị treo' : 'hanged'];
       return [`${lang === 'vi' ? 'treo' : 'hanged'} ${name(e.to)}`];
     }
     return e.t === 'spared' ? [lang === 'vi' ? 'không treo ai' : 'nobody hanged'] : [];

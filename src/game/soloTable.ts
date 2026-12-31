@@ -9,6 +9,7 @@ import { parseClaim } from './claims.ts';
 import { ROLES } from './roles.ts';
 import { emitSoloTyping, type BotMinds } from './botMind.ts';
 import { matchBallots, pickReactors, runAfterTalk } from './afterMatch.ts';
+import { memoryLine, recallsPast, type PastMemory } from './oldFriends.ts';
 import type { MatchStory } from './matchStory.ts';
 import { blindBallot, dressView, lateLine, personaIn, runTableJob, type BotRoom, type LiveTable } from './botRun.ts';
 import { newTable, tableAsk, tableDue, tableHurry, tableNote, tablePending, tableSync, type Why } from './botTable.ts';
@@ -34,6 +35,8 @@ export interface SoloHost {
   endsAt(): number;
   /** The day clock stands still (chat or notebook open) while the table goes on. */
   held?(): boolean;
+  /** The ballot is being read out: the day is over for the bots although the phase has not moved on. */
+  closed?(): boolean;
   minds(): BotMinds;
   post(msg: ChatMessage): void;
   vote(botId: string, target: string): boolean;
@@ -48,6 +51,10 @@ export interface SoloHost {
 /** Calls a Solo match on a big table gives itself: under 200 with the nights of a long match and the reunion on top. */
 const SOLO_CAP = 180;
 const isDay = (p: Phase) => p === 'day_discussion' || p === 'day_voting';
+/** How long the line about an earlier match waits for the model before the ready one is said. */
+const GREET_WAIT_MS = 9000;
+/** How long that line lets somebody who typed be answered first. */
+const ANSWER_WAIT_MS = 18_000;
 
 export function createSoloTable(h: SoloHost) {
   /** The day now running, or null outside it. */
@@ -59,7 +66,8 @@ export function createSoloTable(h: SoloHost) {
 
   const live = (): LiveTable | null => {
     const phase = h.phase();
-    if (!isDay(phase)) return null;
+    // a line still being typed when the verdict is read is dropped, as Online does behind its gate
+    if (!isDay(phase) || h.closed?.()) return null;
     const minds = h.minds();
     const id = (minds.id ??= Math.random().toString(36).slice(2, 10));
     const table = (minds.table ??= newTable());
@@ -201,6 +209,54 @@ export function createSoloTable(h: SoloHost) {
     h.post({ id: `bot_claim${own ? '' : '_can'}_${Date.now().toString(36)}_${botId}`, senderId: botId, senderName: bot.name, text: h.lang() === 'en' ? (en ?? line.vi!) : line.vi!, timestamp: Date.now() });
   };
 
+  /**
+   * "Người quen": as day 1 opens, one bot brings up an earlier match, in a place of its own, so it is certain to be
+   * heard. The model words it; a ready line stands in when it is late, off or off the subject. Never a ballot reason.
+   */
+  let greeted = -1;
+  let greeting = -1;
+  const greet = async (matchId: number, botId: string, memory: PastMemory): Promise<void> => {
+    const now = () => (h.matchId() === matchId && h.round() === 1 ? live() : null);
+    try {
+      const s = now();
+      const view = s?.view('chat', botId);
+      const person = s?.seats.find((p) => !p.bot);
+      if (!s || !view || !person) return;
+      dressView(view, s, botId);
+      view.oldFriend = { ...memory, player: person.id };
+      view.intent = { vi: 'Nhắc lại chuyện ván trước (ở dưới).', en: 'Bring up the old match (below).' };
+      emitSoloTyping({ playerId: botId, channel: 'main', ms: GREET_WAIT_MS });
+      const d = soloAiOn() ? await Promise.race([room(matchId, 1).ask(view, 'chatter').catch(() => null), h.sleep(GREET_WAIT_MS).then(() => null)]) : null;
+      const t = now();
+      if (!t) return;
+      const names = t.seats.map((p) => plainName(p.name));
+      const written = d?.kind === 'chat' && d.vi && recallsPast(d.vi) && !parseClaim(d.vi, botId, t.seats).role ? d : null;
+      const persona = personaIn(t, botId);
+      const raw = written
+        ? { vi: casualNames(written.vi!, names), en: written.en }
+        : memoryLine(memory, persona.xung, shortNames(names).get(plainName(person.name)) ?? plainName(person.name), Math.random);
+      const vi = styleLine(raw.vi!, persona, names);
+      const ms = Math.min(typingMs(vi, persona), 4000);
+      emitSoloTyping({ playerId: botId, channel: 'main', ms });
+      await h.sleep(ms);
+      // somebody who typed meanwhile is answered first
+      for (let u = now(); u && waits(u); u = now()) await h.sleep(500);
+      const bot = h.players().find((p) => p.id === botId && p.isAlive);
+      if (!now() || !bot) return;
+      // "_can": it argues nothing, so nobody spends a call weighing it
+      h.post({ id: `bot_old_can_${Date.now().toString(36)}_${botId}`, senderId: botId, senderName: bot.name, text: h.lang() === 'en' ? (raw.en ?? vi) : vi, timestamp: Date.now() });
+    } finally {
+      if (greeting === matchId) greeting = -1;
+    }
+  };
+  /** What the person typed today. */
+  const typed = (s: LiveTable) => s.chat.filter((c) => c.at >= s.dayStartedAt && s.seats.some((p) => p.id === c.senderId && !p.bot));
+  /** The person spoke and no bot has said anything since; a reply that never comes is given up on. */
+  const waits = (s: LiveTable) => {
+    const last = typed(s).at(-1);
+    return Boolean(last && Date.now() - last.at < ANSWER_WAIT_MS && !s.chat.some((c) => c.at > last.at && s.seats.some((p) => p.id === c.senderId && p.bot)));
+  };
+
   /** Asked for before the day is on screen (a claim at dawn): put on the list at the first look. */
   let waiting: Array<{ matchId: number; round: number; botId: string; why: Why; at: number }> = [];
 
@@ -232,6 +288,19 @@ export function createSoloTable(h: SoloHost) {
       if (t && tableSync(t, { now: Date.now(), matchKey: '', day: 0, phase: h.phase(), endsAt: 0, seats: [], chat: [], dayStartedAt: 0, votes: [], minds: h.minds(), rng: Math.random })) answerLate();
       return;
     }
+    const matchId = h.matchId();
+    if (greeted !== matchId && s.day === 1 && s.phase === 'day_discussion' && !s.minds.mentioned?.length) {
+      const seatOf = (name: string) => s.seats.find((p) => p.bot && p.alive && p.name === name)?.id;
+      const memory = s.minds.friends?.find((f) => seatOf(f.name));
+      if (memory) {
+        greeted = greeting = matchId;
+        const botId = seatOf(memory.name)!;
+        s.minds.mentioned = [botId];
+        void greet(matchId, botId, memory);
+      }
+    }
+    // the table keeps its own talk until the old story is told; somebody who typed is not kept waiting
+    if (greeting === matchId && !typed(s).length) return;
     const now = Date.now();
     tableSync(s.table, {
       now,

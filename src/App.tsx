@@ -1196,6 +1196,7 @@ export default function App() {
       dayStartedAt: () => dayStartedAtRef.current,
       endsAt: () => (countdown.get() > 0 ? Date.now() + countdown.get() * 1000 : 0),
       held: () => clockHeldRef.current,
+      closed: () => phaseRef.current === 'day_voting' && isResolvingVoteRef.current,
       minds: () => botMindsRef.current,
       post: (msg) => {
         messagesRef.current = [...messagesRef.current, msg];
@@ -4113,6 +4114,8 @@ export default function App() {
       // ELO, matches and wins move in Online rooms only (the server computes them); numbers already on this device stay.
       clearSavedAIMatchSnapshot();
       setSavedMatchSnapshot(null);
+      // The mark Online writes too: chat dividers read "after the match" instead of one more night.
+      setMessages((prev) => [...prev, { id: `sys_gameover_${matchInstanceIdRef.current}`, senderId: 'sys', senderName: '🤖 Quản Trò Máy', text: `🏆 [${lang === 'vi' ? 'KẾT THÚC VÁN ĐẤU' : 'GAME OVER'}] ${reason}`, timestamp: Date.now(), isSystem: true }]);
       setPhase('game_over');
       setShellState('gameover');
       setGameResult({
@@ -4141,7 +4144,7 @@ export default function App() {
         })),
       });
     },
-    [currentUser, me, roomId, authToken]
+    [currentUser, me, roomId, authToken, lang]
   );
 
   useEffect(() => {
