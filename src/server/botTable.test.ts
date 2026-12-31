@@ -10,7 +10,7 @@ import { lineFault, scriptedLine } from '../game/botVoice.ts';
 import { personaOf } from '../game/botPersona.ts';
 import { personaIn } from '../game/botRun.ts';
 import { parseClaim } from '../game/claims.ts';
-import { newTable, tableAsk, tableDone, tableDue, tableNextAt, tableSync, type TableCtx } from '../game/botTable.ts';
+import { newTable, stances, tableAsk, tableDone, tableDue, tableNextAt, tableSync, type TableCtx } from '../game/botTable.ts';
 import { emptyMinds } from '../game/botMind.ts';
 import { claimHead, claimProven, nailedBy, sway } from '../game/botMind.ts';
 import { createSoloTable } from '../game/soloTable.ts';
@@ -824,4 +824,20 @@ test('two claimed Seers, one bitten that night: the other is all but surely lyin
   };
   assert.equal(read([]), undefined, 'nothing is proven yet');
   assert.deepEqual(read([{ id: 'p0', how: 'night', round: 2 }]), { id: 'p3', level: 4, why: 'Tùng khai tiên tri xong bị cắn, Gia Bảo cũng nhận thì chắc là xạo' });
+});
+
+test('who a line goes at and who it stands by: typed without tones, a check that hit, an English report', () => {
+  const seats = ['Sún', 'Bống', 'Gia Bảo', 'Bảo Trâm', 'Thảo Vy', 'Minh Khôi', 'Tuấn Kiệt'].map((name, i) => ({ id: `p${i}`, name, bot: true, alive: true }));
+  for (const [line, against, backed] of [
+    ['soi khoi ra dan nha, vy soi do', 'Thảo Vy', 'Minh Khôi'],
+    ['ê Bống t tin ông, ông soi Trâm trúng mà', '', 'Bống'],
+    ['i checked Khôi, he is a villager. Vy is the wolf', 'Thảo Vy', 'Minh Khôi'],
+    ['kiet la soi', 'Tuấn Kiệt', ''],
+    ['soi Kiệt đi', '', ''],
+    ['Kiệt không phải dân đâu', '', ''],
+    ["Khôi isn't a villager", '', ''],
+  ]) {
+    const s = stances(line, seats);
+    assert.deepEqual([s.against.map((x) => x.name).join(), s.backed.map((x) => x.name).join()], [against, backed], line);
+  }
 });

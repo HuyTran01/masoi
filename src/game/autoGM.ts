@@ -791,7 +791,8 @@ const GAME_WORDS = /^(sói|soi|dân|dan)$/;
 
 /** "An", "My", "Vy" are also pieces of other words: written small they are a name only where a person is meant. */
 const BEFORE_NAME = /(?:(?<![\p{L}])(?:vote|treo|soi|nghi|tin|chọn|dồn|bỏ|ông|bà|anh|chị|bạn)\s+|@)$/u;
-const AFTER_NAME = /^(?:\s+(?:ơi|à|sao)(?![\p{L}])|\s*,)/u;
+// "vy soi do": a name right before the word for Wolf is a person too
+const AFTER_NAME = /^(?:\s+(?:ơi|à|sao|soi|sói)(?![\p{L}])|\s*,)/u;
 const NOT_A_NAME = /^\s+(?:toàn|ủi|tâm|ninh|nhàn|lành|vui|phận|sinh|bài)(?![\p{L}])/u;
 
 export function namedSeats(text: string, names: string[], given = true): { seats: number[]; rest: string } {
