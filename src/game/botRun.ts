@@ -432,7 +432,13 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     const v = s.view('chat', job.botId);
     if (!v) return null;
     dressView(v, s, job.botId);
-    if (why.t === 'answer') v.replyTo = { from: why.from, text: why.text, toMe: why.toMe };
+    if (why.t === 'answer') {
+      // what this head makes of whoever the line is about, when it came from another bot
+      const about = why.human ? undefined : (namedSeats(why.text, s.seats.map((p) => p.name)).seats.map((i) => s.seats[i]).find((p) => p.id !== job.botId) ?? s.seats.find((p) => p.name === why.from && p.id !== job.botId));
+      const mind = s.minds.minds[job.botId];
+      const as = !about ? undefined : mind?.suspects.some((x) => x.id === about.id) ? ('join' as const) : mind?.trusts.includes(about.id) ? ('defend' as const) : undefined;
+      v.replyTo = { from: why.from, text: why.text, toMe: why.toMe, ...(why.human ? {} : { bot: true }), ...(as ? { stance: { as, about: about!.id } } : {}) };
+    }
     else if (why.t === 'defend') v.defend = { votes: why.votes, by: why.by };
     else if (why.t === 'hit') v.hitBy = { from: why.from, prop: why.prop };
     else if (why.t === 'nudge') v.nudge = true;
@@ -488,9 +494,12 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   // small talk is the first to go when the match runs short of calls: quiet, not a flood of canned lines
   const idle = why.t === 'open' || why.t === 'chat' || why.t === 'nudge' || (why.t === 'answer' && !owed);
   let budget: AskFor = what;
+  // somebody called out by another bot answers in any case: a ready-made line costs nothing
+  const called = why.t === 'answer' && why.toMe && !why.human;
   // no call left for it: a ready-made line, and only once the table has gone quiet
   let free = false;
-  if (idle && room.dry?.(what)) {
+  if (idle && room.dry?.(what) && called) free = true;
+  else if (idle && room.dry?.(what)) {
     // but no day is silent: a few lines come out of the margin kept under the match's cap
     const spared = room.live((s) => {
       const used = s.table.spared?.day === s.day ? s.table.spared.n : 0;
@@ -517,22 +526,26 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     const now = room.live((s) => ready(s, job.botId, room.now()).rules) ?? prep.ready.rules;
     const rules = { ...now, noBegging: prep.ready.rules.noBegging, ...(now.truth ? { truth: { ...now.truth, past: Boolean(prep.view.oldFriend) } } : {}) };
     if (lineFault(own.vi, rules)) {
-      // a second call only for words somebody is waiting for
-      if (what !== 'owed') return;
-      d = await askSoon(room, { ...prep.view, redo: own.vi }, what);
-      own = spoken(d);
-      if (own && lineFault(own.vi, rules)) own = null;
-      // twice the same thing: a short word instead
-      if (!own) {
-        const short = room.live((s) => scriptedLine(why.t === 'defend' ? 'defend' : 'ack', { persona: prep.ready.persona, recent: ready(s, job.botId, room.now()).rules.recent, rng: () => room.rng() }));
-        if (short) await send(room, job.botId, short, owed ? 'bot_reply' : 'bot_ack', { when: 'dawn' });
-        return;
+      // a second call only for words somebody is waiting for; whoever was called out says the ready-made one
+      if (what !== 'owed') {
+        if (!called) return;
+        own = null;
+      } else {
+        d = await askSoon(room, { ...prep.view, redo: own.vi }, what);
+        own = spoken(d);
+        if (own && lineFault(own.vi, rules)) own = null;
+        // twice the same thing: a short word instead
+        if (!own) {
+          const short = room.live((s) => scriptedLine(why.t === 'defend' ? 'defend' : 'ack', { persona: prep.ready.persona, recent: ready(s, job.botId, room.now()).rules.recent, rng: () => room.rng() }));
+          if (short) await send(room, job.botId, short, owed ? 'bot_reply' : 'bot_ack', { when: 'dawn' });
+          return;
+        }
       }
     }
   }
   const canned = (s: LiveTable) => {
     const r = ready(s, job.botId, room.now());
-    const draw = () => fallbackLine(s, job.botId, free ? { t: 'chat' } : why, r, () => room.rng(), victim);
+    const draw = () => fallbackLine(s, job.botId, free && !called ? { t: 'chat' } : why, r, () => room.rng(), victim);
     let out = draw();
     // a free line is what stands between the table and silence: draw again rather than drop it
     for (let i = 0; free && i < 6 && out && lineFault(out.vi, r.rules); i++) out = draw();

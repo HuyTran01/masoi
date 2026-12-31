@@ -63,8 +63,8 @@ export interface TableState {
   /** Unprompted bot lines, and nudges, so far today. */
   own: number;
   nudges: number;
-  /** Bot-to-bot replies since a person last spoke. */
-  chain: number;
+  /** The exchange running now: who has spoken in it, how many lines it may hold, when the last one came. */
+  thread?: { by: string[]; size: number; at: number };
   /** Lines per player: whole match, and today. */
   total: Record<string, number>;
   today: Record<string, number>;
@@ -108,7 +108,7 @@ export interface TableState {
 
 export const newTable = (): TableState => ({
   key: '', day: 0, voting: false, seen: [], jobs: [], busy: {}, owed: {}, crosstalk: -1e15, spoke: {}, rethought: {}, pend: {},
-  dayAt: 0, lineAt: 0, nextTalk: 0, own: 0, nudges: 0, chain: 0, total: {}, today: {}, quiet: false, demanded: false, acts: [], intents: { drawn: [], aimed: {} }, defended: [], argued: [], switched: [],
+  dayAt: 0, lineAt: 0, nextTalk: 0, own: 0, nudges: 0, total: {}, today: {}, quiet: false, demanded: false, acts: [], intents: { drawn: [], aimed: {} }, defended: [], argued: [], switched: [],
   claims: [], asides: {}, voteAt: 0, piled: false, allIn: false, hurried: false, shout: {}, cast: [], claimAt: {},
 });
 
@@ -337,7 +337,6 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
   }
   if (!ACCUSES.test(line.text) || DEFENDS.test(line.text)) for (const s of named) t.backed = [...(t.backed ?? []), { day: t.day, by: from.id, at: s.id }].slice(-30);
   const human = !from.bot;
-  if (human) t.chain = 0;
   const news = !line.id.startsWith(RETHINK_LINE) && claimed(t, ctx, from, line);
   const words = line.text.trim().split(/\s+/).length;
 
@@ -367,25 +366,70 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
     }
   }
   if (news) {
+    // the claim is its own thread: the accused and two others already have their turn
+    t.thread = { by: [from.id], size: 3, at: line.at };
     t.nextTalk = Math.max(t.nextTalk, ctx.now + 8000);
     return;
   }
 
   if (human) {
     const r = ctx.rng();
+    // the person's thread goes first: whatever the bots were about to say to each other waits
+    t.jobs = t.jobs.filter((j) => !(j.why?.t === 'answer' && !j.why.human));
+    t.thread = { by: [from.id], size: 3, at: line.at };
     replies(t, ctx, from, line.text, r < 0.6 ? 1 : r < 0.88 ? 2 : 3);
     t.nextTalk = Math.max(t.nextTalk, ctx.now + 8000);
     return;
   }
-  // A bot's line may get one back from whoever it went at; two bots do not ping-pong for long.
-  if (t.chain >= 2 || line.id.startsWith(RETHINK_LINE)) return;
-  const back = named.filter((s) => s.bot && s.alive);
-  // a canned grunt that names nobody is left alone: "ừ" answered with "hmm" is two machines talking
-  const pool = back.length ? back : line.id.includes('_can_') ? [] : free(t, ctx).filter((s) => s.id !== from.id);
-  if (!pool.length || ctx.rng() >= (back.length ? (ACCUSES.test(line.text) ? 0.75 : 0.45) : 0.12)) return;
-  const s = weighted(pool, (x) => weight(t, ctx, x), ctx.rng)!;
-  t.chain++;
-  queue(t, { at: ctx.now + pause(ctx, 2200 + ctx.rng() * 3000), botId: s.id, kind: 'talk', why: { t: 'answer', from: from.name, text: line.text, toMe: back.includes(s) } });
+  follow(t, ctx, from, line, named);
+}
+
+/** The opening line and two or three after it. */
+const threadSize = (ctx: TableCtx) => 3 + Math.floor(ctx.rng() * 2);
+/** No thread runs longer; chiming in stops earlier, at the size drawn for it. */
+const THREAD_MAX = 5;
+/** A thread that has been quiet this long is over. */
+const THREAD_GAP_MS = 20_000;
+/** How many threads the bots open by themselves in a day; each runs to its own size. */
+export const openCap = (bots: number): number => Math.round(bots * 0.2) + 1;
+
+/**
+ * People talk in threads: a line opens one, and the next two to four belong to it. Whoever it names answers first;
+ * with nobody named, or once they have, somebody else chips in, picked by what its head makes of the subject.
+ */
+function follow(t: TableState, ctx: TableCtx, from: Seat, line: TableLine, named: Seat[]): void {
+  // the talk clock's lines open a thread others chip into; a stray line (a shout, a defence) starts one that only the
+  // person it names answers, and an answer never restarts a full one
+  const opens = /^bot_(open|chat|nudge)/.test(line.id);
+  const answers = /^bot_(answer|reply)/.test(line.id);
+  if (opens || !t.thread || line.at - t.thread.at > THREAD_GAP_MS || (!answers && t.thread.by.length >= THREAD_MAX)) t.thread = { by: [], size: opens ? threadSize(ctx) : 1, at: line.at };
+  const th = t.thread;
+  th.by.push(from.id);
+  th.at = line.at;
+  if (th.by.length >= THREAD_MAX) return;
+  // the exchange gets to run before anybody opens another
+  if (th.by.length < th.size) t.nextTalk = Math.max(t.nextTalk, ctx.now + 7000);
+  const bots = ctx.seats.filter((s) => s.bot && s.alive);
+  // two people do not go at each other for more than four lines
+  const tail = th.by.slice(-4);
+  const worn = (id: string) => tail.length === 4 && tail.every((x) => x === from.id || x === id);
+  const called = named.filter((s) => s.bot && s.alive && !worn(s.id));
+  let next: Seat | undefined = called[0];
+  const toMe = Boolean(next);
+  if (!next) {
+    // a vote announcement or a grunt that names nobody is left alone, as is a thread already waiting for a reply
+    if (th.by.length >= th.size || line.id.startsWith(RETHINK_LINE) || (line.id.includes('_can_') && !named.length) || t.jobs.some((j) => j.why?.t === 'answer')) return;
+    const about = named[0]?.id ?? from.id;
+    const view = (id: string) => {
+      const mind = ctx.minds.minds[id];
+      return mind?.suspects.some((x) => x.id === about) || mind?.trusts.includes(about) ? 2.5 : 1;
+    };
+    const rest = free(t, ctx).filter((s) => s.id !== from.id && !th.by.includes(s.id));
+    next = weighted(rest, (x) => weight(t, ctx, x) * view(x.id), ctx.rng)!;
+    if (!next) return;
+  }
+  queue(t, { at: ctx.now + pause(ctx, 900 + ctx.rng() * 2100), botId: next.id, kind: 'talk', why: { t: 'answer', from: from.name, text: line.text, toMe } });
+  t.nextTalk = Math.max(t.nextTalk, ctx.now + 9000);
 }
 
 /**
@@ -446,9 +490,9 @@ export function tableSync(t: TableState, ctx: TableCtx): boolean {
   t.allIn = t.voting && ctx.seats.every((s) => !s.alive || ctx.votes.some((v) => v.voterId === s.id && v.targetId));
   if (t.voting && !t.piled && (t.hurried || (t.allIn && ctx.now >= t.voteAt + pause(ctx, ALL_IN_MS)) || (ctx.endsAt && ctx.now >= lastCallAt(t, ctx.endsAt)))) lastCall(t, ctx);
 
-  // The talk clock: lines of their own, spread over the whole phase.
+  // The talk clock: opens a new thread when the last one has run out.
   const bots = ctx.seats.filter((s) => s.bot && s.alive);
-  const cap = Math.round(bots.length * 0.8) + 2;
+  const cap = openCap(bots.length);
   if (ctx.now - t.crosstalk < 2.5 * HOLD_MS) return false;
   const silent = ctx.now - t.lineAt > SILENCE_MS && !t.jobs.some((j) => j.kind === 'talk' && j.at - ctx.now < 3000) && !bots.some((s) => busy(t, s.id, ctx.now));
   if (ctx.now >= t.nextTalk || silent) {
@@ -456,8 +500,9 @@ export function tableSync(t: TableState, ctx: TableCtx): boolean {
     const nudge = ctx.now - t.lineAt > SILENCE_MS && ctx.now - t.dayAt > 20_000;
     if (pool.length && (nudge ? t.nudges < 4 : t.own < cap)) {
       const s = weighted(pool, (x) => weight(t, ctx, x), ctx.rng)!;
+      // a nudge opens a thread like any other line: it comes out of the same day's talk
       if (nudge) t.nudges++;
-      else t.own++;
+      t.own++;
       queue(t, { at: ctx.now, botId: s.id, kind: 'talk', why: nudge ? { t: 'nudge' } : t.own <= 2 && !t.voting ? { t: 'open' } : { t: 'chat' } });
       t.lineAt = nudge ? ctx.now : t.lineAt;
     }

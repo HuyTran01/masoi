@@ -241,9 +241,16 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
     task = vi ? `${v.hitBy.from} vừa ${v.hitBy.prop === 'rose' ? 'tặng bạn hoa hồng' : `ném ${what} vào bạn`}. Phản ứng một câu.` : `${v.hitBy.from} just ${v.hitBy.prop === 'rose' ? 'gave you a rose' : `threw ${v.hitBy.prop} at you`}. React in one line.`;
   } else if (v.replyTo) {
     const r = v.replyTo;
+    const x = r.stance ? nm(r.stance.about) : '';
+    // inside a thread the line being answered stays the subject
+    const lean = !r.bot
+      ? ''
+      : vi
+        ? r.stance?.as === 'join' ? ` Bạn cũng đang ngờ ${x}: hùa theo.` : r.stance?.as === 'defend' ? ` Bạn đang tin ${x}: bênh.` : r.toMe ? '' : ' Bạn chưa có ý gì: chọc hoặc hỏi lại.'
+        : r.stance?.as === 'join' ? ` You doubt ${x} too: back it up.` : r.stance?.as === 'defend' ? ` You trust ${x}: stick up for them.` : r.toMe ? '' : ' You have no view: tease or ask back.';
     const ask = r.toMe
-      ? vi ? `${r.from} vừa nhắn cho bạn: "${r.text}". Trả lời ${r.from}.` : `${r.from} just said to you: "${r.text}". Answer ${r.from}.`
-      : vi ? `${r.from} vừa nhắn: "${r.text}". Phản ứng theo kiểu bạn (đồng tình, chọc, cãi, hỏi lại hay ừ cho qua).` : `${r.from} just said: "${r.text}". React your way (agree, tease, push back, ask, or just "ok").`;
+      ? vi ? `${r.from} vừa nhắn cho bạn: \"${r.text}\". Trả lời ${r.from}, đúng vào điều đó: hỏi vì sao thì nói lý do, hỏi ai thì nói tên, hỏi có hay không thì nói có hay không.${lean}` : `${r.from} just said to you: \"${r.text}\". Answer ${r.from} on that very point: a why gets the reason, a who gets a name, a yes-or-no gets yes or no.${lean}`
+      : vi ? `${r.from} vừa nhắn: \"${r.text}\". Nối đúng vào câu đó, đừng đổi chuyện.${lean || ' Phản ứng theo kiểu bạn (đồng tình, chọc, cãi, hỏi lại).'}` : `${r.from} just said: \"${r.text}\". Pick that very line up, do not change the subject.${lean || ' React your way (agree, tease, push back, ask).'}`;
     const why = vi ? ' Nếu bị hỏi sao vote/sao nghi: nói đúng lý do trong đầu bạn (đổi lời được, không đổi ý, không chế lý do khác); không có thì nhận là vote bừa. Chuyện ngoài game thì cười một tiếng, chọc một câu hay ừ cho qua; đừng chúc mừng, động viên như trợ lý rồi lái về ván.' : ' If asked why you vote or suspect: give exactly the reason in your head, or admit it is a blind pick. Off-topic chat gets a laugh, a tease or an "ok", never a polite assistant reply that steers back to the game.';
     task = ask + (joke ? (vi ? ' Họ xin chuyện cười: kể một chuyện cực ngắn có đáp án.' : ' They want a joke: tell one very short one with a punchline.') : why);
   } else {

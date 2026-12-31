@@ -44,7 +44,8 @@ export interface BotAiView {
   /** GM announcements (sys) and table talk, oldest first. */
   chat: Array<{ from: string; text: string; sys?: boolean }>;
   /** Chat only: a human just addressed the table; the bot must answer THAT message (defend if accused, answer if asked). */
-  replyTo?: { from: string; text: string; toMe: boolean };
+  /** `bot`: said by another bot inside a thread; `stance`: what this head makes of the subject. */
+  replyTo?: { from: string; text: string; toMe: boolean; bot?: boolean; stance?: { as: 'join' | 'defend'; about: string } };
   /** Chat only: a player just threw a prop at this bot (react naturally to that prop). */
   hitBy?: { from: string; prop: (typeof BOT_PROPS)[number] };
   /** Chat only: this bot is leading the lynch vote; it must defend itself (names are public: the voters). */
@@ -369,7 +370,15 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   }
   if (kind === 'chat' && r.replyTo && typeof r.replyTo === 'object') {
     const text = clean(stripBotTag(String(r.replyTo.text ?? '')), 200);
-    if (text) view.replyTo = { from: clean(stripBotTag(String(r.replyTo.from ?? '')), 24) || '?', text, toMe: Boolean(r.replyTo.toMe) };
+    const stance = r.replyTo.stance;
+    if (text)
+      view.replyTo = {
+        from: clean(stripBotTag(String(r.replyTo.from ?? '')), 24) || '?',
+        text,
+        toMe: Boolean(r.replyTo.toMe),
+        ...(r.replyTo.bot === true ? { bot: true } : {}),
+        ...((stance?.as === 'join' || stance?.as === 'defend') && ids.has(String(stance.about)) ? { stance: { as: stance.as, about: String(stance.about) } } : {}),
+      };
   }
   if (kind === 'chat' && r.defend && typeof r.defend === 'object') {
     const by = Array.isArray(r.defend.by) ? r.defend.by.map(String).filter((x: string) => ids.has(x) && x !== selfId).slice(0, MAX_PLAYERS) : [];
@@ -798,7 +807,7 @@ export function buildBotAiPrompt(raw: BotAiView): BotAiPrompt {
     if (view.wolfChannel) return buildPackPrompt(view);
     if (view.say) return { ...buildSayPrompt(view), quick: true };
     // asked, accused or piled on: that answer is worth thinking about
-    const weighty = view.defend || view.replyTo?.toMe || view.event?.t === 'accused' || view.event?.t === 'mustClaim';
+    const weighty = view.defend || (view.replyTo?.toMe && !view.replyTo.bot) || view.event?.t === 'accused' || view.event?.t === 'mustClaim';
     return { ...buildTalkPrompt(view), ...(weighty ? {} : { quick: true }) };
   }
   if (view.kind === 'think') return buildThinkPrompt(view);

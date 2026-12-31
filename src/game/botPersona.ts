@@ -90,16 +90,16 @@ const LIKES: Record<string, NonNullable<Persona['likes']>> = {
   'Minh Hoàng': { askVote: 3, tease: 1.5 },
   'Hoàng Nam': { askVote: 3, deck: 3 },
   'Kim Ngân': { askVote: 2 },
-  'Bảo Trâm': { askVote: 2, react: 1.5 },
-  'Thanh Trúc': { defend: 2.5, react: 2 },
+  'Bảo Trâm': { askVote: 2 },
+  'Thanh Trúc': { defend: 2.5 },
   'Ngọc Ánh': { sigh: 5 },
   'Khánh Duy': { offtopic: 4, tease: 2 },
-  'Thảo Vy': { react: 2.5 },
+  'Thảo Vy': { tease: 2 },
   'Phương Linh': { suspect: 3, defend: 0.3 },
   'Lan Anh': { suspect: 2 },
   'Đức Anh': { suspect: 2 },
   'Ngọc Hân': { waitSeer: 3 },
-  'Gia Bảo': { react: 2, iAmVillager: 2 },
+  'Gia Bảo': { iAmVillager: 2 },
 };
 for (const [name, likes] of Object.entries(LIKES)) PERSONAS[name].likes = likes;
 

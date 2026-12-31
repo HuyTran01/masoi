@@ -49,7 +49,7 @@ test('nobody is the target of more than two lines in a row, and no line is aimed
   for (const { out } of runs)
     out.forEach((d, i) => {
       assert.notEqual(d.at, d.by);
-      assert.ok(d.kind === 'react' || !d.vi.includes(seats.find((s) => s.id === d.by)!.name), `${d.by}: ${d.vi}`);
+      assert.ok(!d.vi.includes(seats.find((s) => s.id === d.by)!.name), `${d.by}: ${d.vi}`);
       if (d.at && i >= 2) assert.ok(!(out[i - 1].at === d.at && out[i - 2].at === d.at), `${d.at} thrice at ${i}`);
     });
 });

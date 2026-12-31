@@ -3,7 +3,6 @@
 import { ABSTAIN } from './botAi.ts';
 
 export type IntentKind =
-  | 'react'
   | 'tease'
   | 'suspect'
   | 'defend'
@@ -81,9 +80,6 @@ export function drawIntent(log: IntentLog, c: IntentCtx, rng: () => number): Dra
   const add = (kind: IntentKind, w: number, vi: string, en: string, at?: string) => {
     if (at === undefined || alive.has(at)) out.push({ kind, ...(at ? { at } : {}), vi, en, w: w * (c.likes?.[kind] ?? 1) });
   };
-
-  const last = [...c.lines].reverse().find((l) => l.from !== c.me && alive.has(l.from) && !(c.nightDone && aboutNight(l.text, c.victim && nm(c.victim))));
-  if (last) add('react', 3, `${nm(last.from)} vừa nhắn: "${last.text}". Nối vào đúng câu đó: hùa, chọc hoặc cãi.`, `${nm(last.from)} just typed: "${last.text}". Pick that line up: agree, tease or argue.`, last.from);
 
   for (const s of c.switched.slice(-3)) {
     const [from, to] = [s.from, s.to].map((id) => (id === ABSTAIN ? 'trắng' : nm(id)));
