@@ -1187,6 +1187,27 @@ export function scriptedLine(intent: Intent, c: ScriptContext): Line | null {
 }
 
 /** First impressions: a look or a feeling about a seat, never something it would have had to say or do. */
+/** Words that carry no fact: who, how sure, what one does with a feeling. */
+const NO_FACT = new Set('vẫn ấy cũng này kia cứ thấy kiểu hơi chả chẳng không k ko hiểu sao nổi đâu đó á thế vậy quá ghê luôn hoài lắm nhất nữa ông bà anh chị nó bả ổng mình t tui tao tớ em bạn mn cái con nên mà thì là và với có đang còn nhìn nghi ngờ ngợ khá chút đỉnh vote bỏ phiếu giữ chắc cho gì lần này đại bừa thôi ừ đâm từ trong i a the is it that of and so just me my him her them still keep vote on'.split(' '));
+
+/**
+ * A reason that is only a feeling the code dealt on day 1, or that feeling said again: nothing that happened is in it.
+ * `names`: the players, who are not the fact.
+ */
+export function gutOnly(why: string, names: string[]): boolean {
+  const skip = new Set(names.flatMap((n) => words(n.normalize('NFC'))));
+  const said = words(why.normalize('NFC')).filter((w) => !skip.has(w));
+  if (!said.length) return false;
+  return HUNCHES.some((pair) =>
+    pair.some((hunch) => {
+      const core = [...new Set(words(hunch.normalize('NFC')).filter((w) => !NO_FACT.has(w)))];
+      const hit = core.filter((w) => said.includes(w));
+      if (core.length ? hit.length * 2 < core.length : !said.join(' ').includes(words(hunch).join(' '))) return false;
+      return said.filter((w) => !core.includes(w) && !NO_FACT.has(w)).length <= (core.length ? 1 : 2);
+    }),
+  );
+}
+
 export const HUNCHES: ReadonlyArray<[string, string]> = [
   ['cứ thấy gian gian', 'seems shady'],
   ['đoán mò mà thấy hợp', 'a wild guess that fits'],
