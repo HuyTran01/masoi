@@ -174,6 +174,17 @@ test('a false claim gets a list of the same shape: what it said, and a seat outs
   assert.deepEqual(seerBook(view, table(said), wolf.id), book, 'asked again, the same answer');
 });
 
+test('a false claim never clears a seat that claims Seer too', () => {
+  const t = day();
+  const wolf = t.m().players.find((p) => p.id === t.id['Minh Khôi'])!;
+  const view = buildOnlineBotView('chat', t.mgr.getRoom(t.code)!, t.m(), wolf);
+  const claim = (by: string) => ({ by, role: 'seer' as RoleId, day: 1, wolves: [], goods: [], replies: [] });
+  const rivals = view.players.map((p) => p.id).filter((id) => id !== wolf.id && !(view.pack ?? []).includes(id));
+  const last = rivals.pop()!;
+  const book = seerBook(view, table([claim(wolf.id), ...rivals.map(claim)]), wolf.id)!;
+  assert.deepEqual(book.map((x) => x.id), [last]);
+});
+
 test('a claimed Seer may tell only what is in its book', () => {
   const truth = { names: ['Lan Anh', 'Nam', 'Đăng', 'Bảo'], self: 'Bảo', voted: [], claimed: ['Bảo'], seer: true, book: [{ name: 'Lan Anh', wolf: true }, { name: 'Nam', wolf: false }] };
   const fault = (line: string) => lineFault(line, { recent: [], self: 'Bảo', spoke: [], truth });

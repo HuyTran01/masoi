@@ -144,9 +144,26 @@ export function aboutOnly(text: string, players: Array<{ name?: string }>): stri
   return new RegExp(`(?<![\\p{L}\\p{N}])(?:${names})(?![\\p{L}\\p{N}])`, 'iu').test(cut) ? cut : line;
 }
 
-/** "I looked": a check reported in the first person, whether or not it names a result. */
-export const saysItChecked = (line: string, senderId: string, players: Array<{ id: string; name?: string }>) =>
-  !asks(line) && I_CHECKED.test(fold(selfOnly(line, senderId, players).toLowerCase()));
+const I = '(?:t|toi|tui|tao|tau|to|minh|mk|mik|em)';
+const LOOK = '(?:soi|coi|check(?:ed)?)';
+const SOMEONE = '(?:(?:duoc )?(?:ai|mot nguoi|1 nguoi|nguoi))';
+// Hinting at a look without saying "soi": "đêm qua tui coi ai thì tui kể sau". "coi" and "check" alone are everyday
+// words, so they count only about a night, as "coi ra rồi", or with "… thì tui biết rồi".
+const I_HINT = new RegExp(
+  [
+    `\\b(?:dem|toi) qua\\b[^.,!?;]*\\b${I} (?:(?:vua|moi|da|cung|co) )*${LOOK} ${SOMEONE}\\b`,
+    `\\b${I} (?:(?:vua|moi|da|cung|co) )*${LOOK} ${SOMEONE}\\b[^.,!?;]*\\b(?:dem|toi) qua\\b`,
+    `\\b${I} (?:(?:vua|moi|da|cung) )*(?:coi|check) ra (?:roi|r)\\b`,
+    `\\b${LOOK} ${SOMEONE} thi ${I} (?:biet (?:roi|r)|(?:se )?(?:ke|noi) sau)\\b`,
+  ].join('|'),
+);
+
+/** "I looked": a check reported or hinted at in the first person, whether or not it names a result. */
+export const saysItChecked = (line: string, senderId: string, players: Array<{ id: string; name?: string }>) => {
+  if (asks(line)) return false;
+  const mine = fold(selfOnly(line, senderId, players).toLowerCase());
+  return I_CHECKED.test(mine) || I_HINT.test(mine);
+};
 
 export function parseClaim(text: string, senderId: string, players: Array<{ id: string; name?: string }>, held?: RoleId): ClaimRead {
   const out: ClaimRead = { wolves: [], goods: [] };
