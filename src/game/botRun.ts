@@ -643,7 +643,8 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
       if (!OWED_LINE.test(idHead) && room.now() - (s.table.spoke[botId] ?? -Infinity) < RUSHED_MS) return false;
       if (READY_MADE.test(idHead) && !STILL_SAID.test(idHead) && s.chat.some((c) => room.now() - c.at < AFTER_PERSON_MS && s.seats.some((p) => p.id === c.senderId && !p.bot))) return false;
       // somebody else typed the very same words while this one was typing
-      if (s.chat.slice(-3).some((c) => c.text === plan.line.vi)) return false;
+      // (a word or two is what anybody types: only right on top of it)
+      if (s.chat.slice(plan.line.vi.trim().split(/\s+/).length <= 2 ? -1 : -3).some((c) => c.text === plan.line.vi)) return false;
       if (opts.beaten?.(s, plan.line.vi)) return false;
       // the count is the match's own: the same match gives the same ids
       // a ballot that goes with a line moves in the same step as the line

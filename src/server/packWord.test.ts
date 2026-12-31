@@ -117,7 +117,7 @@ test('a canned line of the pack, typed in any mouth, still binds what it said', 
     for (const line of lines) assert.equal(meant(inVoice(line, name)), meant(line), `${name}: ${inVoice(line, name)}`);
   }
   for (const xung of ['mình', 'em', 'tui', 'tớ']) assert.ok(mouths.has(xung), xung);
-  assert.equal(inVoice('t vote Thảo Vy r', 'Minh Khôi'), 'Mình vote Thảo Vy rồi.');
+  assert.equal(inVoice('t vote Thảo Vy r', 'Minh Khôi'), 'Mình vote Thảo Vy rồi');
 });
 
 test('the fallback word of a move is said in each mouth\'s own way and still binds it', () => {

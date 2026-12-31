@@ -827,7 +827,7 @@ test('a ready line is said only when it is true of the moment', () => {
   never(drawn('nudge', { voting: false }), /hết giờ|vote luôn/);
 });
 
-test('a careful mouth writes the words out, a Southern one keeps its own, a tidy one its capitals and stops', () => {
+test('a careful mouth writes the words out, a Southern one keeps its own, a tidy one its capitals', () => {
   const intents = [...new Set([...Object.keys(POOLS), ...Object.values(VOICES).flatMap((v) => Object.keys(v))])] as Array<Parameters<typeof scriptedLine>[0]>;
   const short = /(?<![\p{L}])(?:r|k|ko|v|z|đc|mn)(?![\p{L}])/iu;
   const north = /(?<![\p{L}])(?:chả|thế|nhé|đấy)(?![\p{L}])/iu;
@@ -841,7 +841,7 @@ test('a careful mouth writes the words out, a Southern one keeps its own, a tidy
           if (!line) continue;
           if (VOICE_OF[who] === 'ky' && short.test(line.vi)) bad.push(`${who} short: ${line.vi}`);
           if (/Minh Hoàng|Hữu Phước/.test(who) && north.test(line.vi)) bad.push(`${who} north: ${line.vi}`);
-          if (persona.tidy && (/(^|[.!?…]\s+)\p{Ll}/u.test(line.vi) || /[\p{L}\p{N}]$/u.test(line.vi))) bad.push(`${who} untidy: ${line.vi}`);
+          if (persona.tidy && (/(^|[.!?…]\s+)\p{Ll}/u.test(line.vi) || /(?<![.…])\.$/.test(line.vi))) bad.push(`${who} untidy: ${line.vi}`);
         }
   }
   assert.deepEqual([...new Set(bad)].slice(0, 8), []);
