@@ -1,6 +1,7 @@
 // A feeling the code dealt on day 1 is a reason for day 1 only: from day 2 the model is not shown the words again, and
 // is told what the whole table has seen that seat do.
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { buildThinkPrompt, buildVotePrompt } from './botDayPrompt.ts';
 import { gutOnly, HUNCHES } from './botVoice.ts';
@@ -42,4 +43,9 @@ test('a reason with something that happened in it stays as it was', () => {
   const user = buildThinkPrompt(view(2, 'Đức Anh đổi phiếu hai lần')).user;
   assert.match(user, /Đức Anh đổi phiếu hai lần/);
   assert.doesNotMatch(user, /linh cảm hôm trước/);
+});
+
+test('the scripted bots never go after whoever talks least', () => {
+  const src = readFileSync(new URL('./smartAI.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /nói quá ít|im hơi|sự im lặng đó|that quiet|quiet makes me|quieter seats|ghế im lặng|spokenCounts\[p\.id\] \?\? 0\) === 0\) score/);
 });
