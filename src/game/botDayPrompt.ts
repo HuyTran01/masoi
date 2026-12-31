@@ -288,12 +288,10 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
   } else if (v.replyTo?.follow) {
     const r = v.replyTo;
     const f = r.follow!;
-    const then = {
-      xuoi: ['Bạn thấy nghe được: một câu tạm xuôi, không hỏi thêm.', 'It sounds all right to you: one line letting it go, no more questions.'],
-      ne: ['Bạn thấy họ né: vặn thêm đúng một câu, vào chỗ họ chưa trả lời.', 'They dodged: push once, on the part they did not answer.'],
-      vo_ly: ['Bạn thấy không khớp (nói một đằng làm một nẻo): chỉ đúng chỗ đó và gọi mọi người nhìn vào.', 'It does not add up (says one thing, does another): point at exactly that and call the others to look.'],
-    }[f.verdict];
-    task = vi ? `Bạn đã hỏi ${r.from}: \"${f.q}\". ${r.from} đáp: \"${r.text}\". ${then[0]}` : `You asked ${r.from}: \"${f.q}\". ${r.from} answered: \"${r.text}\". ${then[1]}`;
+    const stop = r.follow!.last ? (vi ? ' Bạn hỏi người này đủ rồi: đừng hỏi thêm câu nào.' : ' You have asked this one enough: put no further question.') : '';
+    task = vi
+      ? `Bạn đã hỏi ${r.from}: \"${f.q}\". Từ lúc đó ${r.from} nhắn: \"${r.text}\". Tự xét: \"xuoi\" nếu nghe được thì buông bằng một câu, không hỏi thêm; \"ne\" nếu họ né hay đang nói chuyện khác thì nhắc lại đúng một câu, nhẹ, có thể họ chưa đọc kịp; \"vo_ly\" nếu chỏi với chuyện đã xảy ra thì chỉ đúng chỗ đó và gọi mọi người nhìn. Ghi lựa chọn vào \"doc\".${stop}`
+      : `You asked ${r.from}: \"${f.q}\". Since then ${r.from} typed: \"${r.text}\". Judge it yourself: \"xuoi\" if it sounds all right, let it go in one line, no more questions; \"ne\" if they dodged or are on about something else, ask once more, lightly, they may not have read it; \"vo_ly\" if it goes against what really happened, point at exactly that and call the others to look. Put your choice in \"doc\".${stop}`;
   } else if (v.replyTo?.says) {
     const r = v.replyTo;
     const short = shortNames(v.players.map((x) => x.name), v.lang === 'en');
@@ -332,7 +330,7 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
   // while the vote is open the ballot stands right above the task, so the line never says otherwise
   const held = v.votes?.find((x) => x.voter === v.self.id)?.target;
   const ballot = held === undefined ? [] : [`${vi ? 'Phiếu của bạn lúc này' : 'Your vote right now'}: ${held === ABSTAIN ? (vi ? 'trắng (không chỉ ai)' : 'nobody') : nm(held)}.`];
-  const user = [who(v, p, vi), ...table(v, vi), ...secret(v, vi), ...head(v, vi), ...talk(v, vi), ...facts(v, vi, task), ...ballot, `${vi ? 'Việc' : 'Task'} [CHAT]: ${task} ${act} ${vi ? 'Trả' : 'Reply'} {${jsonSay(both, vi)}}`].join('\n');
+  const user = [who(v, p, vi), ...table(v, vi), ...secret(v, vi), ...head(v, vi), ...talk(v, vi), ...facts(v, vi, task), ...ballot, `${vi ? 'Việc' : 'Task'} [CHAT]: ${task} ${act} ${vi ? 'Trả' : 'Reply'} {${jsonSay(both, vi)}${v.replyTo?.follow ? ',"doc":"xuoi|ne|vo_ly"' : ''}}`].join('\n');
   return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: (both ? 220 : 130) + (joke ? 90 : 0), temperature: 1 };
 }
 

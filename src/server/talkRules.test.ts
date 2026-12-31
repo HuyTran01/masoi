@@ -20,6 +20,13 @@ const ASKED = [
 ] as const;
 const NOT_ASKED = ['ai là sói', 'tiên tri đâu rồi', 'sao bảo vệ không đỡ', 'Bảo làm gì lạ', 't là tiên tri, soi Kiệt ra sói', 'sói làm gì mà ác v', 'mà sao m vote t', 'Trúc Lam nói gì mình chưa hiểu, chỉ mình với', 'đêm qua làm gì mà im re', 'ai thắng kiểu gì cũng được'];
 
+test('a role gets the half that matters, and somebody arguing gets no lecture', () => {
+  assert.match(ruleAsked('thợ săn là làm gì vậy') ?? '', /chết.*(?:bắn|kéo)/i);
+  assert.match(ruleAsked('tien tri la gi vay') ?? '', /Tiên Tri/);
+  assert.match(ruleAsked('làm sao để dân thắng') ?? '', /Dân thắng/);
+  for (const line of ['m vote sao v', 'Khôi vote sao vậy', 'soi t ra sói là sao']) assert.equal(ruleAsked(line), undefined, line);
+});
+
 test('which lines ask for a rule, and the rule each gets', () => {
   for (const [line, want] of ASKED) assert.match(ruleAsked(line, /^(?:what|how)/.test(line) ? 'en' : 'vi') ?? '', want, line);
   for (const line of NOT_ASKED) assert.equal(ruleAsked(line), undefined, line);

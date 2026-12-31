@@ -200,6 +200,8 @@ export interface BotMind {
   mood?: string;
   /** What this bot wants to remember on later days ("Cyan bênh t ngày 1"). */
   memo: string[];
+  /** Answers already weighed, "day:seat". */
+  judged?: string[];
   /** First impressions drawn by the code at the start of the match: a feeling, never a fact. */
   hunches: Array<{ id: string; why: string }>;
   /** The honest private line that goes with this head (for a Wolf: the truth behind the act). */

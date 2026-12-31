@@ -13,7 +13,7 @@ import { againstBallot, falseAccount, HUNCHES, lineFault, looksIn, parrots, says
 import { closingFault, type Closing } from '../game/botRun.ts';
 import { drawHunches } from '../game/botMind.ts';
 import { ABSTAIN, namesDead } from '../game/botAi.ts';
-import { sway, type BotVoteReason } from '../game/botMind.ts';
+import { sway, mindOf, type BotVoteReason } from '../game/botMind.ts';
 import { personaOf } from '../game/botPersona.ts';
 import { buildBotAiPrompt, type BotAiView } from '../game/botAi.ts';
 import { RealtimeRoomManager } from './realtimeRooms.ts';
@@ -244,7 +244,7 @@ test('a person cannot put words in a bot\'s mouth, however obliging the model is
 });
 
 /** A person pleads with a table that is voting them; the model sorts it as a plea and writes what it is asked for. */
-async function pleadAtVote(seed: number, silent = false, paced = true, o: { say?: (bots: Array<{ id: string; name: string }>) => string; kind?: 'xin' | 'hoi'; old?: boolean; left?: number; doubt?: string; role?: 'werewolf' | 'villager'; line?: string } = {}) {
+async function pleadAtVote(seed: number, silent = false, paced = true, o: { say?: (bots: Array<{ id: string; name: string }>) => string; kind?: 'xin' | 'hoi'; told?: boolean; says?: Array<boolean>; old?: boolean; left?: number; doubt?: string; role?: 'werewolf' | 'villager'; line?: string } = {}) {
   const real = Math.random;
   let x = seed * 7919 + 1;
   Math.random = () => (x = (x * 48271) % 2147483647) / 2147483647;
@@ -258,6 +258,7 @@ async function pleadAtVote(seed: number, silent = false, paced = true, o: { say?
         if (view.kind === 'vote' && view.hear) return Promise.resolve({ kind: 'hear' as const, loai: o.kind ?? ('xin' as const), trung: [], y: 'Tùng xin tha' });
         if (view.kind !== 'chat' || !view.say || silent) return Promise.resolve(null);
         acts.push([view.self.id, view.say.act]);
+        if (view.say.act === 'keep' || view.say.act === 'why') o.says?.push(Boolean(view.say.told));
         const k = ++n;
         const vi = ['ừ thôi tha', 'vậy thôi khỏi treo', 'rồi rồi rút đây', 'thì thôi vậy', 'ok xuôi rồi'][k % 5] + ` nghe ${view.self.id.slice(-3)}`;
         return Promise.resolve({ kind: 'chat' as const, vi: o.line ? `${o.line} ${view.self.id.slice(-3)}` : vi, en: vi, ...(view.say.torn ? { torn: { vi: o.doubt ?? `khoan, rối quá ${view.self.id.slice(-3)}`, en: 'wait' } } : {}) });
@@ -279,6 +280,8 @@ async function pleadAtVote(seed: number, silent = false, paced = true, o: { say?
     // one seat changes sides between two otherwise identical runs
     if (o.role) m().players.find((p) => p.id === bots[0].id)!.roleId = o.role;
     if (o.left) Object.assign(m(), { phaseEndsAt: Date.now() + o.left, dayVotingBaseEndsAt: Date.now() + o.left, voteExtensions: 99 });
+    // every ballot's reason has been said aloud already
+    if (o.told) for (const p of bots) mindOf(m().botMinds!, p.id).vote = { target: 'u_t', why: 'im quá', sure: 2, told: true };
     const t0 = Date.now();
     const events: Array<{ at: number; who: string; what: string }> = [];
     const held = new Map(m().dayVotes.map((v) => [v.voterId, v.targetId]));
@@ -574,4 +577,17 @@ test('words put in a mouth do not get out with a ballot either', async () => {
       assert.deepEqual(chat.filter((c) => c.senderId !== 'u_t' && !c.isSystem && c.text.toLowerCase().includes(bit)).map((c) => `${c.id.slice(0, 14)}: ${c.text}`), [], `seed ${seed}`);
     }
   }
+});
+
+test('the first time somebody presses, a reason already said is not held back; a ballot merely asked about is', async () => {
+  const heard = async (line: string) => {
+    const says: boolean[] = [];
+    for (let seed = 1; seed < 6; seed++) await pleadAtVote(seed, false, true, { kind: 'hoi', told: true, says, say: () => line });
+    return says;
+  };
+  const pressed = await heard('sao mấy người vote t, giải thích coi');
+  const plain = await heard('mấy người vote t hả');
+  assert.ok(pressed.length && plain.length, `${pressed.length} ${plain.length}`);
+  assert.ok(pressed.every((x) => !x), 'first press: say it again');
+  assert.ok(plain.some((x) => x), 'told stays told otherwise');
 });

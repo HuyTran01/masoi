@@ -2,8 +2,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { turn } from './talkRig.ts';
+import { ownPronouns } from '../game/botVoice.ts';
 import { newTable, tableSync, type TableCtx } from '../game/botTable.ts';
 import { emptyMinds } from '../game/botMind.ts';
+
+test('the same word twice before a name is about somebody else, not about oneself', () => {
+  const me = { xung: 't', goi: 'm' };
+  assert.equal(ownPronouns('bà vote bà Trâm chi vậy', me, ['Bảo Trâm']), 'bà vote bà Trâm chi vậy');
+  assert.equal(ownPronouns('ông nghi ông vì ngồi im', me, ['Bảo Trâm']), 't nghi ông vì ngồi im');
+});
 
 test('nobody borrows the way the other one says "I" and "you", and a woman is not "anh"', async () => {
   // thu-online-10 and cham b2/b3, word for word

@@ -1,5 +1,5 @@
 // How a bot's line may read: everyday, not a form letter, not an echo. Plus the lines used when the AI is off or late.
-import { askedSeats } from './botAsked.ts';
+import { askedSeats, ASKS_THEM } from './botAsked.ts';
 import { parseClaim, saysItChecked } from './claims.ts';
 import type { Persona } from './botPersona.ts';
 
@@ -287,10 +287,12 @@ export const ownSelf = (line: string, xung: string): string => (wrongSelf(line, 
  */
 export function ownPronouns(line: string, me: { xung: string; goi: string }, names: string[]): string {
   const as = (was: string, word: string) => (was[0] === was[0].toUpperCase() ? word[0].toUpperCase() + word.slice(1) : word);
-  let s = line.normalize('NFC').replace(/(?<![\p{L}])(ông|bà|bạn|m|mày|anh|chị)( (?:nghi|vote|treo|dí|bênh|tin) )\1(?![\p{L}])/giu, (_, was: string, verb: string) => `${as(was, me.xung)}${verb}${was.toLowerCase()}`);
+  const somebody = names.map((n) => n.split(' ').pop()!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') || '(?!)';
+  // ("bà vote bà Trâm" is about another woman)
+  const twice = new RegExp(`(?<![\\p{L}])(ông|bà|bạn|m|mày|anh|chị)( (?:nghi|vote|treo|dí|bênh|tin) )\\1(?![\\p{L}])(?! (?:${somebody})(?![\\p{L}]))`, 'giu');
+  let s = line.normalize('NFC').replace(twice, (_, was: string, verb: string) => `${as(was, me.xung)}${verb}${was.toLowerCase()}`);
   // "em" may be anybody for a speaker who uses it at all
   if (me.xung === 'em' || me.goi === 'em') return s;
-  const somebody = names.map((n) => n.split(' ').pop()!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
   const em = `(?<![\\p{L}])(?<!anh )em(?![\\p{L}])(?! (?:${somebody})(?![\\p{L}]))`;
   // doing something ("em vote", "mà em đâu"), or having it done ("nghi em")
   s = s.replace(new RegExp(`(?<=(?:^|[,.!?…] ?|(?<![\\p{L}])(?:thế|còn|ủa|mà|tại|thì) ))${em}(?= (?:vote|nghi|đâu|có|không|k|ko|cũng|vẫn|chỉ|thấy|tin|bênh|chưa|đang|hỏi)(?![\\p{L}]))`, 'giu'), (was) => as(was, me.xung));
@@ -401,7 +403,7 @@ export const stillOn = (line: string, names: string[]): boolean => {
 export function lineFault(line: string, r: LineRules): LineFault | null {
   if (r.anhs && anhAlone(r.anhs).test(line)) return 'who';
   if (r.looks && looksIn(line).some((k) => r.looks!.includes(k))) return 'repeat';
-  if (r.noPush?.length && askedSeats(line, r.noPush.map((name) => ({ name }))).length) return 'demand';
+  if (r.noPush?.length && ASKS_THEM.test(line) && askedSeats(line, r.noPush.map((name) => ({ name }))).length) return 'demand';
   if (r.noAsk && ASK_WHOM.test(line) && (r.noAsk.toOne || r.noAsk.names.some((n) => line.toLowerCase().includes(n.toLowerCase())))) return 'demand';
   if (r.xung && wrongSelf(line, r.xung)) return 'self';
   if (VULGAR.test(line)) return 'vulgar';
@@ -548,11 +550,7 @@ export type Intent =
   | 'pushedSnap'
   | 'pushedLaugh'
   | 'pushedDodge'
-  | 'pushedAskBack'
-  // one word back on an answer it asked for
-  | 'settle'
-  | 'press'
-  | 'gather';
+  | 'pushedAskBack';
 
 type Line = { vi: string; en: string };
 // {t} = how I call myself, {m} = how I call you, {n} = a name, {w} = a reason
@@ -784,20 +782,6 @@ const POOLS: Record<Intent, Array<[string, string]>> = {
     ['thế {m} thấy sao, nói coi', 'so what do you think'],
     ['hỏi {t} hoài, {m} thì dựa vô đâu', 'you keep asking me, what do you go on'],
     ['{m} gặng {t} kỹ thế, có gì không', 'why so keen on grilling me'],
-  ],
-  settle: [
-    ['ừ nghe cũng được, tạm tin', 'ok, fair enough for now'],
-    ['ờ vậy thì thôi', 'alright then'],
-    ['ok {t} nghe rồi', 'ok, heard you'],
-  ],
-  press: [
-    ['chưa trả lời vô chỗ {t} hỏi', 'you did not answer what i asked'],
-    ['né hoài v, nói thẳng coi', 'stop dodging, say it straight'],
-    ['vậy thôi hả, cụ thể đi {m}', 'that is it? be specific'],
-  ],
-  gather: [
-    ['ủa nói một đằng vote một nẻo, mọi người thấy chưa', 'says one thing, votes another, you all see that?'],
-    ['khoan, chỗ đó nghe không khớp nha mn', 'hold on, that does not add up, everyone'],
   ],
   rose: [
     ['ui cảm ơn nha', 'aw thanks'],

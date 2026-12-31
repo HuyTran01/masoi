@@ -49,7 +49,7 @@ export interface BotAiView {
   chat: Array<{ from: string; text: string; sys?: boolean }>;
   /** Chat only: a human just addressed the table; the bot must answer THAT message (defend if accused, answer if asked). */
   /** `bot`: said by another bot inside a thread; `stance`: what this head makes of the subject. */
-  replyTo?: { from: string; text: string; toMe: boolean; /** What of the line was put to this bot. */ part?: string; bot?: boolean; says?: Says; stance?: { as: 'join' | 'defend'; about: string }; again?: Again; /** What this bot had asked, when `text` is the answer to it. */ follow?: { q: string; verdict: 'xuoi' | 'ne' | 'vo_ly' } };
+  replyTo?: { from: string; text: string; toMe: boolean; /** What of the line was put to this bot. */ part?: string; bot?: boolean; says?: Says; stance?: { as: 'join' | 'defend'; about: string }; again?: Again; /** What this bot had asked, when `text` is the answer to it. */ follow?: { q: string; last?: boolean } };
   /** A player who said they are new to the game. */
   newbie?: string;
   /** Chat only: a player just threw a prop at this bot (react naturally to that prop). */
@@ -163,7 +163,7 @@ export type BotAiDecision =
   | { kind: 'hear'; loai: HeardKind; trung: string[]; y: string }
   | { kind: 'think'; head: HeadIn }
   /** `torn`: asked of somebody about to let go, the sentence of doubt said before the closing one. */
-  | { kind: 'chat'; vi?: string; en?: string; act?: BotAct; torn?: { vi?: string; en?: string } };
+  | { kind: 'chat'; vi?: string; en?: string; act?: BotAct; torn?: { vi?: string; en?: string }; /** How the answer it asked for reads. */ doc?: 'xuoi' | 'ne' | 'vo_ly' };
 
 export const ABSTAIN = CAMPFIRE_ABSTAIN_ID;
 const againOf = (a: any): { again?: Again } => (Number(a?.n) > 0 ? { again: { n: Math.min(9, Math.floor(Number(a.n))), said: (Array.isArray(a.said) ? a.said : []).slice(-2).map((x: unknown) => clean(String(x), 160)), how: (['snap', 'laugh', 'dodge', 'askBack'] as const).find((x) => x === a.how) ?? 'laugh' } } : {});
@@ -411,7 +411,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
         ...(r.replyTo.bot === true ? { bot: true } : {}),
         ...(SAYS.includes(r.replyTo.says) ? { says: r.replyTo.says as Says } : {}),
         ...againOf(r.replyTo.again),
-        ...(['xuoi', 'ne', 'vo_ly'].includes(r.replyTo.follow?.verdict) ? { follow: { q: clean(stripBotTag(String(r.replyTo.follow.q ?? '')), 200), verdict: r.replyTo.follow.verdict } } : {}),
+        ...(r.replyTo.follow?.q ? { follow: { q: clean(stripBotTag(String(r.replyTo.follow.q)), 200), ...(r.replyTo.follow.last === true ? { last: true } : {}) } } : {}),
         ...((stance?.as === 'join' || stance?.as === 'defend') && ids.has(String(stance.about)) ? { stance: { as: stance.as, about: String(stance.about) } } : {}),
       };
   }
@@ -1296,8 +1296,10 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
     // the doubt goes through the same checks as anything said
     const first = view.say?.torn && typeof o.nghi === 'string' ? spokenWords(view, { say: o.nghi, vi: o.nghi, en: o.nghi_en }) : undefined;
     const torn = first && !first.dropped && (first.vi ?? first.en) ? { torn: view.lang === 'both' ? { vi: first.vi ?? first.en!, en: first.en ?? first.vi! } : { [view.lang]: first.vi! } } : {};
-    if (view.lang === 'both') return vi || en ? { kind: 'chat', vi: vi ?? en!, en: en ?? vi!, ...(act ? { act } : {}), ...torn } : null;
-    return vi ? { kind: 'chat', [view.lang]: vi, ...(act ? { act } : {}), ...torn } : null;
+    const read = view.replyTo?.follow ? (['xuoi', 'ne', 'vo_ly'] as const).find((x) => x === o.doc) : undefined;
+    const rest = { ...(act ? { act } : {}), ...torn, ...(read ? { doc: read } : {}) };
+    if (view.lang === 'both') return vi || en ? { kind: 'chat', vi: vi ?? en!, en: en ?? vi!, ...rest } : null;
+    return vi ? { kind: 'chat', [view.lang]: vi, ...rest } : null;
   }
 
   // A Wolf's head is the face it puts on: whatever in it names the pack or owns up is dropped.

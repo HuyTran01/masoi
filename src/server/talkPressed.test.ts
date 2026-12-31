@@ -22,15 +22,23 @@ test('what counts as pushing for a reason, and what does not', () => {
   for (const x of ['sao im vậy', 'ai là sói', 'chào mn', 'tiên tri là gì', 'vote đi mn']) assert.ok(!PRESSES.test(x), x);
 });
 
-test('the first time the reason is just said; the same point again is not passed off as an answer', async () => {
+test('the first time the reason is just said; pushed again, the same point turned round is sent back once', async () => {
   const [first, second, third] = await grill('Đức Huy', 3);
   assert.match(first.line, /sai sai/);
   assert.equal(first.asked[0].replyTo?.again, undefined);
+  assert.equal(first.asked.length, 1);
   assert.equal(second.asked[0].replyTo?.again?.n, 1);
-  assert.doesNotMatch(second.line, /sai sai/, second.line);
-  assert.match(second.line, /đoán|chưa có gì chắc|bằng chứng/, second.line);
+  assert.equal(second.asked.length, 2, 'rewritten once');
+  // and if the model has nothing else, its own words still beat a ready-made line
+  assert.match(second.line, /sai sai/, second.line);
   assert.equal(third.asked[0].replyTo?.again?.n, 2);
-  assert.doesNotMatch(third.line, /sai sai/, third.line);
+});
+
+test('pushed again with no model, it owns up in ready-made words', async () => {
+  const table = newTable();
+  await turn({ who: 'Đức Huy', asker: 'Tèo', asked: 'sao m nghi Vy v', write: [WHY], table });
+  const mute = await turn({ who: 'Đức Huy', asker: 'Tèo', asked: 'cụ thể Vy sai chỗ nào', write: [''], table });
+  assert.match(mute.line, /đoán|chưa có gì chắc|bằng chứng/, mute.line);
 });
 
 test('something new on the second push is said as written', async () => {
