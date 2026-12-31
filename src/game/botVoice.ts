@@ -99,6 +99,8 @@ export function parrots(line: string, recent: string[], names: string[]): boolea
 const echoed = (line: string, r: LineRules): boolean => (r.answering ? parrots(line, r.recent, r.answering) : echoes(line, r.recent));
 
 export interface LineRules {
+  /** The line was asked for to mention somebody who died last night: calling out to them is the point. */
+  mourning?: boolean;
   /** Everything the people at the table have typed, in order. */
   theirs?: string[];
   /** This line answers somebody (or explains a ballot): everybody's names, and the echo rule is the easy one. */
@@ -722,7 +724,6 @@ export function callsDead(line: string, dead: string[], names: string[]): boolea
   const n = `(?<![\\p{L}])(?:${forms.map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}])`;
   const after = '(?![\\p{L}])';
   const now = [
-    `${n}\\s+ơi${after}`,
     `(?:vote|treo|chốt|dồn|bỏ)(?:\\s+(?:phiếu|cho|vào|vô|qua|hết))*\\s+${n}\\s*(?:đi|nha|nhé|luôn|lẹ|mn|nào)${after}`,
     `(?:chốt|dồn)(?:\\s+(?:phiếu|hết|cho|vào|vô))*\\s+${n}`,
     `${n}\\s+(?:đi(?:\\s+mn)?\\s*(?=$|[.,!?=])|lên thớt|(?:cũng\\s+)?cãi|nói đi|nói gì đi|giải thích|trả lời)`,
@@ -732,10 +733,12 @@ export function callsDead(line: string, dead: string[], names: string[]): boolea
     `^\\s*vote\\s+${n}(?:\\s+(?:now|pls|please))?\\s*[.!]*$`,
   ].map((source) => new RegExp(source, 'iu'));
   // "Kim, sao im vậy?": put to them
-  const call = new RegExp(`^\\s*${n}\\s*,[^.!]*\\?`, 'iu');
+  const call = [new RegExp(`^\\s*${n}\\s*,[^.!]*\\?`, 'iu')];
+  // "Trang ơi đi sớm quá" mourns; "Trang ơi m nghi ai" wants something of them
+  call.push(new RegExp(`${n}\\s+ơi${after}[^.!]*(?<![\\p{L}])(?:nghi|ngờ|vote|bỏ|chọn|nói|giải thích|trả lời|khai|soi|cãi|nghĩ|thấy|đổi|giữ|bênh|tin|dồn|treo)${after}`, 'iu'));
   // a clause that looks back is left alone, however it is put: "t soi Kim từ đêm 2 rồi, Kim cãi cũng vô ích" is one of each
   return line.split(/(?<=[.!?…])\s+/).some(
-    (sentence) => (!LOOKING_BACK.test(sentence) && call.test(sentence)) || sentence.split(/(?<=,)\s+/).some((clause) => !LOOKING_BACK.test(clause) && now.some((re) => re.test(clause))),
+    (sentence) => (!LOOKING_BACK.test(sentence) && call.some((re) => re.test(sentence))) || sentence.split(/(?<=,)\s+/).some((clause) => !LOOKING_BACK.test(clause) && now.some((re) => re.test(clause))),
   );
 }
 
@@ -767,7 +770,7 @@ export function lineFault(line: string, r: LineRules): LineFault | null {
   const grunt = bare !== '' && words(line).length <= 2;
   if (!grunt && r.said && wornOut(rest, r.said)) return 'repeat';
   if (r.truth && falseAccount(line, r.truth)) return 'false';
-  if (r.truth?.dead?.length && callsDead(line, r.truth.dead, r.truth.names ?? r.truth.dead)) return 'dead';
+  if (!r.mourning && r.truth?.dead?.length && callsDead(line, r.truth.dead, r.truth.names ?? r.truth.dead)) return 'dead';
   if (r.noBegging && BEGGING.test(line)) return 'begging';
   if (grunt) return [r.said?.[r.said.length - 1], r.recent[r.recent.length - 1]].some((x) => x !== undefined && words(x).join(' ') === bare) ? 'echo' : null;
   if (!proof && bare && r.own?.some((o) => words(o).join(' ') === bare)) return 'echo';
