@@ -687,9 +687,10 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
   const meant = stances(now, ctx.seats);
   t.acts = t.acts.filter((a) => !GESTURES.some((g) => a.endsWith(g) && line.text.toLowerCase().includes(g)));
   if (!old) {
-    for (const s of meant.against) if (s.id !== from.id) t.argued.push({ day: t.day, by: from.id, at: s.id });
+    // "Nam chết rồi, chắc nó nói nhiều quá" is no charge: somebody was teased for going at a dead player
+    for (const s of meant.against) if (s.id !== from.id && s.alive) t.argued.push({ day: t.day, by: from.id, at: s.id });
     t.argued = t.argued.slice(-30);
-    for (const s of meant.backed) if (s.id !== from.id) t.backed = [...(t.backed ?? []), { day: t.day, by: from.id, at: s.id }].slice(-30);
+    for (const s of meant.backed) if (s.id !== from.id && s.alive) t.backed = [...(t.backed ?? []), { day: t.day, by: from.id, at: s.id }].slice(-30);
   }
   const human = !from.bot;
   const back = reaction(t, ctx, from, line);

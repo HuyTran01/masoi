@@ -1006,3 +1006,16 @@ withClock('Online: a bot saying it never did that gets no second bot denying som
   for (const text of ['ủa Huy, t có giả ngơ đâu', 'ơ tui có nghi Đức Anh đâu, tui chỉ thấy ông Huy lạ thôi', 'mình có nghi ông đâu. ông thấy mình vote ai đâu?', 'ủa em loạn hồi nào đâu ta', 'em đâu có nói gì v đâu'])
     assert.equal(await after(text), 0, text);
 });
+
+withClock('Online: a line about somebody who died in the night is no charge against them and no defence of them', async () => {
+  const t = day();
+  await run(2000);
+  t.m().players.find((p) => p.id === t.id['Hoàng Nam'])!.isAlive = false;
+  const table = () => t.m().botMinds!.table!;
+  for (const text of ['Nam chết rồi, chắc Sói thấy nó lên tiếng nhiều quá, nghi Nam', 'mình bênh Nam nha', 'mình nghi Lan Anh']) {
+    t.say('Minh Khôi', text);
+    await run(500);
+  }
+  assert.deepEqual(table().argued.map((a) => a.at), [t.id['Lan Anh']]);
+  assert.deepEqual((table().backed ?? []).filter((a) => a.at === t.id['Hoàng Nam']), []);
+});
