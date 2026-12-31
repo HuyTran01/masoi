@@ -242,6 +242,20 @@ export function mentionsName(text: string, name: string, table: string[] = [name
   return namedSeats(text, table).seats.some((i) => plainName(table[i]) === me);
 }
 
+const DEATH_WORD = /(?<![a-z])(?:chet|die|died|dead|gone|di roi|bi can|mat roi|bay mau)(?![a-z])/;
+const flat = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
+
+/** Whether a line speaks of this player, dead this morning, by any name friends would use. */
+export function namesDead(text: string, name: string, table: string[], en?: boolean): boolean {
+  // "anh" in passing is a pronoun, even with one Anh at the table: only the name in full will do
+  if (/(?<!\p{L})(?:anh|em)$/iu.test(name)) return flat(text).includes(flat(name));
+  const short = shortNames(table, en);
+  const given = short.get(name) ?? name;
+  if (mentionsName(text, name, table) || mentionsName(text, given, table.map((n) => short.get(n) ?? n))) return true;
+  // "vy chet r": two letters are too little to go on, until the line also says somebody died
+  return given !== name && DEATH_WORD.test(flat(text)) && new RegExp(`(?<![a-z])${flat(given).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z])`).test(flat(text));
+}
+
 /** Knowledge shared by every builder: self, public player list, chat. Callers add the private fields. */
 export function buildBaseView(
   kind: BotAiKind,

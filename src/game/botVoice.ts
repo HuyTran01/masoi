@@ -222,6 +222,13 @@ function falseSeerClaim(low: string, truth: NonNullable<LineRules['truth']>, who
 /** Words that carry no reason of their own. */
 const FILLER = new Set('t tui tao mình em anh tớ m mày ông bà bạn cậu nó là mà thì đi nha á z v vậy đó đấy quá ghê thế chứ rồi nè ơi ạ nhé i you it the a is to'.split(' '));
 
+const BACK = new Set('ủa ơ hả hử à hỏi ai sao gì v vậy thế lại nữa'.split(' '));
+/** What is left of a cut answer that only hands the question back. */
+export const asksBack = (rest: string, question: string): boolean => {
+  const asked = new Set(words(question));
+  return words(rest).filter((w) => !asked.has(w) && !FILLER.has(w) && !BACK.has(w)).length < 3;
+};
+
 /** A phrase this speaker has already used in two lines: the same reason a third time. */
 export function wornOut(line: string, said: string[]): boolean {
   // one jab of four words is enough to say twice: "cười kiểu khó hiểu" again two minutes later
@@ -239,7 +246,7 @@ export function wornOut(line: string, said: string[]): boolean {
 }
 
 /** Verbal habits: one person may use one in a third of their lines at most, and not right after somebody else did. */
-const TICS: RegExp[] = [/=+\)+/u, ...['hoài', 'ủa', 'ơ', 'nha', 'á', 'h+m+', 'ờ', 'haha', 'huhu', 'trời', 'khoan', 'ghê', 'luôn'].map((w) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${w})(?![\\p{L}\\p{N}])`, 'iu'))];
+const TICS: RegExp[] = [/=+\)+/u, ...['hoài', 'ủa', 'ơ', 'ê', 'nha', 'á', 'h+m+', 'ờ', 'haha', 'huhu', 'trời', 'khoan', 'ghê', 'luôn'].map((w) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${w})(?![\\p{L}\\p{N}])`, 'iu'))];
 
 export function trimTics(line: string, own: string[], last: string): string {
   let s = line;
@@ -350,16 +357,10 @@ const LINK = /^(?:nên|mà|nhưng|vì|thì|còn|so|but)(?![\p{L}])[\s,]*/iu;
 /** A concession ("nói cũng có lý"): what somebody torn says, so a doubt may carry it, once a vote. */
 export const CONCEDE = /c(?:ó|o) l(?:ý|í)(?!\s+do)|(?:chút|phần) đúng|h(?:ợ|o)p l(?:ý|í)|fair point|makes sense|have a point/giu;
 
-/** "bỏ phiếu cho X" is voting X; a model letting X off writes it meaning the opposite. */
-export const offVote = (line: string, names: string[]): string => {
-  const who = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-  return line.replace(new RegExp(`(?<![\\p{L}])([Bb])ỏ (phiếu|vote) cho (?=(?:(?:ông|bà|b|bạn|anh|chị|cậu) )?(?:${who})(?![\\p{L}]))`, 'giu'), (_, b: string, what: string) => `${b === 'B' ? 'R' : 'r'}út ${what} khỏi `);
-};
-
 /** A line that still hangs the one just let off ("thôi chỉ Cyan", "chốt Cyan đi"); "không vote Cyan", "rút vote Cyan" do not. */
 export const stillOn = (line: string, names: string[]): boolean => {
   const who = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-  const re = new RegExp(`(?<![\\p{L}])(?:chốt|treo|chỉ|vote|bầu|ghim|hang|lynch)(?:\\s+(?:luôn|cho|thằng|con|ông|bà|anh|chị|bạn|b|bác|cậu))?\\s+(?:${who})(?![\\p{L}])(?!\\s+(?:đâu|làm gì|nhầm|oan|(?:là|thì)(?:\\s+(?:đúng|sẽ|cũng|là|bị))*\\s+(?:mất|phí|lỗ|uổng|thiệt)))`, 'giu');
+  const re = new RegExp(`(?<![\\p{L}])(?:chốt|treo|chỉ|vote|bầu|ghim|hang|lynch|bỏ (?:phiếu|vote) cho)(?:\\s+(?:luôn|cho|thằng|con|ông|bà|anh|chị|bạn|b|bác|cậu))?\\s+(?:${who})(?![\\p{L}])(?!\\s+(?:đâu|làm gì|nhầm|oan|(?:là|thì)(?:\\s+(?:đúng|sẽ|cũng|là|bị))*\\s+(?:mất|phí|lỗ|uổng|thiệt)))`, 'giu');
   const low = line.normalize('NFC');
   return [...low.matchAll(re)].some((m) => !NOT_BEFORE.test(low.slice(0, m.index)) && !/(?:rút|bỏ|nãy|đang|lỡ|đã)(?:\s+[\p{L}]+)?\s*$/iu.test(low.slice(0, m.index)));
 };
