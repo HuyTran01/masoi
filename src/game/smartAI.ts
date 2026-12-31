@@ -1051,7 +1051,9 @@ export function computeSmartBotVotes(
   );
 
   return aliveBots.map((bot) => {
-    const validOthers = alive.filter((p) => p.id !== bot.id && p.id !== bot.loverId);
+    // a Seer never votes whom it looked at and found clean
+    const found = bot.roleId === 'seer' ? brain.seerChecksByBot[bot.id] : undefined;
+    const validOthers = alive.filter((p) => p.id !== bot.id && p.id !== bot.loverId && found?.[p.id] !== 'good');
     const fallbackOthers = alive.filter((p) => p.id !== bot.id);
     const pool = validOthers.length > 0 ? validOthers : fallbackOthers;
 
@@ -1758,7 +1760,7 @@ export function generateScheduledDiscussionBeats(
       const trulyQuiet = validTargets.filter(
         (p) => !usedSpeakers.has(p.id) && (brain.spokenCounts[p.id] ?? 0) === 0
       );
-      const pickPool = trulyQuiet.length > 0 ? trulyQuiet : validTargets;
+      const pickPool = round <= 1 && trulyQuiet.length > 0 ? trulyQuiet : validTargets;
       if (pickPool.length > 0) {
         const target = pickFrom(pickPool, rng);
         if (round <= 1) {
@@ -1767,17 +1769,7 @@ export function generateScheduledDiscussionBeats(
             en: `Day 1 clues are still fresh — ${target.name}, who’s giving you the strangest read around the fire?`,
           });
         } else {
-          crossText = trulyQuiet.includes(target)
-            ? tr(lang, {
-              vi: `Từ đầu đến giờ ${target.name} chưa lên tiếng phân tích gì — sự im lặng đó khiến tôi bắt đầu nghi ngờ.`,
-              en: `${target.name} hasn’t spoken up yet today — staying that quiet makes me suspicious.`,
-            })
-            : personaTagline(
-                brain.personas[crossExaminer.id] || 'detective',
-                lang,
-                target.name,
-                rng
-              );
+          crossText = personaTagline(brain.personas[crossExaminer.id] || 'detective', lang, target.name, rng);
         }
       }
     }
@@ -2163,7 +2155,6 @@ function pickBotTopSuspectForChat(
     let score = brain.publicSuspicion[p.id] ?? 0;
     if (ownSeerChecks[p.id] === 'wolf') score += 120;
     if (ownSeerChecks[p.id] === 'good') score -= 90;
-    if ((brain.spokenCounts[p.id] ?? 0) === 0) score += 10;
     return { item: p, score };
   });
   return pickWeightedTop(scored, rng, 6);
@@ -2197,13 +2188,7 @@ function buildPublicEvidenceReason(
       ? `${seatLabel} vừa nhận vai ${roleLabel} nhưng dữ kiện quanh lửa trại vẫn chưa đủ khớp để tôi tin hoàn toàn.`
       : `${seatLabel} claimed ${roleLabel}, but the campfire timeline still doesn’t fully back that claim yet.`;
   }
-  // 3. Check silence / low activity
-  if ((brain.spokenCounts[subject.id] ?? 0) <= 1) {
-    return lang === 'vi'
-      ? `Từ đầu đến giờ ${seatLabel} nói quá ít và né đưa ra lập trường rõ ràng, kiểu im hơi đó rất hay là Sói ẩn mình.`
-      : `${seatLabel} has barely spoken or taken a clear stance yet — staying that quiet is classic Wolf camouflage.`;
-  }
-  // 4. General public suspicion / reaction read
+  // 3. General public suspicion / reaction read
   const susp = brain.publicSuspicion[subject.id] ?? 0;
   if (susp >= 15) {
     return lang === 'vi'
@@ -2571,8 +2556,8 @@ export function generateHumanChatResponses(
                 en: `From my read, ${seatLabel} seems steady so far — I wouldn’t waste today’s vote there.`,
               }),
               tr(lang, {
-                vi: `Tôi thấy ${seatLabel} có vẻ nghiêng về phe Dân hơn, nên soi mấy ghế im lặng khác trước.`,
-                en: `${seatLabel} reads town-leaning to me; let’s pressure quieter seats first.`,
+                vi: `Tôi thấy ${seatLabel} có vẻ nghiêng về phe Dân hơn, nên soi ghế khác trước.`,
+                en: `${seatLabel} reads town-leaning to me; let’s pressure other seats first.`,
               }),
             ],
             1500
@@ -2687,7 +2672,7 @@ export function generateHumanChatResponses(
           }),
           tr(lang, {
             vi: 'Bạn nhìn nhầm người rồi! Tôi phe Dân — đừng vội đẩy phiếu khi chưa kiểm tra mấy ghế khác.',
-            en: 'You’ve got the wrong read! I’m Villager-aligned — let’s check the quieter seats too.',
+            en: 'You’ve got the wrong read! I’m Villager-aligned — let’s check the other seats too.',
           }),
         ];
       }

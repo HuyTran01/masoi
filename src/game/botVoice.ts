@@ -55,11 +55,9 @@ const SPELLED: Record<string, string> = { ko: 'không', k: 'không', hok: 'khôn
  * Most of the line's pairs of meaning words are in one of those lines: somebody else's said back as one's own, or
  * one's own turned round. Under four such words says too little to tell (a yes, a name and a vote).
  */
-export function parroting(line: string, before: string[], names: string[]): boolean {
-  const skip = new Set(names.flatMap((n) => words(n.normalize('NFC'))));
-  const bones = (s: string) => words(s.normalize('NFC')).filter((w) => !BONELESS.has(w) && !skip.has(w)).map((w) => SPELLED[w] ?? w);
+export function parroting(line: string, before: string[], names: string[], share = 0.5): boolean {
   const pairs = (w: string[]) => new Set(w.slice(1).map((x, i) => `${w[i]} ${x}`));
-  const carried = bones(line);
+  const carried = bones(line, names);
   if (carried.length < 4) return false;
   const mine = [...pairs(carried)];
   // the same question put to another person, or about another one, is another question
@@ -67,9 +65,15 @@ export function parroting(line: string, before: string[], names: string[]): bool
   const asked = /\?\s*$/.test(line) ? named(line) : [];
   return before.some((b) => {
     if (asked.some((n) => !named(b).includes(n))) return false;
-    const theirs = pairs(bones(b));
-    return mine.filter((p) => theirs.has(p)).length * 2 >= mine.length;
+    const theirs = pairs(bones(b, names));
+    return mine.filter((p) => theirs.has(p)).length >= mine.length * share;
   });
+}
+
+/** What a line carries: names, who is speaking to whom and filler out, short forms spelled one way. */
+export function bones(line: string, names: string[]): string[] {
+  const skip = new Set(names.flatMap((n) => words(n.normalize('NFC'))));
+  return words(line.normalize('NFC')).filter((w) => !BONELESS.has(w) && !skip.has(w)).map((w) => SPELLED[w] ?? w);
 }
 
 /** Words that move a ballot: everybody moving one says them. */
@@ -145,6 +149,14 @@ export interface LineRules {
 
 /** Asking a person whom they suspect or will vote: once a day is a question, four times is a machine. */
 export const ASK_WHOM = /(?:nghi|nghĩ|ngờ|vote|chọn|thấy)\s+(?:ai|đứa nào|con nào|thằng nào|người nào)(?![\p{L}])|(?<![\p{L}])ai (?:đáng|khả) nghi|who (?:do|would|will|are) you (?:suspect|think|vote|voting)/iu;
+const AROUND_A_NAME = new Set(['á', 'à', 'ơ', 'ủa', 'ừ', 'ờ', 'nha', 'nè', 'đó', 'đấy', 'hả', 'hở', 'thôi', 'ông', 'bà', 'em', 'anh', 'chị', 'oh', 'um']);
+/** Asked something other than who, a name on its own ("Bảo á") answers nothing. */
+export function bareName(line: string, asked: string, names: string[]): boolean {
+  if (/(?<![\p{L}])(?:ai|who)(?![\p{L}])/iu.test(asked)) return false;
+  const named = new Set(names.flatMap((n) => words(n)));
+  const said = words(line);
+  return said.some((w) => named.has(w)) && said.every((w) => named.has(w) || AROUND_A_NAME.has(w));
+}
 export type LineFault = 'boilerplate' | 'vulgar' | 'echo' | 'self' | 'silence' | 'demand' | 'repeat' | 'false' | 'begging' | 'who' | 'dead';
 
 const BEGGING = /(?:treo|vote|soi)\s+(?:t|tui|tôi|mình|tao|em)(?![\p{L}\p{N}])|(?:t|tui|mình|tao|em)\s+(?:cũng |thật sự )?đáng nghi|(?:vote|hang|lynch) me\b|i(?:'| a)m (?:so )?sus/iu;
@@ -750,11 +762,14 @@ export function lineFault(line: string, r: LineRules): LineFault | null {
   const rest = sansProof(line, r);
   const proof = rest !== line;
   if (proof && r.said?.length && words(r.said[r.said.length - 1]).join(' ') === words(line).join(' ')) return 'echo';
-  if (r.said && wornOut(rest, r.said)) return 'repeat';
+  const bare = words(line).join(' ');
+  // "k", "ừ bừa": anybody says it again and again, only twice running reads as a stuck bot
+  const grunt = bare !== '' && words(line).length <= 2;
+  if (!grunt && r.said && wornOut(rest, r.said)) return 'repeat';
   if (r.truth && falseAccount(line, r.truth)) return 'false';
   if (r.truth?.dead?.length && callsDead(line, r.truth.dead, r.truth.names ?? r.truth.dead)) return 'dead';
   if (r.noBegging && BEGGING.test(line)) return 'begging';
-  const bare = words(line).join(' ');
+  if (grunt) return [r.said?.[r.said.length - 1], r.recent[r.recent.length - 1]].some((x) => x !== undefined && words(x).join(' ') === bare) ? 'echo' : null;
   if (!proof && bare && r.own?.some((o) => words(o).join(' ') === bare)) return 'echo';
   // its own proof may come again; a person's words that merely mention the Seer may not
   const theirs = sansResult(line, r);
@@ -846,8 +861,9 @@ const anhAlone = (names: string[]): RegExp => {
 /** Most people type without a capital or a full stop; the careful ones keep both. */
 export function styleLine(line: string, persona: Persona, names: string[] = []): string {
   let s = line.trim().replace(/^["'“”«»]+|["'“”«»]+$/g, '').trim();
-  if (persona.tidy) return s;
+  // nobody ends a chat line with a period; a careful writer keeps its capitals
   s = s.replace(/(?<![.…])\.(?=\s*$)/, '');
+  if (persona.tidy) return s;
   const first = s.split(/\s+/)[0]?.replace(/[^\p{L}\p{N}]/gu, '') ?? '';
   const isName = names.some((n) => n.split(' ').includes(first) || n === first);
   // "I" and names keep their capital; ALL CAPS stays a shout
@@ -890,6 +906,8 @@ export type Intent =
   | 'proofGood'
   | 'roleClaim'
   | 'goodClaim'
+  // from the gallows, with nobody caught
+  | 'pleaClaim'
   | 'teased'
   | 'greet'
   | 'teach'
@@ -937,6 +955,7 @@ export const POOLS: Record<Intent, Array<[string, string]>> = {
   noMoreLooks: [['{t} hết soi được rồi nha', 'no more checks from me'], ['từ đêm qua {t} không soi được nữa', 'i could not look at anybody last night'], ['mất quyền rồi, {t} hết soi', 'power is gone, no more checks'], ['hết soi rồi mn ơi', 'that was my last check, folks']],
   seerClaim: [['{t} là tiên tri nè, {n} là sói đó', 'i am the Seer, {n} is a Wolf'], ['{t} tiên tri, soi {n} ra sói', 'im seer. {n} is a wolf'], ['{t} là tiên tri, soi ra {n} là sói nha', 'seer here, checked {n}, wolf'], ['khai luôn: {t} tiên tri, {n} là sói', 'ok im the seer, {n} is wolf'], ['{n} là sói đó, {t} là tiên tri, soi rồi', '{n} is a Wolf, i am the Seer, i checked']],
   roleClaim: [['đừng treo, {t} là {n}', 'dont hang me, im the {n}'], ['khoan, {t} là {n} nha', 'wait, i am the {n}'], ['khai luôn, {t} là {n}', 'fine. im the {n}'], ['{t} là {n} thật á', 'no seriously im {n}']],
+  pleaClaim: [['khoan, {t} là tiên tri, soi {n} ra dân', 'wait, i am the Seer, i checked {n}: Villager'], ['đừng treo, {t} tiên tri, soi {n} ra dân hết á', 'dont hang me, im the Seer, checked {n}: all Villager']],
   goodClaim: [['{t} là tiên tri nè, soi {n} ra dân', 'i am the Seer, i checked {n}: Villager'], ['khai luôn: {t} là tiên tri, {n} là dân', 'saying it now: i am the Seer and {n} is a Villager']],
   rally: [['dồn {n} đi', 'push {n}'], ['đừng xé phiếu, {n} đi', 'do not split it, {n}'], ['chốt {n} lẹ', 'lock in {n}'], ['ai vote {n} với {t} k', 'who else is on {n}']],
   rose: [['ui cảm ơn nha', 'aw thanks'], ['tự nhiên tặng hoa, nghi ghê =))', 'flowers out of nowhere? suspicious lol'], ['dễ thương ghê', 'that is sweet']],
@@ -1169,9 +1188,8 @@ function inMouth(line: string, persona: Persona, voice: Voice | undefined): stri
   let s = voice === 'ky' ? swap(line, IN_FULL) : line;
   if (/giọng (?:Nam|miền Tây)/u.test(persona.noi)) s = swap(s, SOUTHERN);
   if (!persona.tidy) return s;
-  // who types with capitals and full stops does so here too
-  s = s.replace(/(^|[.!?…]\s+)(\p{Ll})/gu, (_, before: string, first: string) => before + first.toUpperCase());
-  return /[\p{L}\p{N}]$/u.test(s) ? `${s}.` : s;
+  // who types with capitals does so here too
+  return s.replace(/(^|[.!?…]\s+)(\p{Ll})/gu, (_, before: string, first: string) => before + first.toUpperCase());
 }
 
 const GRUNTS: readonly Intent[] = ['answer', 'ack', 'defend', 'whyRandom', 'noIdea', 'admit', 'pushedSnap', 'pushedLaugh', 'pushedDodge', 'pushedAskBack'];
@@ -1217,6 +1235,27 @@ export function scriptedLine(intent: Intent, c: ScriptContext): Line | null {
 }
 
 /** First impressions: a look or a feeling about a seat, never something it would have had to say or do. */
+/** Words that carry no fact: who, how sure, what one does with a feeling. */
+const NO_FACT = new Set('vẫn ấy cũng này kia cứ thấy kiểu hơi chả chẳng không k ko hiểu sao nổi đâu đó á thế vậy quá ghê luôn hoài lắm nhất nữa ông bà anh chị nó bả ổng mình t tui tao tớ em bạn mn cái con nên mà thì là và với có đang còn nhìn nghi ngờ ngợ khá chút đỉnh vote bỏ phiếu giữ chắc cho gì lần này đại bừa thôi ừ đâm từ trong i a the is it that of and so just me my him her them still keep vote on'.split(' '));
+
+/**
+ * A reason that is only a feeling the code dealt on day 1, or that feeling said again: nothing that happened is in it.
+ * `names`: the players, who are not the fact.
+ */
+export function gutOnly(why: string, names: string[]): boolean {
+  const skip = new Set(names.flatMap((n) => words(n.normalize('NFC'))));
+  const said = words(why.normalize('NFC')).filter((w) => !skip.has(w));
+  if (!said.length) return false;
+  return HUNCHES.some((pair) =>
+    pair.some((hunch) => {
+      const core = [...new Set(words(hunch.normalize('NFC')).filter((w) => !NO_FACT.has(w)))];
+      const hit = core.filter((w) => said.includes(w));
+      if (core.length ? hit.length * 2 < core.length : !said.join(' ').includes(words(hunch).join(' '))) return false;
+      return said.filter((w) => !core.includes(w) && !NO_FACT.has(w)).length <= (core.length ? 1 : 2);
+    }),
+  );
+}
+
 export const HUNCHES: ReadonlyArray<[string, string]> = [
   ['cứ thấy gian gian', 'seems shady'],
   ['đoán mò mà thấy hợp', 'a wild guess that fits'],
@@ -1244,7 +1283,6 @@ export const HUNCHES: ReadonlyArray<[string, string]> = [
   ['giác quan thứ sáu mách vậy', 'my sixth sense says so'],
   ['thấy sao sao á', 'something feels weird'],
   ['cái nết hơi lươn', 'a bit slippery'],
-  ['chưa thấy lập trường gì rõ', 'no clear stance yet'],
   ['mùi drama đâu đây', 'smells like trouble'],
   ['thấy ngờ ngợ', 'something off'],
   ['chưa thấy yên tâm', 'not comfortable'],

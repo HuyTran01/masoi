@@ -1,10 +1,12 @@
 // One bot's turn to talk, through the real job code, with a model that writes what the test hands it.
-import { newTable, saysOf } from '../game/botTable.ts';
+import { newTable, saysOf, type TableJob } from '../game/botTable.ts';
 import { runTableJob, type BotRoom, type LiveTable } from '../game/botRun.ts';
 import { emptyMinds } from '../game/botMind.ts';
 import { parseBotAiDecision, type BotAiView } from '../game/botAi.ts';
 
 export interface Turn {
+  /** Another reason to talk than answering. */
+  why?: TableJob['why'];
   who: string;
   asker: string;
   asked: string;
@@ -47,6 +49,6 @@ export async function turn(t: Turn) {
   };
   const human = (t.people ?? ['Tèo']).includes(t.asker);
   const says = human ? saysOf(t.asked) : undefined;
-  await runTableJob(room, { at: 0, botId: id(t.who), kind: 'talk', why: { t: 'answer', from: t.asker, text: t.asked, toMe: true, ...(human ? { human: true } : {}), ...(says ? { says } : {}) } });
+  await runTableJob(room, { at: 0, botId: id(t.who), kind: 'talk', why: t.why ?? { t: 'answer', from: t.asker, text: t.asked, toMe: true, ...(human ? { human: true } : {}), ...(says ? { says } : {}) } });
   return { line: posted[0] ?? '', asked, late };
 }

@@ -4,6 +4,8 @@
 import { parseClaim } from './claims.ts';
 import { escapeRe } from './escapeRe.ts';
 
+const words = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
 export interface Recall {
   /** Full names, and how each is typed (short and full), lower case. */
   who: Map<string, string>;
@@ -21,6 +23,8 @@ export interface Recall {
   tied: boolean;
   /** Village lines, oldest first. */
   said: Array<[string, string]>;
+  /** What this seat itself typed and has on the board, by seat: a name can be shared. */
+  mine: { said: string[]; voted: string[] };
 }
 
 const L = '(?<![\\p{L}\\p{N}])';
@@ -108,7 +112,7 @@ function lie(clause: string, before: string, r: Recall): boolean {
   if (!r.tied && /(?<![\p{L}])(?:(?:hòa|hoà)(?: phiếu)? (?:nữa|mãi|hoài|hoài luôn)|lại (?:hòa|hoà)|(?:tied|a tie) again)(?![\p{L}])/u.test(low)) return true;
 
   // words put in another mouth that only the speaker has typed, or its own words denied
-  const mine = r.said.filter(([a]) => a === r.self).map(([, t]) => bare(t));
+  const mine = r.mine.said.map(bare);
   const theirs = (them: string) => r.said.filter(([a]) => a === them).map(([, t]) => bare(t));
   // the words in order, at most two others between
   // (walked by hand: as a pattern, one word typed over and over backtracked for seconds)
@@ -132,11 +136,8 @@ function lie(clause: string, before: string, r: Recall): boolean {
   const quoted = quote?.[2].replace(/\s+(?:mà|đó|kìa|á|hả|cơ)$/u, '') ?? '';
   // four words or more, and not "nói y chang Linh", which compares and quotes nothing
   if (quote && !UNSAID.test(low.slice(0, quote.index)) && bare(quoted).split(' ').length >= 4 && !/^(?:y chang|giống|như|vậy|thế)(?![\p{L}])/u.test(quoted) && only(quoted, r.who.get(quote[1]))) return true;
-  const deny = new RegExp(`${L}(?:${SELF})\\s+(?:có|đâu có|không hề|chưa hề)\\s+(?:nói|bảo)\\s+(.+?)\\s+đâu${R}`, 'u').exec(low);
-  if (deny) {
-    const q = bare(deny[1]);
-    if (q.length >= 8 && q.includes(' ') && mine.some(holds(q))) return true;
-  }
+  // its own words or today's ballot denied
+  if (deniesSelf(low, { own: r.mine.said, voted: r.mine.voted, names: [...new Set(r.who.values())] })) return true;
   return false;
 }
 
@@ -205,5 +206,69 @@ export function recallOf(
     claims: (o.claims ?? []).filter((c) => c.role === 'seer').map((c) => ({ by: name(c.by), about: [...c.wolves, ...c.goods].map(name) })),
     tied: o.known.rounds.some((r) => r.d < day && !r.out),
     said: (now.said ?? []).map((c) => [name(c.senderId), c.text]),
+    mine: {
+      said: (now.said ?? []).filter((c) => c.senderId === self).map((c) => c.text),
+      voted: (now.votes ?? []).filter((v) => v.voterId === self).map((v) => name(v.targetId)).filter(Boolean),
+    },
   };
+}
+
+/** What one may deny having done at the table. */
+const DEEDS = new Set(['nói', 'hỏi', 'nghi', 'kêu', 'bảo', 'vote']);
+const I_SAY = new Set(['t', 'tui', 'tao', 'mình', 'em', 'tớ', 'tôi']);
+const YOU = new Set(['m', 'mày', 'ông', 'bà', 'bạn', 'anh', 'chị', 'cậu', 'em']);
+const LEAD_IN = new Set(['có', 'đâu', 'chưa', 'hề', 'đã', 'mới', 'mà', 'ơ', 'ủa', 'ê', 'thì', 'ừ', 'ờ', 'là', 'nè', 'á', 'nha']);
+const EMPTY = new Set('gì ai đâu hết mà á ha nha nhé đó thế v vậy z hả hồi nào ta cả hề có chứ đã rồi oan'.split(' '));
+const ACCUSING = /(?<!\p{L})(?:nghi(?! ai)|vote|treo|sói|sus|lạ|kỳ|láo|gắt|ngờ|mờ ám|đáng|giả|dồn|cà)(?!\p{L})/u;
+const NEGATED = /(?<!\p{L})(?:đâu|không|k|ko|hông|chưa|chẳng|chả)(?!\p{L})/u;
+const QUESTIONING = /\?|(?<!\p{L})(?:sao|hả|chưa|gì|ai|à|ta)(?!\p{L})/u;
+
+/**
+ * "t có nghi mày đâu" from a bot that did: the line it typed, or the ballot, that the denial goes against (null: the
+ * denial stands, or there is none). `own`: what it typed today; `voted`: whom its ballot is on; `to`: who it answers.
+ * ponytail: the speech verbs and the ballot only; "t có giả ngơ đâu" denies being something, which no record settles.
+ */
+export function deniesSelf(line: string, o: { own: string[]; voted: string[]; to?: string; names: string[] }): string | null {
+  const low = (s: string) => s.normalize('NFC').toLowerCase();
+  const tail = (n: string) => low(n).split(' ').pop()!;
+  const ballot = (at?: string) => (at ? o.voted.find((v) => low(v) === low(at)) : o.voted[0]);
+  // what it put in quote marks is somebody else's words, not its own claim
+  // and a line telling somebody "m nói" that, is about their words
+  const claimed = (x: string) => (/(?<!\p{L})(?:m|mày|ông|bà|bạn) (?:mới |vừa )?(?:nói|bảo|kêu) (?:mà|đó|á)(?!\p{L})/u.test(low(x)) ? '' : low(x).replace(/["“][^"“”]*["”]/g, ' '));
+  for (const clause of low(line).split(/[,.!?…]+/)) {
+    const w = words(clause);
+    const never = w.indexOf('nào') > 0 && w[w.indexOf('nào') - 1] === 'hồi';
+    const notYet = /(?<!\p{L})chưa (?:hề )?vote(?!\p{L})/u.test(clause);
+    if (!w.includes('đâu') && !never && !notYet) continue;
+    // "chứ đâu" and "đâu có sai" say yes, I did
+    if (/(?<!\p{L})(?:chứ đâu|đâu (?:có )?(?:gì )?sai)(?!\p{L})/u.test(clause)) continue;
+    for (let i = w.length - 1; i >= 0; i--) {
+      if (!DEEDS.has(w[i])) continue;
+      // whose deed: "chứ có …" and a bare start are the speaker's own; "ông có hỏi gì đâu" is not
+      let j = i - 1;
+      while (j >= 0 && LEAD_IN.has(w[j])) j--;
+      if (j >= 0 && !I_SAY.has(w[j]) && !w.slice(j, i).includes('chứ') && w[j] !== 'chứ') continue;
+      const after = w.slice(i + 1).filter((x) => !EMPTY.has(x));
+      const named = o.names.find((n) => after.includes(tail(n)));
+      const pointed = !named && after.some((x) => YOU.has(x) && !(x === 'em' && w[j] === 'em'));
+      // "mày" with nobody to point it at: nothing can be told
+      if (pointed && !o.to) return null;
+      const at = named ?? (pointed ? o.to : undefined);
+      if (w[i] === 'vote') {
+        const cast = ballot(at);
+        return cast && (at || !after.length || notYet) ? `vote ${cast}` : null;
+      }
+      if (notYet) return null;
+      if (w[i] === 'hỏi') return o.own.find((x) => QUESTIONING.test(claimed(x)) && (!named || claimed(x).includes(tail(named)))) ?? null;
+      if (w[i] === 'nghi') {
+        const cast = ballot(at);
+        if (cast && at) return `vote ${cast}`;
+        const aimed = (x: string) => !at || words(x).includes(tail(at)) || (pointed && words(x).some((y) => YOU.has(y) && y !== 'em'));
+        return o.own.find((x) => ACCUSING.test(claimed(x)) && !NEGATED.test(claimed(x)) && aimed(claimed(x))) ?? null;
+      }
+      const said = after.filter((x) => !YOU.has(x) && !I_SAY.has(x));
+      return (said.length ? o.own.find((x) => !NEGATED.test(claimed(x)) && said.every((y) => words(claimed(x)).includes(y))) : undefined) ?? null;
+    }
+  }
+  return null;
 }

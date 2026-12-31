@@ -15,7 +15,8 @@ import { emptyMinds } from '../game/botMind.ts';
 import { claimHead, claimProven, nailedBy, sway } from '../game/botMind.ts';
 import { createSoloTable } from '../game/soloTable.ts';
 import { refreshSoloAi } from '../game/soloAi.ts';
-import { createAIMatchBrain } from '../game/smartAI.ts';
+import { createAIMatchBrain, recordBotSeerInspection } from '../game/smartAI.ts';
+import { computeSmartBotDayVotes } from '../game/autoGM.ts';
 import type { ChatMessage, Player, RoleId } from '../types/game.ts';
 
 const flush = async () => {
@@ -311,6 +312,57 @@ withClock('Online: a bot Seer claims in its own words, and only its real check i
   await run(40_000);
   assert.ok(t.chat().some((c) => c.senderId === seer && /hết giấu/i.test(c.text)), 'said in its own words');
   assert.deepEqual(m.botMinds!.table!.claims.map((c) => [c.by, c.role, c.wolves]), [[seer, 'seer', [t.id['Minh Khôi']]]]);
+});
+
+/** Six ballots on one seat: whoever holds it is going to the gallows. */
+const cornered = async (t: ReturnType<typeof day>, who: string) => {
+  t.toVote(60_000);
+  t.m().dayVotes = ['Lan Anh', 'Hoàng Nam', 'Tuấn Kiệt', 'Gia Bảo', 'Thảo Vy', 'Quỳnh Anh'].map((n) => ({ voterId: t.id[n], targetId: t.id[who] }));
+  t.mgr.botAi!.poke(t.code);
+  await t.wait(8_000);
+  return t.chat().filter((c) => c.senderId === t.id[who]).map((c) => c.text);
+};
+
+withClock('Online, AI off: a Seer that caught nobody still claims from the gallows and reads out what it checked', async () => {
+  const t = day(() => null, false);
+  const seer = t.id['Bảo Trâm'];
+  const checked = [t.id['Lan Anh'], t.id['Hoàng Nam']];
+  Object.assign(t.m(), { botSeerId: seer, checkedIdsByBotSeer: checked, knownWolfIdsByBotSeer: [] });
+  const said = await cornered(t, 'Bảo Trâm');
+  assert.ok(said.some((x) => /tiên tri/i.test(x) && /Anh|Nam/.test(x)), `claimed with its book: ${said.join(' | ')}`);
+  assert.deepEqual(t.m().botMinds!.table!.claims.map((c) => [c.by, c.role, c.wolves, c.goods]), [[seer, 'seer', [], checked]]);
+});
+
+withClock('Online: a claim from the gallows does not wait long for a slow model', async () => {
+  const t = day((v) => (v.event?.t === 'mustClaim' ? new Promise(() => {}) : null));
+  const seer = t.id['Bảo Trâm'];
+  Object.assign(t.m(), { botSeerId: seer, checkedIdsByBotSeer: [t.id['Lan Anh']], knownWolfIdsByBotSeer: [] });
+  await cornered(t, 'Bảo Trâm');
+  await t.wait(2_000);
+  assert.ok(t.chat().some((c) => c.senderId === seer && c.id.startsWith('bot_claim_can') && /tiên tri/i.test(c.text)), 'the ready line is up in under ten seconds');
+});
+
+withClock('Online: a Wolf on the gallows now and then claims the Seer the same way', async () => {
+  for (const [draw, claims] of [[0.05, 1], [0.95, 0]] as const) {
+    const t = day(() => null, false);
+    t.mgr.rng = () => draw;
+    await cornered(t, 'Minh Khôi');
+    const made = t.m().botMinds!.table!.claims.filter((c) => c.by === t.id['Minh Khôi'] && c.role === 'seer');
+    assert.equal(made.length, claims, `draw ${draw}`);
+    t.mgr.botAi = null;
+  }
+});
+
+test('the scripted ballot never puts the Seer on somebody it found clean', () => {
+  const players = ['seer', 'villager', 'villager', 'werewolf'].map((roleId, i) => ({ id: `p${i}`, name: `P${i}`, avatar: '🙂', roleId: roleId as RoleId, isAlive: true, isBot: true, seatIndex: i }));
+  const brain = createAIMatchBrain(players, 'random_dramatic', 'none');
+  recordBotSeerInspection(brain, 'p0', 'p1', false);
+  for (let n = 0; n < 200; n++) {
+    for (const votes of [
+      computeSmartBotDayVotes(players, [], null, null, brain, {}),
+      computeSmartBotDayVotes(players, [], null, null, null, { cleared: ['p1'] }),
+    ]) assert.notEqual(votes.find((v) => v.voterId === 'p0')!.targetId, 'p1');
+  }
 });
 
 withClock('Online: with every person dead the vote closes once the bots are done; a living one who dropped is waited for', async () => {
