@@ -1,12 +1,30 @@
 // A table over twelve seats cannot ask the model for everybody: ten a day are asked, chosen by what everybody can see,
-// and the match's cap is handed out a day at a time. Nothing here reads a role.
+// and the match's cap is handed out a day at a time. A smaller table goes the same way when its cap is short of what a
+// match asks for. Nothing here reads a role.
 import { isPlayerAwakeForNightStep, namedSeats, type NightStepKey } from './autoGM.ts';
+import type { BotAiView } from './botAi.ts';
 import type { BotMind } from './botMind.ts';
 import type { TableState } from './botTable.ts';
 import type { AskFor } from './botRun.ts';
 import type { Player } from '../types/game.ts';
 
 export const isBigTable = (seats: number): boolean => seats > 12;
+/**
+ * Whether a match's cap has to be handed out a day at a time. 8 to 12 seats ask for 87 to 240 calls a match (measured
+ * on played ones), so from 250 up they are left to the old ranking; smaller tables need less. 0 = no cap.
+ */
+export const shortOf = (cap: number, seats: number): boolean => cap > 0 && (isBigTable(seats) || cap < Math.min(250, 30 * seats));
+/**
+ * The rank a call really has when the cap is short. Whoever waits on a person ranks with the person, their arguments
+ * included; a bot answering or fending off bots is only sway between bots.
+ */
+export function rankOf(what: AskFor, view: BotAiView, person: boolean | undefined, people: ReadonlySet<string>): AskFor {
+  const mine = (name?: string) => Boolean(name && people.has(name));
+  if (person || view.args?.some((a) => mine(a.from)) || mine(view.say?.from) || mine(view.hitBy?.from)) return 'owed';
+  if (what !== 'owed') return what;
+  const bots = view.replyTo?.bot || (view.defend && !view.defend.by.some(mine)) || (view.event?.t === 'accused' && !mine(view.event.by));
+  return bots ? 'rethink' : what;
+}
 /**
  * Whom a night step shared by several bots asks. On a big table the turn goes round the pack, so every Wolf leaves a
  * thought for the result screen; the answer still moves the whole pack, so nobody outside sees who was asked.
@@ -33,6 +51,8 @@ const hash = (s: string): number => {
  * plan. A cap that cannot pay for every day the table may last asks for eight ballots, so later days still talk.
  */
 function plan(cap: number, seats: number): { days: number; ballots: number; tail: number } {
+  // a small table's matches end about when two seats a day have left: everybody is asked while there are calls
+  if (!isBigTable(seats)) return { days: Math.max(1, Math.ceil((seats - 2) / 2)), ballots: seats, tail: 8 };
   // few matches go past eight days: planning further would starve every day to feed days that rarely come
   const full = Math.min(8, Math.ceil((seats - 2) / 2));
   const days = Math.max(1, Math.min(full, Math.floor(cap / DAY_CALLS)));
@@ -47,21 +67,21 @@ const later = (cap: number, seats: number, day: number): number => {
 
 /**
  * How many of the match's calls may be spent by now for a rank. Day 1 is worth a day and a half (it is when a person
- * stays or leaves) and what a day does not spend stays for the next. Under a person's answers and claims come the
- * ballots, then hearing arguments, then talk, then private thought.
+ * stays or leaves) and what a day does not spend stays for the next. What gives way first: bots talking among
+ * themselves, private thought, sway between bots, first ballots, and last a person's answers and claims.
  */
 export function dayLimit(o: { cap: number; seats: number; day: number; what: AskFor; ballotsDue: number }): number {
   if (o.what === 'owed') return o.cap - later(o.cap, o.seats, o.day);
   const p = plan(o.cap, o.seats);
   const last = o.day >= p.days;
   const byNow = last ? o.cap - later(o.cap, o.seats, o.day) : Math.floor(((o.cap - p.tail) / (p.days + 0.5)) * (o.day + 0.5));
-  const above = o.what === 'rethink' ? 2 : o.what === 'chatter' ? (last ? 8 : 5) : 14;
+  const above = o.what === 'rethink' ? 2 : o.what === 'chatter' ? 12 : 8;
   return byNow - Math.min(o.ballotsDue, p.ballots) - above;
 }
 
 /** Ballots the model is asked for today. */
 export const ballotAsks = (cap: number, seats: number, day: number, spent: number): number =>
-  Math.max(0, Math.min(plan(cap, seats).ballots, cap - spent - later(cap, seats, day)));
+  Math.max(0, Math.min(plan(cap, seats).ballots, cap - spent - later(cap, seats, day) - OWED_A_DAY));
 
 export interface Room {
   matchKey: string;

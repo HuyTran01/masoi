@@ -36,6 +36,8 @@ export const aiNetHash = (ip: string, secret: string): string => crypto.createHm
 export interface AiWho {
   key?: string;
   net?: string;
+  /** Calls of the match's cap this claim may not take (the ones kept for the lines after it). */
+  keep?: number;
 }
 
 // The limits above and dailyLimit: 0 = no limit (the master switch turns AI off).
@@ -230,7 +232,7 @@ export function createLocalAiSource(store: StateStore, now: () => number = Date.
       const used = () => ({ match: (who?.key && u.matches?.[who.key]) || 0, net: (who?.net && u.nets?.[who.net]) || 0 });
       // What each limit still allows, the narrowest scope first (it names the refusal).
       const room: Array<[AiCap, number]> = [];
-      if (who?.key && s.perMatchLimit > 0) room.push(['match', s.perMatchLimit - used().match]);
+      if (who?.key && s.perMatchLimit > 0) room.push(['match', s.perMatchLimit - (who.keep ?? 0) - used().match]);
       if (who?.net && netLimit(s) > 0) room.push(['net', netLimit(s) - used().net]);
       if (s.dailyLimit > 0) room.push(['daily', s.dailyLimit - u.count]);
       const granted = s.enabled ? Math.max(0, Math.min(want, ...room.map(([, n]) => n))) : 0;
@@ -394,6 +396,8 @@ const PROBE_VIEW: BotAiView = {
 };
 
 const CHAT_SHARE = 0.6;
+/** Calls of a match's cap held for the two or three lines after it. */
+export const AFTER_KEPT = 4;
 
 export function createAiService(o: {
   source: Pick<AiBudgetSource, 'claim' | 'reportError' | 'reportTokens' | 'reportCall'>;
@@ -437,7 +441,7 @@ export function createAiService(o: {
   function refresh(want: number, who?: AiWho): Promise<AiCap | undefined> {
     const key = who?.key ?? '';
     // A claim must not ride on a settings read in flight: it would come back with nothing and read as "budget gone".
-    const flight = `${want > 0 ? 'claim' : 'read'}:${key}`;
+    const flight = `${want > 0 ? 'claim' : 'read'}:${key}:${who?.keep ?? 0}`;
     const flying = inflight.get(flight);
     if (flying) return flying;
     const tokens = pendingTokens;
@@ -474,21 +478,25 @@ export function createAiService(o: {
   const capped = (cap: AiCap) => ({ why: CAP_REASON[cap], cap });
 
   /** Settings if a call may go out now; otherwise why not ('off' is silent, a limit is logged as a fallback). */
-  async function acquire(mode: 'solo' | 'online', match?: string | AiWho): Promise<{ c: AiSettings } | { why: string; cap?: AiCap }> {
+  async function acquire(mode: 'solo' | 'online', match?: string | AiWho, after = false): Promise<{ c: AiSettings } | { why: string; cap?: AiCap }> {
     const who = typeof match === 'string' ? { key: match } : match;
     const key = who?.key ?? '';
     if (!cfg || now() - cfgAt > CFG_TTL_MS) await refresh(0);
     if (!cfg || !cfg.enabled || !cfg[mode]) return { why: 'off' };
-    if (who?.key && cfg.perMatchLimit > 0 && spent(key) >= cfg.perMatchLimit) return capped('match');
+    // the last calls of a match are for the lines after it (a cap under 40, a test's, keeps none)
+    const keep = () => (after || cfg!.perMatchLimit < 10 * AFTER_KEPT ? 0 : AFTER_KEPT);
+    const full = () => Boolean(who?.key && cfg!.perMatchLimit > 0 && spent(key) >= cfg!.perMatchLimit - keep());
+    if (full()) return capped('match');
     if (pool(key).left <= 0) {
       if (now() < exhaustedUntil) return capped('daily');
       const held = pool(key);
-      if (now() < held.until) return capped(held.stop!);
+      // a refusal remembered for the match says nothing about the calls kept for after it
+      if (now() < held.until && !(after && held.stop === 'match')) return capped(held.stop!);
       // A burst of callers shares one in-flight claim (a chunk of CLAIM_CHUNK): the others must claim again,
       // and only a claim that grants nothing means a limit is really reached.
       for (let i = 0; i < 6 && pool(key).left <= 0; i++) {
         const seen = pool(key).grants;
-        const stop = await refresh(o.chunk ?? CLAIM_CHUNK, who);
+        const stop = await refresh(o.chunk ?? CLAIM_CHUNK, who?.key ? { ...who, keep: keep() } : who);
         if (!cfg || !cfg.enabled || !cfg[mode]) return { why: 'off' };
         const p = pool(key);
         if (p.left <= 0 && p.grants === seen) {
@@ -502,6 +510,8 @@ export function createAiService(o: {
         }
       }
       if (pool(key).left <= 0) return capped('daily');
+      // a fresh instance learns what the match has spent only from its first claim
+      if (full()) return capped('match');
     }
     pool(key).left--;
     return { c: cfg };
@@ -652,7 +662,7 @@ export function createAiService(o: {
     async decide(view: BotAiView, mode: 'solo' | 'online', match?: string | AiWho): Promise<BotAiDecision | null> {
       // Nobody to target (e.g. the Seer has checked everyone alive): skip the call, no budget spent; the caller's rule-based fallback handles it.
       if (!hasNightChoice(view)) return null;
-      const got = await acquire(mode, match);
+      const got = await acquire(mode, match, Boolean(view.after));
       if ('why' in got) {
         if (got.cap) noteCap(mode, got.cap, view.kind);
         return null;
