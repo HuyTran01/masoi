@@ -977,3 +977,16 @@ test('Online: a room read back after a restart has no bot left marked as writing
   const back = cold.getMatchState('COLD')!.botMinds!.table!;
   assert.deepEqual([back.busy, back.owed, back.musing], [{}, {}, undefined]);
 });
+
+test('a reply is told what to say about a vote only when it was asked about one', () => {
+  const players = ['Đức Anh', 'Lan Anh', 'Thảo Vy'].map((name, i) => ({ id: `p${i}`, name, alive: true }));
+  const task = (text: string, toMe: boolean, lang: 'vi' | 'en' = 'vi') =>
+    buildBotAiPrompt({ kind: 'chat', lang, round: 1, self: { id: 'p0', name: 'Đức Anh', roleId: 'villager' }, players, chat: [], replyTo: { from: 'Lan Anh', text, toMe } }).user.split(/(?:Việc|Task) \[CHAT\]/)[1];
+  for (const [text, toMe] of [['ủa sao Sói lại cắn Vy v trời', false], ['chưa chắc đâu ông', true], ['ông ăn gì chưa?', true]] as const) assert.doesNotMatch(task(text, toMe), /sao vote|vote bừa/);
+  for (const text of ['sao ông nghi t v', 'ông bỏ phiếu cho ai?', 'Kiệt hôm qua vote ai đó']) {
+    assert.match(task(text, true), /sao vote\/sao nghi/);
+    // "say it was a blind vote" made a bot that had voted nobody announce one
+    assert.doesNotMatch(task(text, true), /vote bừa/);
+  }
+  assert.match(task('why did you vote me?', true, 'en'), /asked why you vote/);
+});

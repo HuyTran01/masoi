@@ -269,6 +269,7 @@ const SAID: Record<NonNullable<NonNullable<BotAiView['replyTo']>['says']>, [stri
 };
 
 /** A line that reads as a question: named in one, a bot is asked. */
+const ABOUT_VOTE = /(?<![\p{L}])(?:vote|voted|voting|suspect|bỏ|phiếu|nghi|ngờ|dí|cà|dồn|treo)(?![\p{L}])/iu;
 const QUESTION = /\?|(?<![\p{L}])(?:sao|hả|hở|ai|gì|nào|không|ko|who|why|what)(?![\p{L}])|(?<![\p{L}])(?:v|vậy|z)\s*$/iu;
 
 /** A table line: an answer, a defence, a comeback, or just something to say. */
@@ -340,7 +341,11 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
       : r.toMe
       ? vi ? `${r.from} vừa nhắc tới bạn: \"${r.text}\". Không ai hỏi bạn: nói lại một câu đúng vào điều đó, đừng trả lời như bị hỏi.${lean}` : `${r.from} just mentioned you: \"${r.text}\". Nobody asked you anything: say one thing back on that very point, not an answer to a question.${lean}`
       : vi ? `${r.from} vừa nói ${to ? `với ${to}` : 'với cả bàn'}: \"${r.text}\". Câu đó không nói riêng với bạn: chen vào như người ngồi cạnh, nối đúng câu đó, đừng đổi chuyện, đừng nhận là mình bị hỏi hay bị nói.${aside}` : `${r.from} just said ${to ? `to ${to}` : 'to the table'}: \"${r.text}\". It was not said to you: chime in like somebody sitting by, on that very line, and do not take it as asked of you or said about you.${aside}`;
-    const why = vi ? ' Nếu bị hỏi sao vote/sao nghi: nói đúng lý do trong đầu bạn (đổi lời được, không đổi ý, không chế lý do khác); không có thì nhận là vote bừa. Chuyện ngoài game thì cười một tiếng, chọc một câu hay ừ cho qua; đừng chúc mừng, động viên như trợ lý rồi lái về ván.' : ' If asked why you vote or suspect: give exactly the reason in your head, or admit it is a blind pick. Off-topic chat gets a laugh, a tease or an "ok", never a polite assistant reply that steers back to the game.';
+    // said with every reply, it was recited with nothing asked: "tui vote bừa thôi" before anybody had voted
+    const whyAsked = r.toMe && asked && ABOUT_VOTE.test(r.text);
+    const why =
+      (!whyAsked ? '' : vi ? ' Nếu bị hỏi sao vote/sao nghi: nói đúng lý do trong đầu bạn (đổi lời được, không đổi ý, không chế lý do khác); không có thì nói là chưa có gì chắc.' : ' If asked why you vote or suspect: give exactly the reason in your head, or say you have nothing solid yet.') +
+      (vi ? ' Chuyện ngoài game thì cười một tiếng, chọc một câu hay ừ cho qua; đừng chúc mừng, động viên như trợ lý rồi lái về ván.' : ' Off-topic chat gets a laugh, a tease or an "ok", never a polite assistant reply that steers back to the game.');
     // a line with more than one thing in it: which of them is this bot's
     const mine = r.part ? (vi ? ` Cả câu có nhiều ý; ý hỏi bạn là: \"${r.part}\". Trả lời đúng ý đó.` : ` The line holds more than one thing; yours is: \"${r.part}\". Answer that one.`) : '';
     const tail = r.again ? pressed(vi, r.again, true) : why;
