@@ -11,7 +11,7 @@ import { aboutNight, drawIntent, NIGHT_KINDS, NIGHT_LINES } from './botIntent.ts
 import { namedSeats } from './autoGM.ts';
 import { ruleAsked } from './botRules.ts';
 import { parseClaim } from './claims.ts';
-import { dayHistory, RETHINK_LINE, SKIP_RALLY, tableAsk, tableDone, toldBefore, noteTold, askedOut, countQuiz, asks, PRESSES, type Verdict, type TableJob, type TableState, type Why, type Says, SILENCE_MS } from './botTable.ts';
+import { dayHistory, RETHINK_LINE, SKIP_RALLY, tableAsk, tableDone, toldBefore, noteTold, askedOut, countQuiz, asks, bareAsk, PRESSES, type Verdict, type TableJob, type TableState, type Why, type Says, SILENCE_MS } from './botTable.ts';
 
 export type BotSay = { vi: string; en?: string };
 
@@ -589,8 +589,7 @@ function followUp(s: LiveTable, botId: string, about: string, read: Verdict): vo
 async function talk(room: BotRoom, job: TableJob): Promise<void> {
   const why = job.why ?? { t: 'chat' };
   let opener: string | undefined;
-  // somebody asking this bot, and what it has answered them already: a second question from them is a push whatever
-  // its words
+  // somebody asking this bot: what it answers is remembered, so that pushing on it is known for what it is
   const pushedBy = why.t === 'answer' && why.toMe && !why.follow && why.says !== 'rule' && (PRESSES.test(why.text) || asks(why.text)) ? why.from : undefined;
   let told: string[] = [];
   let temper: Pushed = 'laugh';
@@ -609,7 +608,9 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
       const as = !about ? undefined : mind?.suspects.some((x) => x.id === about.id) ? ('join' as const) : mind?.trusts.includes(about.id) ? ('defend' as const) : undefined;
       if (pushedBy) {
         reason = mind?.vote?.why;
-        told = toldBefore(s.table, job.botId, pushedBy, !PRESSES.test(why.text));
+        // a new question gets its own answer: only pressing for the reason, or a bare \"t á?\", pushes on the last one
+        const bare = bareAsk(why.text, s.seats.find((p) => p.id === job.botId)?.name ?? '');
+        told = bare || PRESSES.test(why.text) ? toldBefore(s.table, job.botId, pushedBy, !PRESSES.test(why.text)) : [];
         temper = pushedOf(s.seats.find((p) => p.id === job.botId)?.name ?? '');
       }
       v.replyTo = { from: why.from, text: why.text, toMe: why.toMe, ...(why.part ? { part: why.part } : {}), ...(why.says ? { says: why.says } : {}), ...(why.human ? {} : { bot: true }), ...(as ? { stance: { as, about: about!.id } } : {}), ...(told.length ? { again: { n: told.length, said: told.slice(-2), how: temper } } : {}), ...(why.follow ? { follow: { q: why.follow.q, ...(why.follow.last ? { last: true } : {}) } } : {}) };
