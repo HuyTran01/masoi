@@ -175,6 +175,10 @@ export interface AiClaim {
   used?: { match: number; net: number };
   /** Which limit left nothing to grant. */
   stop?: AiCap;
+  /** The match's real ceiling: what it has used plus the least any of the three limits still allows. 0 = no limit. */
+  cap?: number;
+  /** Which of the three sets `cap`: the number the owner has to raise. */
+  bound?: AiCap;
 }
 export interface AiBudgetSource {
   claim(want: number, tokens: { in: number; out: number }, who?: AiWho): Promise<AiClaim>;
@@ -231,10 +235,13 @@ export function createLocalAiSource(store: StateStore, now: () => number = Date.
       const u = await getUsage();
       const used = () => ({ match: (who?.key && u.matches?.[who.key]) || 0, net: (who?.net && u.nets?.[who.net]) || 0 });
       // What each limit still allows, the narrowest scope first (it names the refusal).
-      const room: Array<[AiCap, number]> = [];
-      if (who?.key && s.perMatchLimit > 0) room.push(['match', s.perMatchLimit - (who.keep ?? 0) - used().match]);
-      if (who?.net && netLimit(s) > 0) room.push(['net', netLimit(s) - used().net]);
-      if (s.dailyLimit > 0) room.push(['daily', s.dailyLimit - u.count]);
+      const left = (): Array<[AiCap, number]> => [
+        ...(who?.key && s.perMatchLimit > 0 ? [['match', s.perMatchLimit - used().match] as [AiCap, number]] : []),
+        ...(who?.net && netLimit(s) > 0 ? [['net', netLimit(s) - used().net] as [AiCap, number]] : []),
+        ...(s.dailyLimit > 0 ? [['daily', s.dailyLimit - u.count] as [AiCap, number]] : []),
+      ];
+      // the kept calls come out of the match's own limit; a network's and a day's are spent to the last
+      const room = left().map(([cap, n]): [AiCap, number] => [cap, cap === 'match' ? n - (who?.keep ?? 0) : n]);
       const granted = s.enabled ? Math.max(0, Math.min(want, ...room.map(([, n]) => n))) : 0;
       u.count += granted;
       if (granted > 0 && who?.key) bump((u.matches ??= {}), who.key, granted, 'oldest');
@@ -242,7 +249,10 @@ export function createLocalAiSource(store: StateStore, now: () => number = Date.
       u.tokIn += tokens.in;
       u.tokOut += tokens.out;
       if (granted > 0 || tokens.in > 0 || tokens.out > 0) await store.setJSON(USAGE_KEY, u);
-      return { settings: s, granted, used: used(), stop: want > 0 && granted === 0 ? room.find(([, n]) => n <= 0)?.[0] : undefined };
+      // the narrowest after this grant (the match's on a tie); never 0 while a limit is on: 0 reads as "no limit"
+      const tight = left().sort((a, b) => a[1] - b[1])[0];
+      const ceiling = tight ? Math.max(1, used().match + Math.max(0, tight[1])) : 0;
+      return { settings: s, granted, used: used(), stop: want > 0 && granted === 0 ? room.find(([, n]) => n <= 0)?.[0] : undefined, ...(who?.key ? { cap: ceiling, bound: tight?.[0] } : {}) };
     },
     /** One more Solo request from this network today; kept by whatever writes the usage row next. */
     async countSolo(net: string): Promise<number> {
@@ -420,6 +430,9 @@ export function createAiService(o: {
     grants: number;
     until: number;
     stop?: AiCap;
+    /** The match's real ceiling as of the last claim, and whose it is (see AiClaim.cap). */
+    cap?: number;
+    bound?: AiCap;
   }
   const pools = new Map<string, Pool>();
   const pool = (key: string): Pool => {
@@ -434,6 +447,8 @@ export function createAiService(o: {
     const p = pools.get(key);
     return p ? p.claimed - p.left : 0;
   };
+  /** Until a claim has told otherwise, a match's ceiling is the per-match one. */
+  const capOf = (key: string): number => pools.get(key)?.cap ?? cfg?.perMatchLimit ?? 0;
   const inflight = new Map<string, Promise<AiCap | undefined>>();
   const metrics = { calls: 0, ok: 0, failed: 0 };
 
@@ -451,6 +466,8 @@ export function createAiService(o: {
       .then((r) => {
         cfg = r.settings;
         cfgAt = now();
+        // a refusal says where the ceiling is as much as a grant does
+        if (r.cap !== undefined) Object.assign(pool(key), { cap: r.cap, bound: r.bound });
         if (r.granted > 0) {
           const p = pool(key);
           p.left += r.granted;
@@ -606,7 +623,8 @@ export function createAiService(o: {
      */
     /** The match's cap and what it has used, for a table that hands its calls out a day at a time. */
     matchUse(match: string | AiWho): { cap: number; spent: number } | undefined {
-      return cfg ? { cap: cfg.perMatchLimit, spent: spent(typeof match === 'string' ? match : (match.key ?? '')) } : undefined;
+      const key = typeof match === 'string' ? match : (match.key ?? '');
+      return cfg ? { cap: capOf(key), spent: spent(key) } : undefined;
     },
     chatAllowed(match: string | AiWho, answered = 0, share = CHAT_SHARE, reserve = 0): boolean {
       if (!cfg) return true;
@@ -615,8 +633,11 @@ export function createAiService(o: {
         cfg.chatReplyLimit > 0 && answered >= cfg.chatReplyLimit
           ? 'chat'
           // `reserve`: calls kept back for what ranks above this one for the rest of the match
-          : cfg.perMatchLimit > 0 && spent(key) >= cfg.perMatchLimit * share - reserve
-            ? 'share'
+          : capOf(key) > 0 && spent(key) >= capOf(key) * share - reserve
+            ? // the log names the limit that is really short, so the owner raises the right one
+              pools.get(key)?.bound === 'net' || pools.get(key)?.bound === 'daily'
+              ? pools.get(key)!.bound!
+              : 'share'
             : null;
       if (cap) noteCap('online', cap, 'chat');
       return !cap;

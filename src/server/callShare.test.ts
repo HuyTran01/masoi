@@ -92,3 +92,41 @@ test('Solo: a network at its daily ceiling still gets the lines after a match, f
   for (let i = 0; i < 4; i++) assert.equal(await ask(true), true, `after line ${i}`);
   assert.equal(await ask(true), false, 'and so does the purse');
 });
+
+const view = (after: boolean) => {
+  const players = [{ id: 'a', name: 'A', isAlive: true }, { id: 'b', name: 'B', isAlive: true }];
+  return { kind: 'chat', lang: 'vi', round: 1, phase: after ? 'game_over' : 'day_discussion', self: { id: 'a', name: 'A', roleId: 'villager' }, players, chat: [], deck: [], ...(after ? { after: { hook: { t: 'found_out', who: 'b' }, winner: 'villagers', roles: { a: 'villager', b: 'werewolf' }, ballots: [], hangs: [] } } : {}) } as never;
+};
+async function capped(patch: object) {
+  const store = new MemoryStateStore();
+  await store.setJSON('admin/ai', { ...DEFAULT_AI_SETTINGS, enabled: true, provider: 'workers_ai', model: 'm', ...patch });
+  const source = createLocalAiSource(store);
+  let calls = 0;
+  const service = () => createAiService({ source, runWorkersAi: async () => (calls++, { response: JSON.stringify({ say: 'ừ để coi', vi: 'ừ để coi', en: 'let me see' }) }) });
+  return { source, service, calls: () => calls };
+}
+
+test('what a match may still spend is the narrowest of the match, network and day ceilings', async () => {
+  const t = await capped({ perMatchLimit: 360, netDailyLimit: 200, dailyLimit: 600 });
+  const first = t.service();
+  for (let i = 0; i < 162; i++) await first.decide(view(false), 'online', { key: 'one', net: 'home' });
+  assert.deepEqual(first.matchUse('one'), { cap: 200, spent: 162 });
+  // the second match of the same house: 38 left of the network's day, and the table is told so from its first claim
+  const second = t.service();
+  await second.decide(view(false), 'online', { key: 'two', net: 'home' });
+  const use = second.matchUse('two')!;
+  assert.ok(use.cap <= 38 && use.cap >= 34, `${use.cap}`);
+  assert.equal(second.chatAllowed('two', 0, 1, use.cap - use.spent), false, 'what is kept for higher ranks counts against it');
+  // another house only meets the day's ceiling
+  const other = t.service();
+  await other.decide(view(false), 'online', { key: 'three', net: 'away' });
+  assert.equal(other.matchUse('three')!.cap, 200);
+});
+
+test('no ceiling at all stays no ceiling', async () => {
+  const t = await capped({ perMatchLimit: 0, netDailyLimit: 0, dailyLimit: 0 });
+  const ai = t.service();
+  await ai.decide(view(false), 'online', { key: 'm', net: 'home' });
+  assert.equal(ai.matchUse('m')!.cap, 0);
+  assert.equal(ai.chatAllowed('m', 0, 1, 1000), true);
+});
