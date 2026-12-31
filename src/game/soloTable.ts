@@ -35,6 +35,8 @@ export interface SoloHost {
   endsAt(): number;
   /** The day clock stands still (chat or notebook open) while the table goes on. */
   held?(): boolean;
+  /** The village's powers are gone (the Elder was hanged). */
+  sealed?(): boolean;
   /** The ballot is being read out: the day is over for the bots although the phase has not moved on. */
   closed?(): boolean;
   minds(): BotMinds;
@@ -82,6 +84,7 @@ export function createSoloTable(h: SoloHost) {
       // a clock standing still is no deadline: no last call and no hurried typing against it
       endsAt: h.held?.() ? 0 : h.endsAt(),
       held: h.held?.() ?? false,
+      sealed: h.sealed?.() ?? false,
       dayStartedAt: h.dayStartedAt(),
       minds,
       table,
@@ -321,6 +324,7 @@ export function createSoloTable(h: SoloHost) {
       phase: s.phase,
       endsAt: s.endsAt,
       held: s.held,
+      sealed: s.sealed,
       seats: s.seats,
       chat: s.chat,
       dayStartedAt: s.dayStartedAt,

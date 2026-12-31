@@ -261,3 +261,45 @@ withClock('in the game, a cornered Seer\'s own words reach the table with the ch
   // two seats may only trade so many lines, so not every ask is answered; none that is may lose its check
   assert.ok(after.length >= 3 && after.every((x) => /soi /i.test(x)), `asked ${written.length}: ${after.join(' / ')}`);
 });
+
+// The Elder hanged: the village's powers are gone, and everyone is told so.
+withClock('after the seal neither a true nor a false claim has a new result, and both say so in the same words', async () => {
+  const t = await claimedSeer(() => null);
+  const wolf = t.id['Minh Khôi'];
+  t.m().botMinds!.table!.claims.push({ by: wolf, role: 'seer', day: 1, wolves: [], goods: [t.id['Lan Anh']], replies: [] });
+  const by = (id: string) => t.chat().filter((c) => c.senderId === id).map((c) => c.text);
+  const reads = (id: string, lines: string[]) => lines.flatMap((x) => { const r = parseClaim(x, id, seats(t), 'seer'); return [...r.wolves, ...r.goods]; });
+  const morning = async (round: number) => {
+    const before = [by(t.seer).length, by(wolf).length];
+    Object.assign(t.m(), { round, phase: 'day_discussion', elderSealActive: true, dayStartedAt: Date.now(), phaseEndsAt: Date.now() + 90_000 });
+    t.mgr.botAi!.poke(t.code);
+    await run(25_000);
+    return [by(t.seer).slice(before[0]), by(wolf).slice(before[1])];
+  };
+  const stock = new Set(POOLS.noMoreLooks.map(([vi]) => vi));
+  const [real, fake] = await morning(2);
+  for (const lines of [real, fake]) assert.ok(lines.some((x) => /soi/i.test(x) && !/ra (?:sói|dân)/i.test(x)), `${stock.size}: ${lines.join(' / ')}`);
+  assert.deepEqual(reads(t.seer, real).concat(reads(wolf, fake)), []);
+  assert.equal(t.m().botMinds!.table!.sealedDay, 2);
+  const [r3, f3] = await morning(3);
+  assert.deepEqual(reads(t.seer, r3).concat(reads(wolf, f3)), []);
+  const view = buildOnlineBotView('chat', t.mgr.getRoom(t.code)!, t.m(), t.m().players.find((p) => p.id === wolf)!);
+  dressView(view, { ...t.m().botMinds!, table: t.m().botMinds!.table!, minds: t.m().botMinds!, matchKey: String(t.m().matchId), day: 3, seats: [], votes: [] } as never, wolf);
+  assert.deepEqual(view.looks!.map((x) => x.night), [1], 'the lie stops where the truth does');
+  assert.match(buildBotAiPrompt(view).user, /Từ đêm 2 phe Dân mất quyền/);
+});
+
+withClock('a night that looked at nobody is not told as last night', async () => {
+  const t = await claimedSeer(() => null);
+  const before = t.told().length;
+  Object.assign(t.m(), { round: 2, phase: 'day_discussion', dayStartedAt: Date.now(), phaseEndsAt: Date.now() + 90_000 });
+  t.mgr.botAi!.poke(t.code);
+  await run(25_000);
+  assert.deepEqual(t.told().slice(before).filter((c) => c.read.wolves.length + c.read.goods.length > 0 && /đêm qua/i.test(c.text)), []);
+  assert.ok(!t.chat().filter((c) => c.senderId === t.seer).slice(before).some((c) => c.id.startsWith('bot_claim')), t.told().slice(before).map((c) => c.text).join(' / '));
+});
+
+test('"coi ai" is a Seer question only about a night', () => {
+  for (const line of ['chờ coi ai nói trước', 'để coi ai dám treo t', 'coi ai theo ai kìa']) assert.ok(!ASKS_LOOK.test(line), line);
+  for (const line of ['đêm qua coi ai', 'coi ai đêm qua vậy', 'đêm 2 coi ai đó', 'coi được ai rồi']) assert.ok(ASKS_LOOK.test(line), line);
+});

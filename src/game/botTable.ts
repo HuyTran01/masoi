@@ -47,7 +47,7 @@ export type Why =
   | { t: 'seed'; vi: string; en?: string; claim?: RoleId; about?: string; report?: boolean };
 
 /** "đêm qua soi ai", "check ai ra gì", "who did you check": put to whoever says they are the Seer. */
-export const ASKS_LOOK = /(?<![\p{L}])(?:soi|check|coi)\s+(?:(?:được|đc|trúng)\s+)?(?:ai|đứa nào|con nào|thằng nào|người nào|gì)(?![\p{L}])|(?<![\p{L}])(?:soi|check)(?:ed)?\b[^.!?]{0,20}(?:ra (?:gì|sao)|thế nào|sao rồi)|(?<![\p{L}])(?:ai|gì)\b[^.!?]{0,12}(?:soi|check) (?:ai|được|ra)|who (?:did|have) (?:you|u) (?:check|inspect)|what did (?:you|u) (?:see|check|find)/iu;
+export const ASKS_LOOK = /(?<![\p{L}])(?:soi|check)\s+(?:(?:được|đc|trúng)\s+)?(?:ai|đứa nào|con nào|thằng nào|người nào|gì)(?![\p{L}])|(?<![\p{L}])coi\s+(?:được|đc)\s+ai(?![\p{L}])|(?<![\p{L}])(?:(?:đêm|tối) qua|đêm \d+)[^.,!?;]*(?<![\p{L}])coi\s+(?:ai|đứa nào|con nào|thằng nào|người nào)(?![\p{L}])|(?<![\p{L}])coi\s+(?:ai|đứa nào|con nào|thằng nào|người nào)(?![\p{L}])[^.,!?;]*(?<![\p{L}])(?:(?:đêm|tối) qua|đêm \d+)(?![\p{L}\p{N}])|(?<![\p{L}])(?:soi|check)(?:ed)?\b[^.!?]{0,20}(?:ra (?:gì|sao)|thế nào|sao rồi)|(?<![\p{L}])(?:ai|gì)\b[^.!?]{0,12}(?:soi|check) (?:ai|được|ra)|who (?:did|have) (?:you|u) (?:check|inspect)|what did (?:you|u) (?:see|check|find)/iu;
 
 export interface TableJob {
   at: number;
@@ -152,6 +152,8 @@ export interface TableState {
   cast: Array<[string, string]>;
   /** Whom a bot's claim line was written to name: the words themselves need not be readable. */
   claimAt: Record<string, string>;
+  /** The first night the village's powers were gone (the Elder hanged): no claimed Seer has a look from then on. */
+  sealedDay?: number;
   /** The day a canned "anybody there?" was last said. */
   nudged?: number;
   /** Today's share of lines, and whether the clock stood still, as of the last look (see tableNextAt). */
@@ -184,6 +186,8 @@ export interface TableLine {
 }
 
 export interface TableCtx {
+  /** The village's powers are gone. */
+  sealed?: boolean;
   now: number;
   /** Everybody at this table reads English: what the code writes is written so. */
   en?: boolean;
@@ -848,9 +852,10 @@ export function tableSync(t: TableState, ctx: TableCtx): boolean {
   const key = `${ctx.matchKey}:${ctx.day}`;
   if (t.key !== key) {
     const newMatch = t.key.split(':')[0] !== ctx.matchKey;
-    Object.assign(t, newTable(), newMatch ? {} : { total: t.total, argued: t.argued, backed: t.backed, switched: t.switched, seen: t.seen, claims: t.claims, cast: t.cast, claimAt: t.claimAt, newbie: t.newbie, taught: t.taught, used: t.used, spent: t.spent, waited: t.waited, intents: { drawn: [], aimed: t.intents?.aimed ?? {} } }, { key, day: ctx.day, dayAt: ctx.now, lineAt: ctx.now });
+    Object.assign(t, newTable(), newMatch ? {} : { total: t.total, argued: t.argued, backed: t.backed, switched: t.switched, seen: t.seen, claims: t.claims, cast: t.cast, claimAt: t.claimAt, sealedDay: t.sealedDay, newbie: t.newbie, taught: t.taught, used: t.used, spent: t.spent, waited: t.waited, intents: { drawn: [], aimed: t.intents?.aimed ?? {} } }, { key, day: ctx.day, dayAt: ctx.now, lineAt: ctx.now });
     ctx.seats.filter((s) => s.bot && s.alive).forEach((s, i) => t.jobs.push({ at: ctx.now + i * 120, botId: s.id, kind: 'think' }));
     t.nextTalk = ctx.now + 2500 + ctx.rng() * 2000;
+    if (ctx.sealed && !newMatch) t.sealedDay ??= ctx.day;
     // whoever claimed Seer gives last night's result every morning, as a person would
     ctx.seats.filter((s) => s.bot && s.alive && t.claims.some((c) => c.by === s.id && c.role === 'seer'))
       .forEach((s, i) => tableAsk(t, s.id, { t: 'seed', vi: '', claim: 'seer', report: true }, ctx.now + 4000 + i * 2500 + ctx.rng() * 3000));

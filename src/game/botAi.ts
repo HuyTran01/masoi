@@ -43,6 +43,8 @@ export interface BotAiView {
   seen?: Array<{ id: string; wolf: boolean; night?: number }>;
   /** A bot that has claimed Seer: the results it tells, one a night (botRun.ts seerBook). A false claim has one too. */
   looks?: Array<{ id: string; wolf: boolean; night?: number }>;
+  /** The first night without the power, for a claimed Seer. */
+  sealed?: number;
   witch?: { healLeft: boolean; poisonLeft: boolean; victims: string[] };
   banned?: string[];
   frenzy?: boolean;
@@ -387,6 +389,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
       .slice(0, MAX_PLAYERS)
       .map((s: any) => ({ id: String(s.id), wolf: Boolean(s.wolf), ...(Number.isInteger(s.night) && s.night > 0 && s.night < 100 ? { night: s.night } : {}) }));
   }
+  if (Number.isInteger(r.sealed) && r.sealed > 0 && r.sealed < 100) view.sealed = r.sealed;
   if (r.witch && typeof r.witch === 'object') {
     view.witch = { healLeft: Boolean(r.witch.healLeft), poisonLeft: Boolean(r.witch.poisonLeft), victims: idList(r.witch.victims) };
   }

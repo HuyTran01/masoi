@@ -34,6 +34,8 @@ export interface LiveTable {
   /** This bot's own view of the match (role knowledge, public facts, chat, board). */
   view(kind: 'chat' | 'vote' | 'think', botId: string): BotAiView | null;
   checks?(botId: string): Array<{ id: string; wolf: boolean }> | undefined;
+  /** The village's powers are gone (the Elder was hanged). */
+  sealed?: boolean;
   /** Whom the rule-based vote would pick for this bot right now: the morning's lean, for every bot alike. */
   lean?(botId: string): string | undefined;
   post(botId: string, line: BotSay, id: string): void;
@@ -122,7 +124,8 @@ export function seerBook(view: BotAiView, s: Pick<LiveTable, 'table' | 'matchKey
   const claim = s.table.claims.find((c) => c.by === botId && c.role === 'seer');
   if (!claim && !opening) return;
   if (view.self.roleId === 'seer') return (view.seen ?? []).map((x, i) => ({ ...x, night: x.night ?? i + 1 })).sort((a, b) => a.night - b.night);
-  const day = s.day ?? view.round;
+  // no night looks at anybody once the powers are gone, so a false claim has nothing new either
+  const day = Math.min(s.day ?? view.round, (s.table.sealedDay ?? Infinity) - 1);
   const book = new Map<number, { id: string; wolf: boolean }>();
   const told: Array<{ id: string; wolf: boolean; day: number }> = [
     ...(claim?.wolves ?? []).map((id) => ({ id, wolf: true, day: claim!.on?.[id] ?? claim!.day })),
@@ -131,7 +134,7 @@ export function seerBook(view: BotAiView, s: Pick<LiveTable, 'table' | 'matchKey
   ].sort((a, b) => a.day - b.day);
   const extra: Array<{ id: string; wolf: boolean; night: number }> = [];
   for (const { id, wolf, day: d } of told) {
-    let n = d;
+    let n = Math.min(d, day);
     while (n > 0 && book.has(n)) n--;
     if (n) book.set(n, { id, wolf });
     else extra.push({ id, wolf, night: d }); // more names than nights: they were said, they stand
@@ -157,6 +160,7 @@ export function dressView(view: BotAiView, s: Pick<LiveTable, 'minds' | 'table' 
   if (s.table.claims.length) holdClaims(s, botId, view);
   const looks = seerBook(view, s, botId);
   if (looks?.length) view.looks = looks;
+  if (looks && s.table.sealedDay) view.sealed = s.table.sealedDay;
   const mind = s.minds.minds[botId];
   if (mind) view.mind = mind;
   view.seed = s.matchKey;
@@ -345,12 +349,25 @@ function lastLook(s: LiveTable, botId: string, rng: () => number, opening?: stri
   return line && { line: { vi: line.vi, en: line.en }, id: last.id, wolf: last.wolf };
 }
 
+const noMoreLooks = (s: LiveTable, botId: string, rng: () => number): BotSay | false => {
+  const line = scriptedLine('noMoreLooks', { persona: personaIn(s, botId), rng });
+  return line ? { vi: line.vi, en: line.en } : false;
+};
+
 /** The morning's report of a claimed Seer: its own words if they give exactly that result, a ready line if not. */
 async function reportLook(room: BotRoom, job: TableJob): Promise<void> {
+  // the first morning without the power: one line saying so, the same from a true and a false claim
+  const over = room.live((s) => (s.table.sealedDay === undefined ? null : s.day === s.table.sealedDay ? noMoreLooks(s, job.botId, () => room.rng()) : false));
+  if (over) {
+    room.live((s) => void delete s.table.claimAt[job.botId]);
+    await send(room, job.botId, over, 'bot_seed_can', { when: 'dawn' });
+  }
+  if (over !== null) return;
   const prep = room.live((s) => {
     const last = bookOf(s, job.botId)?.at(-1);
     const view = last && s.view('chat', job.botId);
-    if (!last || !view) return null;
+    // a night that looked at nobody is left alone: an old look is not told as last night's
+    if (!last || !view || last.night !== s.day) return null;
     dressView(view, s, job.botId);
     const who = nameIn(s, last.id);
     view.intent = last.wolf
@@ -928,6 +945,10 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   const looked = askedLook
       ? room.live((s) => {
           const read = own && parseClaim(own.vi, job.botId, s.seats, 'seer');
+          if (s.table.sealedDay !== undefined && why.t === 'answer' && /(?:đêm|tối) qua|last night/iu.test(why.text)) {
+            const line = noMoreLooks(s, job.botId, () => room.rng());
+            return line && s.table.claims.some((c) => c.by === job.botId && c.role === 'seer') ? { line } : null;
+          }
           return read && (read.wolves.length || read.goods.length) ? null : lastLook(s, job.botId, () => room.rng());
         })
       : null;

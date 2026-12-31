@@ -667,6 +667,7 @@ export type Intent =
   | 'claim'
   | 'seerClaim'
   // a claimed Seer asked, accused or cornered: the check again, never a grunt
+  | 'noMoreLooks'
   | 'proofWolf'
   | 'proofGood'
   | 'roleClaim'
@@ -715,6 +716,7 @@ export const POOLS: Record<Intent, Array<[string, string]>> = {
   shout: [['vote {n} nha', 'voting {n}'], ['{n} nha mn', '{n}, people'], ['ờ {n} đi', 'ok, {n}'], ['{n} á', '{n} from me']],
   proofWolf: [['{t} nhắc lại: soi {n} ra sói', 'once more: i checked {n}, wolf'], ['kết quả soi của {t}: {n} là sói', 'my check: {n} is a wolf']],
   proofGood: [['{t} nhắc lại: soi {n} ra dân', 'once more: i checked {n}, villager'], ['kết quả soi của {t}: {n} là dân', 'my check: {n} is a villager']],
+  noMoreLooks: [['{t} hết soi được rồi nha', 'no more checks from me'], ['từ đêm qua {t} không soi được nữa', 'i could not look at anybody last night'], ['mất quyền rồi, {t} hết soi', 'power is gone, no more checks'], ['hết soi rồi mn ơi', 'that was my last check, folks']],
   seerClaim: [['{t} là tiên tri nè, {n} là sói đó', 'i am the Seer, {n} is a Wolf'], ['{t} tiên tri, soi {n} ra sói', 'im seer. {n} is a wolf'], ['{t} là tiên tri, soi ra {n} là sói nha', 'seer here, checked {n}, wolf'], ['khai luôn: {t} tiên tri, {n} là sói', 'ok im the seer, {n} is wolf'], ['{n} là sói đó, {t} là tiên tri, soi rồi', '{n} is a Wolf, i am the Seer, i checked']],
   roleClaim: [['đừng treo, {t} là {n}', 'dont hang me, im the {n}'], ['khoan, {t} là {n} nha', 'wait, i am the {n}'], ['khai luôn, {t} là {n}', 'fine. im the {n}'], ['{t} là {n} thật á', 'no seriously im {n}']],
   goodClaim: [['{t} là tiên tri nè, soi {n} ra dân', 'i am the Seer, i checked {n}: Villager'], ['khai luôn: {t} là tiên tri, {n} là dân', 'saying it now: i am the Seer and {n} is a Villager']],
@@ -765,7 +767,7 @@ export const VOICE_OF: Record<string, Voice> = {
 export const VOICES: Record<Voice, Partial<Record<string, Array<[string, string]>>>> = {
   cut: {
     proofWolf: [['{n} sói. {t} soi', '{n} wolf. checked'], ['soi r. {n} sói', 'checked. {n} wolf'], ['{t} soi {n}: sói', 'i checked {n}: wolf']],
-    proofGood: [['{n} dân. {t} soi', '{n} villager. checked'], ['soi r. {n} dân', 'checked. {n} villager'], ['{t} soi {n}: dân', 'i checked {n}: villager']],
+    proofGood: [['{t} soi {n} ra dân', 'checked {n}: villager'], ['{t} soi {n}: dân', 'i checked {n}: villager'], ['soi {n} ra dân r', 'checked {n}, villager']],
     rule: [['{w}. v đó', '{w}. thats it']],
     admit: [['đoán thôi', 'just guessing']],
     pushedSnap: [['nói r', 'told you']],
@@ -784,7 +786,7 @@ export const VOICES: Record<Voice, Partial<Record<string, Array<[string, string]
   },
   nong: {
     proofWolf: [['{t} soi {n} ra sói đó, chốt đi', 'i checked {n}, wolf, lock it'], ['nói thẳng: {n} là sói, {t} soi rồi', 'straight up: {n} is a wolf, i checked'], ['tiên tri là {t}, {n} là sói, hết', 'i am the seer, {n} is a wolf, done']],
-    proofGood: [['{t} soi {n} ra dân đó, đừng cãi', 'i checked {n}, villager, no arguing'], ['nói thẳng: {n} là dân, {t} soi rồi', 'straight up: {n} is a villager, i checked'], ['{t} tiên tri đây, soi {n} ra dân, hết', 'seer here, checked {n}: villager, done']],
+    proofGood: [['{t} soi {n} ra dân đó, đừng cãi', 'i checked {n}, villager, no arguing'], ['nói thẳng: {t} soi {n} ra dân rồi', 'straight up: i checked {n}, a villager'], ['tiên tri là {t}, soi {n} ra dân, hết', 'i am the seer, checked {n}: villager, done']],
     rule: [['luật đó: {w}', 'rule is: {w}']],
     admit: [['đoán đại đó, được chưa', 'its a guess, happy now']],
     pushedSnap: [['hỏi mãi, {t} nói rồi còn gì', 'how many times, i told you']],
@@ -804,7 +806,7 @@ export const VOICES: Record<Voice, Partial<Record<string, Array<[string, string]
   },
   mem: {
     proofWolf: [['{t} soi {n} ra sói thiệt mà', 'i really did check {n}, a wolf'], ['{n} là sói á, {t} soi rồi mà', '{n} is a wolf, i checked'], ['tin {t} đi, soi {n} ra sói đó', 'trust me, i checked {n}: wolf']],
-    proofGood: [['{t} soi {n} ra dân thiệt mà', 'i really did check {n}, a villager'], ['{n} là dân á, {t} soi rồi mà', '{n} is a villager, i checked'], ['tin {t} đi, soi {n} ra dân đó', 'trust me, i checked {n}: villager']],
+    proofGood: [['{t} soi {n} ra dân thiệt mà', 'i really did check {n}, a villager'], ['{t} soi {n} rồi, ra dân á', 'i checked {n}, a villager'], ['tin {t} đi, soi {n} ra dân đó', 'trust me, i checked {n}: villager']],
     rule: [['nè {m}, {w} á', 'here you go: {w}']],
     admit: [['{t} đoán thôi á, đừng giận nha', 'just a guess, dont be mad']],
     pushedSnap: [['{t} nói rồi mà, sao hỏi hoài vậy', 'i already told you, why keep asking']],
@@ -823,7 +825,7 @@ export const VOICES: Record<Voice, Partial<Record<string, Array<[string, string]
   },
   khia: {
     proofWolf: [['soi {n} ra sói r, khỏi diễn', 'checked {n}: wolf, drop the act'], ['{n} sói nha, {t} soi tận mặt =))', '{n} is a wolf, saw it myself lol'], ['{t} tiên tri, {n} sói, cãi i', 'im seer, {n} wolf, argue']],
-    proofGood: [['soi {n} ra dân r, khỏi dí', 'checked {n}: villager, leave it'], ['{n} dân nha, {t} soi tận mặt', 'checked {n} myself: villager'], ['{t} tiên tri, {n} dân, khỏi bàn', 'im seer, checked {n}: villager']],
+    proofGood: [['soi {n} ra dân r, đừng cãi =))', 'checked {n}: villager, no arguing'], ['{t} soi {n} tận mặt, ra dân nha', 'checked {n} myself: villager'], ['tiên tri {t} soi {n} ra dân, khỏi bàn', 'im seer, checked {n}: villager']],
     rule: [['nghe nè: {w}', 'listen up: {w}']],
     admit: [['bằng chứng là linh tính =))', 'my evidence is vibes lol']],
     pushedSnap: [['hỏi nữa tính phí á', 'next question costs money']],
@@ -843,7 +845,7 @@ export const VOICES: Record<Voice, Partial<Record<string, Array<[string, string]
   },
   ky: {
     proofWolf: [['{t} nhắc lại: soi {n} ra sói', 'once more: i checked {n}, wolf'], ['kết quả soi của {t}: {n} là sói', 'my check: {n} is a wolf'], ['{t} là tiên tri, {n} là sói, soi rõ rồi', 'i am the seer, {n} is a wolf, checked']],
-    proofGood: [['{t} nhắc lại: soi {n} ra dân', 'once more: i checked {n}, villager'], ['kết quả soi của {t}: {n} là dân', 'my check: {n} is a villager'], ['{t} là tiên tri, {n} là dân, soi rõ rồi', 'i am the seer, {n} is a villager, checked']],
+    proofGood: [['{t} nhắc lại: soi {n} ra dân', 'once more: i checked {n}, villager'], ['kết quả soi của {t}: {n} là dân', 'my check: {n} is a villager'], ['{t} là tiên tri, soi {n} ra dân rõ rồi', 'i am the seer, checked {n}: villager']],
     rule: [['Luật thế này: {w}.', 'The rule: {w}.']],
     admit: [['Nói thật là {t} đang đoán.', 'Honestly, it is a guess.']],
     pushedSnap: [['{t} trả lời rồi.', 'I have answered that.']],
@@ -862,7 +864,7 @@ export const VOICES: Record<Voice, Partial<Record<string, Array<[string, string]
   },
   nghi: {
     proofWolf: [['sao còn nghi? {t} soi {n} ra sói mà', 'why still doubt? i checked {n}: wolf'], ['{n} là sói, {t} soi rồi, ai cãi hộ vậy', '{n} is a wolf, i checked, who is defending them'], ['hỏi thiệt, {t} soi {n} ra sói sao không tin', 'seriously, i checked {n}: wolf, why not believe']],
-    proofGood: [['sao còn nghi? {t} soi {n} ra dân mà', 'why still doubt? i checked {n}: villager'], ['{n} là dân, {t} soi rồi, dí làm gì', '{n} is a villager, i checked, why push'], ['hỏi thiệt, {t} soi {n} ra dân sao còn dí', 'seriously, i checked {n}: villager, why push']],
+    proofGood: [['sao còn nghi? {t} soi {n} ra dân mà', 'why still doubt? i checked {n}: villager'], ['{t} soi {n} ra dân rồi, đừng nghi oan', 'i checked {n}, a villager, do not doubt it'], ['hỏi thiệt, {t} soi {n} ra dân rồi mà', 'seriously, i checked {n}: villager already']],
     rule: [['{w}. hỏi chi vậy?', '{w}. why do you ask?']],
     admit: [['chưa chắc gì đâu, {t} đoán thôi', 'nothing sure, only a guess']],
     pushedSnap: [['sao gặng {t} mãi thế?', 'why keep grilling me?']],
