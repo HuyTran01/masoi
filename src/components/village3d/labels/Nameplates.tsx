@@ -107,6 +107,7 @@ export function Nameplates({
         // One per seat. A line or its dots places itself clear of everything, so only the emote and prop marks are
         // counted: four at once.
         const bubble = (!propIcon && (typing || said)) || ((propIcon || emoteMeta) && bubbles++ < 4);
+        const speech = !propIcon && (typing || Boolean(said));
         const ink = !p.isAlive ? 'text-[#8FBFAE]' : 'text-[#F2E6C9]';
         const tone = !p.isAlive
           ? 'bg-[#16211f]/85 border-[#8FBFAE]/50'
@@ -137,8 +138,10 @@ export function Nameplates({
             <span data-leader className="absolute left-1/2 top-full hidden h-px origin-left bg-[#1E1A17]" />
             {/* Icon only, right above its sender: a sentence covered the neighbour and it was unclear whose it was. */}
             {bubble && (
-              <div data-bubble data-talk={(!propIcon && (typing || said)) || undefined} data-order={talk ? talks.indexOf(talk) : undefined} className="absolute bottom-full flex flex-col items-center">
-                {!propIcon && (typing || said) && (
+              // A line or its dots is born unseen: only a placement pass knows where it is clear, and it shows it. A new
+              // sentence is a new node, so it never grows in the spot the dots or the last one were given.
+              <div key={speech ? (said ?? '…') : 'mark'} data-bubble data-talk={speech || undefined} data-order={talk ? talks.indexOf(talk) : undefined} style={speech ? { visibility: 'hidden' } : undefined} className="absolute bottom-full flex flex-col items-center">
+                {speech && (
                   // Speech: shell paper with an ink line, its tail down to its owner's plate.
                   <div
                     data-testid={typing ? 'character-typing-bubble' : 'character-speech-bubble'}

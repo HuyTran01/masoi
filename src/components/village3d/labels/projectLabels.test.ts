@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import * as THREE from 'three';
+import { AGROU_EMOTES } from '../../../game/agrouMechanics';
+import { botSaid, clearTyping, showTyping } from '../../../utils/botTyping';
+import { Nameplates } from './Nameplates';
 import { projectLabels } from './projectLabels';
 
 /** Just enough of a nameplate to count how often a pass makes the page lay out again. */
@@ -107,4 +112,30 @@ test('the winner plate stays above a bottom sheet that leaves room for it', () =
   assert.ok(free > 100, `the fixture's grave sits at ${free}`);
   assert.equal(tombPlateY('false', 90, 0), 88);
   assert.equal(tombPlateY('false', 20, 0), 44 + 8); // no room above the sheet: under the top edge, as before
+});
+
+test('a line or its dots is born unseen: nothing shows it before a placement pass has', () => {
+  const players = ['Cyan', 'Minh Khôi', 'Thảo Vy', 'Gia Bảo'].map((name, i) => ({ id: `p${i}`, name, roleId: 'villager', isAlive: true }));
+  const render = () =>
+    renderToStaticMarkup(
+      createElement(Nameplates, {
+        players, userPlayerId: 'p0', phase: 'day_discussion', lang: 'vi', selectedTargetId: null, secondaryTargetId: null,
+        activeSpeakers: [], packSpeakers: [], revealAllRoles: false, mayorId: null, thrownProps: [], awake: true,
+        emoteEvents: [{ playerId: 'p3', emote: AGROU_EMOTES[0].id, timestamp: Date.now() }],
+        labelContainerRef: { current: null }, labelElsRef: { current: [] },
+      } as never)
+    );
+  const bubbles = () => render().match(/<div data-bubble[^>]*>/g) ?? [];
+  try {
+    showTyping({ playerId: 'p1', channel: 'main', ms: 5000 });
+    showTyping({ playerId: 'p2', channel: 'main', ms: 5000 });
+    botSaid('p2', 'main', 'không biết sao chứ t cấn');
+    const [dots, said, emote] = bubbles();
+    assert.match(dots!, /data-talk.*visibility:hidden/);
+    assert.match(said!, /data-talk.*visibility:hidden/);
+    // an emote sits right over its owner: it needs no pass to be in the right place
+    assert.doesNotMatch(emote!, /visibility/);
+  } finally {
+    clearTyping();
+  }
 });
