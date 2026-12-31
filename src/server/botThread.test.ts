@@ -1,8 +1,9 @@
 // Threads: whoever a line names answers it first, somebody else chips in, and no exchange runs for ever.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newTable, saysOf, tableDue, tableDone, tableNote, tableSync, type TableCtx, type TableLine } from '../game/botTable.ts';
+import { isNewToIt, newTable, saysOf, tableDue, tableDone, tableNote, tableSync, type TableCtx, type TableLine } from '../game/botTable.ts';
 import { namedSeats } from '../game/autoGM.ts';
+import { buildTalkPrompt } from '../game/botDayPrompt.ts';
 import { casualNames, lineFault, meant, shortNames } from '../game/botVoice.ts';
 import { honorific } from '../game/botPersona.ts';
 import { packVoteWish } from '../game/botAi.ts';
@@ -151,7 +152,7 @@ test('the word before a cast name fits the person, and a bare "Anh" is made a wh
 const REAL = ['hello ae', 'ai dạy t chơi game cái, kb chơi', 'oke bro', 'lạ cái loz, biết chơi đâu mà nói gì', 'chỉ biết lá bài k phải là sói thôi'];
 
 test('the owner\'s own five lines are read for what they are', () => {
-  assert.deepEqual(REAL.map(saysOf), ['greet', 'learn', 'ok', 'rude', 'clean']);
+  assert.deepEqual(REAL.map((x) => saysOf(x)), ['greet', 'learn', 'ok', 'rude', 'clean']);
   for (const text of ['t nghi Vy', 'ông không phải sói chứ?', 'ai vote t đó', 'chào buổi sáng mà sao Nam im vậy mọi người ơi']) assert.equal(saysOf(text), undefined, text);
 });
 
@@ -188,4 +189,25 @@ test('a glued full name is called the way friends would, and not mistaken for th
   assert.equal(meant('anh Huy không phải sói hả, Quốc Huy, Văn Huy', 'TrầnVăn Huy', names), 'anh Văn Huy không phải sói hả, Quốc Huy, Văn Huy');
   assert.equal(meant('Huy ơi', 'Cyan', names), 'Huy ơi');
   for (const [text, want] of [['Văn Huy ơi', [0]], ['trần văn huy im re', [0]], ['Quốc Huy đâu', [1]], ['Huy đâu', []]] as const) assert.deepEqual(namedSeats(text, names).seats, want, text);
+});
+
+test('an accusation or a grumble about playing is not somebody asking to be taught', () => {
+  for (const text of [
+    'nó chơi kiểu gì kỳ vậy', 'chơi sao cho đúng đi ba', 'chơi kiểu gì mà im re', 'cách chơi của nó lạ lắm', 'ông chơi thế nào mà treo t',
+    'nhìn cách chơi là biết sói', 'mới chơi mà gáy to', 'thằng này mới chơi hả', 'bà mới chơi lần đầu hay giả bộ', 'không biết chơi thì đừng có gáy',
+    'ai biết chơi đâu mà bắt bẻ, nghi lắm', 't nghi nó giả vờ mới chơi', 't mới chơi mà sao vote t', 'chả hiểu chơi kiểu gì luôn á', 'chơi vậy thì chịu',
+    'game này chơi sao mà chán thế', 'mọi người chơi kiểu gì cũng được', 't chơi kiểu gì cũng thua', 'tụi bây chơi sao mà treo t', 'chỉ tay vô t làm gì',
+    'ai dạy bạn nói vậy', 't thấy nó chơi kiểu gì ấy',
+  ]) assert.equal(isNewToIt(text), false, text);
+  assert.equal(isNewToIt('t mới chơi, Khôi dạy đi', true), false);
+  for (const text of ['t mới chơi', 'em chưa biết chơi ạ', 'mình lần đầu chơi nha', 'chỉ t với', 'dạy em chơi với', 'ai chỉ mình cách chơi', 'giờ t phải chơi sao', 'kb chơi', REAL[1], REAL[2 + 1]])
+    assert.equal(isNewToIt(text), true, text);
+});
+
+test('new to the game buys gentle talk on day 1; from day 2 it is only something they said', () => {
+  const people = [{ id: 'p0', name: 'Cyan', alive: true }, { id: 'p1', name: 'Gia Bảo', alive: true }];
+  const prompt = (round: number) => buildTalkPrompt({ kind: 'chat', lang: 'vi', round, self: { id: 'p1', name: 'Gia Bảo', roleId: 'villager' }, players: people, chat: [], newbie: 'p0' }).user;
+  assert.match(prompt(1), /«Cyan» mới chơi .*đừng hỏi dồn.*Phiếu và bằng chứng thì tính như mọi người/);
+  assert.match(prompt(2), /«Cyan» bảo là mới chơi\./);
+  assert.doesNotMatch(prompt(2), /nương tay|đừng hỏi/);
 });

@@ -259,8 +259,9 @@ function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: 
       count = 1;
     }
   }
-  const says = saysOf(text);
-  if (NEW_TO_IT.test(text)) t.newbie = from.id;
+  const another = namedIn(text, ctx.seats).some((s) => s.id !== from.id);
+  const says = saysOf(text, another);
+  if (isNewToIt(text, another)) t.newbie = from.id;
   // a newcomer asking to be taught gets the lesson and somebody ribbing them; a hello gets one or two back
   if (says === 'learn') count = 2;
   else if (says === 'greet') count = Math.min(count, 2);
@@ -439,12 +440,29 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
 const threadSize = (ctx: TableCtx) => 3 + Math.floor(ctx.rng() * 2);
 /** What kind of thing a person just typed, where the kind changes how one answers. */
 export type Says = 'greet' | 'learn' | 'tease' | 'rude' | 'clean' | 'ok';
-const NEW_TO_IT = /dạy (?:t|tui|tao|mình|em|tớ|tôi)?\s*(?:chơi|với)|(?:kb|k biết|ko biết|không biết|chưa biết|chả biết|đéo biết) chơi|biết chơi đâu|chơi (?:sao|ntn|thế nào|kiểu gì|làm sao)|cách chơi|mới chơi|lần đầu chơi|how (?:do i|to) play|teach me|first (?:time|game) play/iu;
+// only about oneself: "Khôi chơi kiểu gì vậy" is an accusation, not somebody asking for the rules
+const ME = '(?<![\\p{L}])(?:t|tui|tao|mình|em|tớ|tôi)(?![\\p{L}])';
+const NO_IDEA = '(?:kb|k biết|ko biết|không biết|chưa biết|chả biết|đéo biết) chơi(?! thì)|biết chơi đâu';
+const NEW_TO_IT = new RegExp(
+  [
+    `(?<![\\p{L}])(?:dạy|chỉ) ${ME} (?:chơi|với|cách|luật)`,
+    `(?<![\\p{L}])dạy (?:chơi|t(?![\\p{L}]))`,
+    `${ME} (?:(?:cũng|còn|là|vẫn|thì|có|người|gà) ){0,2}(?:mới chơi|lần đầu chơi|chơi lần đầu|${NO_IDEA})`,
+    `${ME} (?:(?:phải|nên) )?chơi (?:sao|ntn|thế nào|kiểu gì|làm sao)(?! cũng)`,
+    // no subject at the head of a clause is the speaker
+    `(?:^|[,.!] ?)(?:${NO_IDEA})`,
+    "how (?:do i|to) play|teach me|i(?: a|'?)m new|(?:my )?first (?:time|game) play",
+  ].join('|'),
+  'iu'
+);
+const NOT_A_PLEA = /(?<![\p{L}])(?:gian|nghi|vote|sói|wolf|sus)(?![\p{L}])/iu;
+/** Somebody saying they are new or asking to be taught; a line about somebody else or about the hunt is neither. */
+export const isNewToIt = (text: string, namesAnother = false): boolean => !namesAnother && !NOT_A_PLEA.test(text) && NEW_TO_IT.test(text.trim());
 const RUDE = /(?<![\p{L}])(?:loz|lồn|vl|vcl|vãi|đm|đkm|clm|cc|cặc|đéo|đếch|cmm|wtf|fuck\w*|shit)(?![\p{L}])/iu;
-export function saysOf(text: string): Says | undefined {
+export function saysOf(text: string, namesAnother = false): Says | undefined {
   const t = text.trim();
   if (RUDE.test(t)) return 'rude';
-  if (NEW_TO_IT.test(t)) return 'learn';
+  if (isNewToIt(t, namesAnother)) return 'learn';
   if (/^(?:hello|helo|hi+|chào|alo|yo|hey|hế lô)(?![\p{L}])/iu.test(t) && t.split(/\s+/).length <= 5) return 'greet';
   if (!t.includes('?') && /(?<![\p{L}])(?:k|ko|không|hông|chả) phải (?:là )?sói|(?<![\p{L}])(?:t|tui|tao|mình|tớ|em|tôi) (?:là )?dân(?![\p{L}])|i(?:'| a)m (?:not (?:a )?wolf|(?:a |just a )?villager)/iu.test(t)) return 'clean';
   if (/^(?:ok|oke|okie|okay|ừ|uh|um|dạ|vâng)(?![\p{L}]).{0,8}$/iu.test(t)) return 'ok';

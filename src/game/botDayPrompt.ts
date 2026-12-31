@@ -69,7 +69,12 @@ function table(v: BotAiView, vi: boolean): string[] {
   const alive = seats.filter((p) => p.alive).map((p) => (p.id === v.self.id ? `${nm(p.id)} (${vi ? 'bạn' : 'you'})` : nm(p.id)) + (vi && p.nu && p.id !== v.self.id ? ' (nữ)' : '') + (v.mayorId === p.id ? (vi ? ' (trưởng làng)' : ' (mayor)') : ''));
   const out: string[] = [];
   if (v.newbie && v.newbie !== v.self.id && seats.some((p) => p.id === v.newbie && p.alive))
-    out.push(vi ? `${nm(v.newbie)} mới chơi (tự họ nói, cả bàn nghe): nương tay, đừng hỏi dồn, đừng hỏi họ nghi ai.` : `${nm(v.newbie)} is new to the game (said so to the table): go easy, do not press them, do not ask whom they suspect.`);
+    // gentle talk on day 1 only, never a gentler ballot: after that it is one more thing said, to believe or not
+    out.push(
+      v.round > 1
+        ? vi ? `${nm(v.newbie)} bảo là mới chơi.` : `${nm(v.newbie)} says they are new to the game.`
+        : vi ? `${nm(v.newbie)} mới chơi (tự họ nói, cả bàn nghe): đừng hỏi dồn, đừng hỏi họ nghi ai. Phiếu và bằng chứng thì tính như mọi người.` : `${nm(v.newbie)} is new to the game (said so to the table): do not press them, do not ask whom they suspect. Votes and evidence count the same as for anybody.`
+    );
   out.push(vi ? `Ngày ${v.round}, đang ${f?.phase === 'day_voting' ? 'bỏ phiếu' : 'bàn'}. Còn sống: ${alive.join(', ')}.` : `Day ${v.round}, ${f?.phase === 'day_voting' ? 'voting' : 'talking'}. Alive: ${alive.join(', ')}.`);
   const dead = (f?.deaths ?? []).map((d) => {
     const how =
