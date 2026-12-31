@@ -52,10 +52,19 @@ function claimLines(v: BotAiView, vi: boolean): string[] {
   const you = (id: string) => (id === me ? (vi ? 'bạn' : 'you') : nm(id));
   const lines = (v.pinned ?? []).map((c) => {
     const role = ROLES[c.role].name[vi ? 'vi' : 'en'];
-    const wolves = c.wolves.length ? (vi ? `, bảo soi ra ${c.wolves.map(you).join(', ')} là SÓI` : `, says ${c.wolves.map(you).join(', ')} is a WEREWOLF`) : '';
-    const goods = c.goods.length ? (vi ? `, bảo ${c.goods.map(you).join(', ')} là dân` : `, says ${c.goods.map(you).join(', ')} is clean`) : '';
+    // each check under the day it was told
+    const told = (d: number) => {
+      const wolves = c.wolves.filter((id) => (c.on?.[id] ?? c.day) === d);
+      const goods = c.goods.filter((id) => (c.on?.[id] ?? c.day) === d);
+      return [
+        wolves.length ? (vi ? `, bảo soi ra ${wolves.map(you).join(', ')} là SÓI` : `, says ${wolves.map(you).join(', ')} is a WEREWOLF`) : '',
+        goods.length ? (vi ? `, bảo ${goods.map(you).join(', ')} là dân` : `, says ${goods.map(you).join(', ')} is clean`) : '',
+      ].join('');
+    };
+    const days = [...new Set([...Object.values(c.on ?? {}), ...(c.said ? [c.said] : [])])].sort((a, b) => a - b);
+    const later = days.map((d) => ` ${vi ? 'Ngày' : 'Day'} ${d} ${you(c.by)} ${told(d) ? `${vi ? 'báo thêm' : 'added'}${told(d)}` : vi ? 'nhắc lại' : 'said it again'}.`).join('');
     const replies = c.replies.map((x) => ` ${you(x.id)} ${vi ? 'đáp' : 'answered'}: \"${x.text}\".`).join('');
-    return `- ${vi ? 'Ngày' : 'Day'} ${c.day}: ${you(c.by)} ${vi ? 'nhận là' : 'claimed'} ${role}${wolves}${goods}.${replies}${c.dead ? ` ${vi ? 'Sau đó' : 'Then'} ${you(c.by)} ${c.dead}.` : ''}`;
+    return `- ${vi ? 'Ngày' : 'Day'} ${c.day}: ${you(c.by)} ${vi ? 'nhận là' : 'claimed'} ${role}${told(c.day)}.${later}${replies}${c.dead ? ` ${vi ? 'Sau đó' : 'Then'} ${you(c.by)} ${c.dead}.` : ''}`;
   });
   // a rule about a case that has not happened gets told back as if it had: give only the ones that apply
   const claims = v.pinned ?? [];
@@ -104,6 +113,9 @@ function table(v: BotAiView, vi: boolean): string[] {
   const at = ring.findIndex((p) => p.id === v.self.id);
   if (at >= 0 && ring.length > 3) out.push(`${vi ? 'Ngồi cạnh bạn' : 'Sitting beside you'}: ${nm(ring[(at + 1) % ring.length].id)}, ${nm(ring[(at + ring.length - 1) % ring.length].id)}.`);
   if (v.acts?.length) out.push(`${vi ? 'Ở sân vừa thấy' : 'Seen in the yard'}: ${v.acts.join('; ')}.`);
+  // its own ballots, day by day: "hôm qua" and "ngày 1" were mixed up and a ballot the table saw was denied
+  const cast = (v.facts?.rounds ?? []).flatMap((r) => r.votes.filter((x) => x.voter === v.self.id).map((x) => `${vi ? 'ngày' : 'day'} ${r.round} → ${x.target === ABSTAIN ? (vi ? 'trắng' : 'blank') : nm(x.target)}`));
+  if (cast.length) out.push(`${vi ? 'Phiếu chính bạn đã bỏ (cả bàn thấy, đừng chối)' : 'Your own ballots (the table saw them, do not deny them)'}: ${cast.join('; ')}.`);
   if (v.history?.length) out.push(`${vi ? 'Mấy ngày trước' : 'Earlier days'}:\n${v.history.join('\n')}`);
   if (v.pinned?.length) out.push(...claimLines(v, vi));
   else if (f?.claims?.length) {

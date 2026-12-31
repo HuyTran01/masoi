@@ -6,7 +6,7 @@ import { ABSTAIN, hasSecret, mentionsName, namesDead, packVoteWish, plainName, r
 import { doomedMate, addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, pinDays, sway, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
 import { ROLES } from './roles.ts';
 import { personaOf, pushedOf, type Persona, type Pushed, honorific } from './botPersona.ts';
-import { againstBallot, saysBlank, stillOn, asksBack, CONCEDE, type LineRules, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent, ownPronouns, restates } from './botVoice.ts';
+import { againstBallot, saysBlank, stillOn, asksBack, CONCEDE, type LineRules, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent, ownPronouns, restates, ballotLie, toSelf } from './botVoice.ts';
 import { aboutNight, drawIntent, NIGHT_KINDS, NIGHT_LINES } from './botIntent.ts';
 import { namedSeats } from './autoGM.ts';
 import { ruleAsked } from './botRules.ts';
@@ -283,6 +283,7 @@ function ready(s: LiveTable, botId: string, now: number): Ready {
     names: s.seats.map((p) => plainName(p.name)),
     rules: {
       recent: s.chat.slice(-10).map((c) => c.text),
+      theirs: s.chat.filter((c) => s.seats.some((p) => p.id === c.senderId && !p.bot)).map((c) => c.text),
       own: [...s.chat.filter((c) => c.senderId === botId).map((c) => c.text), ...persona.mau],
       said: s.chat.filter((c) => c.senderId === botId).map((c) => c.text),
       self,
@@ -398,6 +399,23 @@ const READY_MADE = /_can$|^bot_ack$/;
 /** Ready-made, but an answer to what was said, or game information (a ballot that moves must not move in silence). */
 const STILL_SAID = /^bot_(reply|follow|claim|rv_said|rv_moved)/;
 
+/** The line as posted, or the plain truth about the ballot where it says otherwise. No second call to the model. */
+function honest(s: LiveTable, botId: string, line: { vi: string; en: string | undefined }, persona: Persona, said: string[]): { vi: string; en: string | undefined } {
+  const names = s.seats.map((p) => plainName(p.name));
+  const on = s.votes.find((v) => v.voterId === botId)?.targetId;
+  const held = !on ? undefined : on === ABSTAIN ? null : plainName(s.seats.find((p) => p.id === on)?.name ?? '');
+  const voting = s.phase === 'day_voting';
+  if (![line.vi, line.en].some((x) => x && ballotLie(x, held, names, voting))) return line;
+  const vote = mindOf(s.minds, botId).vote;
+  // a reason that would tell what the role knows stays in the head
+  const why = vote && vote.target === on && !/soi|checked/i.test(vote.why) ? vote.why : '';
+  const who = held ? (shortNames(names, s.en).get(held) ?? held) : '';
+  const t = persona.xung;
+  const vi = held === undefined ? `${t} chưa vote, còn đang coi` : held === null ? `${t} để trắng` : `${t} đang vote ${who}${why ? `, ${toSelf(why, t)}` : ''}`;
+  const en = held === undefined ? 'i have not voted yet, still looking' : held === null ? 'i am voting blank' : `my vote is on ${who}${why ? `, ${why}` : ''}`;
+  return { vi: styleLine(vi, persona, said), en: s.en ? en : styleLine(vi, persona, said) };
+}
+
 async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, opts: { when: 'dawn' | 'vote' | 'revote'; along?: (s: LiveTable) => void; apart?: boolean; crowded?: () => void }): Promise<boolean> {
   const plan = room.live((s) => {
     if (!s.seats.some((p) => p.id === botId && p.alive && p.bot)) return null;
@@ -460,6 +478,8 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
       // the count is the match's own: the same match gives the same ids
       // a ballot that goes with a line moves in the same step as the line
       opts.along?.(s);
+      // the ballot may have moved, or landed, since this was written
+      plan.line = honest(s, botId, plan.line, personaIn(s, botId), s.seats.map((p) => plainName(p.name)));
       s.post(botId, plan.line, `${idHead}_${room.now().toString(36)}_${(++s.minds.seq).toString(36)}_${botId}`);
       s.table.spoke[botId] = room.now();
       if (isSilenceTalk(plan.line.vi)) s.table.quiet = true;

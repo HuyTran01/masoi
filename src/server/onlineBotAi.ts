@@ -506,6 +506,10 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
             return view;
           }),
         name: (id) => plainName(rooms.getMatchState(code)?.players.find((p) => p.id === id)?.name ?? ''),
+        theirs: () => {
+          const bots = new Set(rooms.getMatchState(code)?.players.filter((p) => p.isBot).map((p) => p.id));
+          return (rooms.getRoom(code)?.chatMessages ?? []).filter((c) => !c.isSystem && !bots.has(c.senderId)).map((c) => c.text);
+        },
         ask: (view) => (ai.peek('online') === true && ai.chatAllowed?.(budgetOf(code, matchId), 0, 0.98) !== false ? decide(code, view, matchId) : Promise.resolve(null)),
         typing: (playerId, ms) => o.onChange(code, { typing: { playerId, channel: 'main', ms } }),
         post: (botId, line) => {

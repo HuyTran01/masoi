@@ -1,8 +1,9 @@
 import type { RealtimePlayerPose } from '../../../server/realtimeRooms';
+import { sampleTerrainHeight } from '../buildAgrouEnvironment';
 import type { Frame, SeatSlot } from '../scene/types';
 import type { SeatPlacement } from '../characters/placeSeat';
 
-export function broadcastLocalPose({ st, activeDeathCinematic }: Frame, { seat, p, isMe }: SeatSlot, { moveSpeedRatio, distFromStool }: SeatPlacement) {
+export function broadcastLocalPose({ st, activeDeathCinematic, activeBiomeKey }: Frame, { seat, p, isMe }: SeatSlot, { moveSpeedRatio, distFromStool }: SeatPlacement) {
   // Throttled broadcast of local player's 3D pose (~12 Hz on change, immediate on state flips, 2s keepalive)
   // Never leak poses during cutscenes, night skill animations, or while living players sleep at night.
   if (
@@ -17,7 +18,8 @@ export function broadcastLocalPose({ st, activeDeathCinematic }: Frame, { seat, 
     const nowMs = Date.now();
     const localIsGhost = !p.isAlive;
     const poseX = localIsGhost ? seat.ghostPos.x : seat.currentPos.x;
-    const poseY = localIsGhost ? seat.ghostPos.y : seat.currentPos.y;
+    // a ghost's height without its bob: the bob alone would count as moving, 10 packets a second while it rests
+    const poseY = localIsGhost ? sampleTerrainHeight(seat.ghostPos.x, seat.ghostPos.z, activeBiomeKey) + seat.ghostHoverHeight : seat.currentPos.y;
     const poseZ = localIsGhost ? seat.ghostPos.z : seat.currentPos.z;
     const poseStance: RealtimePlayerPose['stance'] = localIsGhost
       ? 'ghost'
@@ -47,6 +49,7 @@ export function broadcastLocalPose({ st, activeDeathCinematic }: Frame, { seat, 
       crouchBlend: Math.round(seat.crouchBlend * 100) / 100,
       jumpOffset: Math.round(seat.yOffset * 100) / 100,
       isGhost: localIsGhost,
+      noBob: localIsGhost,
     };
 
     const prevPose = st.lastSentPose;

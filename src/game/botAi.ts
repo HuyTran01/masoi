@@ -7,7 +7,7 @@ import { aimedSeats, mentionsPlayer, namedSeats } from './autoGM.ts';
 import { roleClaims } from './claims.ts';
 export { parseClaim, roleClaims } from './claims.ts';
 import { witchCanPoison } from './rules.ts';
-import { isSilenceTalk, HUNCHES, shortNames } from './botVoice.ts';
+import { flat, isSilenceTalk, HUNCHES, shortNames } from './botVoice.ts';
 import { claimsAbsentRole, givesSelfAway, steerOffMates } from './wolfTell.ts';
 import { personaOf, isWoman } from './botPersona.ts';
 import type { Says } from './botTable.ts';
@@ -81,7 +81,7 @@ export interface BotAiView {
   history?: string[];
   /** Chat only: a couple of things to talk about, to take or leave. */
   /** Role claims made out loud, pinned for the whole match (botTable.ts). */
-  pinned?: Array<{ by: string; role: RoleId; day: number; wolves: string[]; goods: string[]; replies: Array<{ id: string; text: string }>; dead?: string }>;
+  pinned?: Array<{ by: string; role: RoleId; day: number; said?: number; on?: Record<string, number>; wolves: string[]; goods: string[]; replies: Array<{ id: string; text: string }>; dead?: string }>;
   /** Why this line is wanted now: named by a claim, a claim to react to, or the last call before the vote closes. */
   event?: { t: 'accused' | 'claim' | 'rally' | 'mustClaim' | 'voted' | 'moved'; by: string; at: string };
   /** What an unprompted line is about: drawn by the code, only worded by the model. */
@@ -248,7 +248,6 @@ export function mentionsName(text: string, name: string, table: string[] = [name
 }
 
 const DEATH_WORD = /(?<![a-z])(?:chet|die|died|dead|gone|di roi|bi can|mat roi|bay mau)(?![a-z])/;
-const flat = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
 
 /** Whether a line speaks of this player, dead this morning, by any name friends would use. */
 export function namesDead(text: string, name: string, table: string[], en?: boolean): boolean {
@@ -476,6 +475,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
     view.say = { act, from: bit(r.say.from, 24), y: bit(r.say.y, 80), cur: bit(r.say.cur, 24), ...(r.say.to ? { to: bit(r.say.to, 24) } : {}), ...(r.say.why ? { why: bit(r.say.why, 100) } : {}), ...(r.say.told === true ? { told: true } : {}), ...(r.say.torn === true ? { torn: true } : {}), ...(r.say.mixed === true ? { mixed: true } : {}), ...againOf(r.say.again) };
   }
   if (Array.isArray(r.pinned)) {
+    const dayNo = (v: unknown): number | undefined => (Number(v) >= 1 ? Math.min(99, Math.floor(Number(v))) : undefined);
     const known = (v: unknown): string[] => (Array.isArray(v) ? v.map(String).filter((x) => ids.has(x)).slice(0, 4) : []);
     view.pinned = r.pinned
       .filter((c: any) => ids.has(String(c?.by)) && Object.hasOwn(ROLES, c?.role))
@@ -483,7 +483,9 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
       .map((c: any) => ({
         by: String(c.by),
         role: c.role as RoleId,
-        day: Math.max(1, Math.min(99, Math.floor(Number(c.day) || 1))),
+        day: dayNo(c.day) ?? 1,
+        ...(dayNo(c.said) ? { said: dayNo(c.said) } : {}),
+        ...(c.on && typeof c.on === 'object' ? { on: Object.fromEntries(Object.entries(c.on).filter(([id, d]) => ids.has(id) && dayNo(d)).map(([id, d]) => [id, dayNo(d)!])) } : {}),
         wolves: known(c.wolves),
         goods: known(c.goods),
         replies: (Array.isArray(c.replies) ? c.replies : []).filter((x: any) => ids.has(String(x?.id))).slice(0, 2).map((x: any) => ({ id: String(x.id), text: clean(x.text, 100) })),
