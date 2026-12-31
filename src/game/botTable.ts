@@ -568,13 +568,21 @@ export const QUIZ_CAP = 2;
 const REACTS = 0.6;
 const YOU = /(?<![\p{L}])(?:m|mày|ông|bà|bạn|cậu|b|u|you)(?![\p{L}])/iu;
 const GROUNDS = /(?<![\p{L}])(?:vì|tại|do|bởi|hôm qua|đêm qua|phiếu|soi|cứu|cắn|because|cause|since|yesterday|last night)(?![\p{L}])/iu;
+/** A name in a line is not a question (\"… dân hay sói đó Vy.\"): it has to ask, or tell them to speak up. */
+const ASKS_THEM = /[?？]|(?<![\p{L}])(?:sao|gì|nào|đâu|ai|hả|why|what|who)(?![\p{L}])|(?<![\p{L}])(?:không|ko|k|chưa|à|vậy|thế|v|z)[\s.!…=):]*$|(?<![\p{L}])(?:nói|giải thích|trả lời)[^,.!?]{0,20}(?<![\p{L}])(?:đi|coi)(?![\p{L}])/iu;
+/** A ballot of an earlier day denied: \"hôm qua mình có vote Vy đâu\". */
+const DENIES = /(?<![\p{L}])(?:(?:không|ko|k|chưa|chả)(?: có)? vote (\p{L}+(?: \p{L}+)?)|có vote (\p{L}+(?: \p{L}+)?) đâu)/iu;
+const EARLIER_DAY = /(?<![\p{L}])(?:hôm qua|hồi|ngày \d|yesterday)(?![\p{L}])/iu;
 const SAYS_VOTE = /(?<!(?:không|chưa|k|ko|rút|bỏ) )(?<![\p{L}])(?:vote|chốt|bầu)\s+(\p{L}+(?: \p{L}+)?)/iu;
 
 /**
  * How an answer reads, from the line and the ballots alone (no role is looked at): a ballot claimed and not held makes
  * no sense, grounds are grounds, and the rest is a dodge.
  */
-export function readAnswer(text: string, from: string, seats: Array<{ id: string; name: string }>, votes: Array<{ voterId: string; targetId: string }>): Verdict {
+export function readAnswer(text: string, from: string, seats: Array<{ id: string; name: string }>, votes: Array<{ voterId: string; targetId: string }>, cast: Array<[string, string]> = [], asked = ''): Verdict {
+  const denied = EARLIER_DAY.test(`${asked} ${text}`) ? DENIES.exec(text) : null;
+  const no = denied ? namedIn(denied[1] ?? denied[2], seats as Seat[])[0]?.id : undefined;
+  if (no && cast.some(([by, at]) => by === from && at === no)) return 'vo_ly';
   const held = votes.find((v) => v.voterId === from)?.targetId;
   const named = SAYS_VOTE.exec(text)?.[1];
   const claimed = named ? namedIn(named, seats as Seat[])[0]?.id : undefined;
@@ -597,7 +605,7 @@ function reaction(t: TableState, ctx: TableCtx, from: Seat, line: TableLine): bo
   // drawn whatever the answer is worth
   const goes = ctx.rng() < REACTS;
   if (!asker || !goes || q.day !== t.day || line.at - q.at > QUIZ_MS) return false;
-  const verdict = readAnswer(line.text, from.id, ctx.seats, ctx.votes);
+  const verdict = readAnswer(line.text, from.id, ctx.seats, ctx.votes, t.cast, q.q);
   // a person is not pushed past what one day allows
   if (!from.bot && verdict !== 'xuoi') {
     if (quizzedToday(t, from.id) >= QUIZ_CAP) return false;
@@ -615,7 +623,7 @@ function reaction(t: TableState, ctx: TableCtx, from: Seat, line: TableLine): bo
 
 /** What a bot's line asks, and of whom: by name, or \"ông\" said straight back to the one before. One reaction each. */
 function noteQuiz(t: TableState, ctx: TableCtx, from: Seat, line: TableLine): void {
-  if (!from.bot || line.id.startsWith('bot_follow') || line.id.startsWith(RETHINK_LINE)) return;
+  if (!from.bot || line.id.startsWith('bot_follow') || line.id.startsWith(RETHINK_LINE) || !ASKS_THEM.test(line.text)) return;
   const others = ctx.seats.filter((s) => s.alive && s.id !== from.id);
   let to: Seat | undefined = askedSeats(line.text, others)[0]?.seat;
   if (!to && /^bot_(answer|reply)/.test(line.id) && asks(line.text) && YOU.test(line.text)) {

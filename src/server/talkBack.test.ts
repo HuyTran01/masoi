@@ -61,6 +61,19 @@ test('grounds, a dodge and a ballot that is not the one held read differently', 
   assert.equal(readAnswer('hỏi hoài, kệ t', id('Thảo Vy'), seats, votes), 'ne');
   assert.equal(readAnswer('t vote Kiệt mà, có gì đâu', id('Thảo Vy'), seats, votes), 'vo_ly');
   assert.equal(readAnswer('t không vote Kiệt đâu', id('Thảo Vy'), seats, votes), 'ne');
+  // hoi-2, day 3: she had hanged Vy the day before
+  const cast: Array<[string, string]> = [[id('Lan Anh'), id('Thảo Vy')]];
+  assert.equal(readAnswer('ủa mình hôm qua có vote Vy đâu, mình vote ông Bảo mà', id('Lan Anh'), seats, [], cast), 'vo_ly');
+  // a denial that is true is an answer
+  assert.equal(readAnswer('ủa mình hôm qua có vote Kiệt đâu', id('Lan Anh'), seats, [], cast), 'xuoi');
+});
+
+test('a name said in passing is not a question', () => {
+  const r = rig(1);
+  r.say('Đức Huy', 'Tiên Tri mỗi đêm chỉ 1 người để soi xem họ là Dân Làng hay Ma Sói đó Tùng.', 'bot_reply');
+  assert.equal(r.t.quiz?.[id('Tùng')], undefined);
+  r.say('Đức Huy', 'Vy sao im vậy', 'bot_chat');
+  assert.ok(r.t.quiz?.[id('Thảo Vy')]);
 });
 
 test('a person is pressed at most twice a day, and saying nothing is not held against them', () => {
