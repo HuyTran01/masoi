@@ -520,5 +520,5 @@ test('a bot still on somebody neither lets them go in words nor says it has nobo
 
 test('one worn phrase costs its clause, not the answer', () => {
   const rules = { recent: ['m nghi t là sao? t có làm gì đâu'], self: 'Lan Anh', spoke: [] };
-  assert.equal(unworn('ổng chỉ tay kệ ổng chứ, t có làm gì đâu', rules), 'ổng chỉ tay kệ ổng chứ,');
+  assert.equal(unworn('ổng chỉ tay kệ ổng chứ, t có làm gì đâu', rules), 'ổng chỉ tay kệ ổng chứ');
 });
