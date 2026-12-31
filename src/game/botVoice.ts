@@ -633,10 +633,13 @@ export function lineFault(line: string, r: LineRules): LineFault | null {
   const rest = sansProof(line, r);
   const proof = rest !== line;
   if (proof && r.said?.length && words(r.said[r.said.length - 1]).join(' ') === words(line).join(' ')) return 'echo';
-  if (r.said && wornOut(rest, r.said)) return 'repeat';
+  const bare = words(line).join(' ');
+  // "k", "ừ bừa": anybody says it again and again, only twice running reads as a stuck bot
+  const grunt = bare !== '' && words(line).length <= 2;
+  if (!grunt && r.said && wornOut(rest, r.said)) return 'repeat';
   if (r.truth && falseAccount(line, r.truth)) return 'false';
   if (r.noBegging && BEGGING.test(line)) return 'begging';
-  const bare = words(line).join(' ');
+  if (grunt) return [r.said?.[r.said.length - 1], r.recent[r.recent.length - 1]].some((x) => x !== undefined && words(x).join(' ') === bare) ? 'echo' : null;
   if (!proof && bare && r.own?.some((o) => words(o).join(' ') === bare)) return 'echo';
   // its own proof may come again; a person's words that merely mention the Seer may not
   const theirs = sansResult(line, r);
@@ -726,8 +729,9 @@ const anhAlone = (names: string[]): RegExp => {
 /** Most people type without a capital or a full stop; the careful ones keep both. */
 export function styleLine(line: string, persona: Persona, names: string[] = []): string {
   let s = line.trim().replace(/^["'“”«»]+|["'“”«»]+$/g, '').trim();
-  if (persona.tidy) return s;
+  // nobody ends a chat line with a period; a careful writer keeps its capitals
   s = s.replace(/(?<![.…])\.(?=\s*$)/, '');
+  if (persona.tidy) return s;
   const first = s.split(/\s+/)[0]?.replace(/[^\p{L}\p{N}]/gu, '') ?? '';
   const isName = names.some((n) => n.split(' ').includes(first) || n === first);
   // "I" and names keep their capital; ALL CAPS stays a shout
@@ -1049,9 +1053,8 @@ function inMouth(line: string, persona: Persona, voice: Voice | undefined): stri
   let s = voice === 'ky' ? swap(line, IN_FULL) : line;
   if (/giọng (?:Nam|miền Tây)/u.test(persona.noi)) s = swap(s, SOUTHERN);
   if (!persona.tidy) return s;
-  // who types with capitals and full stops does so here too
-  s = s.replace(/(^|[.!?…]\s+)(\p{Ll})/gu, (_, before: string, first: string) => before + first.toUpperCase());
-  return /[\p{L}\p{N}]$/u.test(s) ? `${s}.` : s;
+  // who types with capitals does so here too
+  return s.replace(/(^|[.!?…]\s+)(\p{Ll})/gu, (_, before: string, first: string) => before + first.toUpperCase());
 }
 
 const GRUNTS: readonly Intent[] = ['answer', 'ack', 'defend', 'whyRandom', 'noIdea', 'admit', 'pushedSnap', 'pushedLaugh', 'pushedDodge', 'pushedAskBack'];

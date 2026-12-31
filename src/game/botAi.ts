@@ -1297,7 +1297,8 @@ export function sanitizeChatLine(raw: unknown, view: BotAiView): string | null {
   const max = view.replyTo && JOKE_RE.test(view.replyTo.text) ? 240 : 160;
   s = truncateChatLine(s, max);
   // every channel a model speaks in passes here
-  return s.length >= 2 && !insults(s) ? s : null;
+  // "k" is a whole answer
+  return (s.length >= 2 || /\p{L}/u.test(s)) && !insults(s) ? s : null;
 }
 
 /** Validates the optional body language of a chat answer: emote id, or a prop thrown at another LIVING player. */
