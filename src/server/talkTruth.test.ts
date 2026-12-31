@@ -1,3 +1,4 @@
+import type { RoleId } from '../types/game.ts';
 // Five things three real matches showed wrong (cham-b3): what a line is taken to mean, what a bot may say of
 // its own ballot, the pack after the match, off-topic talk, and ready-made lines at the reunion.
 import test from 'node:test';
@@ -5,7 +6,7 @@ import assert from 'node:assert/strict';
 import { newTable, stances, tableSync, type TableCtx } from '../game/botTable.ts';
 import { falseAccount, type LineRules } from '../game/botVoice.ts';
 import { buildAfterPrompt } from '../game/botDayPrompt.ts';
-import { afterFault, pickReactors, runAfterTalk } from '../game/afterMatch.ts';
+import { afterFault, strays, cannedAfter, matchBallots, matchHangs, pickReactors, runAfterTalk } from '../game/afterMatch.ts';
 import { memoryLine, oldTalkOnly, pickOldFriends } from '../game/oldFriends.ts';
 import { emptyMinds } from '../game/botMind.ts';
 import type { BotAiView } from '../game/botAi.ts';
@@ -155,7 +156,7 @@ test('after the match a line that the cards say is not so is caught', () => {
   assert.equal(afterFault('tụi mình thắng rồi nè', after(4, 'villagers')), true);
 });
 
-test('a false after-match line is written again once; still false, nothing is said', async () => {
+test('a false after-match line is written again once; still false, the ready line for its hook goes out', async () => {
   const run = async (answers: string[]) => {
     const view = { kind: 'chat', lang: 'vi', round: 2, chat: [], ...after(4, 'villagers') } as unknown as BotAiView;
     const asked: Array<string | undefined> = [];
@@ -170,7 +171,9 @@ test('a false after-match line is written again once; still false, nothing is sa
   const fixed = await run(['tui bị treo oan nghen', 'thua thiệt, hay đó']);
   assert.equal(fixed.asked, 2);
   assert.equal(fixed.posted.length, 1);
-  assert.deepEqual(await run(['tui bị treo oan nghen', 'tui là dân mà']), { asked: 2, posted: [] });
+  const { asked, posted } = await run(['tui bị treo oan nghen', 'tui là dân mà']);
+  assert.deepEqual([asked, posted.length], [2, 1]);
+  assert.equal(afterFault(posted[0], after(4, 'villagers') as unknown as BotAiView), false);
 });
 
 test('a Cursed turned in the night is not told it knew its pack from the start', () => {
@@ -179,10 +182,10 @@ test('a Cursed turned in the night is not told it knew its pack from the start',
   const story = { v: 1 as const, ch: [{ k: 'night' as const, r: 2, roles: [], ev: [{ t: 'bite' as const, to: 2, out: 'turn' as const }] }] };
   const picks = pickReactors({ players, story, winner: 'werewolves', trusts: {} }, () => 0.9);
   const hooks = [...picks, ...pickReactors({ players, story, winner: 'werewolves', trusts: {} }, () => 0.1)];
-  assert.deepEqual(hooks.find((p) => p.botId === 'p2')?.hook, { t: 'wolf_won', since: 2 });
+  assert.equal(hooks.find((p) => p.botId === 'p2'), undefined, 'nothing true to crow about: it keeps quiet');
   const view = (hook: object) => ({ kind: 'chat', lang: 'vi', round: 3, self: { id: 'p2', name: NAMES[2], roleId: 'werewolf' }, players: SEATS.slice(0, 3).map((s) => ({ id: s.id, name: s.name, alive: true })), chat: [], after: { hook, winner: 'werewolves', roles: Object.fromEntries(roles.map((r, i) => [`p${i}`, r])) } }) as unknown as BotAiView;
   const turned = buildAfterPrompt(view({ t: 'wolf_won', since: 2 })).user;
-  assert.match(turned, /tới đêm 2 bị cắn mới hóa Sói/);
+  assert.match(turned, /rồi bị cắn mới hóa Sói/);
   assert.doesNotMatch(turned, /biết từ đầu/);
   assert.match(buildAfterPrompt(view({ t: 'wolf_won' })).user, /biết từ đầu/);
 });
@@ -201,4 +204,123 @@ test('a match that ended minutes ago is "ván nãy", and that too is old talk', 
   }
   for (const line of ['ván nãy Hải vote treo tui đó', 'ván vừa rồi Hải làm Sói lừa cả làng']) assert.ok(oldTalkOnly(line, true), line);
   assert.equal(oldTalkOnly('ván nãy giờ Hải gian quá', true), false);
+});
+
+test('after the match: a winning Wolf gets one true thing, trust is dropped against its own deeds, the board is law', () => {
+  const players = ['werewolf', 'villager', 'seer', 'villager'].map((roleId, i) => ({ id: `p${i}`, roleId: roleId as RoleId, isBot: true }));
+  const story = { v: 1 as const, ch: [{ k: 'day' as const, r: 1, roles: [], ev: [{ t: 'lynch' as const, to: 2, votes: 2 }], votes: [[0, 2], [1, 2], [2, 0]] as Array<[number, number]> }] };
+  const hook = (id: string, winner: string, trusts = {}, accused = {}) => pickReactors({ players, story, winner, trusts, accused }, () => 0.5).find((p) => p.botId === id)?.hook;
+  assert.deepEqual(hook('p0', 'werewolves'), { t: 'wolf_won', feat: { k: 'hung', day: 1, who: 'p2' } });
+  assert.equal(hook('p3', 'werewolves', { p3: ['p0'] })?.t, 'trusted_wolf');
+  assert.notEqual(hook('p3', 'werewolves', { p3: ['p0'] }, { p3: ['p0'] })?.t, 'trusted_wolf');
+  assert.notEqual(hook('p2', 'werewolves', { p2: ['p0'] })?.t, 'trusted_wolf', 'it voted that one');
+  const view = (self: number, h: object, winner = 'werewolves') =>
+    ({ kind: 'chat', lang: 'vi', round: 2, chat: [], self: { id: `p${self}`, name: NAMES[self], roleId: players[self].roleId }, players: players.map((p, i) => ({ id: p.id, name: NAMES[i], alive: i !== 2 })),
+      after: { hook: h, winner, roles: Object.fromEntries(players.map((p) => [p.id, p.roleId])), ballots: matchBallots(story, players), hangs: matchHangs(story, players) } }) as unknown as BotAiView;
+  const wolfView = view(0, hook('p0', 'werewolves')!);
+  for (const lie of [`ủa tụi em bị lừa hết v ạ`, `mấy ông bà tin ${NAMES[2]} quá trời luôn`, `${NAMES[1]} bị treo oan mà`, `${NAMES[3]} vote t kìa`, `t vote ${NAMES[3]} mà`, `mình vote oan ${NAMES[0]} rồi`])
+    assert.equal(afterFault(lie, lie.includes('oan ' + NAMES[0]) ? view(1, { t: 'caught_wolf', who: 'p0', day: 1 }) : wolfView), true, lie);
+  for (const fine of [`làng treo ${NAMES[2]} mà t góp phiếu luôn`, `${NAMES[2]} vote t mà vẫn thua`, `t vote ${NAMES[2]} đó, cả làng theo`, `tụi nó bị t lừa hết`, `tưởng tụi em bị lừa chứ`])
+    assert.equal(afterFault(fine, wolfView), false, fine);
+  for (const [self, winner] of [[0, 'werewolves'], [0, 'villagers'], [1, 'werewolves'], [2, 'villagers'], [3, 'werewolves']] as const)
+    for (const h of [{ t: 'wolf_won', feat: { k: 'hung', day: 1, who: 'p2' } }, { t: 'wolf_caught', day: 1, by: ['p2'] }, { t: 'hanged_wrong', day: 1, by: ['p0', 'p1'] }, { t: 'dogged', who: 'p2', day: 1 }, { t: 'caught_wolf', who: 'p0', day: 1 }]) {
+      const own = (h.t === 'wolf_won' && self === 0 && winner === 'werewolves') || (h.t === 'wolf_caught' && self === 0 && winner === 'villagers') || (h.t === 'hanged_wrong' && self === 2) || (h.t === 'dogged' && self === 0) || (h.t === 'caught_wolf' && self === 2);
+      if (!own) continue;
+      const v = view(self, h, winner);
+      const line = cannedAfter(v);
+      assert.equal(afterFault(line.vi, v) || afterFault(line.en, v), false, `${h.t} ${line.vi}`);
+    }
+  const user = buildAfterPrompt(wolfView).user;
+  assert.match(user, /Phe của bạn: Sói, vừa THẮNG/);
+  assert.match(user, /làng treo «Kiệt» \(bài thật: Tiên Tri\)/);
+});
+
+test('after the match: blank ballots, who hanged whom and the Tanner are held to the record', () => {
+  const view = (roleId: RoleId, winner: string) =>
+    ({ kind: 'chat', lang: 'vi', round: 2, chat: [], self: { id: 'p0', name: NAMES[0], roleId }, players: NAMES.slice(0, 3).map((name, i) => ({ id: `p${i}`, name, alive: true })),
+      after: { hook: { t: 'found_out', who: 'p1' }, winner, roles: { p0: roleId, p1: 'werewolf', p2: 'villager' }, ballots: [[1, 'p0', 'p2'], [2, 'p0', 'p1']], hangs: [[1, ''], [2, 'p1']] } }) as unknown as BotAiView;
+  assert.equal(afterFault('hên mà t bỏ trắng ngày đó', view('villager', 'villagers')), true);
+  assert.equal(afterFault(`${NAMES[1]} treo ${NAMES[2]} mà`, view('villager', 'villagers')), true);
+  assert.equal(afterFault('bị treo oan rồi nè', view('tanner', 'tanner')), true);
+  assert.equal(afterFault(`t vote ${NAMES[2]} mà`, view('villager', 'villagers')), false);
+  assert.equal(afterFault(`t vote ${NAMES[2]} ngày 1 mà`, view('villager', 'villagers')), true, 'no day numbers');
+});
+
+test('after the match: the Tanner that won always speaks, and counts and "vote t" are held to the ballots', async () => {
+  const players = ['tanner', 'villager', 'villager'].map((roleId, i) => ({ id: `p${i}`, roleId: roleId as RoleId, isBot: true }));
+  const story = { v: 1 as const, ch: [{ k: 'day' as const, r: 1, roles: [], ev: [{ t: 'lynch' as const, to: 0, votes: 2 }], votes: [[1, 0], [2, 0]] as Array<[number, number]> }] };
+  const picks = pickReactors({ players, story, winner: 'tanner', trusts: {} }, () => 0.5);
+  assert.deepEqual(picks[0], { botId: 'p0', hook: { t: 'tanner_won', day: 1, by: ['p1', 'p2'] } });
+  const view = (self: number) =>
+    ({ kind: 'chat', lang: 'vi', round: 2, chat: [], self: { id: `p${self}`, name: NAMES[self], roleId: players[self].roleId }, players: players.map((p, i) => ({ id: p.id, name: NAMES[i], alive: i > 0 })),
+      after: { hook: picks[0].hook, winner: 'tanner', roles: Object.fromEntries(players.map((p) => [p.id, p.roleId])), ballots: matchBallots(story, players), hangs: matchHangs(story, players) } }) as unknown as BotAiView;
+  const posted: string[] = [];
+  await runAfterTalk({ view: () => view(0), name: () => NAMES[0], ask: async () => null, typing: () => {}, post: (_i, l) => void posted.push(l.vi), sleep: async () => {}, now: () => 0, rng: () => 0 }, [picks[0]]);
+  assert.equal(posted.length, 1);
+  assert.equal(afterFault(posted[0], view(0)), false, posted[0]);
+  const user = buildAfterPrompt(view(0)).user;
+  assert.match(user, /phải hiểu: bạn muốn bị treo/);
+  assert.doesNotMatch(user, /Vài câu đúng giọng|Phiếu dính tới bạn|Làng đã treo/);
+  assert.equal(afterFault('vote t làm chi', view(1)), true);
+  assert.equal(afterFault('vote t làm chi', view(0)), false);
+  assert.equal(afterFault(`${NAMES[1]} vote t 3 ngày liền`, view(0)), true);
+  assert.equal(afterFault(`${NAMES[1]} vote t một lần là đủ`, view(0)), false);
+});
+
+test('after the match: every hook names its feeling and no day, and a Wolf never sounds wronged', () => {
+  const view = (self: number, roleId: RoleId, hook: object, winner: string) =>
+    ({ kind: 'chat', lang: 'vi', round: 3, chat: [], self: { id: `p${self}`, name: NAMES[self], roleId }, players: NAMES.slice(0, 3).map((name, i) => ({ id: `p${i}`, name, alive: true })),
+      after: { hook, winner, roles: { p0: 'werewolf', p1: 'villager', p2: 'villager' }, ballots: [[1, 'p1', 'p0'], [1, 'p0', 'p2']], hangs: [[1, 'p0']] } }) as unknown as BotAiView;
+  const caught = view(0, 'werewolf', { t: 'wolf_caught', day: 1, by: ['p1'] }, 'villagers');
+  for (const line of ['sao lại vote t', 'oan quá trời', `vote ${NAMES[2]} là đúng mà`]) assert.equal(afterFault(line, caught), true, line);
+  assert.equal(afterFault(`thua, ${NAMES[1]} tinh thiệt`, caught), false);
+  assert.equal(afterFault(`${NAMES[0]} bênh t mà`, view(1, 'villager', { t: 'trusted_wolf', who: 'p0' }, 'werewolves')), true);
+  for (const h of [{ t: 'wolf_caught', day: 1, by: ['p1'] }, { t: 'wolf_won', since: 2, feat: { k: 'hung', day: 1, who: 'p2' } }]) {
+    const user = buildAfterPrompt(view(0, 'werewolf', h, h.t === 'wolf_won' ? 'werewolves' : 'villagers')).user;
+    assert.match(user, /Cảm xúc của bạn lúc này: /);
+    assert.doesNotMatch(user, /(?:ngày|đêm) \d/);
+  }
+});
+
+test('after the match: a name outside the speaker\'s own story is written again', () => {
+  const view = { self: { id: 'p0', name: NAMES[0] }, players: NAMES.map((name, i) => ({ id: `p${i}`, name })), after: { hook: { t: 'caught_wolf', who: 'p2', day: 1 }, winner: 'villagers', roles: {} } } as unknown as BotAiView;
+  assert.equal(strays('đã bảo Kiệt là Sói mà', view), false);
+  assert.equal(strays(`đã bảo mà, ${NAMES[1]} cứ cãi`, view), true);
+});
+
+test('after the match: no swearing, and the hanged Seer was no fake', async () => {
+  const view = { kind: 'chat', lang: 'vi', round: 2, chat: [], self: { id: 'p0', name: NAMES[0], roleId: 'werewolf' }, players: NAMES.slice(0, 3).map((name, i) => ({ id: `p${i}`, name })),
+    after: { hook: { t: 'wolf_won', feat: { k: 'hung', day: 1, who: 'p2' } }, winner: 'werewolves', roles: { p0: 'werewolf', p1: 'villager', p2: 'seer' } } } as unknown as BotAiView;
+  assert.equal(afterFault('ai biểu làm tiên tri giả', view), true);
+  const posted: string[] = [];
+  await runAfterTalk({ view: () => view, name: () => NAMES[0], ask: async () => ({ kind: 'chat', vi: 'đéo ngờ luôn' }), typing: () => {}, post: (_i, l) => void posted.push(l.vi), sleep: async () => {}, now: () => 0, rng: () => 0 }, [{ botId: 'p0' }]);
+  assert.equal(posted.length, 1);
+  assert.doesNotMatch(posted[0], /đéo/);
+});
+
+test('after the match, second reading: a Wolf is not sorry for an act, "hoài" is a count, true lines stand, and each keeps its own word for itself', async () => {
+  const names = ['Bảo Trâm', 'Tuấn Kiệt', 'Ngọc Hân', 'Quốc Huy', 'Minh Khôi'];
+  const roles: RoleId[] = ['werewolf', 'villager', 'villager', 'villager', 'werewolf'];
+  const ballots: Array<[number, string, string]> = [[1, 'p0', 'p2'], [1, 'p1', 'p0'], [1, 'p2', 'p3'], [1, 'p4', 'p2'], [2, 'p1', 'p4']];
+  const view = (self: number, hook: object, winner: string) =>
+    ({ kind: 'chat', lang: 'vi', round: 3, chat: [], self: { id: `p${self}`, name: names[self], roleId: roles[self] }, players: names.map((name, i) => ({ id: `p${i}`, name, alive: true })),
+      after: { hook, winner, roles: Object.fromEntries(roles.map((r, i) => [`p${i}`, r])), ballots, hangs: [[1, 'p2'], [2, 'p4']] } }) as unknown as BotAiView;
+  const story = { v: 1 as const, ch: [{ k: 'day' as const, r: 1, roles: [], ev: [], votes: [[0, 1]] as Array<[number, number]> }] };
+  const picks = pickReactors({ players: [{ id: 'p0', roleId: 'werewolf', isBot: true }, { id: 'p1', roleId: 'villager', isBot: false }], story, winner: 'villagers', trusts: {} }, () => 0.5);
+  assert.deepEqual(picks.map((p) => p.hook.t), ['wolf_caught'], 'a Wolf that went at a villager was acting');
+  const caught = view(0, { t: 'wolf_caught', day: 1, by: ['p1'] }, 'villagers');
+  assert.equal(afterFault('Kiệt vote t hoài, cay ghê', caught), true, 'once is not "hoài"');
+  const fine = [
+    [view(1, { t: 'caught_wolf', who: 'p4', day: 2 }, 'villagers'), 'ơ, vote Khôi đúng luôn nha, đã bảo mà Huy ơi'],
+    [view(0, { t: 'wolf_won', feat: { k: 'hung', day: 1, who: 'p2' } }, 'werewolves'), 'Hân bị treo oan mà còn đòi vote Huy, vui ghê nha'],
+  ] as const;
+  for (const [v, line] of fine) assert.equal(afterFault(line, v) || strays(line, v), false, line);
+  assert.equal(afterFault('t bị treo oan quá', caught), true, 'a Wolf is still never wronged');
+  // Bảo Trâm says "mình", in the model's line and in the ready one
+  for (const vi of ['t chịu thua rồi', 'đéo chịu']) {
+    const out: string[] = [];
+    await runAfterTalk({ view: () => caught, name: () => names[0], ask: async () => ({ kind: 'chat', vi }), typing: () => {}, post: (_i, l) => void out.push(l.vi), sleep: async () => {}, now: () => 0, rng: () => 0 }, [{ botId: 'p0' }]);
+    assert.match(out[0], /(?<!\p{L})mình(?!\p{L})/iu, out[0]);
+    assert.doesNotMatch(out[0], /(?<!\p{L})t(?!\p{L})/iu);
+  }
 });

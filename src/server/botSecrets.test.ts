@@ -437,17 +437,18 @@ test('a line about who did what is held against the record, and only that', () =
 
 test('after the match: a line that gets the ballots wrong is not posted, and one jab is not made twice', async () => {
   const players = [['p0', 'Cyan'], ['p1', 'Quỳnh Anh'], ['p2', 'Minh Hoàng'], ['p3', 'Đức Huy']].map(([id, name]) => ({ id, name, alive: true }));
-  const view = { kind: 'chat', lang: 'vi', round: 2, self: { id: 'p1', name: 'Quỳnh Anh', roleId: 'villager' }, players, chat: [], after: { hook: { t: 'wolf_won' }, winner: 'werewolves', roles: {}, ballots: [[1, 'p1', 'p0'], [1, 'p2', 'p3']] } } as unknown as BotAiView;
-  assert.match(buildBotAiPrompt(view).user, /Bảng phiếu ngày cuối[^\n]*Quỳnh Anh»?→«?Cyan/);
+  const view = { kind: 'chat', lang: 'vi', round: 2, self: { id: 'p1', name: 'Quỳnh Anh', roleId: 'villager' }, players, chat: [], after: { hook: { t: 'dogged', who: 'p0', day: 1 }, winner: 'werewolves', roles: { p0: 'villager' }, ballots: [[1, 'p1', 'p0'], [1, 'p2', 'p3']] } } as unknown as BotAiView;
+  assert.match(buildBotAiPrompt(view).user, /Ai chỉ đọc đúng câu của bạn cũng phải hiểu/);
   const posted: string[] = [];
   const say = async (vi: string) => {
     let t = 0;
     await runAfterTalk({ view: () => view, name: () => 'Quỳnh Anh', ask: async () => ({ kind: 'chat', vi }), typing: () => {}, post: (_id, line) => void posted.push(line.vi), sleep: async (ms) => void (t += ms), now: () => t, rng: () => 0 }, [{ botId: 'p1' }]);
   };
   await say('Hoàng với Huy vote theo tớ hết rồi');
-  assert.deepEqual(posted, []);
+  assert.equal(posted.length, 1, 'the ready line of its hook instead');
+  assert.doesNotMatch(posted[0], /theo/);
   await say('tớ vote Cyan có sai đâu');
-  assert.equal(posted.length, 1);
+  assert.equal(posted[1], 'tớ vote Cyan có sai đâu');
   assert.equal(wornOut('=)) ông Phước cười kiểu khó hiểu quá', ['ông Phước cười kiểu khó hiểu, tui nghi ông ấy á']), true);
   assert.equal(wornOut('đêm qua yên ghê ha', ['đêm qua ai chết vậy']), false);
 });

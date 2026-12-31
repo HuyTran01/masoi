@@ -8,11 +8,11 @@ import { casualNames, scriptedLine, shortNames, styleLine, typingMs } from './bo
 import { parseClaim } from './claims.ts';
 import { ROLES } from './roles.ts';
 import { emitSoloTyping, type BotMinds } from './botMind.ts';
-import { matchBallots, pickReactors, runAfterTalk } from './afterMatch.ts';
+import { matchBallots, matchHangs, pickReactors, runAfterTalk } from './afterMatch.ts';
 import { memoryLine, oldTalkOnly, tellsStory, type PastMemory } from './oldFriends.ts';
 import type { MatchStory } from './matchStory.ts';
 import { blindBallot, dressView, lateLine, personaIn, runTableJob, type BotRoom, type LiveTable } from './botRun.ts';
-import { newTable, type TableState, tableAsk, tableDue, tableHurry, tableNote, tablePending, tableSync, type Why } from './botTable.ts';
+import { newTable, type TableState, tableAsk, tableDue, tableHurry, tableNote, tablePending, tableSync, stances, type Why } from './botTable.ts';
 import { hearClaim, type AIMatchBrain, type ScheduledBotBeat } from './smartAI.ts';
 import type { ChatMessage, Language, Phase, Player, RoleId } from '../types/game.ts';
 
@@ -348,7 +348,10 @@ export function createSoloTable(h: SoloHost) {
     if (!soloAiOn() || talkedAfter === matchId) return;
     talkedAfter = matchId;
     const players = h.players();
-    const picks = pickReactors({ players, story, winner, trusts: Object.fromEntries(Object.entries(h.minds().minds).map(([id, m]) => [id, m.trusts])) });
+    const accused: Record<string, string[]> = {};
+    const seats = players.map((p) => ({ id: p.id, name: plainName(p.name), alive: p.isAlive, bot: Boolean(p.isBot) }));
+    for (const c of h.messages()) if (!c.isSystem) (accused[c.senderId] ??= []).push(...stances(c.text, seats).against.map((x) => x.id));
+    const picks = pickReactors({ players, story, winner, accused, trusts: Object.fromEntries(Object.entries(h.minds().minds).map(([id, m]) => [id, m.trusts])) });
     const on = () => h.matchId() === matchId && h.phase() === 'game_over';
     const bot = (id: string) => h.players().find((p) => p.id === id);
     void runAfterTalk(
@@ -358,7 +361,7 @@ export function createSoloTable(h: SoloHost) {
           const pick = picks.find((x) => x.botId === botId);
           if (!on() || !me || !pick) return null;
           const view = buildSoloView('chat', { lang: h.lang(), round: h.round(), bot: me, players: h.players(), messages: h.messages() });
-          view.after = { hook: pick.hook, winner, roles: Object.fromEntries(h.players().map((p) => [p.id, p.roleId])), ballots: matchBallots(story, h.players()) };
+          view.after = { hook: pick.hook, winner, roles: Object.fromEntries(h.players().map((p) => [p.id, p.roleId])), ballots: matchBallots(story, h.players()), hangs: matchHangs(story, h.players()) };
           return view;
         },
         name: (id) => plainName(bot(id)?.name ?? ''),

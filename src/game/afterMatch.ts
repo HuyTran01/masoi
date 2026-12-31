@@ -4,24 +4,35 @@ import { ABSTAIN, plainName, type BotAiDecision, type BotAiView } from './botAi.
 import { personaOf, honorific } from './botPersona.ts';
 import type { MatchStory } from './matchStory.ts';
 import { ROLES } from './roles.ts';
-import { casualNames, falseAccount, readsOut, shortNames, styleLine, typingMs } from './botVoice.ts';
+import { casualNames, falseAccount, foul, inVoice, ownSelf, readsOut, shortNames, styleLine, typingMs, VOICE_OF, type Voice } from './botVoice.ts';
 import type { Player, RoleId } from '../types/game.ts';
 
 export type AfterHook =
+  /** The Tanner got its rope and won alone; `by`: who fell for it. */
+  | { t: 'tanner_won'; day: number; by: string[] }
   /** Hanged while not a Wolf; `by`: who voted for it. */
   | { t: 'hanged_wrong'; day: number; by: string[] }
   /** Stood by a Wolf. */
   | { t: 'trusted_wolf'; who: string }
   /** `since`: a Cursed bitten that night, a villager until then. */
-  | { t: 'wolf_won'; since?: number }
-  /** A Wolf the village hanged, or one still standing as the pack lost (day 0). */
-  | { t: 'wolf_caught'; day: number; since?: number }
+  | { t: 'wolf_won'; since?: number; feat?: WolfFeat }
+  /** A Wolf the village hanged (`by`: who voted for it), or one still standing as the pack lost (day 0). */
+  | { t: 'wolf_caught'; day: number; since?: number; by?: string[] }
   /** Voted against a person. */
   | { t: 'dogged'; who: string; day: number }
   /** Voted for a Wolf that hanged that day. */
   | { t: 'caught_wolf'; who: string; day: number }
   /** Nothing of its own: only now learns who the Wolf was. */
   | { t: 'found_out'; who: string };
+
+/** The one true thing a winning Wolf has to crow about. */
+export type WolfFeat =
+  /** The village hanged `who`, no Wolf, with this Wolf's own ballot. */
+  | { k: 'hung'; day: number; who: string }
+  /** `by` voted for this Wolf that day and it was not hanged. */
+  | { k: 'dodged'; day: number; by: string[] }
+  /** `by`, no Wolf, voted as this Wolf did, for `who`, no Wolf either. */
+  | { k: 'backed'; day: number; by: string[]; who: string };
 
 export interface AfterView {
   hook: AfterHook;
@@ -30,7 +41,12 @@ export interface AfterView {
   roles: Record<string, RoleId>;
   /** Every ballot of the match as [day, voter, target or 'abstain']. */
   ballots?: Array<[number, string, string]>;
+  /** Every day of the match as [day, who the village hanged, or '' for nobody]. */
+  hangs?: Array<[number, string]>;
 }
+
+export const matchHangs = (story: MatchStory | null | undefined, players: ReadonlyArray<{ id: string }>): Array<[number, string]> =>
+  (story?.ch ?? []).flatMap((c) => (c.k === 'day' ? [[c.r, c.ev.flatMap((e) => (e.t === 'lynch' && players[e.to] ? [players[e.to].id] : []))[0] ?? ''] as [number, string]] : []));
 
 /** The ballots as the final board shows them. */
 export const matchBallots = (story: MatchStory | null | undefined, players: ReadonlyArray<{ id: string }>): Array<[number, string, string]> =>
@@ -42,6 +58,8 @@ export interface AfterInput {
   winner: string;
   /** Whom each bot trusted when the match ended. */
   trusts: Record<string, readonly string[] | undefined>;
+  /** Whom each bot had spoken against in chat. */
+  accused?: Record<string, readonly string[] | undefined>;
 }
 
 const wolf = (r: RoleId | undefined) => Boolean(r && ROLES[r]?.faction === 'werewolf');
@@ -73,14 +91,102 @@ export function afterFault(line: string, view: Pick<BotAiView, 'self' | 'players
     const saysWolf = /sói|wolf/u.test(m[4]);
     if (wolf(a.roles[who.get(m[1])!]) !== (saysWolf !== no)) return true;
   }
+  // the Seer the village hanged was the real one
+  if (a.hook.t === 'wolf_won' && a.hook.feat && 'who' in a.hook.feat && a.roles[a.hook.feat.who] === 'seer' && /tiên tri (?:giả|dỏm)|fake seer/u.test(low)) return true;
+  // the feeling is to be had, not named
+  if (/hả hê/u.test(low)) return true;
+  // a day number reads like the minutes of a meeting
+  if (/(?<![\p{L}])(?:ngày|đêm|hôm|day|night) \d/u.test(low)) return true;
   const mine = a.roles[me];
-  if (wolf(mine) && WRONGED.test(low)) return true;
+  // "X bị treo oan" about somebody else is not a claim to have been wronged oneself
+  const ownWrong = low.replace(new RegExp(`(?<![\\p{L}])(${names}) (?:(?:cũng|đã) )?bị (?:(?:treo|vote) )?oan`, 'gu'), (all, n) => (who.get(n) === me ? all : ' '));
+  // a Wolf was caught fair and square: no wronged tone, no asking why they voted it
+  if (wolf(mine) && /(?<![\p{L}])(?:oan(?![\p{L}])|sao(?![\p{L}])[^.!?]*(?<![\p{L}])(?:vote|treo|dồn) (?:t|tui|tao|mình|tớ|em)(?![\p{L}]))/u.test(ownWrong)) return true;
+  // nobody stood up for anybody: "never suspected" is all the code knows
+  if (a.hook.t === 'trusted_wolf' && /(?<![\p{L}])bênh(?![\p{L}])/u.test(low)) return true;
+  // the Tanner wanted the rope: hanged is not wronged
+  if ((wolf(mine) || (mine === 'tanner' && a.winner === 'tanner')) && WRONGED.test(ownWrong)) return true;
+  // said of what happened: not a thought, a near miss, a question or a call to act
+  const said = (source: string, wrong: (who: string) => boolean): boolean =>
+    [...low.matchAll(new RegExp(`(?<![\\p{L}])(?:${source})(?![\\p{L}])`, 'gu'))].some((m) => {
+      const before = low.slice(0, m.index).split(/[.!?…;,]/).pop()!;
+      if (/(?<![\p{L}])(?:tưởng|nghĩ|nghi|ngờ|sợ|nếu|suýt|định|đòi|muốn|không|chưa|đừng|thought|if|almost|never|not|nobody)(?![\p{L}])/u.test(before)) return false;
+      return !/^[^.!;,]*(?:\?|(?<![\p{L}])(?:hả|à|đi)(?![\p{L}]))/u.test(low.slice(m.index! + m[0].length)) && wrong(m.groups?.x ? who.get(m.groups.x)! : me);
+    });
+  // a Wolf was never the one fooled
+  if (wolf(mine) && said("(?:t|tui|tao|mình|tớ|em|(?:tụi|bọn) (?:em|mình|tui|t)|phe (?:mình|tui|t)) (?:(?:đều|cũng|toàn) )?bị (?:\\p{L}+ )?(?:lừa|gạt)|(?:i|we) (?:all )?(?:got|were|was) (?:all |so |totally )?(?:fooled|tricked|played|duped)", () => true)) return true;
+  const ME = '(?:t|tui|tao|mình|tớ|em|i|me)';
+  const x = `(?<x>${names})`;
+  // a Wolf does not call a vote on somebody of the village right
+  if (wolf(mine) && said(`(?:vote|treo) ${x} (?:(?!không )[^.!?,]){0,12}?(?<!không )đúng`, (id) => !wolf(a.roles[id]))) return true;
+  // nobody is sorry for having hanged or voted a Wolf
+  if (said(`(?:vote|treo) (?:oan|nhầm) ${x}`, (id) => wolf(a.roles[id]))) return true;
+  if (a.ballots) {
+    const voted = (from: string, to: string) => a.ballots!.some(([, f, t]) => f === from && t === to);
+    const link = '(?:(?:đã|có|cũng|lại|really|totally) )*';
+    if (said(`${ME} ${link}(?:tin|trusted|believed) ${x}(?! (?:là|was))`, (id) => voted(me, id))) return true;
+    if (said(`${x} ${link}(?:tin|trusted|believed) ${ME}(?! (?:là|was))`, (id) => voted(id, me))) return true;
+    const vote = '(?:vote|voted)(?: (?:oan|nhầm|treo|for))*';
+    if (said(`${ME} ${link}${vote} ${x}`, (id) => !voted(me, id))) return true;
+    if (said(`${x} ${link}${vote} ${ME}`, (id) => !voted(id, me))) return true;
+    if (said(`${ME} ${link}(?:(?:vote|bỏ|voted) )(?:phiếu )?(?:trắng|blank)`, () => !voted(me, ABSTAIN))) return true;
+    // "vote t mà" with no voter named, and nobody ever did
+    if (said(`(?:vote|voted|treo) ${ME}`, () => !a.ballots!.some((b) => b[2] === me))) return true;
+    // "3 ngày liền", "hai lần", "hoài" beside a ballot: that many of one voter on one target
+    const counted = /(?<![\p{L}\p{N}])(\d+|một|hai|ba|bốn|năm|two|three|four|five) (?:ngày(?! \d)|lần|hôm|days|times)(?![\p{L}])/u.exec(low);
+    const forever = /(?<![\p{L}])(?:vote|treo|dí|dồn)(?![\p{L}])[^,.!?;…]*(?<![\p{L}])(?:hoài|suốt|mãi|miết)(?![\p{L}])/u.test(low);
+    if (forever || (counted && /(?<![\p{L}])(?:vote|voted|treo|dí|dồn)(?![\p{L}])/u.test(low))) {
+      const n = counted ? Number(counted[1]) || { một: 1, hai: 2, two: 2, ba: 3, three: 3, bốn: 4, four: 4, năm: 5, five: 5 }[counted[1]]! : 2;
+      const by = new RegExp(`(?<![\\p{L}])(${names}) (?:đã )?(?:vote|voted|treo|dí|dồn)`, 'u').exec(low);
+      const on = new RegExp(`(?<![\\p{L}])(?:vote|voted|treo|dí|dồn) (${names})(?![\\p{L}])`, 'u').exec(low);
+      const pairs = new Map<string, number>();
+      for (const [, from, to] of a.ballots)
+        if (by || on ? (!by || from === who.get(by[1])) && (!on || to === who.get(on[1])) : from === me || to === me) pairs.set(`${from} ${to}`, (pairs.get(`${from} ${to}`) ?? 0) + 1);
+      if (n > Math.max(0, ...pairs.values())) return true;
+    }
+  }
+  if (a.hangs) {
+    const hanged = new Set(a.hangs.map((h) => h[1]));
+    // "the village believed X" of the one the village hanged
+    if (said(`(?:làng|mọi người|mấy (?:ông|bà|bạn|người)(?: bà)?|tụi (?:nó|bây)|ai cũng|village|everyone|everybody|you all|you guys) (?:(?:đều|cũng|lại|cứ|toàn|all|really) )*(?:tin|trusted|believed) ${x}(?! (?:là (?:ma )?sói|was (?:a )?(?:were)?wolf))`, (id) => hanged.has(id))) return true;
+    // "X was hanged" of somebody who never was
+    const never = (id: string) => !hanged.has(id);
+    if (said(`${x} (?:(?:cũng|đã|lại) )?bị (?:(?:cả )?làng |tụi \\p{L}+ )?(?:vote )?treo`, never) || said(`${x} (?:was|got) (?:wrongly )?(?:hanged|lynched)`, never)) return true;
+    if (said(`(?:làng|village|${names}) (?:(?:đã|lại|cũng) )?(?:treo|hanged|lynched) (?:(?:nhầm|oan) )?${x}`, never)) return true;
+  }
   // the side that lost does not crow
   const won = a.winner === 'werewolves' ? wolf(mine) : a.winner === 'villagers' ? !wolf(mine) && mine !== 'tanner' : undefined;
   const crow = GLOATS.exec(low);
   // naming the winners before it is a loser's "well played", not crowing: "làng thắng rồi nè"
   const theirs = a.winner === 'werewolves' ? 'sói|wolves|werewolves' : 'dân|làng|villagers|village';
   return won === false && Boolean(crow) && !NOT_REALLY.test(low.slice(0, crow!.index)) && !new RegExp(bounded(theirs), 'u').test(low.slice(0, crow!.index));
+}
+
+/** Names somebody who is not in the speaker's own story: that is where lines got confused. */
+export function strays(line: string, view: Pick<BotAiView, 'self' | 'players' | 'after'>): boolean {
+  const h = view.after?.hook;
+  if (!h) return false;
+  const f = h.t === 'wolf_won' ? h.feat : undefined;
+  const own = new Set([view.self.id, ...('who' in h ? [h.who] : []), ...('by' in h ? (h.by ?? []) : []), ...(f && 'who' in f ? [f.who] : []), ...(f && 'by' in f ? f.by : [])]);
+  // tied by a ballot to the speaker or to the one the story is about: a true thing to bring up
+  const core = [view.self.id, ...('who' in h ? [h.who] : []), ...(f && 'who' in f ? [f.who] : [])];
+  for (const [, from, to] of h.t === 'wolf_won' ? (view.after!.ballots ?? []) : []) {
+    if (core.includes(from)) own.add(to);
+    if (core.includes(to)) own.add(from);
+  }
+  const full = view.players.map((p) => plainName(p.name));
+  const short = shortNames(full);
+  // longest first, so "Lan Anh" is not also read as somebody called "Anh"
+  let rest = line.normalize('NFC');
+  const forms = view.players.flatMap((p, i) => [full[i], short.get(full[i])!].filter((n) => n !== 'Anh').map((n) => ({ n: n.normalize('NFC'), id: p.id }))).sort((a, b) => b.n.length - a.n.length || Number(own.has(b.id)) - Number(own.has(a.id)));
+  return forms.some(({ n, id }) => {
+    const re = new RegExp(`(?<![\\p{L}])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'gu');
+    if (!re.test(rest)) return false;
+    // "Khôi ơi" is who the line is said to, not what it is about
+    const hailed = new RegExp(`${re.source}\\s+ơi(?![\\p{L}])`, 'u').test(rest);
+    rest = rest.replace(re, ' ');
+    return !own.has(id) && !(hailed && h.t === 'caught_wolf');
+  });
 }
 
 /** Two or three bots with something of their own to say, the most telling first. */
@@ -93,13 +199,35 @@ export function pickReactors(i: AfterInput, rng: () => number = Math.random): Ar
   const roleOf = (id: string) => players.find((p) => p.id === id)?.roleId;
   const person = (id: string) => players.some((p) => p.id === id && !p.isBot);
 
+  const featOf = (me: string): WolfFeat | null => {
+    const mine = votes.filter((v) => v.from === me);
+    const fooled = hanged.filter((h) => !wolf(roleOf(h.id)) && mine.some((v) => v.day === h.day && v.to === h.id));
+    const best = fooled.find((h) => roleOf(h.id) !== 'villager') ?? fooled[0];
+    if (best) return { k: 'hung', day: best.day, who: best.id };
+    const on = votes.find((v) => v.to === me && !hanged.some((h) => h.day === v.day && h.id === me));
+    if (on) return { k: 'dodged', day: on.day, by: votes.filter((v) => v.day === on.day && v.to === me).map((v) => v.from).slice(0, 8) };
+    for (const m of mine) {
+      const by = wolf(roleOf(m.to)) ? [] : votes.filter((v) => v.day === m.day && v.to === m.to && !wolf(roleOf(v.from))).map((v) => v.from);
+      if (by.length) return { k: 'backed', day: m.day, by: by.slice(0, 8), who: m.to };
+    }
+    return null;
+  };
+
   const hooks: Array<(p: (typeof bots)[number]) => AfterHook | null> = [
+    // first, so the winner always has its say
+    (p) => {
+      const h = winner === 'tanner' && p.roleId === 'tanner' && hanged.find((x) => x.id === p.id);
+      return h ? { t: 'tanner_won', day: h.day, by: h.by } : null;
+    },
     (p) => {
       const h = !wolf(p.roleId) && p.roleId !== 'tanner' && hanged.find((x) => x.id === p.id);
       return h ? { t: 'hanged_wrong', day: h.day, by: h.by } : null;
     },
     (p) => {
-      const who = !wolf(p.roleId) && i.trusts[p.id]?.find((id) => wolf(roleOf(id)));
+      // a head's "trusts" outlives its deeds: not of somebody it voted, checked or spoke against
+      const seat = players.indexOf(p);
+      const against = (id: string) => votes.some((v) => v.from === p.id && v.to === id) || i.accused?.[p.id]?.includes(id) || (story?.ch ?? []).some((c) => c.ev.some((e) => e.t === 'seer' && e.by === seat && players[e.to]?.id === id));
+      const who = !wolf(p.roleId) && i.trusts[p.id]?.find((id) => wolf(roleOf(id)) && !against(id));
       return who ? { t: 'trusted_wolf', who } : null;
     },
     (p) => {
@@ -107,10 +235,18 @@ export function pickReactors(i: AfterInput, rng: () => number = Math.random): Ar
       const seat = players.indexOf(p);
       const since = story?.ch?.find((c) => c.ev.some((e) => e.t === 'bite' && e.to === seat && e.out === 'turn'))?.r;
       const turned = since ? { since } : {};
-      return winner === 'werewolves' ? { t: 'wolf_won', ...turned } : winner === 'villagers' ? { t: 'wolf_caught', day: hanged.find((x) => x.id === p.id)?.day ?? 0, ...turned } : null;
+      if (winner === 'villagers') {
+        const end = hanged.find((x) => x.id === p.id);
+        return { t: 'wolf_caught', day: end?.day ?? 0, ...(end?.by.length ? { by: end.by } : {}), ...turned };
+      }
+      if (winner !== 'werewolves') return null;
+      // nothing true to crow about, and it keeps quiet rather than make something up
+      const feat = featOf(p.id);
+      return feat ? { t: 'wolf_won', feat, ...turned } : null;
     },
     (p) => {
-      const v = votes.find((x) => x.from === p.id && person(x.to));
+      // a Wolf going at a villager was playing its part: nothing to be sorry or surprised about
+      const v = !wolf(p.roleId) && votes.find((x) => x.from === p.id && person(x.to));
       return v ? { t: 'dogged', who: v.to, day: v.day } : null;
     },
     (p) => {
@@ -146,9 +282,17 @@ export function cleanAfter(raw: unknown, ids: ReadonlySet<string>): AfterView | 
   const day = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) < 100 ? (v as number) : null);
   let hook: AfterHook | null = null;
   const since = day(h.since) ? { since: day(h.since)! } : {};
-  if (h.t === 'wolf_won') hook = { t: 'wolf_won', ...since };
+  const some = (v: unknown) => (Array.isArray(v) ? v.map(id).filter((x): x is string => Boolean(x)).slice(0, 8) : []);
+  if (h.t === 'wolf_won') {
+    const f = h.feat as Record<string, unknown> | undefined;
+    const at = day(f?.day);
+    const feat: WolfFeat | null =
+      at === null ? null : f!.k === 'hung' && id(f!.who) ? { k: 'hung', day: at, who: id(f!.who)! } : f!.k === 'dodged' && some(f!.by).length ? { k: 'dodged', day: at, by: some(f!.by) } : f!.k === 'backed' && id(f!.who) && some(f!.by).length ? { k: 'backed', day: at, by: some(f!.by), who: id(f!.who)! } : null;
+    hook = { t: 'wolf_won', ...since, ...(feat ? { feat } : {}) };
+  }
   else if ((h.t === 'trusted_wolf' || h.t === 'found_out') && id(h.who)) hook = { t: h.t, who: id(h.who)! };
-  else if (h.t === 'wolf_caught' && day(h.day) !== null) hook = { t: 'wolf_caught', day: day(h.day)!, ...since };
+  else if (h.t === 'wolf_caught' && day(h.day) !== null) hook = { t: 'wolf_caught', day: day(h.day)!, ...(some(h.by).length ? { by: some(h.by) } : {}), ...since };
+  else if (h.t === 'tanner_won' && day(h.day) !== null) hook = { t: 'tanner_won', day: day(h.day)!, by: some(h.by) };
   else if (h.t === 'hanged_wrong' && day(h.day) !== null && Array.isArray(h.by)) hook = { t: 'hanged_wrong', day: day(h.day)!, by: h.by.map(id).filter((x): x is string => Boolean(x)).slice(0, 8) };
   else if ((h.t === 'dogged' || h.t === 'caught_wolf') && id(h.who) && day(h.day) !== null) hook = { t: h.t, who: id(h.who)!, day: day(h.day)! };
   if (!hook) return undefined;
@@ -157,7 +301,10 @@ export function cleanAfter(raw: unknown, ids: ReadonlySet<string>): AfterView | 
   const ballots = (Array.isArray(a.ballots) ? a.ballots : [])
     .filter((b): b is [number, string, string] => Array.isArray(b) && day(b[0]) !== null && ids.has(String(b[1])) && (ids.has(String(b[2])) || b[2] === ABSTAIN))
     .slice(-200);
-  return { hook, winner: String(a.winner), roles, ...(ballots.length ? { ballots } : {}) };
+  const hangs = (Array.isArray(a.hangs) ? a.hangs : [])
+    .filter((x): x is [number, string] => Array.isArray(x) && day(x[0]) !== null && (x[1] === '' || ids.has(String(x[1]))))
+    .slice(-60);
+  return { hook, winner: String(a.winner), roles, ...(ballots.length ? { ballots } : {}), ...(hangs.length ? { hangs } : {}) };
 }
 
 export interface AfterRoom {
@@ -174,12 +321,52 @@ export interface AfterRoom {
   theirs?(): string[];
 }
 
+const TANNER_LINES: Record<Voice, [string, string]> = {
+  cut: ['{n} mắc bẫy. t muốn treo mà', '{n} fell for it. i wanted the rope'],
+  nong: ['treo t đúng ý t luôn, cảm ơn {n}', 'you hanged me just as i wanted, thanks {n}'],
+  mem: ['t muốn bị treo á, {n} giúp t thắng rồi', 'i wanted to hang, {n} you won it for me'],
+  khia: ['cảm ơn {n} treo giùm nha, t thắng =))', 'thanks for the rope {n}, i win =))'],
+  ky: ['t cố tình để bị treo, {n} mắc bẫy', 'i meant to be hanged, {n} took the bait'],
+  nghi: ['sao, {n} treo t là t thắng đó, biết chưa', 'see, {n}, hanging me was my win'],
+};
+
+/** Said when the model cannot get its own story right: true by the hook alone. */
+export function cannedAfter(view: Pick<BotAiView, 'self' | 'players' | 'after'>): { vi: string; en: string } {
+  const h = view.after!.hook;
+  const full = view.players.map((p) => plainName(p.name));
+  const short = shortNames(full);
+  const call = (id: string) => short.get(full[view.players.findIndex((p) => p.id === id)]) ?? '';
+  const id = 'who' in h ? h.who : '';
+  const x = call(id);
+  const role = ROLES[view.after!.roles[id]]?.name;
+  const two = (ids: string[]) => ids.slice(0, 2).map(call);
+  switch (h.t) {
+    case 'tanner_won': {
+      const [vi, en] = TANNER_LINES[VOICE_OF[plainName(view.self.name)] ?? 'mem']!;
+      return { vi: vi.replace('{n}', two(h.by).join(', ') || 'mn'), en: en.replace('{n}', two(h.by).join(', ') || 'you all') };
+    }
+    case 'hanged_wrong': return h.by.length ? { vi: `${two(h.by).join(' với ')} treo oan t rồi đó`, en: `${two(h.by).join(' and ')}, you hanged me for nothing` } : { vi: 'oan ghê, t đâu phải Sói', en: 'hanged for nothing, I was no wolf' };
+    case 'trusted_wolf': return { vi: `t tin ${x} mới đau chứ`, en: `and I really trusted ${x}` };
+    case 'wolf_won': {
+      const f = h.feat;
+      if (f?.k === 'hung') return { vi: `làng treo ${call(f.who)} mà t góp phiếu luôn =))`, en: `you hanged ${call(f.who)} and I helped =))` };
+      if (f?.k === 'dodged') return { vi: 'bị vote mà t vẫn sống nhăn =))', en: 'voted and still standing =))' };
+      if (f?.k === 'backed') return { vi: `${two(f.by)[0]} vote chung với t luôn mà =))`, en: `${two(f.by)[0]} voted right along with me =))` };
+      return { vi: 'Sói thắng rồi nha =))', en: 'wolves win =))' };
+    }
+    case 'wolf_caught': return h.by?.length ? { vi: `thua, ${two(h.by).join(' với ')} vote trúng t`, en: `${two(h.by).join(' and ')} got me, fair` } : { vi: 'thua rồi, làng giỏi đó', en: 'fair, the village got us' };
+    case 'dogged': return { vi: `ra ${x} là ${role?.vi.replace(/\s*\(.*\)/, '')}, giờ mới biết`, en: `so ${x} was the ${role?.en.replace(/\s*\(.*\)/, '')}, noted` };
+    case 'caught_wolf': return { vi: `t vote ${x} đúng mà`, en: `called it on ${x}` };
+    default: return { vi: `hóa ra ${x} là Sói, giấu kỹ ghê`, en: `so ${x} was the wolf all along` };
+  }
+}
+
 /** When each of the lines is due after the verdict: inside 3 to 15 seconds. */
 const DUE = [3500, 7500, 11_500];
 /** An answer later than this has missed the moment. */
 const TOO_LATE_MS = 15_000;
 
-/** Asks them all at once, so nobody waits on a model, then lets them speak one after another. No canned stand-ins. */
+/** Asks them all at once, so nobody waits on a model, then lets them speak one after another. Canned only in place of a line the cards deny. */
 export async function runAfterTalk(room: AfterRoom, picks: ReadonlyArray<{ botId: string }>): Promise<void> {
   const start = room.now();
   const answers = picks.map((p) => {
@@ -197,23 +384,37 @@ export async function runAfterTalk(room: AfterRoom, picks: ReadonlyArray<{ botId
     const names = view.players.map((p) => p.name);
     const style = (x: BotAiDecision | null) => {
       const vi = x?.kind === 'chat' ? x.vi ?? x.en : undefined;
-      return x?.kind === 'chat' && vi ? { vi: styleLine(casualNames(vi, names, honorific, view.lang === 'en'), persona, names), en: styleLine(casualNames(x.en ?? vi, names, undefined, true), persona, names) } : null;
+      return x?.kind === 'chat' && vi ? { vi: ownSelf(styleLine(casualNames(vi, names, honorific, view.lang === 'en'), persona, names), persona.xung), en: styleLine(casualNames(x.en ?? vi, names, undefined, true), persona, names) } : null;
     };
     let line = style(d);
-    // against the cards: written again once, and if it is still not so, silence
-    if (line && (afterFault(line.vi, view) || afterFault(line.en, view))) {
+    const stock = () => {
+      const c = cannedAfter(view);
+      return { vi: inVoice(c.vi, plainName(room.name(botId))), en: styleLine(c.en, persona, names) };
+    };
+    // against the cards: written again once, and if it is still not so, the ready-made line for this hook
+    let canned = false;
+    const wrong = (l: { vi: string; en: string }) => foul(l.vi) || foul(l.en) || afterFault(l.vi, view) || afterFault(l.en, view) || strays(l.vi, view) || strays(l.en, view);
+    if (line && wrong(line)) {
       d = await room.ask({ ...view, redo: line.vi }).catch(() => null);
       if (room.now() - start > TOO_LATE_MS) return;
       line = style(d);
-      if (line && (afterFault(line.vi, view) || afterFault(line.en, view))) continue;
+      if (!line || wrong(line)) {
+        line = stock();
+        canned = true;
+      }
+    }
+    // the Tanner's win is told even when the model gives nothing
+    if (!line?.vi && view.after?.hook.t === 'tanner_won') {
+      line = stock();
+      canned = true;
     }
     if (!line?.vi || said.includes(line.vi)) continue;
     const name = (id: string) => plainName(view.players.find((p) => p.id === id)?.name ?? '');
-    const truth = { names: view.players.map((p) => plainName(p.name)), self: name(botId), claimed: view.players.map((p) => plainName(p.name)), seer: true, past: false, mine: name(view.after?.ballots?.filter((b) => b[1] === botId).pop()?.[2] ?? ''), voted: (view.after?.ballots ?? []).map(([, a, b]) => [name(a), name(b)] as [string, string]), to: said.length ? [name(picks[i - 1].botId)] : [] };
-    if (view.after?.ballots && falseAccount(line.vi, truth)) continue;
+    const truth = { names: view.players.map((p) => plainName(p.name)), self: name(botId), claimed: view.players.map((p) => plainName(p.name)), seer: true, past: false, voted: (view.after?.ballots ?? []).map(([, a, b]) => [name(a), name(b)] as [string, string]), to: said.length ? [name(picks[i - 1].botId)] : [] };
+    if (!canned && view.after?.ballots && falseAccount(line.vi, truth)) continue;
     // nobody's mouth is borrowed after the match either
     const typed = room.theirs?.() ?? [];
-    if (readsOut(line.vi, typed) || readsOut(line.en, typed)) continue;
+    if (!canned && (readsOut(line.vi, typed) || readsOut(line.en, typed))) continue;
     said.push(line.vi);
     const typing = typingMs(line.vi, persona);
     const early = start + DUE[Math.min(i, DUE.length - 1)] + room.rng() * 1000 - typing - room.now();

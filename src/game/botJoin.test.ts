@@ -130,10 +130,10 @@ test('an old match is mentioned once, on a line of its own, and never where a he
 
 test('after the match: who speaks, and only what the code hands them', () => {
   const picks = pickReactors({ players, story: fixtureStory(8), winner: 'villagers', trusts: { [VILLAGER]: [WOLF] } }, () => 0.5);
-  assert.deepEqual(picks.map((p) => p.hook.t), ['trusted_wolf', 'wolf_caught', 'dogged']);
+  assert.deepEqual(picks.map((p) => p.hook.t), ['wolf_caught', 'dogged', 'caught_wolf'], 'no trust in somebody it voted to hang');
   assert.equal(new Set(picks.map((p) => p.botId)).size, 3);
   const bare = pickReactors({ players, story: null, winner: 'werewolves', trusts: {} }, () => 0.5);
-  assert.deepEqual(bare.map((p) => p.hook.t), ['wolf_won', 'wolf_won'], 'two voices even with nothing on record');
+  assert.deepEqual(bare.map((p) => p.hook.t), ['found_out'], 'a winning Wolf with nothing true to crow about keeps quiet');
   const lone = players.map((p) => (p.id === 'bot_5' ? { ...p, roleId: 'villager' as const } : p));
   assert.deepEqual(pickReactors({ players: lone, story: null, winner: 'villagers', trusts: {} }, () => 0.5).map((p) => p.hook.t), ['wolf_caught', 'found_out']);
 
@@ -143,7 +143,7 @@ test('after the match: who speaks, and only what the code hands them', () => {
   const clean = sanitizeBotAiView(JSON.parse(JSON.stringify(view)))!;
   assert.deepEqual(clean.after, view.after);
   const prompt = buildBotAiPrompt(clean).user;
-  assert.match(prompt, /Bạn là Sói và phe bạn vừa thua\. Làng treo đúng bạn ngày 2\./);
+  assert.match(prompt, /Bạn là Sói và phe bạn vừa thua\. Làng treo đúng bạn\./);
   assert.match(prompt, /Kim Ngân|Ngân/);
   // a Wolf's line after the match is not filtered as if the village must not know
   assert.deepEqual(parseBotAiDecision(clean, '{"say":"ừ t là sói đó, sao nào"}'), { kind: 'chat', vi: 'ừ t là sói đó, sao nào' });

@@ -8,10 +8,10 @@ import { getDyingWolfVictimsForWitch } from '../game/rules.ts';
 import { ROLES } from '../game/roles.ts';
 import { buildBaseView, buildPublicFacts, followsPack, hideNewWolves, inferAct, mentionsName, packFor, packVoteWish, plainName, replyFrom, toGhostTalk, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
 import { emptyMinds, mindOf, nightThought, type BotTyping } from '../game/botMind.ts';
-import { matchBallots, pickReactors, runAfterTalk } from '../game/afterMatch.ts';
+import { matchBallots, matchHangs, pickReactors, runAfterTalk } from '../game/afterMatch.ts';
 import { ballotWords, blindBallot, dressView, lateLine, recordVote, runTableJob, shoutsVote, type AskFor, type BotRoom, type LiveTable } from '../game/botRun.ts';
 import { CAMPFIRE_ABSTAIN_ID } from '../game/agrouMechanics.ts';
-import { newTable, tableAsk, tableDue, tableNextAt, tableNote, tablePending, tableSync, type TableJob } from '../game/botTable.ts';
+import { newTable, tableAsk, tableDue, tableNextAt, tableNote, tablePending, tableSync, stances, type TableJob } from '../game/botTable.ts';
 import { personaOf } from '../game/botPersona.ts';
 import { inVoice, typingMs } from '../game/botVoice.ts';
 import { GHOST_REPLIERS, HOLD_MS, callsForBot, canSeeGhostChat, canSeeWolfChat, channelOfMessage, replyMayUseAi, scriptedAfterMatchReply, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedPackVoted, scriptedWolfReply, type ChatChannel } from '../game/chatChannels.ts';
@@ -484,7 +484,9 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     rooms.withLive(code, (_room, m) => {
       if (m.matchId !== matchId || m.phase !== 'game_over' || !m.gameResult) return false;
       const trusts = Object.fromEntries(Object.entries(m.botMinds?.minds ?? {}).map(([id, mind]) => [id, mind.trusts]));
-      picks = pickReactors({ players: m.players, story: m.story, winner: m.gameResult.winner, trusts }, () => rooms.rng());
+      const accused: Record<string, string[]> = {};
+      for (const c of _room.chatMessages ?? []) if (!c.isSystem) (accused[c.senderId] ??= []).push(...stances(c.text, seatsOf(m)).against.map((x) => x.id));
+      picks = pickReactors({ players: m.players, story: m.story, winner: m.gameResult.winner, trusts, accused }, () => rooms.rng());
       return false;
     });
     if (!picks.length) return;
@@ -504,7 +506,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
             const pick = picks.find((x) => x.botId === botId);
             if (!bot || !pick || !m.gameResult) return null;
             const view = buildOnlineBotView('chat', room, m, bot);
-            view.after = { hook: pick.hook, winner: m.gameResult.winner, roles: Object.fromEntries(m.players.map((p) => [p.id, p.roleId])), ballots: matchBallots(m.story, m.players) };
+            view.after = { hook: pick.hook, winner: m.gameResult.winner, roles: Object.fromEntries(m.players.map((p) => [p.id, p.roleId])), ballots: matchBallots(m.story, m.players), hangs: matchHangs(m.story, m.players) };
             return view;
           }),
         name: (id) => plainName(rooms.getMatchState(code)?.players.find((p) => p.id === id)?.name ?? ''),
