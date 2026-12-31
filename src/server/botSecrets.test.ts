@@ -287,17 +287,11 @@ test('asked about a packmate\'s rope, the Wolf writes again and still answers', 
   const second = await turn({ ...at, write: ['ok treo Sún', 'chưa chắc đâu, nghe Sún nói đã'] });
   assert.equal(second.line, 'chưa chắc đâu, nghe Sún nói đã');
   assert.equal(second.asked[1]?.redo, 'ok treo Sún');
-  // the second draft is given an intent, not "keep the point"
-  const v = sanitizeBotAiView(JSON.parse(JSON.stringify(second.asked[1])))!;
-  assert.equal(typeof v.holdWay, 'number');
-  const head = { day: 2, suspects: [{ id: v.holdOff!, level: 3, why: 'x' }, { id: 'p1', level: 3, why: 'im quá' }], trusts: [], vote: null, memo: [], hunches: [] };
-  const jobs = (mind?: unknown) => [...new Set([0, 0.2, 0.4, 0.6, 0.8, 0.99].map((holdWay) => /\(Đừng trả lời có hay không, chỉ làm việc này: ([^()]+ Một câu, kiểu của bạn\.)\)/.exec(buildBotAiPrompt({ ...v, holdWay, mind: mind as never }).user)![1]))];
-  // no wording of "not yet" to copy, and nobody to turn to unless the head holds somebody outside the pack
-  assert.equal(jobs().length, 4);
-  assert.doesNotMatch(jobs().join(' '), /chưa muốn|giữ ý cũ/);
-  assert.equal(jobs(head).length, 5);
-  assert.equal(jobs(head).filter((j) => j.startsWith('Lái sang «Tèo»')).length, 1);
-  assert.equal(jobs(head).some((j) => j.startsWith('Lái sang «Sún»')), false);
+  // the second draft gets the words a Villager's copied line gets, nothing of its own
+  const again = buildBotAiPrompt(sanitizeBotAiView(JSON.parse(JSON.stringify(second.asked[1])))!).user;
+  assert.equal(second.asked[1]?.aped, true);
+  assert.match(again, /nhại lại lời vừa nói trên bàn/);
+  assert.doesNotMatch(again, /giữ ý cũ/);
   const stubborn = await turn({ ...at, write: ['ok treo Sún'] });
   assert.ok(stubborn.line && !/Sún/i.test(stubborn.line), stubborn.line);
   assert.equal(stubborn.asked.filter((v) => v.redo).length, 1, 'written again once, no more');

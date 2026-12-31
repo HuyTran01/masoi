@@ -925,7 +925,8 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   };
   // it called for a packmate's rope and somebody is waiting: written again once, the second draft judged as usual
   const redone = d?.kind === 'chat' && d.refused && what === 'owed' ? d.refused : undefined;
-  if (redone) d = await askSoon(room, { ...prep.view, redo: redone, holdOff: d?.kind === 'chat' ? d.holdOff : undefined, holdWay: room.rng() }, what, owed);
+  // with the very instruction a copied line gets: words of its own for a refused line would mark who got them
+  if (redone) d = await askSoon(room, { ...prep.view, redo: redone, aped: true }, what, owed);
   let own = spoken(d);
   const night = prep.view.facts?.deaths.find((x) => x.how === 'night' && x.round === prep.view.round)?.id;
   const victim = prep.view.players.find((p) => p.id === night)?.name;
