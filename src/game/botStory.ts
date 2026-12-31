@@ -1,6 +1,7 @@
 // What the result screen shows of the bots' heads: which line leads, who is read first, night by night.
 // Pure. The thoughts are model-written text that crossed the network: everything is checked before it is drawn.
 import type { Language, Player, RoleId } from '../types/game.ts';
+import { namedSeats } from './autoGM.ts';
 import { mentionsName, plainName } from './botAi.ts';
 import type { BotThought } from './botMind.ts';
 import type { MatchStory } from './matchStory.ts';
@@ -40,21 +41,75 @@ export function cleanThoughts(raw: unknown, players: readonly Seated[], lang: La
     const said = (lang === 'en' && line(t.saidEn)) || line(t.said);
     if (!think && !said) continue;
     const about = typeof t.aboutId === 'string' && seats.has(t.aboutId) ? t.aboutId : undefined;
-    out.push({ playerId, day, when, think, at, ...(about ? { aboutId: about } : {}), ...(said ? { said } : {}) });
+    // the stamp is read off the Vietnamese words, whatever language is on screen
+    const vi = lang === 'en' ? { vi: { think: line(t.think), said: line(t.said) } } : {};
+    out.push({ playerId, day, when, think, at, ...(about ? { aboutId: about } : {}), ...(said ? { said } : {}), ...vi });
   }
   return out.sort((a, b) => a.at - b.at);
 }
 
-/** A Wolf at that moment (the Cursed only after the bite, a Doppelgänger only after inheriting). */
-function wolfThen(t: BotThought, { players, story }: MindTable): boolean {
+/** The role at that moment (the Cursed only after the bite, a Doppelgänger only after inheriting). */
+function roleThen(t: BotThought, { players, story }: MindTable): RoleId | undefined {
   const seat = players.findIndex((p) => p.id === t.playerId);
   const then = story?.ch?.find((c) => c.k === (t.when === 'night' ? 'night' : 'day') && c.r === t.day)?.roles?.[seat];
-  const role: RoleId | undefined = then && then in ROLES ? then : players[seat]?.roleId;
+  return then && then in ROLES ? then : players[seat]?.roleId;
+}
+function wolfThen(t: BotThought, table: MindTable): boolean {
+  const role = roleThen(t, table);
   return Boolean(role && ROLES[role]?.faction === 'werewolf');
 }
 
-/** A Wolf's spoken line is an act: beside what it really thought, it is the thing worth seeing. */
-export const twoFaced = (t: BotThought, table: MindTable): boolean => Boolean(t.said && t.think && wolfThen(t, table));
+// What makes a line an act is the thought beside it saying the opposite, not the seat being a Wolf: stamped on every
+// Wolf line the mark says nothing. Read off the words, so a miss only means an unstamped line.
+const word = (re: string) => new RegExp(`(?<![\\p{L}])(?:${re})(?![\\p{L}])`, 'iu');
+const SELF = '(?:t|tui|tớ|mình|tao|em)';
+/** Says it is nobody special, did nothing, or saw nothing. */
+const DENIES = word(
+  `${SELF}\\s+(?:chỉ\\s+)?(?:là\\s+)?dân|${SELF}\\s+(?:có|đã)\\s+(?:làm|nghi|khai|đảo|vote|giấu|nhớ)[^,.?!]*đâu|${SELF}\\s+(?:đâu|chả|chẳng|không|k)\\s+(?:có|phải|giấu|vote|nghi)|đâu phải ${SELF}|sao lại ${SELF}|oan (?:quá|${SELF})|đừng đổ oan|ai (?:thấy|biết) gì đâu`
+);
+const ACCUSES = word('nghi|sói|treo|dồn|cấn|lạ|gian|đáng ngờ|vote|khó hiểu|né|đa nghi|gắt');
+const SPARES = word('đừng (?:treo|nghi|dồn|vote)|ổn|tin được|đáng tin|hiền|có lý(?!\\s+do)|nói đúng|đúng mà|có làm gì đâu|bênh');
+const PUSHES = word('đẩy|treo|cắn|dồn|kéo|chĩa|loại|xử|hạ|đổ|lùa|ép|vote');
+const GLAD = word('khoái|mừng|sướng|vui|hên|đỡ');
+const MOURNS = word('tiếc|thương|tội (?:ghê|quá|nghiệp)|buồn (?:ghê|quá)');
+/** The line is there for show, or to take the eyes off somebody else. */
+const SHIFTS = word('thay chỗ|yên thân|khỏi bị|khỏi mình|gánh|chịu thay|đỡ cho|dời nghi|lái (?:qua|sang)|mượn cớ|cho có|cho đẹp|chưa có bằng chứng');
+/** The thought calls its own line a performance (at the head of a clause: "Kiệt làm bộ" is about Kiệt). */
+const PRETENDS = /(?:^|[,.;:!?]\s*)(?:làm bộ|giả bộ|giả vờ|diễn)(?![\p{L}])/iu;
+
+/** Whether what it said goes against what it thought: a denial, sparing whom it means to push, or a decoy. */
+export function contrary(said: string, think: string, others: string[], secret: boolean, pack: string[] = []): boolean {
+  if (secret && (DENIES.test(said) || PRETENDS.test(think))) return true;
+  const about = (text: string) => new Set(namedSeats(text, others).seats);
+  const spoken = about(said);
+  // what the thought wants pushed: a name in a clause with a pushing word, or "nó" right after the name
+  const pushed = new Set<number>();
+  let last: number[] = [];
+  for (const clause of think.split(/[,.;:!?]+/)) {
+    const named = [...about(clause)];
+    if (PUSHES.test(clause) && !/(?<![\p{L}])đừng(?![\p{L}])/iu.test(clause)) for (const s of named.length ? named : /(?<![\p{L}])(?:nó|ổng|bả)(?![\p{L}])/iu.test(clause) ? last : []) pushed.add(s);
+    if (named.length) last = named;
+  }
+  const spares = SPARES.test(said);
+  if (spares && [...spoken].some((s) => pushed.has(s))) return true;
+  // sorry out loud, pleased or already plotting inside
+  if (secret && MOURNS.test(said) && (GLAD.test(think) || pushed.size > 0)) return true;
+  if (!secret || !ACCUSES.test(said) || spares || !spoken.size) return false;
+  // points at one so that another goes unseen: the line pushes an outsider while the thought minds a packmate
+  const mates = new Set(others.flatMap((name, i) => (pack.includes(name) ? [i] : [])));
+  const decoy = [...spoken].some((s) => !mates.has(s) && pushed.has(s)) && [...about(think)].some((s) => mates.has(s) && !spoken.has(s));
+  return decoy || SHIFTS.test(think);
+}
+
+/** A spoken line beside a thought that says otherwise: the thing worth seeing. */
+export function twoFaced(t: BotThought, table: MindTable): boolean {
+  if (!t.said || !t.think) return false;
+  const { said, think } = (t as BotThought & { vi?: { said: string; think: string } }).vi ?? t;
+  const wolf = wolfThen(t, table);
+  const others = table.players.filter((p) => p.id !== t.playerId).map((p) => plainName(p.name));
+  const pack = wolf ? table.players.filter((p) => p.id !== t.playerId && ROLES[p.roleId]?.faction === 'werewolf').map((p) => plainName(p.name)) : [];
+  return contrary(said!, think, others, roleThen(t, table) !== 'villager', pack);
+}
 
 /** Spoke of somebody by name, and not the one it was thinking about. */
 const pointsElsewhere = (t: BotThought, { players }: MindTable): boolean =>

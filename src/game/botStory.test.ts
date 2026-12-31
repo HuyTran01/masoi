@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ballot, chaptersOf, cleanThoughts, readingOrder, teaserThought, twoFaced, type MindTable } from './botStory.ts';
+import { ballot, chaptersOf, cleanThoughts, contrary, readingOrder, teaserThought, twoFaced, type MindTable } from './botStory.ts';
 import { fixturePlayers, fixtureStory, fixtureThoughts, ME } from '../../e2e/botFixture.ts';
 
 const players = fixturePlayers(8);
@@ -26,6 +26,25 @@ test('without a Wolf in sight, words that point away from the thought lead', () 
 
 test('who is read first: the Wolf that thought about me, then the bots that voted me, then the rest by seat', () => {
   assert.deepEqual(readingOrder(table).map(nameOf), ['Kim Ngân', 'Đức Huy', 'Tuấn Kiệt', 'Bảo Châu', 'Minh Hoàng']);
+});
+
+test('stamped only when the words go against the thought: a denial, a spared target, a decoy, a false sorry', () => {
+  const others = ['Cyan', 'Phước', 'Anh', 'Châu'];
+  const yes = (said: string, think: string, pack: string[] = []) => contrary(said, think, others, true, pack);
+  assert.ok(yes('t dân mà', 'Đẩy Phước ra cho nhanh'), 'denies its role');
+  assert.ok(yes('Cyan hiền mà, đừng treo Cyan', 'Cyan nhìn kỹ quá, đẩy nó ra trước'), 'spares whom it means to push');
+  assert.ok(yes('tiếc Châu ghê', 'Khoái ngầm: Châu chết rồi'), 'sorry only out loud');
+  assert.ok(yes('tiếc Châu ghê, mà Cyan lạ', 'Làm bộ xót cho giống dân, lái qua Cyan'), 'the thought calls it an act');
+  assert.equal(yes('mình thấy dồn Cyan hơi nhanh mà chưa có lý do', 'Ngân dồn Cyan lẹ quá, có mùi'), false, '"có lý do" spares nobody');
+  assert.ok(yes('tui nghi Phước', 'Phước dễ bị dồn, đẩy Phước ra; Anh đừng lỡ miệng', ['Anh']), 'points away from a packmate');
+  assert.equal(yes('buồn ngủ quá, 1 giờ rồi', 'Châu ngờ ngợ rồi, đẩy nó ra'), false, 'chatter is no act');
+  assert.equal(yes('t nghi Cyan, vote Cyan đi', 'Đẩy Cyan cho xong'), false, 'it says what it means');
+  assert.equal(contrary('t dân mà', 'chưa biết nghi ai', others, false), false, 'a plain Villager saying so is the truth');
+  // an English screen keeps the stamps the Vietnamese one has
+  const en = cleanThoughts(fixtureThoughts(8).map((t) => ({ ...t, thinkEn: 'x', saidEn: 'y' })), players, 'en');
+  const marked = (all: MindTable['thoughts']) => all.filter((t) => twoFaced(t, table)).map((t) => t.at);
+  assert.deepEqual(marked(en), marked(table.thoughts));
+  assert.ok(marked(en).length >= 1);
 });
 
 test('only a Wolf of that moment is two-faced', () => {
