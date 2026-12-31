@@ -1,4 +1,4 @@
-import { againstBallot, bareStock, casualNames, copies, falseAccount, lineFault, ownSelf, sameReason, scriptedLine, touches, wrongSelf } from '../game/botVoice.ts';
+import { againstBallot, bareStock, casualNames, copies, lineFault, ownSelf, sameReason, scriptedLine, touches, wrongSelf } from '../game/botVoice.ts';
 import { sway } from '../game/botMind.ts';
 import { PERSONAS } from '../game/botPersona.ts';
 import { wornOut } from '../game/botVoice.ts';
