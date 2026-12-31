@@ -9,6 +9,7 @@ import { personaOf, type Persona, honorific } from './botPersona.ts';
 import { againstBallot, saysBlank, stillOn, CONCEDE, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent, ownPronouns } from './botVoice.ts';
 import { aboutNight, drawIntent, NIGHT_KINDS, NIGHT_LINES } from './botIntent.ts';
 import { namedSeats } from './autoGM.ts';
+import { ruleAsked } from './botRules.ts';
 import { parseClaim } from './claims.ts';
 import { dayHistory, RETHINK_LINE, SKIP_RALLY, tableAsk, tableDone, type TableJob, type TableState, type Why, type Says, SILENCE_MS } from './botTable.ts';
 
@@ -316,6 +317,13 @@ const shortWord = (why: Why): Intent => {
   return (why.says && SAYS_LINE[why.says]) || (/\?|(?<![\p{L}])(?:sao|ai|gì|nào|hả|hở|không|who|why|what)(?![\p{L}])/iu.test(why.text) ? 'answer' : 'ack');
 };
 
+/** The ready-made rule, for a rules question the model did not answer. */
+const ruleLine = (why: Why, persona: Persona, rng: () => number): BotSay | undefined => {
+  if (why.t !== 'answer' || why.says !== 'rule') return;
+  const vi = ruleAsked(why.text);
+  return vi ? scriptedLine('rule', { persona, why: { vi, en: ruleAsked(why.text, 'en') ?? vi }, rng }) : undefined;
+};
+
 /** The canned line for a reason to speak, from this bot's own head. */
 function fallbackLine(s: LiveTable, botId: string, why: Why, r: Ready, rng: () => number, victim?: string): BotSay | null {
   const mind = mindOf(s.minds, botId);
@@ -351,6 +359,7 @@ function fallbackLine(s: LiveTable, botId: string, why: Why, r: Ready, rng: () =
         if (top) return say('suspect', nameIn(s, top.id), top.why);
       }
       // to a person something is always said; between bots the line has to fit what was said, or there is none
+      if (why.says === 'rule') return ruleLine(why, r.persona, rng) ?? null;
       // nothing ready-made ribs a newcomer kindly: that one is the model's, or nobody's
       if (why.says === 'tease') return null;
       const intent = why.says && SAYS_LINE[why.says];
@@ -666,7 +675,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
         }
         // nothing usable: a short word instead
         if (!own) {
-          const short = room.live((s) => scriptedLine(why.t === 'defend' ? 'defend' : shortWord(why), { persona: prep.ready.persona, recent: ready(s, job.botId, room.now()).rules.recent, rng: () => room.rng(), used: s.table.used ?? [] }));
+          const short = ruleLine(why, prep.ready.persona, () => room.rng()) ?? room.live((s) => scriptedLine(why.t === 'defend' ? 'defend' : shortWord(why), { persona: prep.ready.persona, recent: ready(s, job.botId, room.now()).rules.recent, rng: () => room.rng(), used: s.table.used ?? [] }));
           if (short) await send(room, job.botId, short, owed ? 'bot_reply' : 'bot_ack', { when: 'dawn' });
           return;
         }
@@ -690,7 +699,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   // the canned lines pass the same checks: no third time for a reason, no second remark about silence
   if (!own && !owed && line && why.t !== 'rally' && why.t !== 'accused' && room.live((s) => lineFault(line!.vi, ready(s, job.botId, room.now()).rules))) return;
   // somebody is waiting: they still get an answer, never one that would not pass as a written line
-  if (!own && owed && line && room.live((s) => !clean(line!.vi, ready(s, job.botId, room.now()).rules))) line = room.live((s) => scriptedLine(shortWord(why), { persona: prep.ready.persona, recent: ready(s, job.botId, room.now()).rules.recent, rng: () => room.rng(), used: s.table.used ?? [] }));
+  if (!own && owed && line && room.live((s) => !clean(line!.vi, ready(s, job.botId, room.now()).rules))) line = ruleLine(why, prep.ready.persona, () => room.rng()) ?? room.live((s) => scriptedLine(shortWord(why), { persona: prep.ready.persona, recent: ready(s, job.botId, room.now()).rules.recent, rng: () => room.rng(), used: s.table.used ?? [] }));
   if (!line) return;
   const when = room.live((s) => (s.phase === 'day_voting' ? ('vote' as const) : ('dawn' as const))) ?? 'dawn';
   // "_can": a line of its own argues nothing, so nobody spends a call weighing it

@@ -488,7 +488,8 @@ export type Intent =
   | 'ribbed'
   | 'nitpick'
   | 'rally'
-  | 'shout';
+  | 'shout'
+  | 'rule';
 
 type Line = { vi: string; en: string };
 // {t} = how I call myself, {m} = how I call you, {n} = a name, {w} = a reason
@@ -689,6 +690,12 @@ const POOLS: Record<Intent, Array<[string, string]>> = {
     ['hòa là phí ngày đó, {n} nha', 'a tie wastes the day, {n}'],
     ['chốt {n} lẹ', 'lock in {n}'],
     ['{t} theo {n}, ai theo', 'i am on {n}, who is with me'],
+  ],
+  // {w} is the rule itself (botRules.ts)
+  rule: [
+    ['{w} đó nha', '{w}, that is it'],
+    ['dễ mà: {w}', 'easy: {w}'],
+    ['nè: {w}', 'here: {w}'],
   ],
   rose: [
     ['ui cảm ơn nha', 'aw thanks'],

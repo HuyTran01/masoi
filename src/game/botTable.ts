@@ -3,6 +3,7 @@
 // match, so a room that slept picks up where it was.
 import { ASK_WHOM, shortNames } from './botVoice.ts';
 import { askedSeats } from './botAsked.ts';
+import { ruleAsked } from './botRules.ts';
 import { oldTalkOnly, presentPart } from './oldFriends.ts';
 import { namedSeats } from './autoGM.ts';
 import { claimHead, mindOf, type BotMinds, type Claim } from './botMind.ts';
@@ -408,7 +409,8 @@ function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: 
   // People talking to each other are left alone until they fall silent, unless the line asks for a bot.
   const many = ctx.seats.filter((s) => !s.bot && s.alive).length > 1;
   const called = callsForBot(text, ctx.seats.filter((s) => s.bot && s.alive).map((s) => s.name));
-  const held = many && !called;
+  // (somebody asking how the game works is not people talking among themselves)
+  const held = many && !called && says !== 'rule';
   if (many) {
     t.crosstalk = ctx.now;
     count = 1;
@@ -554,6 +556,13 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
     for (const s of meant.backed) if (s.id !== from.id) t.backed = [...(t.backed ?? []), { day: t.day, by: from.id, at: s.id }].slice(-30);
   }
   const human = !from.bot;
+  // a rules question argues nothing and accuses nobody: one bot answers it, and that is all
+  if (human && ruleAsked(line.text)) {
+    replies(t, ctx, from, line.text, 1);
+    t.thread = { by: [from.id], size: 1, at: line.at, off: true };
+    t.nextTalk = Math.max(t.nextTalk, ctx.now + 8000);
+    return;
+  }
   // the first of a day is banter like any other; from the second, one bot answers and nobody picks it up
   if (human && offTopic(line.text, ctx.seats)) t.offTalk = { day: t.day, n: (t.offTalk?.day === t.day ? t.offTalk.n : 0) + 1 };
   const aside = human && t.offTalk?.day === t.day && t.offTalk.n > 1 && offTopic(line.text, ctx.seats);
@@ -614,7 +623,7 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
 /** The opening line and two or three after it. */
 const threadSize = (ctx: TableCtx) => 3 + Math.floor(ctx.rng() * 2);
 /** What kind of thing a person just typed, where the kind changes how one answers. */
-export type Says = 'greet' | 'learn' | 'tease' | 'rude' | 'clean' | 'ok';
+export type Says = 'greet' | 'learn' | 'tease' | 'rude' | 'clean' | 'ok' | 'rule';
 // only about oneself: "Khôi chơi kiểu gì vậy" is an accusation, not somebody asking for the rules
 const ME = '(?<![\\p{L}])(?:t|tui|tao|mình|em|tớ|tôi)(?![\\p{L}])';
 const NO_IDEA = '(?:kb|k biết|ko biết|không biết|chưa biết|chả biết|đéo biết) chơi(?! thì)|biết chơi đâu';
@@ -642,6 +651,8 @@ const CLEAN = /(?<![\p{L}])(?:k|ko|không|hông|chả) phải (?:là )?sói|(?<!
 const HOW = /dạy|(?<![\p{L}])chỉ (?:t|tui|tao|mình|em)(?![\p{L}])|cách chơi|chơi (?:sao|ntn|thế nào|kiểu gì|làm sao)|(?:kb|k biết|ko biết|không biết|chưa biết|chả biết|đéo biết) chơi|biết chơi đâu|how|teach/iu;
 export function saysOf(text: string, namesAnother = false): Says | undefined {
   const t = text.trim();
+  // how the game works, whoever asks: answered by the rules, never a plea or a swear to take up
+  if (ruleAsked(t)) return 'rule';
   if (PLEA.test(t) || (!t.includes('?') && CLEAN.test(t))) return 'clean';
   const body = t.replace(TAIL, '');
   if (RUDE.test(body || t)) return 'rude';

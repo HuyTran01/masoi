@@ -1160,7 +1160,7 @@ export function reasonFor(view: BotAiView, id: string): string {
 }
 
 /** People this seat's ballot and suspicions never land on: the untouchable, and whom it checked and found good. */
-const SAYS: Says[] = ['greet', 'learn', 'tease', 'rude', 'clean', 'ok'];
+const SAYS: Says[] = ['greet', 'learn', 'tease', 'rude', 'clean', 'ok', 'rule'];
 const spares = (v: BotAiView): string[] => [...untouchable(v), ...(v.seen ?? []).filter((x) => !x.wolf).map((x) => x.id), ...(v.kind === 'vote' ? (v.holdout ?? []) : [])];
 
 /**

@@ -2,6 +2,7 @@
 // The role rules live in botAi.ts: by the time a view gets here, a line the village reads carries no wolf knowledge.
 import { ROLES } from './roles.ts';
 import { oldTalkOnly } from './oldFriends.ts';
+import { ruleAsked } from './botRules.ts';
 import { personaOf, type Persona } from './botPersona.ts';
 import { shortNames } from './botVoice.ts';
 import { ABSTAIN, JOKE_RE, goalFor, habitLine, type BotAiPrompt, type BotAiView } from './botAi.ts';
@@ -170,9 +171,12 @@ function secret(v: BotAiView, vi: boolean): string[] {
 /** Said next to a line about an earlier match, so no ballot is built on it. */
 const oldNote = (v: BotAiView, vi: boolean, text: string): string => (oldTalkOnly(text, v.round === 1) ? (vi ? ' (chuyện ván trước, không phải lý do vote)' : ' (about an earlier match, no reason to vote)') : '');
 
+/** Asking how the game works is no reason to doubt anybody, and the reader of the chat is told so. */
+const ruleNote = (vi: boolean, text: string): string => (ruleAsked(text) ? (vi ? ' (hỏi luật, không phải lý do nghi)' : ' (a rules question, no reason to suspect)') : '');
+
 function talk(v: BotAiView, vi: boolean): string[] {
   const lines = v.chat.filter((c) => !c.sys);
-  return lines.length ? [vi ? 'Chat gần đây:' : 'Recent chat:', ...lines.map((c) => `${c.from}: "${c.text}"${oldNote(v, vi, c.text)}`)] : [vi ? 'Hôm nay chưa ai nhắn gì.' : 'Nobody has typed anything today.'];
+  return lines.length ? [vi ? 'Chat gần đây:' : 'Recent chat:', ...lines.map((c) => `${c.from}: "${c.text}"${oldNote(v, vi, c.text)}${ruleNote(vi, c.text)}`)] : [vi ? 'Hôm nay chưa ai nhắn gì.' : 'Nobody has typed anything today.'];
 }
 
 /** What the people this line is about have really done today: the model may say that and nothing else about them. */
@@ -240,6 +244,7 @@ const SAID: Record<NonNullable<NonNullable<BotAiView['replyTo']>['says']>, [stri
   ],
   tease: ['{from} mới chơi, vừa nhờ dạy: {said}. Đứa khác đang dạy rồi: bạn chỉ chọc một câu cho vui. Không dạy lại, không hỏi họ nghi ai.', '{from} is new and asked to be taught: {said}. Somebody else is teaching: you only rib them in one friendly line. No second lesson, no asking whom they suspect.'],
   rude: ['{from} vừa chửi đùa: {said}. Đùa lại hoặc cà khịa một câu như bạn bè. Không dỗ dành kiểu tổng đài, không khuyên bảo, không hỏi họ nghi ai.', '{from} just swore for fun: {said}. Joke or jab back in one line like a friend. No soothing, no advice, no asking whom they suspect.'],
+  rule: ['{from} hỏi luật chơi: {said}. Trả lời ĐÚNG theo luật này, không thêm luật nào khác: {rule}. Nói lại bằng giọng bạn, một hai câu ngắn. Không nói chuyện ván này, không hỏi họ nghi ai.', '{from} asked how the game works: {said}. Answer by exactly this rule and add no other: {rule}. Say it your own way in one or two short lines. Nothing about this match, no asking whom they suspect.'],
   clean: ['{from} đang kêu oan: {said}. Đáp đúng chuyện kêu oan trong một câu, đúng giọng bạn: chưa tin thì bắt bẻ, tin thì bênh, hoặc hỏi oan chỗ nào. Không dạy luật, không chọc chuyện họ chửi, không hỏi họ nghi ai.', '{from} is pleading innocence: {said}. Answer the plea in one line, your own way: doubt it, back them, or ask what is unfair. No lesson, nothing about their swearing, no asking whom they suspect.'],
   ok: ['{from} chỉ ừ cho qua: {said}. Ừ lại hoặc chọc nhẹ, vài chữ. Không hỏi họ nghi ai.', '{from} only said okay: {said}. A few words back, maybe a light jab. No asking whom they suspect.'],
 };
@@ -286,7 +291,7 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
     const from = short.get(r.from) ?? r.from;
     const said = `\"${r.text}\"`;
     const how = SAID[r.says!];
-    task = (vi ? how[0] : how[1]).replace('{from}', from).replace('{said}', said);
+    task = (vi ? how[0] : how[1]).replace('{from}', from).replace('{said}', said).replace('{rule}', ruleAsked(r.text, vi ? 'vi' : 'en') ?? '');
   } else if (v.replyTo) {
     const r = v.replyTo;
     const x = r.stance ? nm(r.stance.about) : '';
