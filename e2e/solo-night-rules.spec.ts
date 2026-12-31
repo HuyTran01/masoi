@@ -140,14 +140,16 @@ test('the pair I was shown stays at dawn when the bot Cupid\'s AI answer names a
     pair = view.players.map((p) => p.id).filter((id) => id.startsWith('bot_')).slice(-2);
     return r.fulfill({ json: { ok: true, decision: { kind: 'night', step: 'cupid', lovers: pair } } });
   });
+  // only an answer for the forged table counts (the first match may have had a bot Cupid). The reloaded night asks at
+  // once, so the old answer is dropped as the page leaves, not after it is back.
+  page.on('request', (r) => void (r.isNavigationRequest() && r.frame() === page.mainFrame() && (pair = [])));
   // night 1, after Cupid's call: the scripted pick (me and the third bot) is already on the table
   await table(page, ['villager', 'cupid', 'werewolf', ...villagers(5)], { phase: 'night', round: 1, nightStepIndex: 0, lovesBot: 2, timerSeconds: 5 });
-  pair = []; // the first match may have had a bot Cupid: only an answer for this table counts
   const players = (await saved(page))!.players;
   const me = players.find((p) => !p.id.startsWith('bot_'))!;
   expect(me.loverId).toBeUndefined(); // the forge sets the pick, not the seats
   const lover = players.filter((p) => p !== me && p.id.startsWith('bot_'))[2].id;
-  // the next call asks the AI for every bot step, Cupid's included
+  // the reloaded night asks the AI for the steps still to come, Cupid's included
   await expect.poll(() => pair.length, { timeout: 40_000 }).toBe(2);
   expect(pair).not.toContain(me.id);
   await expect
