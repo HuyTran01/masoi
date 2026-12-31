@@ -361,8 +361,9 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     if (!m) return 0;
     const alive = m.players.filter((p) => p.isAlive).length;
     const bots = m.players.filter((p) => p.isAlive && isAuto(m, p)).length;
-    // about two seats leave the table a day
-    const days = Math.max(1, Math.ceil((alive - 2) / 2));
+    // about two seats leave the table a day. A big table cannot pay for the whole match anyway (its ballots alone pass
+    // the usual cap), and planning as if it could leaves a person's question unanswered on day 1: look two days ahead
+    const days = Math.min(Math.max(1, Math.ceil((alive - 2) / 2)), alive > 12 ? 2 : Infinity);
     const later = (perDay: (left: number) => number) => Array.from({ length: days }, (_, i) => perDay(Math.max(0, bots - 2 * i))).reduce((a, b) => a + b, 0);
     const ballots = later((b) => Math.ceil(b * 1.3));
     const answers = 3 * days;

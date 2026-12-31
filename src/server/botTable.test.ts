@@ -104,6 +104,28 @@ function day(answer: Answer = () => null, on = true, allowed: (reserve: number) 
   return { mgr, ai, code, id, m, say, toVote, votes, chat, views, wait };
 }
 
+withClock('twenty seats on the usual cap of 120 calls: a person still gets an answer from the model on day 1', async () => {
+  const kept: number[] = [];
+  const answered: BotAiView[] = [];
+  const ai = {
+    invalidate() {},
+    noteFallback() {},
+    peek: () => true,
+    warm: () => Promise.resolve(),
+    chatAllowed: (_m: unknown, _n: number, _share: number, reserve = 0) => (kept.push(reserve), reserve < 120),
+    decide: (view: BotAiView) => (view.replyTo ? (answered.push(view), Promise.resolve({ kind: 'chat', vi: 'chào nha' })) : Promise.resolve(null)),
+  };
+  const mgr = new RealtimeRoomManager();
+  mgr.createOrJoinRoom('BIG', { id: 'u_c', name: 'Cyan', avatar: '🙂', elo: 1500 }, { villageSize: 20, timerConfig: { nightActionSec: 10, dayDiscussSec: 90, dayVoteSec: 90 } });
+  mgr.fillBots('BIG', 'u_c');
+  mgr.botAi = createOnlineBotAi({ ai: ai as never, rooms: mgr, onChange() {} });
+  assert.ok(startPast(mgr, 'BIG', 'u_c', {}).ok);
+  Object.assign(mgr.getMatchState('BIG')!, { phase: 'day_discussion', gate: undefined, dayStartedAt: Date.now(), phaseEndsAt: Date.now() + 90_000 });
+  assert.ok(mgr.postChat('BIG', { id: 'h1', senderId: 'u_c', senderName: 'Cyan', text: 'hello ae', timestamp: Date.now(), isSystem: false, isGhost: false }).ok);
+  await run(8000);
+  assert.ok(answered.length >= 1, `no answer asked; calls kept back: ${[...new Set(kept)].join(', ')}`);
+});
+
 const VILLAGE = ['Lan Anh', 'Hoàng Nam', 'Tuấn Kiệt', 'Gia Bảo', 'Thảo Vy', 'Quỳnh Anh'];
 const promptOf = (v: BotAiView) => buildBotAiPrompt(v).user;
 

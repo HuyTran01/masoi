@@ -1,9 +1,9 @@
 // Threads: whoever a line names answers it first, somebody else chips in, and no exchange runs for ever.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newTable, tableDue, tableDone, tableNote, tableSync, type TableCtx, type TableLine } from '../game/botTable.ts';
+import { newTable, saysOf, tableDue, tableDone, tableNote, tableSync, type TableCtx, type TableLine } from '../game/botTable.ts';
 import { namedSeats } from '../game/autoGM.ts';
-import { casualNames, lineFault } from '../game/botVoice.ts';
+import { casualNames, lineFault, shortNames } from '../game/botVoice.ts';
 import { honorific } from '../game/botPersona.ts';
 import { packVoteWish } from '../game/botAi.ts';
 import { parseClaim } from '../game/claims.ts';
@@ -146,4 +146,44 @@ test('the word before a cast name fits the person, and a bare "Anh" is made a wh
   assert.equal(fix('ông Anh im re', two), 'ông Anh im re');
   assert.equal(lineFault('ông Anh im re', { recent: [], self: 'Cyan', spoke: [], anhs: two }), 'who');
   assert.equal(lineFault('ông Đức Anh im re', { recent: [], self: 'Cyan', spoke: [], anhs: two }), null);
+});
+
+const REAL = ['hello ae', 'ai dạy t chơi game cái, kb chơi', 'oke bro', 'lạ cái loz, biết chơi đâu mà nói gì', 'chỉ biết lá bài k phải là sói thôi'];
+
+test('the owner\'s own five lines are read for what they are', () => {
+  assert.deepEqual(REAL.map(saysOf), ['greet', 'learn', 'ok', 'rude', 'clean']);
+  for (const text of ['t nghi Vy', 'ông không phải sói chứ?', 'ai vote t đó', 'chào buổi sáng mà sao Nam im vậy mọi người ơi']) assert.equal(saysOf(text), undefined, text);
+});
+
+test('a newcomer gets one lesson and one rib, and is remembered the next day', () => {
+  const t = newTable();
+  const chat: TableLine[] = [];
+  const people = seats.map((s, i) => ({ ...s, name: i === 0 ? 'TrầnVăn Huy' : s.name }));
+  let now = 100_000;
+  let day = 1;
+  const ctx = (): TableCtx => ({ now, matchKey: 'm', day, phase: 'day_discussion', endsAt: 0, seats: people, chat, dayStartedAt: 0, votes: [], minds: emptyMinds(), rng: seeded(7) });
+  tableSync(t, ctx());
+  t.jobs = [];
+  chat.push({ id: 'h1', senderId: 'p0', text: REAL[1], at: now });
+  tableSync(t, ctx());
+  assert.deepEqual(t.jobs.map((j) => (j.why?.t === 'answer' ? j.why.says : j.why?.t)), ['learn', 'tease']);
+  assert.equal(t.newbie, 'p0');
+  day = 2;
+  tableSync(t, ctx());
+  assert.equal(t.newbie, 'p0');
+  now += 1000;
+  chat.push({ id: 'bot_open_x_2_p1', senderId: 'p1', text: 'Văn Huy nghi ai', at: now });
+  tableSync(t, ctx());
+  assert.equal(t.asked, 2);
+  const rules = { recent: [], self: 'Gia Bảo', spoke: [], noAsk: { names: ['Văn Huy'], toOne: false } };
+  assert.equal(lineFault('Văn Huy nghi ai vậy', rules), 'demand');
+  assert.equal(lineFault('bạn nghi ai', { ...rules, noAsk: { ...rules.noAsk, toOne: true } }), 'demand');
+  assert.equal(lineFault('Vy nghi ai vậy', rules), null);
+});
+
+test('a glued full name is called the way friends would, and not mistaken for the other Huy', () => {
+  const names = ['TrầnVăn Huy', 'Quốc Huy', 'Cyan'];
+  assert.equal(shortNames(names).get('TrầnVăn Huy'), 'Văn Huy');
+  assert.equal(casualNames('TrầnVăn Huy chào nha', names), 'Văn Huy chào nha');
+  for (const [text, want] of [['Văn Huy ơi', [0]], ['trần văn huy im re', [0]], ['Quốc Huy đâu', [1]], ['Huy đâu', []]] as const) assert.deepEqual(namedSeats(text, names).seats, want, text);
 });
