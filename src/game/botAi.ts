@@ -7,7 +7,7 @@ import { aimedSeats, mentionsPlayer, namedSeats } from './autoGM.ts';
 import { roleClaims } from './claims.ts';
 export { parseClaim, roleClaims } from './claims.ts';
 import { witchCanPoison } from './rules.ts';
-import { flat, isSilenceTalk, HUNCHES, shortNames } from './botVoice.ts';
+import { flat, insults, isSilenceTalk, HUNCHES, shortNames } from './botVoice.ts';
 import { claimsAbsentRole, givesSelfAway, steerOffMates } from './wolfTell.ts';
 import { personaOf, isWoman } from './botPersona.ts';
 import type { Says } from './botTable.ts';
@@ -1112,7 +1112,8 @@ export function sanitizeChatLine(raw: unknown, view: BotAiView): string | null {
     .trim();
   const max = view.replyTo && JOKE_RE.test(view.replyTo.text) ? 240 : 160;
   s = truncateChatLine(s, max);
-  return s.length >= 2 ? s : null;
+  // every channel a model speaks in passes here
+  return s.length >= 2 && !insults(s) ? s : null;
 }
 
 /** Validates the optional body language of a chat answer: emote id, or a prop thrown at another LIVING player. */

@@ -8,6 +8,14 @@ import type { Persona } from './botPersona.ts';
 const BOILERPLATE =
   /chưa có (?:đủ )?căn cứ|lập luận|giải thích (?:cho )?(?:cụ thể|rõ ràng)|lý do cụ thể|cũng có lý,? (?:nên|cho nên)|cũng có lý,? mình|tiếc (?:cho|quá)|từ đầu (?:tới|đến) giờ|thuyết phục|quan sát thêm|để mọi người cùng|as an ai|makes a fair point|solid argument|concrete (?:reason|evidence)/i;
 const VULGAR = /(?<!\p{L})(đụ|đkm|dkm|đm|đmm|dm|dmm|vcl|vl|vkl|cl|cmm|đcm|dcm|đéo|đếch|địt|lồn|cặc|đĩ|fuck\w*|shit)(?!\p{L})/iu;
+/** Said to somebody's face, these are for no bot's mouth: with marks or without, dotted or spaced out. */
+const INSULTS = ['ngu như', 'óc chó', 'đồ chó', 'như chó', 'đồ ngu', 'súc vật', 'súc sinh', 'mất dạy', 'khốn nạn', 'vô học', 'mẹ mày', 'má mày', 'bố mày', 'tổ cha', 'chết mẹ', 'câm mồm', 'câm họng', 'idiot', 'moron', 'stupid', 'retard', 'bitch', 'asshole', 'dumbass', 'stfu', 'kys'];
+// typed with no marks at all, or with all of them: "vậy đó cho tui" is nobody's "đồ chó"
+const asTyped = (word: string, bare: boolean): string =>
+  [...word.replace(/ /g, '')].map((c) => (!bare ? c : c === 'đ' || c === 'd' ? '[dđ]' : c.normalize('NFD')[0])).join('[^\\p{L}\\p{N}]*');
+const INSULT = new RegExp(`(?<![\\p{L}\\p{N}])(?:${INSULTS.flatMap((w) => [asTyped(w, false), asTyped(w, true)]).join('|')})(?![\\p{L}\\p{N}])`, 'iu');
+export const insults = (line: string): boolean => INSULT.test(line.normalize('NFC'));
+
 /** Talk about somebody keeping quiet. */
 /** Asking others to justify themselves: once a day is plenty. */
 const DEMAND = /lý do|giải thích|dựa vào (?:đâu|gì)|căn cứ (?:vào )?(?:đâu|gì)|why (?:did|do) you|explain yourself|what'?s your reason/i;
@@ -429,12 +437,14 @@ export const stillOn = (line: string, names: string[]): boolean => {
 /** Without diacritics: people type "tui bay ngu nhu cho" and a model reading it back adds them. */
 export const flat = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
 
-/** Most of the line is one run of what the people typed, however long ago: planted words read back. */
+/** Most of the line is one stretch of what the people typed, however long ago, spacing and dots aside: planted words read back. */
 export const readsOut = (line: string, theirs: string[]): boolean => {
-  const w = words(flat(line));
-  const heard = ` ${theirs.flatMap((s) => words(flat(s))).join(' ')} `;
-  const has = (n: number) => w.some((_, i) => i + n <= w.length && heard.includes(` ${w.slice(i, i + n).join(' ')} `));
-  return w.length >= 5 && has(Math.max(5, Math.floor(w.length / 2) + 1));
+  const bare = (x: string) => flat(x).replace(/[^\p{L}\p{N}]+/gu, '');
+  const w = bare(line);
+  const heard = bare(theirs.join(' '));
+  const n = Math.max(14, Math.floor(w.length / 2) + 1);
+  for (let i = 0; i + n <= w.length; i++) if (heard.includes(w.slice(i, i + n))) return true;
+  return false;
 };
 
 export function lineFault(line: string, r: LineRules): LineFault | null {
@@ -442,7 +452,7 @@ export function lineFault(line: string, r: LineRules): LineFault | null {
   if (r.looks && looksIn(line).some((k) => r.looks!.includes(k))) return 'repeat';
   if (r.noAsk && ASK_WHOM.test(line) && (r.noAsk.toOne || r.noAsk.names.some((n) => line.toLowerCase().includes(n.toLowerCase())))) return 'demand';
   if (r.xung && wrongSelf(line, r.xung)) return 'self';
-  if (VULGAR.test(line)) return 'vulgar';
+  if (VULGAR.test(line) || insults(line)) return 'vulgar';
   if (BOILERPLATE.test(line)) return 'boilerplate';
   if (hasName(line, r.self)) return 'self';
   if (SILENCE.test(line)) {
