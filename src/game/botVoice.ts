@@ -310,8 +310,29 @@ export function againstBallot(line: string, held: 'keeps' | 'left' | 'moved', to
 export const saysBlank = (line: string): boolean => said(line.normalize('NFC').toLowerCase(), /(?:để|bỏ|vote|bầu) (?:phiếu )?trắng|phiếu trắng|\bskip\b|abstain/giu);
 
 /** The clauses of a line that were not said already: one worn phrase should not cost the whole answer. */
-export const unworn = (line: string, r: LineRules): string =>
-  line.split(/(?<=[,.?!…])\s+/).filter((c) => !echoes(c, r.recent) && !(r.said && wornOut(c, r.said))).join(' ').replace(/[,;]$/, '');
+export const unworn = (line: string, r: LineRules): string => {
+  let cut = false;
+  let any = false;
+  const kept = line.split(/(?<=[,.?!…])\s+/).flatMap((c) => {
+    if (echoes(c, r.recent) || (r.said && wornOut(c, r.said))) return (cut = any = true), [];
+    const rest = cut ? c.replace(LINK, '') : c;
+    cut = false;
+    return rest ? [rest] : [];
+  }).join(' ').replace(/[,;]$/, '');
+  return any && kept.split(/\s+/).length < 3 ? '' : kept;
+};
+const LINK = /^(?:nên|mà|nhưng|vì|thì|còn|so|but)(?![\p{L}])[\s,]*/iu;
+
+/** A concession ("nói cũng có lý"): what somebody torn says, so a doubt may carry it, once a vote. */
+export const CONCEDE = /c(?:ó|o) l(?:ý|í)|(?:chút|phần) đúng|h(?:ợ|o)p l(?:ý|í)|fair point|makes sense|have a point/giu;
+
+/** A line that still hangs the one just let off ("thôi chỉ Cyan", "chốt Cyan đi"); "không vote Cyan", "rút vote Cyan" do not. */
+export const stillOn = (line: string, names: string[]): boolean => {
+  const who = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  const re = new RegExp(`(?<![\\p{L}])(?:chốt|treo|chỉ|vote|bầu|ghim|hang|lynch)(?:\\s+(?:luôn|cho|thằng|con|ông|bà|anh|chị|bạn|b|bác|cậu))?\\s+(?:${who})(?![\\p{L}])(?!\\s+(?:đâu|làm gì|nhầm|oan|(?:là|thì)\\s+(?:mất|phí|lỗ|uổng|thiệt)))`, 'giu');
+  const low = line.normalize('NFC');
+  return [...low.matchAll(re)].some((m) => !NOT_BEFORE.test(low.slice(0, m.index)) && !/(?:rút|bỏ|nãy|đang|lỡ|đã)(?:\s+[\p{L}]+)?\s*$/iu.test(low.slice(0, m.index)));
+};
 
 export function lineFault(line: string, r: LineRules): LineFault | null {
   if (r.anhs && anhAlone(r.anhs).test(line)) return 'who';

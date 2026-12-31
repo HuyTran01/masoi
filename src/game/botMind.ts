@@ -42,6 +42,8 @@ export interface BotVoteReason {
   sure: number;
   /** Lines already heard (the same words again move nobody). */
   lines?: string[];
+  /** Who has already pushed it which way this vote ("name:xin"). */
+  pushed?: string[];
   /** How far arguments and pleas have shaken it (0-1), and how firm it happens to be: it goes when doubt passes that. */
   doubt?: number;
   hold?: number;
@@ -96,14 +98,19 @@ const QUICK_SWAY = {
  * reason (unset: it hit nobody's in particular).
  * ponytail: the rates are fitted to the target table (31/12); tune here and measure with cham/ep.sh.
  */
-export function sway(vote: BotVoteReason, texts: string[], kind: string | undefined, lay: keyof typeof SWAY.ly, rng: () => number, hit?: boolean, quick?: boolean): boolean {
+export function sway(vote: BotVoteReason, texts: string[], kind: string | undefined, lay: keyof typeof SWAY.ly, rng: () => number, hit?: boolean, quick?: boolean, from?: string): boolean {
   const said = (s: string) => s.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const fresh = [...new Set(texts.map(said))].filter((x) => x && !vote.lines?.includes(x));
+  const before = new Set((vote.lines ?? []).flatMap((x) => x.split(' ')));
   vote.lines = [...(vote.lines ?? []), ...fresh].slice(-20);
   if (!fresh.length || (kind !== 'ly' && kind !== 'xin')) return false;
+  // pleading again, or saying the same case again, wears thinner; a reason not heard yet counts in full
+  const push = from === undefined ? undefined : `${from}:${kind}`;
+  const worn = push !== undefined && vote.pushed?.includes(push) && !(kind === 'ly' && fresh.some((x) => x.split(' ').filter((w) => !before.has(w)).length * 2 > x.split(' ').length));
+  if (push !== undefined) vote.pushed = [...new Set([...(vote.pushed ?? []), push])];
   const firm = vote.sure >= 4 ? 0.4 : vote.sure === 3 ? 0.7 : 1;
   const aimed = hit === undefined ? 1 : hit ? 1.2 : 0.85;
-  vote.doubt = 1 - (1 - (vote.doubt ?? 0)) * (1 - Math.min(0.95, (quick ? QUICK_SWAY : SWAY)[kind][lay] * firm * aimed));
+  vote.doubt = 1 - (1 - (vote.doubt ?? 0)) * (1 - Math.min(0.95, (quick ? QUICK_SWAY : SWAY)[kind][lay] * firm * aimed) * (worn ? 0.5 : 1));
   vote.hold ??= rng();
   return vote.doubt > vote.hold;
 }

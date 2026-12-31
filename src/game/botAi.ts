@@ -147,7 +147,7 @@ export type HeardKind = (typeof HEARD_KINDS)[number];
 
 /** What a bot has already decided about the line it is now to write. Names are plain names. */
 export const SAY_ACTS = ['drop', 'move', 'keep', 'why', 'snap', 'banter', 'torn'] as const;
-export type SayTask = { act: (typeof SAY_ACTS)[number]; from: string; y: string; cur: string; to?: string; why?: string; told?: boolean; torn?: boolean };
+export type SayTask = { act: (typeof SAY_ACTS)[number]; from: string; y: string; cur: string; to?: string; why?: string; told?: boolean; torn?: boolean; mixed?: boolean };
 
 export type BotAiDecision =
   | { kind: 'night'; step: BotAiStep; target?: string | null; second?: string | null; lovers?: [string, string]; heal?: string | null; poison?: string | null; think?: string; thinkEn?: string }
@@ -452,7 +452,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   const act = SAY_ACTS.find((a) => a === r.say?.act);
   if (kind === 'chat' && act) {
     const bit = (v: unknown, max: number) => clean(stripBotTag(String(v ?? '')), max);
-    view.say = { act, from: bit(r.say.from, 24), y: bit(r.say.y, 80), cur: bit(r.say.cur, 24), ...(r.say.to ? { to: bit(r.say.to, 24) } : {}), ...(r.say.why ? { why: bit(r.say.why, 100) } : {}), ...(r.say.told === true ? { told: true } : {}), ...(r.say.torn === true ? { torn: true } : {}) };
+    view.say = { act, from: bit(r.say.from, 24), y: bit(r.say.y, 80), cur: bit(r.say.cur, 24), ...(r.say.to ? { to: bit(r.say.to, 24) } : {}), ...(r.say.why ? { why: bit(r.say.why, 100) } : {}), ...(r.say.told === true ? { told: true } : {}), ...(r.say.torn === true ? { torn: true } : {}), ...(r.say.mixed === true ? { mixed: true } : {}) };
   }
   if (Array.isArray(r.pinned)) {
     const known = (v: unknown): string[] => (Array.isArray(v) ? v.map(String).filter((x) => ids.has(x)).slice(0, 4) : []);

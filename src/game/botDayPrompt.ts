@@ -453,24 +453,27 @@ export function buildSayPrompt(v: BotAiView): BotAiPrompt {
   const same = vi ? ' Được đổi lời nhưng đúng ý đó, không thêm lý do khác.' : ' Put it your way, but it is that reason and no other.';
   const cur = s.cur || (vi ? 'trắng' : 'nobody');
   const now = s.act === 'drop' ? (vi ? 'trắng (không chỉ ai)' : 'nobody') : s.act === 'move' ? s.to! : cur;
+  // two times in three: told nothing, most lines began the same way
+  const spread = [...`${v.self.id}:${v.round}`].reduce((n, c) => n + c.charCodeAt(0), 0) % 3 !== 0;
+  const open = !spread ? '' : vi ? ' Đừng mở đầu bằng \"thôi\".' : ' Do not open with \"ok\" or \"alright\".';
   const task = vi
     ? {
-        drop: `${heard} Nghe xong bạn xuôi: thôi chỉ ${cur}, giờ để trắng. Nhắn một câu cho thấy bạn đã xuôi và tha, có nhắc tới ý đó.${stock}`,
-        move: !s.cur ? `${heard} Bạn đang để trắng, nghe xong bạn quyết nhắm ${s.to}${s.why ? ` (vì ${s.why})` : ''}. Nhắn một câu nói rõ giờ bạn chỉ ${s.to}, không tha ai.${stock}` : `${heard} Nghe xong bạn xuôi: thôi chỉ ${cur}, chuyển sang ${s.to}${s.why ? ` (vì ${s.why})` : ''}. Nhắn một câu, có nhắc tới ý đó và tên ${s.to}.${stock}`,
+        drop: `${heard} Nghe xong bạn không nghi ${cur} nữa: rút phiếu khỏi ${cur}, giờ để trắng. Nhắn một câu cho thấy bạn tha ${cur}, có nhắc tới ý đó.${stock}${open}`,
+        move: !s.cur ? `${heard} Bạn đang để trắng, nghe xong bạn quyết nhắm ${s.to}${s.why ? ` (vì ${s.why})` : ''}. Nhắn một câu nói rõ giờ bạn chỉ ${s.to}, không tha ai.${stock}` : `${heard} Nghe xong bạn không nghi ${cur} nữa: rút phiếu khỏi ${cur}, giờ vote ${s.to}${s.why ? ` (vì ${s.why})` : ''}. Nhắn một câu có nhắc tới ý đó và tên ${s.to}.${stock}${open}`,
         keep: `${heard} Bạn vẫn chỉ ${cur}. Đáp thẳng vào ý đó.${stock}${s.told ? ' Lý do của bạn nói rồi, đừng đọc lại: hỏi ngược một câu (ví dụ thế nghi ai).' : s.why ? ` Lý do trong đầu: ${s.why}.` : ''}`,
         why: `${s.from} hỏi sao bạn chỉ ${cur}. Trả lời đúng lý do trong đầu: «${s.why || 'vote bừa'}».${same}`,
         snap: `${s.from} vừa chửi hoặc cà khịa bạn. Đáp một câu bực hoặc chọc lại, đừng nhắc chuyện treo ai.`,
         banter: `${s.from} nói chuyện ngoài lề. Đáp một câu phiếm, đừng nhắc chuyện treo ai.`,
-        torn: `${heard} Nghe xong bạn lung lay thật nhưng vẫn chỉ ${cur}. Một câu để lộ là đang phân vân mà chưa yên tâm đổi, viết đúng tính bạn (ví dụ ý: nghe tội thiệt mà vẫn thấy cấn).${stock} Không tha, không rút phiếu.`,
+        torn: `${heard} Câu đó làm bạn chột dạ, nhưng phiếu vẫn ở ${cur}. Nhắn một câu để lộ là đang phân vân về đúng ý vừa nghe, theo tính bạn: đứa nóng thì gắt lên vì phân vân, đứa nhát thì xót, đứa lì thì bực vì bị nói trúng, đứa hay đùa thì cười trừ.${stock} Không tha, không rút phiếu.`,
       }[s.act]
     : {
-        drop: `${heard} It won you over: you stop pointing at ${cur} and point at nobody. One line that shows you let them off and touches that point.${stock}`,
-        move: !s.cur ? `${heard} You were pointing at nobody; now you point at ${s.to}${s.why ? ` (because ${s.why})` : ''}. One line that says so and lets nobody off.${stock}` : `${heard} It won you over: you leave ${cur} for ${s.to}${s.why ? ` (because ${s.why})` : ''}. One line touching that point and naming ${s.to}.${stock}`,
+        drop: `${heard} You no longer suspect ${cur}: you pull your vote off ${cur}, and it is blank now. One line that shows you let ${cur} off and touches that point.${stock}${open}`,
+        move: !s.cur ? `${heard} You were pointing at nobody; now you point at ${s.to}${s.why ? ` (because ${s.why})` : ''}. One line that says so and lets nobody off.${stock}` : `${heard} You no longer suspect ${cur}: you pull your vote off ${cur} and now vote ${s.to}${s.why ? ` (because ${s.why})` : ''}. One line touching that point and naming ${s.to}.${stock}${open}`,
         keep: `${heard} You stay on ${cur}. Answer that very point.${stock}${s.told ? ' You have given your reason already: do not repeat it, ask something back.' : s.why ? ` Your reason: ${s.why}.` : ''}`,
         why: `${s.from} asks why you point at ${cur}. Answer with the reason in your head: «${s.why || 'a blind pick'}».${same}`,
         snap: `${s.from} just insulted or jabbed you. One annoyed or teasing line back, nothing about hanging anybody.`,
         banter: `${s.from} said something off topic. One small-talk line back, nothing about hanging anybody.`,
-        torn: `${heard} It really shook you, but you stay on ${cur}. One line that shows you are torn and not yet easy about changing, in your own temper (the idea: poor thing, and still it bugs me).${stock} Do not let them off or pull your vote.`,
+        torn: `${heard} That one got to you, but your vote stays on ${cur}. One line that shows you are torn about that very point, in your own temper: a hot one snaps at being unsure, a timid one feels sorry, a stubborn one is annoyed that it landed, a joker laughs it off.${stock} Do not let them off or pull your vote.`,
       }[s.act];
   // said last so it is the freshest thing: a line that lets go has to take it up
   const last = (s.act === 'drop' || s.act === 'move') && s.y ? (vi ? `\nCâu của bạn phải dính vào ý này: ${s.y}.` : `\nYour line has to take up this point: ${s.y}.`) : '';
@@ -480,12 +483,14 @@ export function buildSayPrompt(v: BotAiView): BotAiPrompt {
     : vi
       ? ' Trước khi chốt bạn còn lưỡng lự: viết thêm "nghi", một câu phân vân nói ra trước, đúng tính bạn (đứa nóng thì gắt lên vì phân vân, đứa nhát thì xót, đứa lì thì bực vì bị nói trúng), chưa nói quyết định, chưa tha ai, không dùng câu đóng sẵn. "say" là câu chốt nói sau đó.'
       : ' Before settling you are torn: add "nghi", one line of doubt said first, in your own temper (a hot one snaps at being unsure, a timid one feels sorry, a stubborn one is annoyed that it landed), no decision in it yet, nobody let off, no stock phrase. "say" is the line that settles it, said after.';
+  // no room left to say the doubt first: it goes into the one line
+  const mixed = !s.mixed ? '' : vi ? ' Một câu, nửa đầu còn lưỡng lự, nửa sau mới chốt.' : ' One line: the first half still unsure, the second half settling it.';
   const shape = s.torn ? (both ? '{"nghi":"...","nghi_en":"...","say":"...","en":"..."}' : '{"nghi":"...","say":"..."}') : both ? '{"say":"...","en":"..."}' : '{"say":"..."}';
   const user = [
     who(v, p, vi),
     ...talk(v, vi),
     `${vi ? 'Phiếu của bạn lúc này' : 'Your vote right now'}: ${now}.`,
-    `${vi ? 'Việc' : 'Task'} [SAY]: ${task} ${vi ? 'Đúng một câu ngắn, đúng giọng bạn.' : 'One short line in your own voice.'}${doubt} ${vi ? 'Trả' : 'Reply'} ${shape}${last}`,
+    `${vi ? 'Việc' : 'Task'} [SAY]: ${task} ${vi ? 'Đúng một câu ngắn, đúng giọng bạn.' : 'One short line in your own voice.'}${doubt}${mixed} ${vi ? 'Trả' : 'Reply'} ${shape}${last}`,
   ].join('\n');
   return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: (both ? 120 : 80) * (s.torn ? 2 : 1), temperature: 0.9 };
 }
