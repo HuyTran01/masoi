@@ -157,6 +157,8 @@ export interface BotMind {
   thinkEn?: string;
   /** Talked out of suspecting these: a claim alone does not put them back on top. */
   eased?: string[];
+  /** Names it was asked to vote and made up its mind about today: the last call does not ask again. */
+  weighed?: string[];
 }
 
 /** Stored with the match (Online: match state; Solo: the tab's snapshot). */

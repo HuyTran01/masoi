@@ -418,7 +418,7 @@ export function buildSayPrompt(v: BotAiView): BotAiPrompt {
   const task = vi
     ? {
         drop: `${heard} Nghe xong bạn xuôi: thôi chỉ ${cur}, giờ để trắng. Nhắn một câu cho thấy bạn đã xuôi và tha, có nhắc tới ý đó.${stock}`,
-        move: `${heard} Nghe xong bạn xuôi: thôi chỉ ${cur}, chuyển sang ${s.to}${s.why ? ` (vì ${s.why})` : ''}. Nhắn một câu, có nhắc tới ý đó và tên ${s.to}.${stock}`,
+        move: !s.cur ? `${heard} Bạn đang để trắng, nghe xong bạn quyết nhắm ${s.to}${s.why ? ` (vì ${s.why})` : ''}. Nhắn một câu nói rõ giờ bạn chỉ ${s.to}, không tha ai.${stock}` : `${heard} Nghe xong bạn xuôi: thôi chỉ ${cur}, chuyển sang ${s.to}${s.why ? ` (vì ${s.why})` : ''}. Nhắn một câu, có nhắc tới ý đó và tên ${s.to}.${stock}`,
         keep: `${heard} Bạn vẫn chỉ ${cur}. Đáp thẳng vào ý đó.${stock}${s.told ? ' Lý do của bạn nói rồi, đừng đọc lại: hỏi ngược một câu (ví dụ thế nghi ai).' : s.why ? ` Lý do trong đầu: ${s.why}.` : ''}`,
         why: `${s.from} hỏi sao bạn chỉ ${cur}. Trả lời đúng lý do trong đầu: «${s.why || 'vote bừa'}».${same}`,
         snap: `${s.from} vừa chửi hoặc cà khịa bạn. Đáp một câu bực hoặc chọc lại, đừng nhắc chuyện treo ai.`,
@@ -426,7 +426,7 @@ export function buildSayPrompt(v: BotAiView): BotAiPrompt {
       }[s.act]
     : {
         drop: `${heard} It won you over: you stop pointing at ${cur} and point at nobody. One line that shows you let them off and touches that point.${stock}`,
-        move: `${heard} It won you over: you leave ${cur} for ${s.to}${s.why ? ` (because ${s.why})` : ''}. One line touching that point and naming ${s.to}.${stock}`,
+        move: !s.cur ? `${heard} You were pointing at nobody; now you point at ${s.to}${s.why ? ` (because ${s.why})` : ''}. One line that says so and lets nobody off.${stock}` : `${heard} It won you over: you leave ${cur} for ${s.to}${s.why ? ` (because ${s.why})` : ''}. One line touching that point and naming ${s.to}.${stock}`,
         keep: `${heard} You stay on ${cur}. Answer that very point.${stock}${s.told ? ' You have given your reason already: do not repeat it, ask something back.' : s.why ? ` Your reason: ${s.why}.` : ''}`,
         why: `${s.from} asks why you point at ${cur}. Answer with the reason in your head: «${s.why || 'a blind pick'}».${same}`,
         snap: `${s.from} just insulted or jabbed you. One annoyed or teasing line back, nothing about hanging anybody.`,

@@ -218,6 +218,24 @@ export const sameReason = (line: string, why: string): boolean => {
   return !carry.length || carry.some((w) => said.has(w));
 };
 
+/** Words that let somebody off, or that keep a ballot on them. A negation right before turns each one around. */
+const LETS_OFF = /(?<![\p{L}])(?:tha(?! hồ)|đừng treo|khỏi treo|chờ thêm|đợi thêm|để trắng|bỏ (?:phiếu )?trắng|rút (?:phiếu|vote)|bỏ (?:phiếu|vote))(?![\p{L}])/giu;
+const HOLDS_ON = /(?<![\p{L}])(?:vẫn (?:vote|bầu|treo|chỉ|chốt|giữ)|cứ (?:vote|bầu|treo|chốt)|giữ (?:phiếu|vote|nguyên)|chốt treo)(?![\p{L}])/giu;
+const NOT_BEFORE = /(?<![\p{L}])(?:không|k|ko|hông|chưa|chẳng|chả|đâu|sao|đừng hòng|khỏi|hết|éo)(?:\s+[\p{L}]+)?\s*$/iu;
+const said = (line: string, re: RegExp): boolean => [...line.matchAll(re)].some((m) => !NOT_BEFORE.test(line.slice(0, m.index)));
+
+/**
+ * A line that says the opposite of the ballot: letting somebody off while still pointing at them ("t có vote m
+ * đâu" included), or holding on to somebody just let go.
+ */
+export function againstBallot(line: string, held: 'keeps' | 'left' | 'moved', to = ''): boolean {
+  const low = line.normalize('NFC').toLowerCase();
+  if (held === 'left') return said(low, HOLDS_ON);
+  // moving onto somebody: whoever else it lets off is fine, the one it moves to is not
+  if (held === 'moved') return Boolean(to) && new RegExp(`(?<![\\p{L}])(?:tha|đừng treo|tin) (?:\\p{L}+ )?${to.toLowerCase()}(?![\\p{L}])`, 'u').test(low);
+  return said(low, LETS_OFF) || /(?<![\p{L}])(?:không|k|ko|hông) (?:có )?(?:vote|bầu|treo) (?:m|mày|ông|bà|bạn|cậu|anh|chị|em)(?![\p{L}])|có (?:vote|bầu|treo) [^.!?]{0,12}đâu/u.test(low);
+}
+
 export function lineFault(line: string, r: LineRules): LineFault | null {
   if (r.xung && wrongSelf(line, r.xung)) return 'self';
   if (VULGAR.test(line)) return 'vulgar';
