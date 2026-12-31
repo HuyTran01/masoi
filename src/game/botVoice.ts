@@ -195,7 +195,14 @@ const WAIT_SEER = /(?:chờ|đợi) (?:cho )?tiên tri|tiên tri (?:đâu|có g�
 const SELF = ['t', 'tao', 'tui', 'tớ', 'tôi'];
 const says = (line: string, word: string): boolean => new RegExp(`(?<![\\p{L}\\p{N}'])${word}(?![\\p{L}\\p{N}'])`, 'iu').test(line);
 
-/** \"tha cho t\" from somebody who calls themself \"mình\": the listener's words read back as their own. Quotes are theirs. */
+const QUOTE_OR_SELF = /"[^"]*"|«[^»]*»|“[^”]*”|(?<![\p{L}\p{N}'])(tao|tui|tớ|tôi|t)(?![\p{L}\p{N}'])/giu;
+/** Every first person outside quotes said the speaker's own way. */
+export const toSelf = (text: string, xung: string): string =>
+  text.normalize('NFC').replace(QUOTE_OR_SELF, (m, self: string | undefined) => (!self ? m : self[0] === self[0].toUpperCase() ? xung[0].toUpperCase() + xung.slice(1) : xung));
+/** A slipped "t" is put right rather than thrown away; next to the speaker's own word it may mean the listener, so it stays. */
+export const ownSelf = (line: string, xung: string): string => (wrongSelf(line, xung) && !says(line, xung) ? toSelf(line, xung) : line);
+
+/** "tha cho t" from somebody who calls themself "mình": the listener's words read back as their own. Quotes are theirs. */
 export function wrongSelf(line: string, own: string): boolean {
   const mine = line.normalize('NFC').replace(/\"[^\"]*\"|«[^»]*»|“[^”]*”/g, ' ');
   return SELF.some((w) => w !== own && says(mine, w));
@@ -211,6 +218,21 @@ export const copies = (line: string, theirs: string[]): boolean => {
 
 /** Words that do not make two reasons the same one. */
 const VAGUE = new Set('sao ấy kiểu cứ thấy quá ghê hơi nói gì cũng như nghe làm cho mà thì là á đó v vậy ông bà nó'.split(' '));
+/** Does the line take up anything of that: one word that carries it, names and fillers aside. */
+export const touches = (line: string, point: string, names: string[] = []): boolean => {
+  const skip = new Set([...names.flatMap((n) => words(n)), ...SELF, 'mình', 'em', 'bảo', 'nói', 'kêu', 'treo', 'vote', 'người', 'đang', 'của', 'với', 'một']);
+  const said = new Set(words(line));
+  return words(point).some((w) => !VAGUE.has(w) && !skip.has(w) && said.has(w));
+};
+const STOCK = /c(?:ũ|u)ng (?:c(?:ó|o) l(?:ý|í|y)|đ(?:ú|u)ng|h(?:ợ|o)p l(?:ý|í)|xu(?:ô|o)i)|nghe (?:c(?:ũ|u)ng )?(?:xu(?:ô|o)i|c(?:ó|o) l(?:ý|í)|h(?:ợ|o)p l(?:ý|í))|h(?:ợ|o)p l(?:ý|í)|fair point|makes sense|you have a point/giu;
+/** "cũng đúng" and nothing else is a stock line; with a reason or a detail of what was heard it is a person talking. */
+export const bareStock = (line: string, names: string[] = []): boolean => {
+  const low = line.normalize('NFC');
+  const rest = low.replace(STOCK, ' ');
+  if (rest === low) return false;
+  const skip = new Set([...names.flatMap((n) => words(n)), ...SELF, 'mình', 'em', 'ừ', 'ờ', 'ừm', 'thôi', 'vậy', 'nha', 'nhỉ', 'á', 'đó', 'ha', 'ông', 'bà', 'bạn', 'nói', 'nghe', 'the', 'that', 'you', 'ok', 'yeah']);
+  return words(rest).filter((w) => !skip.has(w)).length < 4;
+};
 /** Put another way is fine; another reason is not: at least one word that carries it is still there. */
 export const sameReason = (line: string, why: string): boolean => {
   const carry = words(why).filter((w) => !VAGUE.has(w));
@@ -268,7 +290,13 @@ export function shortNames(names: string[]): Map<string, string> {
 /** "Minh Khôi ơi" is how nobody talks in a game chat. */
 export function casualNames(line: string, names: string[]): string {
   let s = line;
-  for (const [full, short] of shortNames(names)) if (full !== short) s = s.split(full).join(short);
+  for (const [full, short] of shortNames(names)) {
+    if (full !== short) s = s.split(full).join(short);
+    // "t tin bảo nha": a name keeps its capital. A short one only where a person is meant: "ai bảo" is "who says".
+    const lower = (x: string) => x.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (full.includes(' ')) s = s.replace(new RegExp(`(?<![\\p{L}])${lower(full)}(?![\\p{L}])`, 'gu'), full);
+    s = s.replace(new RegExp(`(?<=(?<![\\p{L}])(?:tin|vote|bầu|nghi|treo|chốt|bênh|tha|theo|ông|bà|anh|chị|thằng|nhỏ|con|của|với|cho) )${lower(short)}(?![\\p{L}])`, 'gu'), short);
+  }
   return s;
 }
 
@@ -497,7 +525,7 @@ export function scriptedLine(intent: Intent, c: ScriptContext): Line {
       .replace(/\{t\}/g, c.persona.xung)
       .replace(/\{m\}/g, c.persona.goi)
       .replace(/\{n\}/g, c.name ?? '?')
-      .replace(/\{w\}/g, c.why?.[lang] ?? (lang === 'vi' ? 'linh cảm thôi' : 'just a feeling'));
+      .replace(/\{w\}/g, c.why ? (lang === 'vi' ? toSelf(c.why.vi, c.persona.xung) : c.why.en) : lang === 'vi' ? 'linh cảm thôi' : 'just a feeling');
   const pool = (c.day ?? 1) > 1 ? POOLS[intent].filter(([vi]) => !vi.includes('ngày đầu')) : POOLS[intent];
   const all = pool.map(([vi, en]) => ({ vi: styleLine(fill(vi, 'vi'), c.persona, c.name ? [c.name] : []), en: fill(en, 'en') }));
   const recent = c.recent ?? [];

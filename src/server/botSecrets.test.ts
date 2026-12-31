@@ -1,4 +1,6 @@
-import { copies, lineFault, sameReason, wrongSelf } from '../game/botVoice.ts';
+import { againstBallot, bareStock, casualNames, copies, lineFault, ownSelf, sameReason, scriptedLine, touches, wrongSelf } from '../game/botVoice.ts';
+import { sway } from '../game/botMind.ts';
+import { PERSONAS } from '../game/botPersona.ts';
 import { wornOut } from '../game/botVoice.ts';
 import { runAfterTalk } from '../game/afterMatch.ts';
 import { falseAccount } from '../game/botVoice.ts';
@@ -333,15 +335,9 @@ test('speaking to the village, a Wolf bot is asked word for word what a villager
   for (const kind of ['vote', 'think'] as const) assert.doesNotMatch(buildBotAiPrompt(view({ kind })).user, /Đồng bọn Sói của bạn/);
 });
 
-test('a changed vote that falls on a packmate moves to somebody else, with the line renamed', () => {
-  const v = view({ kind: 'vote', revote: { current: 'p4' }, votes: [{ voter: 'p2', target: 'p5' }] });
-  const d = said(v, { nghe: 3, ai: 'P2', doi: 'thôi mình chuyển sang Thảo Vy.' });
-  assert.ok(d?.kind === 'vote' && d.target === 'p5' && (d as { move?: { vi?: string } }).move?.vi === 'thôi mình chuyển sang Bình.', JSON.stringify(d));
-  const e = said(v, { nghe: 3, ai: 'P3' });
-  assert.ok(e?.kind === 'vote' && e.target === 'p5');
-  // the first ballot too: standing still would mark it
-  const f = said(view({ kind: 'vote' }), { ai: 'P2' });
-  assert.ok(f?.kind === 'vote' && !['p1', 'p2', 'p3'].includes(f.target!), JSON.stringify(f));
+test('a ballot that falls on a packmate goes elsewhere: standing still would mark it', () => {
+  const d = said(view({ kind: 'vote' }), { ai: 'P2' });
+  assert.ok(d?.kind === 'vote' && !['p1', 'p2', 'p3'].includes(d.target!), JSON.stringify(d));
 });
 
 test('names and words typed by players cannot leave their quotes', () => {
@@ -471,4 +467,35 @@ test("the listener's words are never read back as one's own, and a reason asked 
   assert.equal(falseAccount('ông vote tui hả', truth), false);
   assert.equal(sameReason('tại ông né né hoài á', 'né né sao ấy'), true);
   assert.equal(sameReason('tại t thấy ông nói sớm quá', 'né né sao ấy'), false);
+});
+
+test('a written line never says the opposite of the ballot', () => {
+  for (const bad of ['huhu thôi mình tha Cyan', 'đừng treo ổng nữa', 't có vote m đâu', 'thôi chờ thêm một ngày', 'vậy để trắng cho chắc']) assert.equal(againstBallot(bad, 'keeps'), true, bad);
+  for (const fine of ['không tha đâu', 'chưa tha được', 'cứ kêu đi, t vẫn giữ', 'tha hồ mà cãi', 'sao tha được']) assert.equal(againstBallot(fine, 'keeps'), false, fine);
+  assert.equal(againstBallot('t vẫn vote Cyan nha', 'left'), true);
+  assert.equal(againstBallot('thôi không vẫn giữ nữa', 'left'), false);
+  assert.equal(againstBallot('mình tha Cyan nha', 'moved', 'Cyan'), true);
+  assert.equal(againstBallot('tha Lan Anh, giờ nhắm Cyan', 'moved', 'Cyan'), false);
+});
+
+test('a slipped pronoun is put right, a stock phrase with something to it passes, a name keeps its capital', () => {
+  assert.equal(ownSelf('nói rồi mà, t soi ra', 'em'), 'nói rồi mà, em soi ra');
+  assert.equal(ownSelf('T bảo «t dân» rồi', 'tui'), 'Tui bảo «t dân» rồi');
+  // next to the speaker's own word a "t" may mean the listener: left for the filter
+  assert.equal(ownSelf('mình tin t dân thật', 'mình'), 'mình tin t dân thật');
+  const canned = scriptedLine('why', { persona: PERSONAS['Gia Bảo'], why: { vi: 't soi ra', en: 'i checked' }, rng: () => 0 });
+  assert.equal(wrongSelf(canned.vi, 'em'), false, canned.vi);
+  for (const bare of ['ừ cũng đúng', 'thôi nghe cũng có lý á', 'ờ Cyan nói hợp lý']) assert.equal(bareStock(bare, ['cyan']), true, bare);
+  assert.equal(bareStock('thôi ông Cyan nói cũng đúng, ngày đầu chưa có gì thì để trắng cho chắc', ['cyan']), false);
+  assert.equal(casualNames('t tin bảo nha, ai bảo nam nói', ['Gia Bảo', 'Nam']), 't tin Bảo nha, ai bảo nam nói');
+  assert.equal(touches('ừ thì ngày đầu treo bừa cũng uổng', 'Cyan bảo treo bừa ngày đầu là phí', ['Cyan']), true);
+  assert.equal(touches('thôi tha nha', 'Cyan bảo treo Cyan là mất một dân', ['Cyan']), false);
+});
+
+test('with the vote about to close one fair sentence is enough for the soft and the unsure', () => {
+  const vote = (sure: number) => ({ target: 'a', why: 'x', sure });
+  for (const lay of ['easy', 'normal'] as const) assert.equal(sway(vote(2), ['nghĩ lại đi mà'], 'xin', lay, () => 0.99, undefined, true), true, lay);
+  assert.equal(sway(vote(2), ['nghĩ lại đi mà'], 'xin', 'stubborn', () => 0.99, undefined, true), false);
+  assert.equal(sway(vote(3), ['nghĩ lại đi mà'], 'xin', 'normal', () => 0.99, undefined, true), false);
+  assert.equal(sway(vote(2), ['đồ điên'], 'chui', 'easy', () => 0, undefined, true), false);
 });

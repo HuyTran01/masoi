@@ -350,7 +350,7 @@ export function buildThinkPrompt(v: BotAiView): BotAiPrompt {
   return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: v.aside ? 150 : v.lang === 'both' ? 380 : 320, temperature: 0.9, quick: 'low' };
 }
 
-/** The first ballot of a day, or what a voter makes of the arguments it has just heard. */
+/** The first ballot of a day. */
 export function buildVotePrompt(v: BotAiView, cands: string[]): BotAiPrompt {
   const vi = v.lang !== 'en';
   const both = v.lang === 'both';
@@ -359,31 +359,11 @@ export function buildVotePrompt(v: BotAiView, cands: string[]): BotAiPrompt {
   const names = seatOrder(v).filter((x) => cands.includes(x.id)).map((x) => nm(x.id)).join(', ');
   // a word nobody can be called: a player named "Trang" is not a blank ballot
   const skip = vi ? 'bo_phieu_trang' : 'skip_vote';
-  let task: string;
-  if (v.revote) {
-    const cur = v.revote.current === ABSTAIN ? (vi ? 'trắng' : 'skip') : nm(v.revote.current);
-    const heard = (v.args ?? []).map((a) => `${a.from}: "${a.text}"`).join('\n');
-    const line = (k: string) => (both ? `"${k}":"...","${k}_en":"..."` : `"${k}":"..."`);
-    const by = v.revote.claimed ? nm(v.revote.claimed) : '';
-    const nailed = !by
-      ? ''
-      : vi
-        ? ` Riêng lần này: ${cur} bị ${by} nhận Tiên Tri chỉ mặt và chưa ai cãi lại được. Đó là bằng chứng nặng: xin xỏ, rủ rê chỉ đáng 0-1; chỉ chấm 3 khi có người khác cũng nhận Tiên Tri hoặc lời khai đó bị chỉ ra là sai.`
-        : ` This time ${cur} was named by ${by}, the only one claiming Seer, and nobody has broken that claim. It is heavy evidence: pleas and invitations are worth 0-1; give 3 only if somebody else claims Seer or the claim is shown false.`;
-    task = vi
-      ? `Bạn đang vote ${cur}. Vừa có mấy câu này:\n${heard}\nNghe như người thật: lời này làm bạn lung lay tới đâu? "nghe": 0 = nhảm hoặc chẳng liên quan, 1 = hơi xuôi, 2 = có lý hoặc thấy tội, 3 = thuyết phục hẳn. Không cần bằng chứng: xin thật lòng, chỉ ra chỗ vô lý, rủ rê cũng tính. Bạn có bằng chứng thật (tự soi ra, phiếu chỏi nhau) thì xin mấy cũng 0.${nailed}
-"ngap" = câu lưỡng lự cực ngắn, "giu" = câu nhắn nếu vẫn giữ (kèm lý do của bạn), "doi" = câu nhắn nếu rút phiếu, "ai" = rút thì vote ai (${names} hoặc ${skip}).
-Trả {"nghe":0-3,${line('ngap')},${line('giu')},${line('doi')},"ai":"<tên|${skip}>","vi":"<lý do phiếu mới>"}`
-      : `You are voting ${cur}. You just heard:\n${heard}\nAs a real person, how far does it move you? "nghe": 0 = nonsense or unrelated, 1 = a little, 2 = sounds right or you feel for them, 3 = fully convinced. No proof needed: a sincere plea, a hole in the case or an invitation counts. Hard evidence of your own (your check, contradicting votes) makes pleas 0.${nailed}
-"ngap" = a very short hesitation, "giu" = what you type if you keep (with your reason), "doi" = what you type if you move, "ai" = who instead (${names} or ${skip}).
-Reply {"nghe":0-3,${line('ngap')},${line('giu')},${line('doi')},"ai":"<name|${skip}>","vi":"<reason for the new vote>"}`;
-  } else {
-    task = vi
-      ? `Đến lúc bỏ phiếu treo cổ. Chuyện đã xảy ra chỉ tin phần ghi ở trên (ai chết, phiếu, lời khai), lời người khác kể có thể sai. Chọn ${names} hoặc "${skip}" theo cái đầu của bạn, đừng hùa theo số đông nếu bạn nghi người khác. "vi" là lý do thật trong đầu, nói kiểu của bạn (vote bừa thì ghi vậy). Trả {"ai":"<tên|${skip}>","vi":"<lý do ≤12 chữ>","chac":1-5,"think":"<một câu nghĩ thầm>"${both ? ',"think_en":"<the same in casual English>"' : ''}}`
-      : `Time to vote. Trust only what the game shows above about deaths, votes and claims; what others say may be wrong. Pick ${names} or "${skip}" from your own head; do not just follow the crowd. "vi" is your real reason in your own words (a blind pick is fine). Reply {"ai":"<name|${skip}>","vi":"<reason, 12 words max>","chac":1-5,"think":"<one private sentence>"}`;
-  }
-  const user = [who(v, p, vi), ...table(v, vi), ...secret(v, vi), ...head(v, vi), ...talk(v, vi), `${vi ? 'Việc' : 'Task'} [${v.revote ? 'REVOTE' : 'VOTE'}]: ${task}`].join('\n');
-  return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: v.revote ? (both ? 260 : 170) : both ? 170 : 120, temperature: 0.8 };
+  const task = vi
+    ? `Đến lúc bỏ phiếu treo cổ. Chuyện đã xảy ra chỉ tin phần ghi ở trên (ai chết, phiếu, lời khai), lời người khác kể có thể sai. Chọn ${names} hoặc \"${skip}\" theo cái đầu của bạn, đừng hùa theo số đông nếu bạn nghi người khác. \"vi\" là lý do thật trong đầu, nói kiểu của bạn (vote bừa thì ghi vậy). Trả {\"ai\":\"<tên|${skip}>\",\"vi\":\"<lý do ≤12 chữ>\",\"chac\":1-5,\"think\":\"<một câu nghĩ thầm>\"${both ? ',\"think_en\":\"<the same in casual English>\"' : ''}}`
+    : `Time to vote. Trust only what the game shows above about deaths, votes and claims; what others say may be wrong. Pick ${names} or \"${skip}\" from your own head; do not just follow the crowd. \"vi\" is your real reason in your own words (a blind pick is fine). Reply {\"ai\":\"<name|${skip}>\",\"vi\":\"<reason, 12 words max>\",\"chac\":1-5,\"think\":\"<one private sentence>\"}`;
+  const user = [who(v, p, vi), ...table(v, vi), ...secret(v, vi), ...head(v, vi), ...talk(v, vi), `${vi ? 'Việc' : 'Task'} [VOTE]: ${task}`].join('\n');
+  return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: both ? 170 : 120, temperature: 0.8 };
 }
 
 /**
@@ -432,12 +412,14 @@ export function buildSayPrompt(v: BotAiView): BotAiPrompt {
         snap: `${s.from} just insulted or jabbed you. One annoyed or teasing line back, nothing about hanging anybody.`,
         banter: `${s.from} said something off topic. One small-talk line back, nothing about hanging anybody.`,
       }[s.act];
+  // said last so it is the freshest thing: a line that lets go has to take it up
+  const last = (s.act === 'drop' || s.act === 'move') && s.y ? (vi ? `\nCâu của bạn phải dính vào ý này: ${s.y}.` : `\nYour line has to take up this point: ${s.y}.`) : '';
   const shape = both ? '{"say":"...","en":"..."}' : '{"say":"..."}';
   const user = [
     who(v, p, vi),
     ...talk(v, vi),
     `${vi ? 'Phiếu của bạn lúc này' : 'Your vote right now'}: ${now}.`,
-    `${vi ? 'Việc' : 'Task'} [SAY]: ${task} ${vi ? 'Đúng một câu ngắn, đúng giọng bạn.' : 'One short line in your own voice.'} ${vi ? 'Trả' : 'Reply'} ${shape}`,
+    `${vi ? 'Việc' : 'Task'} [SAY]: ${task} ${vi ? 'Đúng một câu ngắn, đúng giọng bạn.' : 'One short line in your own voice.'} ${vi ? 'Trả' : 'Reply'} ${shape}${last}`,
   ].join('\n');
   return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: both ? 120 : 80, temperature: 0.9 };
 }

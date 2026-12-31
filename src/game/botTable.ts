@@ -252,7 +252,9 @@ function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: 
 
 function rethinkSoon(t: TableState, ctx: TableCtx, botId: string, lead: boolean): void {
   const gap = lead ? LEAD_GAP_MS : RETHINK_GAP_MS;
-  const wait = pause(ctx, lead ? 900 + ctx.rng() * 700 : 2500 + ctx.rng() * 5000);
+  // a short vote leaves no time for a long think
+  const short = Boolean(ctx.endsAt) && ctx.endsAt - ctx.now < 30_000;
+  const wait = pause(ctx, lead || short ? 900 + ctx.rng() * 700 : 2500 + ctx.rng() * 5000);
   let at = Math.max(ctx.now + wait, (t.rethought[botId] ?? -Infinity) + gap);
   // every argument is weighed before the vote closes
   if (ctx.endsAt) at = Math.max(ctx.now + pause(ctx, 800), Math.min(at, ctx.endsAt - (lead ? 4000 : 6000)));
@@ -361,7 +363,8 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
     }
     if (human) {
       // whoever answers for the vote has answered; a second voice only now and then
-      if (!news && (!lead || (!ASKS_VOTERS.test(line.text) && ctx.rng() < 0.3))) replies(t, ctx, from, line.text, 1);
+      const calledOther = named.some((s) => s.bot && s.alive && !voters.includes(s));
+      if (!news && (!lead || calledOther || (!ASKS_VOTERS.test(line.text) && ctx.rng() < 0.3))) replies(t, ctx, from, line.text, 1);
       return;
     }
   }

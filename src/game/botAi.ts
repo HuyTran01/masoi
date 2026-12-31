@@ -7,7 +7,7 @@ import { aimedSeats, namedSeats } from './autoGM.ts';
 import { roleClaims } from './claims.ts';
 export { parseClaim, roleClaims } from './claims.ts';
 import { witchCanPoison } from './rules.ts';
-import { HUNCHES, shortNames } from './botVoice.ts';
+import { isSilenceTalk, HUNCHES, shortNames } from './botVoice.ts';
 import { claimsAbsentRole, givesSelfAway, steerOffMates } from './wolfTell.ts';
 import { personaOf } from './botPersona.ts';
 import { cleanOldFriend, type OldFriend } from './oldFriends.ts';
@@ -61,7 +61,7 @@ export interface BotAiView {
   hide?: string[];
   /** `claimed`: who, as the only Seer claimant, named the one voted. */
   /** What a first ballot or a turn to hear is about: see `hear`. */
-  revote?: { current: string; claimed?: string };
+  revote?: { current: string };
   /** Set with `revote`: the ones voting that seat and why. The turn only sorts what was heard. */
   hear?: Array<{ id: string; why: string }>;
   say?: SayTask;
@@ -134,7 +134,6 @@ export const BOT_PROPS = ['tomato', 'egg', 'rose', 'water'] as const;
 /** Body language a bot may add to a chat line: an emote, or a prop thrown at another living player (id). */
 export type BotAct = { kind: 'emote'; emote: AgrouEmoteId } | { kind: 'prop'; prop: (typeof BOT_PROPS)[number]; to: string };
 
-type Said = { vi?: string; en?: string };
 
 /** Asking why, an argument, a plea, an insult, something off topic. */
 export const HEARD_KINDS = ['hoi', 'ly', 'xin', 'chui', 'lac'] as const;
@@ -147,10 +146,9 @@ export type SayTask = { act: (typeof SAY_ACTS)[number]; from: string; y: string;
 export type BotAiDecision =
   | { kind: 'night'; step: BotAiStep; target?: string | null; second?: string | null; lovers?: [string, string]; heal?: string | null; poison?: string | null; think?: string; thinkEn?: string }
   /**
-   * A first ballot carries its reason. A re-think carries how far the arguments moved the bot (heard 0-3), where it
-   * would go, and what it types when it hesitates, keeps or moves; the caller's rule decides which happens.
+   * A first ballot carries its reason.
    */
-  | { kind: 'vote'; target: string; why?: string; sure?: number; think?: string; thinkEn?: string; heard?: number; hesitate?: Said; keep?: Said; move?: Said }
+  | { kind: 'vote'; target: string; why?: string; sure?: number; think?: string; thinkEn?: string; }
   /** What was just said, sorted: the code decides what to do about it. */
   | { kind: 'hear'; loai: HeardKind; trung: string[]; y: string }
   | { kind: 'think'; head: HeadIn }
@@ -411,8 +409,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   }
   if (kind === 'vote' && r.revote && typeof r.revote === 'object') {
     const cur = String(r.revote.current ?? '');
-    const by = String(r.revote.claimed ?? '');
-    if (cur === ABSTAIN || ids.has(cur)) view.revote = { current: cur, ...(ids.has(by) ? { claimed: by } : {}) };
+    if (cur === ABSTAIN || ids.has(cur)) view.revote = { current: cur };
   }
   if (kind === 'vote' && Array.isArray(r.args)) {
     view.args = r.args
@@ -1033,7 +1030,7 @@ export function buildNightMemory(players: Player[], a: NightActions): Record<str
  * The words a chat or changed-vote answer may carry. A table line in which the speaker gives itself away (any bot's)
  * is dropped, and the caller says what it says for any bot; a Wolf-side bot's line is steered off its packmates.
  */
-function spokenWords(view: BotAiView, o: Record<string, any>, vote?: { to: string }): { vi: string | null; en: string | null; dropped: boolean } {
+function spokenWords(view: BotAiView, o: Record<string, any>): { vi: string | null; en: string | null; dropped: boolean } {
   // Models drift between keys ("say"/"vi"/"en"/"message"/"text"): accept any of them for the one language in use.
   let vi = sanitizeChatLine(view.lang === 'both' ? (o.vi ?? o.say ?? o.message ?? o.text) : (o.say ?? o[view.lang] ?? o.message ?? o.text), view);
   let en = view.lang === 'both' ? sanitizeChatLine(o.en, view) : null;
@@ -1054,11 +1051,9 @@ function spokenWords(view: BotAiView, o: Record<string, any>, vote?: { to: strin
   const mates = seats.filter((p) => mate(p.id));
   const free = seats.filter((p) => p.alive && p.id !== view.self.id && !mate(p.id));
   const start = seeded(`${view.self.id}:${view.round}`, free.length);
-  const to = seats.find((p) => p.id === vote?.to)?.name;
-  // a changed vote's reason speaks of the player it goes to
-  const standIns = [...(to ? [to] : []), ...[...free.slice(start), ...free.slice(0, start)].map((p) => p.name).filter((n) => n !== to)];
+  const standIns = [...free.slice(start), ...free.slice(0, start)].map((p) => p.name);
   const others = view.players.filter((p) => !mate(p.id)).map((p) => p.name);
-  [vi, en] = steerOffMates([vi, en], mates, standIns, { others, asked: view.replyTo?.text, vote: Boolean(vote) });
+  [vi, en] = steerOffMates([vi, en], mates, standIns, { others, asked: view.replyTo?.text });
   return { vi, en, dropped: false };
 }
 
@@ -1146,6 +1141,8 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
   const names = view.players.map((p) => p.name);
   const mate = (x: string) => x !== me && Boolean(view.pack?.includes(x));
   const why = (v: unknown): string => {
+    // "im re", "im im": on a short clock everybody is quiet, so it singles nobody out
+    if (isSilenceTalk(String(v ?? ''))) return '';
     const s = typeof v === 'string' ? clean(v.replace(/[«»]/g, ''), 100) : '';
     return HABIT_TELL.test(s) || (wolfSide(view) && s && (PACK_WORD.test(s) || givesSelfAway(s, names))) ? '' : s;
   };
@@ -1191,21 +1188,6 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
   }
 
   if (view.kind === 'vote') {
-    if (view.revote) {
-      const current = view.revote.current;
-      const heard = Math.max(0, Math.min(3, Math.round(Number(o.nghe) || 0)));
-      if (o.nghe === undefined && o.giu === undefined && o.doi === undefined && o.ai === undefined) return null;
-      let to = target(o.ai) ?? ABSTAIN;
-      if (off.includes(to)) to = offLimits(view);
-      if (to === current) to = ABSTAIN;
-      const line = (k: string, vote?: { to: string }): Said | undefined => {
-        const { vi, en } = spokenWords(view, { say: o[k], vi: o[k], en: o[`${k}_en`] }, vote);
-        if (!vi) return undefined;
-        if (view.lang === 'both') return { vi, en: en ?? vi };
-        return { [view.lang]: vi };
-      };
-      return { kind: 'vote', target: to, heard, hesitate: line('ngap'), keep: line('giu'), move: line('doi', { to }), why: why(o.vi), ...(think ? { think } : {}), ...(thinkEn ? { thinkEn } : {}) };
-    }
     const picked = target(o.ai ?? o.target);
     if (!picked) return null;
     // a Seer holding a living Wolf does not vote elsewhere, whatever the model wandered to

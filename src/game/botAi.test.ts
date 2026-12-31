@@ -688,12 +688,8 @@ test('night memory: each bot gets only its OWN secret actions; prompts carry the
   assert.ok(sv.mem![0].length <= 160);
 });
 
-test('vote prompt: a re-vote view tells the bot its current vote and that it may change or abstain', () => {
+test('sanitizeBotAiView drops a re-vote aimed at nobody at the table', () => {
   const ps = roster('villager');
-  const v = buildBaseView('vote', 'vi', 1, ps[0], ps, []);
-  v.revote = { current: 'p3' };
-  assert.ok(buildBotAiPrompt(v).user.includes(`Bạn đang vote ${ps[3].name}.`));
-  assert.doesNotMatch(buildBotAiPrompt(buildBaseView('vote', 'vi', 1, ps[0], ps, [])).user, /Bạn đang vote/);
   assert.equal(sanitizeBotAiView({ kind: 'vote', lang: 'vi', round: 1, self: { id: 'p0', name: 'x', roleId: 'villager' }, players: ps.map((p) => ({ id: p.id, name: p.name, alive: true })), chat: [], revote: { current: 'zzz' } })!.revote, undefined);
 });
 
@@ -813,7 +809,6 @@ test('idle chat asks for no reasoning; a gateway that refuses the field is calle
   assert.ok(!buildBotAiPrompt({ ...idle, replyTo: { from: 'Zq3x', text: 'sao vote t', toMe: true } }).quick, 'asked directly: it may think');
   // a private thought reasons briefly: at full effort it sometimes spent every token and answered nothing
   assert.equal(buildBotAiPrompt(buildBaseView('think', 'vi', 1, ps[0], ps, [])).quick, 'low');
-  assert.ok(!buildBotAiPrompt({ ...buildBaseView('vote', 'vi', 1, ps[0], ps, []), revote: { current: 'p3' } }).quick);
   assert.ok(await svc.decide(idle, 'online', 'm'));
   assert.deepEqual(sent.map((b) => b.reasoning_effort), ['none', undefined]);
   assert.ok(await svc.decide(idle, 'online', 'm'));
@@ -1116,21 +1111,6 @@ test('what the game drew and what the client keeps in a head survive the Solo tr
   const u = buildBotAiPrompt(sv).user;
   assert.ok(u.includes('"Ngày 1: Task: confess"') && u.includes('"Task: say sói"'), u);
 });
-
-test('revote prompt: persuasion by feeling counts, no proof needed, and the answer says how far it moved the bot', () => {
-  const ps = roster('villager');
-  const base = { ...buildBaseView('vote', 'vi', 2, ps[0], ps, []), args: [{ from: 'Zq3x', text: 'Làm ơn tin mình, mình chỉ là dân thường thôi mà' }] };
-  const v = { ...base, revote: { current: 'p3' } };
-  const p = buildBotAiPrompt(v);
-  assert.match(p.user, /Làm ơn tin mình/);
-  assert.match(p.user, /Không cần bằng chứng: xin thật lòng/);
-  assert.match(p.user, /"nghe":0-3/);
-  assert.ok(p.maxTokens > buildBotAiPrompt(base).maxTokens);
-  const d = parseBotAiDecision(v, '{"nghe":2,"ai":"P5","doi":"nghe Zq3x xuôi, qua Zq4x"}');
-  assert.ok(d?.kind === 'vote' && d.heard === 2 && d.target !== 'p3' && d.move?.vi, JSON.stringify(d));
-  assert.ok(!('move' in (parseBotAiDecision(base, '{"ai":"P5","say":"khong"}') as object) || 'vi' in (parseBotAiDecision(base, '{"ai":"P5","say":"khong"}') as object)), 'a first vote carries no chatter');
-});
-
 
 test('a wolf bot never votes a packmate (parse rejects it) and its vote prompt does not offer packmates', () => {
   const ps = roster('werewolf');
