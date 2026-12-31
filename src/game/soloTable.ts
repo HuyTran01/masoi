@@ -9,7 +9,7 @@ import { parseClaim } from './claims.ts';
 import { ROLES } from './roles.ts';
 import { emitSoloTyping, type BotMinds } from './botMind.ts';
 import { matchBallots, pickReactors, runAfterTalk } from './afterMatch.ts';
-import { memoryLine, tellsStory, type PastMemory } from './oldFriends.ts';
+import { memoryLine, oldTalkOnly, tellsStory, type PastMemory } from './oldFriends.ts';
 import type { MatchStory } from './matchStory.ts';
 import { blindBallot, dressView, lateLine, personaIn, runTableJob, type BotRoom, type LiveTable } from './botRun.ts';
 import { newTable, tableAsk, tableDue, tableHurry, tableNote, tablePending, tableSync, type Why } from './botTable.ts';
@@ -234,7 +234,7 @@ export function createSoloTable(h: SoloHost) {
       const them = shortNames(names).get(plainName(person.name)) ?? plainName(person.name);
       const said = d?.kind === 'chat' && d.vi ? casualNames(d.vi, names) : '';
       // the model's line stands only if it tells this very story: a vague one does not read as remembering
-      const raw = said && tellsStory(said, memory.code, them, persona.xung) && !parseClaim(said, botId, t.seats).role ? { vi: said, en: d!.kind === 'chat' ? d!.en : undefined } : memoryLine(memory, persona.xung, them, Math.random);
+      const raw = said && tellsStory(said, memory.code, them, persona.xung) && oldTalkOnly(said, true) && !parseClaim(said, botId, t.seats).role ? { vi: said, en: d!.kind === 'chat' ? d!.en : undefined } : memoryLine(memory, persona.xung, them, Math.random);
       const vi = styleLine(raw.vi!, persona, names);
       const ms = Math.min(typingMs(vi, persona), 4000);
       emitSoloTyping({ playerId: botId, channel: 'main', ms });

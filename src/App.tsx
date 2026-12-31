@@ -1369,7 +1369,7 @@ export default function App() {
     if (shellState === 'title' || shellState === 'playing') writeFinishedSolo(null);
     else if (shellState === 'gameover' && gameMode === 'ai_practice' && gameResult) {
       writeFinishedSolo({ players, gameResult, story: storyRef.current, botMinds: botMindsRef.current, cursed: serializeCursedWolfSince(), timeline: notebook.timeline });
-      saveOldFriends(matchMemory({ players, meId: me.id, winner: gameResult.winner, won: gameResult.won, story: storyRef.current, rounds: gameResult.rounds, day: new Date().toLocaleDateString('sv-SE') }));
+      saveOldFriends(matchMemory({ players, meId: me.id, winner: gameResult.winner, won: gameResult.won, story: storyRef.current, rounds: gameResult.rounds, day: new Date().toLocaleDateString('sv-SE'), at: Date.now() }));
     }
   }, [shellState, gameMode, gameResult, players, notebook.timeline]);
 

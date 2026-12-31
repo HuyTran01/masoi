@@ -4,7 +4,7 @@ import { ABSTAIN, plainName, type BotAiDecision, type BotAiView } from './botAi.
 import { personaOf, honorific } from './botPersona.ts';
 import type { MatchStory } from './matchStory.ts';
 import { ROLES } from './roles.ts';
-import { casualNames, falseAccount, styleLine, typingMs } from './botVoice.ts';
+import { casualNames, falseAccount, shortNames, styleLine, typingMs } from './botVoice.ts';
 import type { Player, RoleId } from '../types/game.ts';
 
 export type AfterHook =
@@ -12,9 +12,10 @@ export type AfterHook =
   | { t: 'hanged_wrong'; day: number; by: string[] }
   /** Stood by a Wolf. */
   | { t: 'trusted_wolf'; who: string }
-  | { t: 'wolf_won' }
+  /** `since`: a Cursed bitten that night, a villager until then. */
+  | { t: 'wolf_won'; since?: number }
   /** A Wolf the village hanged, or one still standing as the pack lost (day 0). */
-  | { t: 'wolf_caught'; day: number }
+  | { t: 'wolf_caught'; day: number; since?: number }
   /** Voted against a person. */
   | { t: 'dogged'; who: string; day: number }
   /** Voted for a Wolf that hanged that day. */
@@ -45,6 +46,41 @@ export interface AfterInput {
 
 const wolf = (r: RoleId | undefined) => Boolean(r && ROLES[r]?.faction === 'werewolf');
 
+const bounded = (words: string) => `(?<![\\p{L}])(?:${words})(?![\\p{L}])`;
+const WRONGED = new RegExp(bounded('bị (?:treo |vote )?oan|oan (?:quá|ghê|nghen|nha|thiệt)|(?:t|tui|tao|mình|tớ) (?:là )?dân|i was innocent|i am innocent|wrongly'), 'iu');
+const GLOATS = new RegExp(bounded('ráng chịu (?:đi|nha|nghen)|lêu lêu|lừa (?:được )?(?:cả làng|hết|tụi|mấy)|(?:t|tui|tao|mình|tớ|phe (?:mình|tui|t)) thắng|thắng rồi (?:nha|nè)|we won|i won|too easy|ez'), 'iu');
+const NOT_REALLY = new RegExp(bounded('tưởng|suýt|không|k|ko|chưa|gần|định|đừng|sao|almost|never|not'), 'iu');
+
+/** A line about the match just ended that the cards say is not so. */
+export function afterFault(line: string, view: Pick<BotAiView, 'self' | 'players' | 'after'>): boolean {
+  const a = view.after;
+  if (!a) return false;
+  const me = view.self.id;
+  const full = view.players.map((p) => plainName(p.name));
+  const short = shortNames(full);
+  const who = new Map<string, string>();
+  view.players.forEach((p, i) => [full[i], short.get(full[i])!].forEach((n) => who.set(n.normalize('NFC').toLowerCase(), p.id)));
+  for (const self of ['t', 'tui', 'tao', 'mình', 'tớ', 'i', "i'm"]) who.set(self, me);
+  const names = [...who.keys()].sort((x, y) => y.length - x.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  const low = line.normalize('NFC').toLowerCase();
+  // "X là Sói", "tui đâu phải dân": every side tied to a name has to be the side on the card
+  const tied = new RegExp(`(?<![\\p{L}])(${names})(?:'s)?\\s+((?:(?:đúng|thật|cũng|chính|lại|đâu|was|is)\\s+)*)((?:không|k|ko|chẳng|not)\\s+(?:phải\\s+)?|phải\\s+)?(?:(?:là|làm)\\s+)?(?:(?:một|a|the|con)\\s+)?(sói|ma sói|wolf|werewolf|dân|villager)(?![\\p{L}])`, 'gu');
+  for (const m of low.matchAll(tied)) {
+    const before = low.slice(0, m.index).split(/[.!?…;,]/).pop()!;
+    // what somebody thought at the time is not a claim about the card
+    if (/(?<![\p{L}])(?:tưởng|nghĩ|nghi|ngờ|sợ|nếu|thought|if)(?![\p{L}])/u.test(before) || /^\s*(?:hả|à|\?)/u.test(low.slice(m.index! + m[0].length))) continue;
+    const no = /không|chẳng|not|(?<![\p{L}])(?:k|ko)(?![\p{L}])/u.test(m[3] ?? '') || /đâu/u.test(m[2]);
+    const saysWolf = /sói|wolf/u.test(m[4]);
+    if (wolf(a.roles[who.get(m[1])!]) !== (saysWolf !== no)) return true;
+  }
+  const mine = a.roles[me];
+  if (wolf(mine) && WRONGED.test(low)) return true;
+  // the side that lost does not crow
+  const won = a.winner === 'werewolves' ? wolf(mine) : a.winner === 'villagers' ? !wolf(mine) && mine !== 'tanner' : undefined;
+  const crow = GLOATS.exec(low);
+  return won === false && Boolean(crow) && !NOT_REALLY.test(low.slice(0, crow!.index));
+}
+
 /** Two or three bots with something of their own to say, the most telling first. */
 export function pickReactors(i: AfterInput, rng: () => number = Math.random): Array<{ botId: string; hook: AfterHook }> {
   const { players, story, winner } = i;
@@ -66,7 +102,10 @@ export function pickReactors(i: AfterInput, rng: () => number = Math.random): Ar
     },
     (p) => {
       if (!wolf(p.roleId)) return null;
-      return winner === 'werewolves' ? { t: 'wolf_won' } : winner === 'villagers' ? { t: 'wolf_caught', day: hanged.find((x) => x.id === p.id)?.day ?? 0 } : null;
+      const seat = players.indexOf(p);
+      const since = story?.ch?.find((c) => c.ev.some((e) => e.t === 'bite' && e.to === seat && e.out === 'turn'))?.r;
+      const turned = since ? { since } : {};
+      return winner === 'werewolves' ? { t: 'wolf_won', ...turned } : winner === 'villagers' ? { t: 'wolf_caught', day: hanged.find((x) => x.id === p.id)?.day ?? 0, ...turned } : null;
     },
     (p) => {
       const v = votes.find((x) => x.from === p.id && person(x.to));
@@ -104,9 +143,10 @@ export function cleanAfter(raw: unknown, ids: ReadonlySet<string>): AfterView | 
   const id = (v: unknown) => (typeof v === 'string' && ids.has(v) ? v : null);
   const day = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) < 100 ? (v as number) : null);
   let hook: AfterHook | null = null;
-  if (h.t === 'wolf_won') hook = { t: 'wolf_won' };
+  const since = day(h.since) ? { since: day(h.since)! } : {};
+  if (h.t === 'wolf_won') hook = { t: 'wolf_won', ...since };
   else if ((h.t === 'trusted_wolf' || h.t === 'found_out') && id(h.who)) hook = { t: h.t, who: id(h.who)! };
-  else if (h.t === 'wolf_caught' && day(h.day) !== null) hook = { t: 'wolf_caught', day: day(h.day)! };
+  else if (h.t === 'wolf_caught' && day(h.day) !== null) hook = { t: 'wolf_caught', day: day(h.day)!, ...since };
   else if (h.t === 'hanged_wrong' && day(h.day) !== null && Array.isArray(h.by)) hook = { t: 'hanged_wrong', day: day(h.day)!, by: h.by.map(id).filter((x): x is string => Boolean(x)).slice(0, 8) };
   else if ((h.t === 'dogged' || h.t === 'caught_wolf') && id(h.who) && day(h.day) !== null) hook = { t: h.t, who: id(h.who)!, day: day(h.day)! };
   if (!hook) return undefined;
@@ -144,17 +184,26 @@ export async function runAfterTalk(room: AfterRoom, picks: ReadonlyArray<{ botId
   });
   const said: string[] = [];
   for (let i = 0; i < picks.length; i++) {
-    const d = await answers[i]; // the AI service has its own time limit
+    let d = await answers[i]; // the AI service has its own time limit
     if (room.now() - start > TOO_LATE_MS) return;
-    const vi = d?.kind === 'chat' ? d.vi ?? d.en : undefined;
-    if (d?.kind !== 'chat' || !vi) continue;
     const { botId } = picks[i];
     const view = room.view(botId);
     if (!view) return;
     const persona = personaOf(room.name(botId));
     const names = view.players.map((p) => p.name);
-    const line = { vi: styleLine(casualNames(vi, names, honorific), persona, names), en: styleLine(casualNames(d.en ?? vi, names), persona, names) };
-    if (!line.vi || said.includes(line.vi)) continue;
+    const style = (x: BotAiDecision | null) => {
+      const vi = x?.kind === 'chat' ? x.vi ?? x.en : undefined;
+      return x?.kind === 'chat' && vi ? { vi: styleLine(casualNames(vi, names, honorific), persona, names), en: styleLine(casualNames(x.en ?? vi, names), persona, names) } : null;
+    };
+    let line = style(d);
+    // against the cards: written again once, and if it is still not so, silence
+    if (line && (afterFault(line.vi, view) || afterFault(line.en, view))) {
+      d = await room.ask({ ...view, redo: line.vi }).catch(() => null);
+      if (room.now() - start > TOO_LATE_MS) return;
+      line = style(d);
+      if (line && (afterFault(line.vi, view) || afterFault(line.en, view))) continue;
+    }
+    if (!line?.vi || said.includes(line.vi)) continue;
     const name = (id: string) => plainName(view.players.find((p) => p.id === id)?.name ?? '');
     const truth = { names: view.players.map((p) => plainName(p.name)), self: name(botId), claimed: view.players.map((p) => plainName(p.name)), seer: true, past: false, mine: name(view.after?.ballots?.filter((b) => b[1] === botId).pop()?.[2] ?? ''), voted: (view.after?.ballots ?? []).map(([, a, b]) => [name(a), name(b)] as [string, string]), to: said.length ? [name(picks[i - 1].botId)] : [] };
     if (view.after?.ballots && falseAccount(line.vi, truth)) continue;

@@ -23,8 +23,11 @@ export interface PastMatch {
   role: RoleId;
   won: boolean;
   bots: PastBot[];
+  /** When it ended, in ms. */
+  at?: number;
 }
-export type PastMemory = PastBot & { day: string; playerRole: RoleId; playerWon: boolean };
+/** `recent`: it ended under an hour before this match began, so "ván nãy" and not "ván bữa hổm". */
+export type PastMemory = PastBot & { day: string; playerRole: RoleId; playerWon: boolean; recent?: true };
 /** A memory on its way into one bot's line: `player` is the person's seat in the running match. */
 export type OldFriend = PastMemory & { player: string };
 
@@ -41,7 +44,7 @@ export function cleanOldFriend(raw: unknown, ids: ReadonlySet<string>, self: str
   if (!f || typeof f !== 'object' || f.name !== self || !isRole(f.role) || !isRole(f.playerRole)) return undefined;
   if (!MEMORY_CODES.includes(f.code!) || typeof f.playerWon !== 'boolean' || typeof f.player !== 'string' || !ids.has(f.player)) return undefined;
   if (typeof f.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(f.day)) return undefined;
-  return { name: f.name, role: f.role, code: f.code!, day: f.day, playerRole: f.playerRole, playerWon: f.playerWon, player: f.player };
+  return { name: f.name, role: f.role, code: f.code!, day: f.day, playerRole: f.playerRole, playerWon: f.playerWon, player: f.player, ...(f.recent === true ? { recent: true as const } : {}) };
 }
 
 /** Storage is the player's to edit: whatever does not have the exact shape is left out, without an error. */
@@ -59,13 +62,13 @@ export function readOldFriends(raw: string | null | undefined): PastMatch[] {
       const bots = m.bots
         .slice(0, 20)
         .flatMap((b: any): PastBot[] => (b && isName(b.name) && isRole(b.role) && MEMORY_CODES.includes(b.code) ? [{ name: b.name, role: b.role, code: b.code }] : []));
-      return [{ id: m.id, day: m.day, role: m.role, won: m.won, bots }];
+      return [{ id: m.id, day: m.day, role: m.role, won: m.won, bots, ...(Number.isFinite(m.at) ? { at: m.at as number } : {}) }];
     })
     .slice(0, KEPT);
 }
 
 /** The match just ended, seen by the player. Null when there is nothing to tell. */
-export function matchMemory(m: { players: readonly Player[]; meId: string; winner: string; won: boolean; story?: MatchStory | null; rounds: number; day: string }): PastMatch | null {
+export function matchMemory(m: { players: readonly Player[]; meId: string; winner: string; won: boolean; story?: MatchStory | null; rounds: number; day: string; at?: number }): PastMatch | null {
   const me = m.players.findIndex((p) => p.id === m.meId);
   if (me < 0) return null;
   const hangings = m.story?.ch?.flatMap((c) => c.ev.flatMap((e) => (e.t === 'lynch' ? [{ to: e.to, votes: c.votes ?? [] }] : []))) ?? [];
@@ -91,14 +94,14 @@ export function matchMemory(m: { players: readonly Player[]; meId: string; winne
   });
   if (!bots.length) return null;
   const id = `${m.winner}:${m.rounds}:${m.players.map((p) => `${plainName(p.name)}=${p.roleId}`).join(',')}`.slice(0, 400);
-  return { id, day: m.day, role: mine.roleId, won: m.won, bots };
+  return { id, day: m.day, role: mine.roleId, won: m.won, bots, ...(m.at ? { at: m.at } : {}) };
 }
 
 export const rememberMatch = (list: PastMatch[], m: PastMatch): PastMatch[] =>
   list.some((x) => x.id === m.id) ? list : [m, ...list].slice(0, KEPT);
 
 /** At most two bots of the new table who have something to say about an old match, one memory each. */
-export function pickOldFriends(list: readonly PastMatch[], botNames: readonly string[], rng: () => number = Math.random): PastMemory[] {
+export function pickOldFriends(list: readonly PastMatch[], botNames: readonly string[], rng: () => number = Math.random, now = Date.now()): PastMemory[] {
   const here = new Set(botNames.map(plainName));
   const best = new Map<string, { score: number; memory: PastMemory }>();
   list.forEach((m, age) => {
@@ -106,7 +109,7 @@ export function pickOldFriends(list: readonly PastMatch[], botNames: readonly st
       if (!here.has(b.name)) continue;
       // the memory itself first, a newer match on a tie
       const score = (MEMORY_CODES.length - MEMORY_CODES.indexOf(b.code)) * 10 - age;
-      if ((best.get(b.name)?.score ?? -Infinity) < score) best.set(b.name, { score, memory: { ...b, day: m.day, playerRole: m.role, playerWon: m.won } });
+      if ((best.get(b.name)?.score ?? -Infinity) < score) best.set(b.name, { score, memory: { ...b, day: m.day, playerRole: m.role, playerWon: m.won, ...(m.at && now >= m.at && now - m.at < 3_600_000 ? { recent: true as const } : {}) } });
     }
   });
   return [...best.values()]
@@ -140,17 +143,19 @@ const READY: Record<MemoryCode, Array<[string, string]>> = {
   ],
 };
 
-export function memoryLine(m: Pick<PastMemory, 'code'>, me: string, player: string, rng: () => number): { vi: string; en: string } {
+export function memoryLine(m: Pick<PastMemory, 'code' | 'recent'>, me: string, player: string, rng: () => number): { vi: string; en: string } {
   const [vi, en] = READY[m.code][Math.floor(rng() * READY[m.code].length) % READY[m.code].length];
-  const fill = (s: string) => s.replace(/\{p\}/g, player).replace(/\{me\}/g, me);
+  // a match that ended minutes ago is not "the other day"
+  const fill = (s: string) => (m.recent ? s.replace(/ván trước|ván bữa hổm|bữa hổm|hôm bữa/g, 'ván nãy') : s).replace(/\{p\}/g, player).replace(/\{me\}/g, me);
   return { vi: fill(vi), en: fill(en) };
 }
 
 // "ván trước" can only be another match; "hôm bữa" may also be an earlier day of this one
-const OTHER_MATCH = 'ván (?:trước|bữa(?! nay)|hổm|hôm(?! nay)|cũ)|(?:last|previous) (?:game|match)';
+// "ván nãy giờ" is this one so far
+const OTHER_MATCH = 'ván (?:trước|bữa(?! nay)|hổm|hôm(?! nay)|cũ|nãy(?! giờ)|vừa (?:rồi|xong))|(?:last|previous) (?:game|match)';
 const OTHER_DAY = 'bữa (?:hổm|trước|nọ)|hổm|hôm trước|hôm bữa|last time(?! i )';
 // typed without tones, only what the ready lines say: "hom" is "hôm" far more often than "hổm", "van cu" is "vẫn cứ"
-const TONELESS = 'van truoc|bua hom(?! (?:nay|qua|kia))';
+const TONELESS = 'van truoc|van vua (?:roi|xong)|bua hom(?! (?:nay|qua|kia))';
 // "ván rồi" is last match where it opens a clause: "gần cuối ván rồi" is this one
 const OPENS_WITH = '(?<=(?:^|[,.;:!?…\\n])\\s*(?:(?:ừ|ờ|à|ủa) )?)ván rồi';
 const finds = (words: string) => {
@@ -195,13 +200,13 @@ export const recallsPast = (text: string): boolean => namesOtherMatch(text) || n
 
 const pastIn = (text: string, firstDay: boolean): boolean => (firstDay ? recallsPast(text) : namesOtherMatch(text));
 // "gian y như ván trước" only compares: the phrase goes, the charge stays
-const COMPARED = /(?<![\p{L}])(?:(?:y|cũng) )?(?:như|giống|y chang|y hệt|nhu|giong|like|same as) (?:(?:hồi|đợt) )?(?:(?:ván|van) (?:trước|rồi|bữa|hổm|hôm(?! nay)|truoc|roi|bua)|bữa (?:hổm|trước)|hôm (?:trước|bữa)|lần trước|last (?:game|match|time))(?![\p{L}])/giu;
+const COMPARED = /(?<![\p{L}])(?:(?:y|cũng) )?(?:như|giống|y chang|y hệt|nhu|giong|like|same as) (?:(?:hồi|đợt) )?(?:(?:ván|van) (?:trước|rồi|bữa|hổm|hôm(?! nay)|nãy(?! giờ)|vừa rồi|truoc|roi|bua)|bữa (?:hổm|trước)|hôm (?:trước|bữa)|lần trước|last (?:game|match|time))(?![\p{L}])/giu;
 // where a line turns to today
 const TODAY = '(?:ván này|van nay|giờ|gio|nên|nen|(?<!(?:ván|van|hôm|hom|bữa|bua|ngày|ngay|tối|toi|sáng|sang|đêm|dem) )nay|this (?:game|match|time)|now)(?![\\p{L}])';
 const CLAUSES = new RegExp(`(?<=[,.;:!?…\\n])\\s*|(?<![\\p{L}])(?=${TODAY})`, 'iu');
 const TURNS = new RegExp(`^${TODAY}`, 'iu');
 /** "ván trước á," names the time and nothing else: the clause after it tells that story. */
-const TIME_ONLY = /^(?:ừ|ờ|à|ủa|hồi|trong|ở|in|remember)?\s*(?:(?:ván|van) (?:trước|rồi|bữa|hổm|hôm|cũ|truoc)|bữa (?:hổm|trước|nọ)|bua hom|hôm (?:trước|bữa)|(?:last|previous) (?:game|match|time))\s*(?:á|a|ấy|đó|thì|nha|ha|hả)?\s*[,.;:!?…]*$/iu;
+const TIME_ONLY = /^(?:ừ|ờ|à|ủa|hồi|trong|ở|in|remember)?\s*(?:(?:ván|van) (?:trước|rồi|bữa|hổm|hôm|cũ|nãy|vừa rồi|vừa xong|truoc)|bữa (?:hổm|trước|nọ)|bua hom|hôm (?:trước|bữa)|(?:last|previous) (?:game|match|time))\s*(?:á|a|ấy|đó|thì|nha|ha|hả)?\s*[,.;:!?…]*$/iu;
 
 /**
  * What a line says about this match: every clause about an earlier one taken out. A line with none is as typed.
