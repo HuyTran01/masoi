@@ -939,6 +939,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
         if (!own && !(askedLook && room.live((s) => bookOf(s, job.botId)))) {
           const short = ruleLine(why, prep.ready.persona, () => room.rng()) ?? room.live(shortLine);
           if (short && (await send(room, job.botId, short, why.t === 'answer' && why.follow ? 'bot_follow_can' : owed ? 'bot_reply' : 'bot_ack', { when: 'dawn' }))) answered(short);
+          else if (owed) room.late();
           return;
         }
       }

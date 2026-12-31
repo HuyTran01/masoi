@@ -581,9 +581,11 @@ const WORD_TOO = /^(?:bảo|anh|nam|duy|kim|minh|đăng|my)$/iu;
 function votedSelf(line: string, xung: string, truth: LineRules['truth']): boolean {
   if (truth?.mine === undefined || !truth.now || truth.now.some(([, on]) => on === truth.self)) return false;
   return line.normalize('NFC').split(/(?<=[,.;!?…])/u).some((clause) => {
+    // (what was done on another day may well be true: \"sao hôm qua ông vote t\")
+    if (EARLIER_DAY.test(clause.toLowerCase())) return false;
     const m = new RegExp(`(?<![\\p{L}])(?:vote|treo|nghi|dí) ${xung}(?![\\p{L}\\p{N}])`, 'iu').exec(clause);
     // nobody does (\"không ai vote t\"), or it is being asked
-    return Boolean(m) && !/(?<![\p{L}])(?:không|k|ko|chẳng|chả|ai|đâu)(?![\p{L}])/iu.test(clause.slice(0, m!.index)) && !/(?:\?|(?<![\p{L}])(?:hả|à)[\s,.!]*)$/iu.test(clause);
+    return Boolean(m) && !/(?<![\p{L}])(?:không|k|ko|chẳng|chả|ai|đâu|đừng|khỏi)(?![\p{L}])/iu.test(clause.slice(0, m!.index)) && !/(?:\?|(?<![\p{L}])(?:hả|à)[\s,.!]*)$/iu.test(clause);
   });
 }
 

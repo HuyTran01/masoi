@@ -25,6 +25,7 @@ export async function turn(t: Turn) {
   const id = (name: string) => `p${names.indexOf(name)}`;
   const posted: string[] = [];
   const asked: BotAiView[] = [];
+  let late = 0;
   const live: LiveTable = {
     matchKey: 'm', day: 2, phase: 'day_discussion', endsAt: 0, dayStartedAt: 0, minds: emptyMinds(), table: t.table ?? newTable(),
     seats: names.map((name) => ({ id: id(name), name, alive: true, bot: !(t.people ?? ['Tèo']).includes(name) })),
@@ -35,10 +36,10 @@ export async function turn(t: Turn) {
   const room: BotRoom = {
     live: (fn) => fn(live), keep: (fn) => fn(live.minds),
     ask: async (v) => ({ kind: 'chat', vi: t.write[Math.min(asked.push(v), t.write.length) - 1] }),
-    typing: () => {}, sleep: () => Promise.resolve(), pace: () => 0, now: () => 100_000, rng: () => 0.4, late: () => {},
+    typing: () => {}, sleep: () => Promise.resolve(), pace: () => 0, now: () => 100_000, rng: () => 0.4, late: () => void late++,
   };
   const human = (t.people ?? ['Tèo']).includes(t.asker);
   const says = human ? saysOf(t.asked) : undefined;
   await runTableJob(room, { at: 0, botId: id(t.who), kind: 'talk', why: { t: 'answer', from: t.asker, text: t.asked, toMe: true, ...(human ? { human: true } : {}), ...(says ? { says } : {}) } });
-  return { line: posted[0] ?? '', asked };
+  return { line: posted[0] ?? '', asked, late };
 }

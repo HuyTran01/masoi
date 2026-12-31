@@ -168,3 +168,20 @@ test('the person\'s "t" is not read back as a bot\'s own when no ballot is on it
   const got = parseBotAiDecision(view, '{"say":"thôi mình tin t·ự nhận đó"}');
   assert.equal(got?.kind === 'chat' && got.vi, 'thôi mình tin tự nhận đó');
 });
+
+test('a true line about yesterday\'s ballot, or against one, is the bot\'s to say', () => {
+  const truth = { names: ['Cyan', 'Đức Huy'], self: 'Đức Huy', mine: 'Cyan', voted: [], claimed: [], now: [['Đức Huy', 'Cyan']] as Array<[string, string]> };
+  const rules = { recent: [], self: 'Đức Huy', xung: 't', spoke: [], truth };
+  for (const line of ['sao ông Cyan hôm qua vote t', 'Cyan vote t hôm qua đó, lạ ghê', 'đừng treo t, t dân thiệt', 'khỏi nghi t nha']) assert.notEqual(lineFault(line, rules), 'self', line);
+  assert.equal(lineFault('bốn đứa vote t mà chưa đứa nào nêu lý do', rules), 'self');
+});
+
+test('both drafts dropped and the short word refused: the one asking is still answered later', async () => {
+  const bad = { who: 'Vy', asker: 'Tèo', asked: 'Vy ơi nghi ai?', write: ['đm', 'đm'] };
+  const said = await turn(bad);
+  assert.ok(said.line, 'a short word is said');
+  // the person has just typed those very words
+  const refused = await turn({ ...bad, chat: [['Tèo', said.line], ['Tèo', bad.asked]] });
+  assert.equal(refused.line, '');
+  assert.equal(refused.late, 1);
+});
