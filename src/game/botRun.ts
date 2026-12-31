@@ -2,7 +2,7 @@
 // type it, post it, change the vote. Solo and Online differ only in the two objects they hand in.
 import { escapeRe } from './escapeRe.ts';
 import { askedSeats } from './botAsked.ts';
-import { askers, isBigTable, leftOut } from './bigTable.ts';
+import { MORNING_ASKERS, askers, isBigTable, leftOut } from './bigTable.ts';
 import { ABSTAIN, hasSecret, mentionsName, namesDead, packVoteWish, covered, saidWolves, plainName, reasonFor, type BotAct, type BotAiDecision, type BotAiView, type SayTask } from './botAi.ts';
 import { doomedMate, addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, pinDays, sway, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
 import { ROLES } from './roles.ts';
@@ -684,7 +684,7 @@ function holdClaims(s: Pick<LiveTable, 'minds' | 'table' | 'seats' | 'matchKey'>
 async function think(room: BotRoom, job: TableJob): Promise<void> {
   let out = false;
   const view = room.live((s) => {
-    out = isBigTable(s.seats.length) && !askers(s, 'think').includes(job.botId);
+    out = isBigTable(s.seats.length) && !askers(s, 'think', MORNING_ASKERS).includes(job.botId);
     drawHunches(s.minds, s.seats.filter((p) => p.bot).map((p) => p.id), s.seats.filter((p) => p.alive).map((p) => p.id), () => room.rng(), s.en);
     const v = s.view('think', job.botId);
     const mind = mindOf(s.minds, job.botId);

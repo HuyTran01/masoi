@@ -33,8 +33,14 @@ export const nightAsker = <T>(actors: T[], round: number, seats: number): T | un
 /** The one bot asked for a shared night step. The question asked ahead and the step itself both take it from here. */
 export const nightBot = (players: Player[], step: NightStepKey, round: number): Player | undefined =>
   nightAsker(players.filter((p) => p.isBot && isPlayerAwakeForNightStep(p, step, round)), round, players.length);
-/** Bots a day that get a ballot from the model, and as many a morning thought. */
+/** Bots a day that get a ballot from the model. */
 export const ASKERS = 10;
+/**
+ * Bots that get a morning thought from the model (day 1 costs none). The morning is asked while the day's share is
+ * still whole, so every thought is a line the day does not get: with ten of them a real table of twenty read 38 to 48%
+ * ready-made lines while a third of the cap was never spent.
+ */
+export const MORNING_ASKERS = 5;
 /** About what one day of a big table costs: night moves, ballots, a dozen lines. */
 const DAY_CALLS = 24;
 /** Kept for a person's question and claims on every day still to come. */
@@ -54,8 +60,9 @@ function plan(cap: number, seats: number): { days: number; ballots: number; tail
   // a small table's matches mostly end a day before two seats a day would have emptied it: planned over one day more,
   // a third of a short allowance was still unspent at the result. Everybody is asked while there are calls.
   if (!isBigTable(seats)) return { days: Math.max(1, Math.ceil((seats - 2) / 2) - 1), ballots: seats, tail: 8 };
-  // few matches go past eight days: planning further would starve every day to feed days that rarely come
-  const full = Math.min(8, Math.ceil((seats - 2) / 2));
+  // played tables of twenty ended on days 2, 6, 7 and 9: planning further would starve every day to feed days that
+  // rarely come
+  const full = Math.min(6, Math.ceil((seats - 2) / 2));
   const days = Math.max(1, Math.min(full, Math.floor(cap / DAY_CALLS)));
   // a match can outlast the plan (tied votes, saves): a whole small day is kept for it, less when the cap is tight
   return days < full ? { days, ballots: 8, tail: 6 } : { days, ballots: ASKERS, tail: 24 };
