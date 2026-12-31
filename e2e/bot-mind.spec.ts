@@ -182,6 +182,21 @@ test('no teaser line (12 seats on a phone): the card grows the thought for a whi
   await expect(peek).toBeVisible();
   // at twelve seats the choicest thought is the second Wolf's about me (Lan Anh)
   await shot(page, 'solo-phone-12-no'); // 0.7 s: it has grown to full size
+  // it never leaves its card, the pop included: every moment of it, not whichever one this run happens to catch
+  const over = await peek.evaluate((el) => {
+    const card = document.querySelector('[data-seat-card="bot_10"]')!.getBoundingClientRect();
+    const [pop] = el.getAnimations();
+    const at = pop.currentTime;
+    let worst = -Infinity;
+    for (let t = 0; t <= 5000; t += 25) {
+      pop.currentTime = t;
+      const b = el.getBoundingClientRect();
+      worst = Math.max(worst, b.right - card.right, card.left - b.left, card.top - b.top, b.bottom - card.bottom);
+    }
+    pop.currentTime = at;
+    return worst;
+  });
+  expect(over).toBeLessThanOrEqual(1);
   await inCard(page, 'mind-peek', 'bot_10');
   await expect(peek).toHaveCount(0, { timeout: 7_000 });
   await page.reload();
