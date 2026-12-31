@@ -5,6 +5,10 @@ import { parseClaim } from './claims.ts';
 import { escapeRe } from './escapeRe.ts';
 
 export interface Recall {
+  /** Seat id to full name. */
+  ids: Map<string, string>;
+  /** The night, or day, each dead one went; round N by night is found at the dawn of day N. */
+  died: Map<string, { round: number; how?: string }>;
   /** Full names, and how each is typed (short and full), lower case. */
   who: Map<string, string>;
   self: string;
@@ -25,25 +29,45 @@ export interface Recall {
 
 const L = '(?<![\\p{L}\\p{N}])';
 const R = '(?![\\p{L}\\p{N}])';
-const SELF = 't|tao|tui|tôi|mình|tớ';
-const HE = 'nó|ổng|bả|hắn';
+const SELF = 't|tao|tui|tôi|mình|tớ|i|me';
+const HE = 'nó|ổng|bả|hắn|ông ấy|bà ấy|he|she';
 /** A wish, a condition, a "not", or a time still to come: nothing is being told. */
-const UNSAID = new RegExp(`${L}(?:đừng|khoan|nếu|lỡ|giả sử|chưa|không|k|ko|chẳng|chả|sẽ|định|tính|chắc|mai|muốn|phải|nên|để|hay là|sợ|kẻo|coi chừng|if|will|would|should|not|never|don'?t)${R}`, 'u');
+const UNSAID = new RegExp(`${L}(?:đừng|khoan|nếu|lỡ|giả sử|chưa|không|k|ko|chẳng|chả|sẽ|định|tính|chắc|mai|muốn|phải|nên|để|hay là|sợ|kẻo|coi chừng|if|will|would|should|not|never|don'?t|didn'?t|won'?t|haven'?t)${R}`, 'u');
 /** The words after it make it a question or a request. */
 const ASKED = /^(?:\s+\p{L}+){0,2}?\s+(?:đi|coi|thử|hả|à|không|ko|chưa|đâu|nhé)(?![\p{L}])|\?/u;
 const bare = (s: string) => s.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 const only1 = (who: string[]) => (new Set(who).size === 1 ? who[0] : undefined);
 
+/** A reason about somebody may leave them out: "vote t hôm qua", "đổi phiếu hoài", "chết đêm đó". */
+const NO_SUBJECT = /^((?:(?:mà|rồi|với lại|còn|lại|cứ|cũng)\s+)*)(?=(?:(?:đã |từng )?voted? (?:t|tui|mình|tớ|me)(?![\p{L}])|(?:hôm qua|bữa qua|ngày \d+) (?:đã |cũng |lại )?(?:vote|bỏ phiếu cho)|(?:đã|từng) (?:vote|bỏ phiếu cho)|đổi phiếu (?:hoài|nữa|riết|liên tục|miết)|(?:(?:đã|mới|vừa) )?(?:khai|nhận) (?:là )?tiên tri|(?:(?:đã|bị) )?(?:chết|cắn) (?:trong )?đêm))/u;
+
+/** `about`: the seat a reason is held against, when the text is one. */
+function lie(clause: string, before: string, r: Recall, about?: string): boolean {
+  const low = clause.normalize('NFC').toLowerCase();
+  const held = about ? r.ids.get(about) : undefined;
+  if (!held) return says(low, before, r);
+  const as = (full: string) => [...r.who].find(([, n]) => n === full)?.[0];
+  const m = NO_SUBJECT.exec(low);
+  if (!m) return says(low, before, r, held);
+  const put = (full: string) => `${m[1]}${as(full)} ${low.slice(m[1].length)}`;
+  // "hôm qua vote Nam" may as well be the speaker's own ballot
+  const mine = /^(?:(?:hôm qua|bữa qua|ngày \d+|đã|từng) )+(?:vote|bỏ phiếu cho) (?!(?:t|tui|mình|tớ)(?![\p{L}]))/u.test(low.slice(m[1].length));
+  return says(put(held), before, r, held) && (!mine || says(put(r.self), before, r, held));
+}
+
 /** The clause says something about the game that did not happen. `before`: the line up to it, for "nó", "ổng". */
-function lie(clause: string, before: string, r: Recall): boolean {
+function says(low: string, before: string, r: Recall, held?: string): boolean {
   const names = [...r.who.keys()].sort((a, b) => b.length - a.length).map(escapeRe).join('|');
   if (!names) return false;
-  const low = clause.normalize('NFC').toLowerCase();
   // "nó", "ổng": the one person named before it; two names and nobody can tell which
   const named = (upTo: string) => [...upTo.matchAll(new RegExp(`${L}(${names})${R}`, 'gu'))].map((m) => r.who.get(m[1])!);
+  const he = (at: number) => {
+    const seen = named(before + low.slice(0, at));
+    return seen.length ? only1(seen) : held;
+  };
   const whom = (word: string, at: number): string | undefined =>
-    r.who.get(word) ?? (new RegExp(`^(?:${SELF})$`).test(word) ? r.self : new RegExp(`^(?:${HE})$`).test(word) ? only1(named(before + low.slice(0, at))) : undefined);
+    r.who.get(word) ?? (new RegExp(`^(?:${SELF})$`).test(word) ? r.self : new RegExp(`^(?:${HE})$`).test(word) ? he(at) : undefined);
   // a question tells nothing
   if (/(?:\?|(?<![\p{L}])(?:hả|à))\s*(?:=\)+)?[.!)]*\s*$/u.test(low)) return false;
   const day = /(?<![\p{L}])(?:ngày|day) (\d+)(?![\p{L}\p{N}])/u.exec(low);
@@ -52,7 +76,7 @@ function lie(clause: string, before: string, r: Recall): boolean {
   const n = times ? (times[2] ? 2 : ({ hai: 2, ba: 3, bốn: 4 } as Record<string, number>)[times[1]] ?? Number(times[1])) : 0;
 
   // ballots: "<who> [ngày N] vote <whom>"
-  const vote = new RegExp(`${L}(${names}|${SELF}|${HE})${R}((?:\\s+(?:đã|mới|vừa|cũng|lại|từng|có|toàn|cứ|hôm qua|hôm nay|bữa qua|ngày \\d+|yesterday))*)\\s+(?:vote|voted|bầu|bỏ phiếu cho|bỏ phiếu treo)(?:\\s+(?:treo|cho|for))?\\s+(?:(?:ông|bà|anh|chị|bạn|thằng|con)\\s+)?(${names}|${SELF}|em)${R}`, 'gu');
+  const vote = new RegExp(`${L}(${names}|${SELF}|${HE})${R}((?:\\s+(?:đã|mới|vừa|cũng|lại|từng|có|toàn|cứ|hôm qua|hôm nay|bữa qua|ngày \\d+|yesterday|also|already|just|even|only))*)\\s+(?:vote|voted|bầu|bỏ phiếu cho|bỏ phiếu treo)(?:\\s+(?:treo|cho|for))?\\s+(?:(?:ông|bà|anh|chị|bạn|thằng|con)\\s+)?(${names}|${SELF}|em)${R}`, 'gu');
   for (const m of low.matchAll(vote)) {
     const lead = low.slice(0, m.index);
     if (UNSAID.test(lead) || UNSAID.test(m[2]) || ASKED.test(low.slice(m.index + m[0].length))) continue;
@@ -82,6 +106,23 @@ function lie(clause: string, before: string, r: Recall): boolean {
   // "em rút vì …" told as something done, by one whose ballot never moved; said while moving it, it is left alone
   const pulled = new RegExp(`${L}(?:${SELF}|em)\\s+(?:(?:đã|mới|vừa|có)\\s+)?(?:rút(?: phiếu)?|đổi phiếu)\\s+(?:vì|tại|do)${R}`, 'u').exec(low);
   if (pulled && !r.moved.has(r.self) && !UNSAID.test(low.slice(0, pulled.index)) && /(?<![\p{L}])(?:đã|mới|vừa|hồi nãy|lúc nãy|chớ|chứ)(?![\p{L}])/u.test(low)) return true;
+  // a death told of the living, of the hanged as a night, or on another night than it was
+  const dead = new RegExp(`(?:${L}(${names}|${HE})${R}\\s+|(?<=(?<![\\p{L}])rồi ))(?:(?:đã|mới|cũng)\\s+)?(?:chết|bị cắn|bị sói cắn)\\s+(?:(?:ngay|luôn|trong)\\s+)?đêm(?:\\s+(đó|qua|hôm qua|ngày (\\d+)))?`, 'u').exec(low);
+  if (dead && !UNSAID.test(low.slice(0, dead.index))) {
+    // "… rồi chết đêm đó": the one the sentence has been about
+    const by = dead[1] ? whom(dead[1], dead.index) : he(dead.index);
+    const told = [...`${before}${low}`.matchAll(/(?<![\p{L}])ngày (\d+)(?![\p{L}\p{N}])/gu)].map((x) => Number(x[1])).pop();
+    const n = dead[3] ? Number(dead[3]) : dead[2] === 'đó' ? told : undefined;
+    const nights = n !== undefined ? [n, n + 1] : dead[2] === 'qua' || dead[2] === 'hôm qua' ? [r.day] : undefined;
+    const d = by ? r.died.get(by) : undefined;
+    if (by && (!d || d.how === 'lynch' || d.how === 'day' || (nights && !nights.includes(d.round)))) return true;
+  }
+  // a claim nobody made
+  const claimed = new RegExp(`${L}(${names}|${HE})${R}(?:\\s+(?:đã|mới|vừa|cũng))*\\s+(?:khai|nhận|claimed|claims)(?:\\s+(?:là|to be|the|a))*\\s+(?:tiên tri|seer)${R}`, 'u').exec(low);
+  if (claimed && !UNSAID.test(low.slice(0, claimed.index))) {
+    const by = whom(claimed[1], claimed.index);
+    if (by && by !== r.self && !r.claims.some((c) => c.by === by) && !r.said.some(([a, t]) => a === by && /(?<![\p{L}])(?:soi|tiên tri|seer|checked)(?![\p{L}])/iu.test(t))) return true;
+  }
   // "ngày 5 vote Đăng": nobody at all voted Đăng that day
   const dated = new RegExp(`${L}(?:ngày|day) (\\d+)\\s+(?:(?:${names}|${SELF}|${HE})\\s+)?(?:vote|voted|bầu)\\s+(${names})${R}`, 'u').exec(low);
   if (dated && !UNSAID.test(low.slice(0, dated.index)) && r.closed.includes(Number(dated[1])) && !r.ballots.some((b) => b[1] === r.who.get(dated[2]) && b[2] === Number(dated[1]))) return true;
@@ -128,7 +169,7 @@ function lie(clause: string, before: string, r: Recall): boolean {
   };
   const put = new RegExp(`${L}câu (.+?) (?:đó|đấy|kia)\\s+(m|mày|ông|bà|bạn|${names})${R}(?:\\s+(?:mới|vừa))?\\s+(?:nói|bảo)`, 'u').exec(low);
   if (put && only(put[1], r.who.get(put[2]))) return true;
-  const quote = new RegExp(`${L}(m|mày|${names})${R}(?:\\s+(?:đã|mới|vừa))?\\s+(?:nói|bảo|kêu)(?:\\s+là)?\\s+(.+)`, 'u').exec(low);
+  const quote = new RegExp(`${L}(m|mày|${names})${R}(?:\\s+(?:đã|mới|vừa|just|already))?\\s+(?:nói|bảo|kêu|said|says)(?:\\s+(?:là|that))?\\s+(.+)`, 'u').exec(low);
   const quoted = quote?.[2].replace(/\s+(?:mà|đó|kìa|á|hả|cơ)$/u, '') ?? '';
   // four words or more, and not "nói y chang Linh", which compares and quotes nothing
   if (quote && !UNSAID.test(low.slice(0, quote.index)) && bare(quoted).split(' ').length >= 4 && !/^(?:y chang|giống|như|vậy|thế)(?![\p{L}])/u.test(quoted) && only(quoted, r.who.get(quote[1]))) return true;
@@ -144,21 +185,21 @@ function lie(clause: string, before: string, r: Recall): boolean {
 const CLAUSES = /(?<=[.!?…;,])\s+|\s+(?=(?:mà|nhưng|but)(?![\p{L}]))|(?<!rút|phiếu)\s+(?=(?:vì|tại|do)(?![\p{L}]))/u;
 
 /** The line says something that did not happen. */
-export function misremembers(text: string, r: Recall): boolean {
+export function misremembers(text: string, r: Recall, about?: string): boolean {
   let before = '';
   for (const clause of text.split(CLAUSES)) {
-    if (lie(clause, before, r)) return true;
+    if (lie(clause, before, r, about)) return true;
     before += `${clause.toLowerCase()} `;
   }
   return false;
 }
 
 /** The text with its false clauses left out; '' when nothing true is left. */
-export function keepTrue(text: string, r: Recall): string {
+export function keepTrue(text: string, r: Recall, about?: string): string {
   let before = '';
   const kept: string[] = [];
   for (const clause of text.split(CLAUSES)) {
-    if (!lie(clause, before, r)) kept.push(clause);
+    if (!lie(clause, before, r, about)) kept.push(clause);
     before += `${clause.toLowerCase()} `;
   }
   if (kept.length === text.split(CLAUSES).length) return text;
@@ -170,6 +211,7 @@ export function keepTrue(text: string, r: Recall): string {
 export interface Known {
   names: Array<[string, string]>;
   rounds: Array<{ d: number; v: Array<[string, string]>; out: string | null }>;
+  died?: Array<[string, number, string | undefined]>;
 }
 
 export function recallOf(
@@ -196,6 +238,8 @@ export function recallOf(
   const dated = new Set(ballots.map(([a, b]) => `${a}>${b}`));
   for (const [a, b] of o.cast ?? []) if (!dated.has(`${name(a)}>${name(b)}`)) add(a, b, 0);
   return {
+    ids: id,
+    died: new Map((o.known.died ?? []).map(([x, round, how]) => [name(x), { round, how }])),
     who,
     self: name(self),
     day,
