@@ -512,10 +512,11 @@ const ASKS_ANY = new RegExp(`[?？]|${w('ai|sao|hả|gì|nào|không|who|why|wha
 const offTopic = (text: string, seats: Seat[]): boolean => !ABOUT_GAME.test(text) && !ASKS_ANY.test(text) && !namedIn(text, seats).length && !saysOf(text) && !isNewToIt(text);
 
 function rethinkSoon(t: TableState, ctx: TableCtx, botId: string, lead: boolean, human: boolean): void {
-  const gap = lead ? LEAD_GAP_MS : RETHINK_GAP_MS;
+  // a person arguing is heard while there is still time to act on it
+  const gap = lead || human ? LEAD_GAP_MS : RETHINK_GAP_MS;
   // a short vote leaves no time for a long think
   const short = Boolean(ctx.endsAt) && ctx.endsAt - ctx.now < 30_000;
-  const wait = pause(ctx, short ? 2500 + ctx.rng() * 1500 : lead ? 900 + ctx.rng() * 700 : 2500 + ctx.rng() * 5000);
+  const wait = pause(ctx, human ? (lead ? 700 + ctx.rng() * 500 : 1200 + ctx.rng() * 1500) : short ? 2500 + ctx.rng() * 1500 : lead ? 900 + ctx.rng() * 700 : 2500 + ctx.rng() * 5000);
   let at = Math.max(ctx.now + wait, (t.rethought[botId] ?? -Infinity) + gap);
   // every argument is weighed before the vote closes
   if (ctx.endsAt) at = Math.max(ctx.now + pause(ctx, 800), Math.min(at, ctx.endsAt - (lead ? 4000 : 6000)));

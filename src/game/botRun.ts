@@ -723,6 +723,8 @@ async function think(room: BotRoom, job: TableJob): Promise<void> {
 /** Pushed once it owns up; pushed again it does what somebody of its temper does. */
 const pressIntent = (n: number, how: Pushed): Intent => (n === 1 ? 'admit' : (({ snap: 'pushedSnap', laugh: 'pushedLaugh', dodge: 'pushedDodge', askBack: 'pushedAskBack' }) as const)[how]);
 
+const NONSENSE = ['nói nghe không khớp', 'what they said does not add up'];
+
 /**
  * What an answer was worth, once per asker and person a day: fair enough eases the doubt, nonsense feeds it, a dodge
  * moves nothing. A person pushed on counts as one of the day's questions to them.
@@ -737,7 +739,7 @@ function followUp(s: LiveTable, botId: string, about: string, read: Verdict): vo
   const had = mind.suspects.find((x) => x.id === about);
   // (its own check, level 5, is beyond talk)
   if (had) had.level = had.level >= 5 ? had.level : Math.max(0, Math.min(4, had.level + step));
-  else if (step > 0) mind.suspects.push({ id: about, level: 2, why: s.en ? 'what they said does not add up' : 'nói nghe không khớp' });
+  else if (step > 0) mind.suspects.push({ id: about, level: 2, why: NONSENSE[s.en ? 1 : 0] });
 }
 
 async function talk(room: BotRoom, job: TableJob): Promise<void> {
@@ -1216,6 +1218,30 @@ const clean = (line: string, rules: Parameters<typeof lineFault>[1]): boolean =>
   return !fault;
 };
 
+/**
+ * Whether anything that happened holds this ballot up: a claim about that seat, its own ballot on this bot, or an answer
+ * of theirs that did not add up. Without one it is a feeling, however sure the model said it was. Public facts and the
+ * bot's own notes only, never a role.
+ */
+function backed(s: LiveTable, view: BotAiView, mind: BotMind, botId: string, on: string): boolean {
+  const claims = s.table.claims;
+  return (
+    claims.some((c) => c.wolves.includes(on) || (c.by === on && claims.some((o) => o.by !== on && o.role === c.role))) ||
+    Boolean(view.facts?.rounds.some((r) => r.votes.some((v) => v.voter === on && v.target === botId))) ||
+    mind.suspects.some((x) => x.id === on && NONSENSE.includes(x.why))
+  );
+}
+
+// \"t dan ma\", \"tui đâu phải sói\": read with the marks off, the model often takes these for a question or a sulk
+const SAYS_INNOCENT = /(?<![a-z])(?:t|tui|tao|minh|to|em|toi)\s+(?:la\s+)?dan(?![a-z])|(?<![a-z])(?:k|ko|khong|hong|cha|dau)\s+phai\s+(?:la\s+)?soi(?![a-z])|i'?m (?:not (?:a |the )?wolf|(?:a |just a )?villager)/i;
+const saysInnocent = (text: string): boolean => SAYS_INNOCENT.test(text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd'));
+
+/** \"qua Kiệt đi\", \"vote Lan Anh di\": the line sends the vote to one of `others`. */
+const sendsOn = (text: string, others: string[]): boolean => {
+  const names = others.flatMap((n) => [n, n.split(' ').pop()!]).map((n) => escapeRe(n)).join('|');
+  return Boolean(names) && new RegExp(`(?<![\\p{L}])(?:qua|sang|vote|treo|dồn)\\s+(?:${names})(?:\\s+\\p{L}+)?\\s+(?:đi|di|nha|nhé|nhe)(?![\\p{L}])`, 'iu').test(text);
+};
+
 /** Heard out: the model sorts what was said, the code decides, then the model writes the one line that says so. */
 async function rethink(room: BotRoom, job: TableJob): Promise<void> {
   if (!job.args?.length) return;
@@ -1271,15 +1297,21 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     const proof = (mind.suspects.find((x) => x.id === current)?.level ?? 0) >= 5 || saidWolves(view).includes(current) || view.seen?.some((x) => x.id === current && x.wolf);
     const nailed = Boolean(nailedBy(s.table.claims, mind, job.botId, current));
     // a ballot for nobody only goes somewhere when somebody is asking it to
-    const kind = current === ABSTAIN ? (wish ? 'ly' : undefined) : d?.loai;
+    const accused = plainName(s.seats.find((p) => p.id === current)?.name ?? '');
+    const pleads = (d?.loai === 'hoi' || d?.loai === 'chui') && args.some((a) => a.from === accused && saysInnocent(a.text));
+    // \"sao vote t? qua Kiệt đi\" reads as a question, and it sends the vote somewhere else
+    const others = s.seats.filter((p) => p.alive && p.id !== current).map((p) => plainName(p.name));
+    const redirects = d?.loai === 'hoi' && args.some((a) => a.from === accused && sendsOn(a.text, others));
+    const kind = current === ABSTAIN ? (wish ? 'ly' : undefined) : redirects ? 'ly' : pleads ? 'xin' : d?.loai;
     const aimed = d?.trung.length ? d.trung.includes(job.botId) : undefined;
     // under a rally a bot moves once: asked again, the ones that could not go there would be the ones still moving
     // said by a person, at some length, with the vote about to close
     const short = Boolean(s.endsAt) && s.endsAt - room.now() < SHORT_VOTE_MS && args.some((a) => a.text.trim().split(/\s+/).length >= 4 && s.seats.some((p) => !p.bot && plainName(p.name) === a.from));
     const doubted = vote.doubt;
-    const moved = !proof && !nailed && !(wish && mind.eased?.length) && sway(vote, texts, kind, persona.lay, () => room.rng(), aimed, short, last.from);
-    // nearly let go: the doubt grew and stopped just short
-    const near = !moved && current !== ABSTAIN && vote.doubt !== doubted && vote.hold !== undefined && vote.hold - (vote.doubt ?? 0) < 0.4;
+    const hunch = current !== ABSTAIN && !backed(s, view, mind, job.botId, current);
+    const moved = !proof && !nailed && !(wish && mind.eased?.length) && sway(vote, texts, kind, persona.lay, () => room.rng(), aimed, short, last.from, hunch ? 'hunch' : 'fact');
+    // nearly let go: the doubt grew and stopped just short (of something that happened, very short)
+    const near = !moved && current !== ABSTAIN && vote.doubt !== doubted && vote.hold !== undefined && vote.hold - (vote.doubt ?? 0) < (hunch ? 0.4 : 0.05);
     let target = current;
     if (moved) {
       if (wish) mind.weighed = [...new Set([...(mind.weighed ?? []), wish])];
@@ -1302,7 +1334,8 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     let wait = 0;
     if (target !== current) {
       const now = room.now();
-      let at = Math.max(now, (s.table.pulledAt ?? -Infinity) + PULL_GAP_MS);
+      // (near the close there is no room to keep them far apart)
+      let at = Math.max(now, (s.table.pulledAt ?? -Infinity) + (s.endsAt && s.endsAt - now < 20_000 ? PULL_GAP_MS / 3 : PULL_GAP_MS));
       if (s.endsAt) at = Math.max(now, Math.min(at, s.endsAt - 2000));
       s.table.pulledAt = at;
       wait = at - now;
