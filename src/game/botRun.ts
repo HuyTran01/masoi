@@ -140,7 +140,8 @@ export function seerBook(view: BotAiView, s: Pick<LiveTable, 'table' | 'matchKey
     else extra.push({ id, wolf, night: d }); // more names than nights: they were said, they stand
   }
   const hash = (text: string) => [...text].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261) >>> 0;
-  const used = new Set([botId, ...(view.pack ?? []), ...told.map((x) => x.id)]);
+  // nor whoever else claims Seer: nobody clears their own rival
+  const used = new Set([botId, ...(view.pack ?? []), ...told.map((x) => x.id), ...s.table.claims.filter((c) => c.role === 'seer').map((c) => c.by)]);
   for (let night = 1; night <= day; night++) {
     if (book.has(night)) continue;
     const gone = new Set((view.facts?.deaths ?? []).filter((d) => d.round < night).map((d) => d.id));

@@ -180,3 +180,11 @@ test('tones on the names only: the rest is still read as typed without them', ()
   // a line with tones outside the names keeps the toned reading: "soi" there is the looking
   assert.deepEqual(parseClaim('t là tiên tri, đêm qua soi Đức Anh, ra dân', 'p0', seats).wolves, []);
 });
+
+test('a hint at a look is a look: who has claimed nothing may not make it', () => {
+  const table = [{ id: 'p0', name: 'Cyan' }, { id: 'p1', name: 'Gia Bảo' }, { id: 'p2', name: 'Tuấn Kiệt' }];
+  for (const line of ['đêm qua tui coi ai thì tui kể sau', 'tối qua tui soi rồi mà chưa nói đâu', 'tui coi ra rồi, mai tui kể', 'đêm qua tui check một người, từ từ nói', 'soi ai thì tui biết rồi, khỏi hỏi', 'tui coi được ai đêm qua đó'])
+    assert.ok(saysItChecked(line, 'p2', table), line);
+  for (const line of ['để tui coi ai nói trước', 'đêm qua Bảo soi ai vậy, nói luôn đi', 'tui coi nãy giờ thấy Khôi lạ', 'đêm qua tui ngủ có biết gì đâu', 'ủa hỏi Bảo mà, tui đâu có soi được', 'tui check lại chat cái đã', 'soi ai thì tui biết sao được', 'ai soi ai thì tui đâu biết'])
+    assert.ok(!saysItChecked(line, 'p2', table), line);
+});
