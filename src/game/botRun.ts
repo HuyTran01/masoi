@@ -174,8 +174,10 @@ export function blindBallot(view: BotAiView): BotAiView {
 }
 
 /** What this unprompted line is about; the table remembers it, so the next one is about something else. */
-function intentFor(view: BotAiView, s: LiveTable, botId: string, rng: () => number): { vi: string; en: string } {
-  const night = view.facts?.deaths.find((d) => d.how === 'night' && d.round === view.round)?.id;
+function intentFor(view: BotAiView, s: LiveTable, botId: string, rng: () => number): { vi: string; en: string; dead?: string } {
+  const found = view.facts?.deaths.filter((d) => d.how === 'night' && d.round === view.round) ?? [];
+  // the person's own death is the one nobody at a real table would pass over
+  const night = (found.find((d) => s.seats.some((p) => p.id === d.id && !p.bot)) ?? found[0])?.id;
   const mind = view.mind;
   // "soi ra" would tell the table who the Seer is: claiming is another turn
   const suspects = (mind?.suspects.length ? mind.suspects : (mind?.hunches ?? [])).filter((x) => !/soi|checked/i.test(x.why));
@@ -204,7 +206,7 @@ function intentFor(view: BotAiView, s: LiveTable, botId: string, rng: () => numb
     rng
   );
   if (NIGHT_KINDS.includes(draw.kind)) s.table.night = (s.table.night ?? 0) + 1;
-  return { vi: draw.vi, en: draw.en };
+  return { vi: draw.vi, en: draw.en, ...(draw.dead ? { dead: draw.dead } : {}) };
 }
 
 /** Each bot brings up an earlier match at most once, and only in a line nobody asked it for. */
@@ -498,6 +500,7 @@ async function think(room: BotRoom, job: TableJob): Promise<void> {
 
 async function talk(room: BotRoom, job: TableJob): Promise<void> {
   const why = job.why ?? { t: 'chat' };
+  let opener: string | undefined;
   const prep = room.live((s) => {
     // a big table is loud enough: whoever got no ballot call says nothing while the vote runs, unless a person or a
     // claim is waiting for it
@@ -519,8 +522,10 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     else if (why.t === 'rally') v.event = { t: 'rally', by: '', at: why.at };
     else if (why.t === 'voted') v.event = { t: why.moved ? 'moved' : 'voted', by: '', at: why.at };
     if (why.t === 'open' || why.t === 'chat' || why.t === 'nudge') {
-      v.intent = intentFor(v, s, job.botId, () => room.rng());
-      if (!v.pinned?.length) oldFriend(v, s, job.botId);
+      const { dead, ...intent } = intentFor(v, s, job.botId, () => room.rng());
+      v.intent = intent;
+      opener = dead;
+      if (!v.pinned?.length && !dead) oldFriend(v, s, job.botId);
     }
     return { view: v, ready: ready(s, job.botId, room.now()) };
   });
@@ -595,6 +600,8 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   // idle talk about the night is rationed, whoever starts it
   const drawn = prep.view.intent && room.live((s) => NIGHT_KINDS.includes(s.table.intents.drawn[s.table.intents.drawn.length - 1]?.kind as never));
   if (own && idle && !drawn && aboutNight(own.vi, victim) && room.live((s) => (s.table.night = (s.table.night ?? 0) + 1) > NIGHT_LINES)) return;
+  // the word on a death goes out: a line without the name, or a faulty one, gives way to the ready-made one
+  if (opener && own && (!own.vi.toLowerCase().includes(opener.toLowerCase()) || lineFault(own.vi, prep.ready.rules))) own = null;
   if (own) {
     const now = room.live((s) => ready(s, job.botId, room.now()).rules) ?? prep.ready.rules;
     const rules = { ...now, noBegging: prep.ready.rules.noBegging, ...(now.noAsk ? { noAsk: { ...now.noAsk, toOne: owed } } : {}), ...(now.truth ? { truth: { ...now.truth, past: Boolean(prep.view.oldFriend) } } : {}) };
@@ -644,10 +651,13 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   }
   const canned = (s: LiveTable) => {
     const r = ready(s, job.botId, room.now());
-    const draw = () => fallbackLine(s, job.botId, free && !called ? { t: 'chat' } : why, r, () => room.rng(), victim);
+    const draw = () =>
+      opener
+        ? scriptedLine('dawnDeath', { persona: r.persona, name: opener, recent: r.rules.recent, rng: () => room.rng(), used: s.table.used ?? [] })
+        : fallbackLine(s, job.botId, free && !called ? { t: 'chat' } : why, r, () => room.rng(), victim);
     let out = draw();
     // a free line is what stands between the table and silence: draw again rather than drop it
-    for (let i = 0; free && i < 6 && out && lineFault(out.vi, r.rules); i++) out = draw();
+    for (let i = 0; (free || opener) && i < 6 && out && lineFault(out.vi, r.rules); i++) out = draw();
     return out;
   };
   let line = own ? { vi: own.vi, en: own.en } : room.live(canned);
@@ -660,7 +670,8 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   if (!line) return;
   const when = room.live((s) => (s.phase === 'day_voting' ? ('vote' as const) : ('dawn' as const))) ?? 'dawn';
   // "_can": a line of its own argues nothing, so nobody spends a call weighing it
-  if (line && (await send(room, job.botId, line, `bot_${owed ? 'reply' : why.t}${own ? '' : '_can'}`, { when }))) {
+  // "_dead": a ready-made word on a death waits its turn where other ready-made openers are dropped
+  if (line && (await send(room, job.botId, line, `bot_${owed ? 'reply' : why.t}${opener ? '_dead' : ''}${own ? '' : '_can'}`, { when }))) {
     if (own) room.act?.(job.botId, own.act, line.vi);
   } else if (owed) room.late();
 }

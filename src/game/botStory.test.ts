@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ballot, chapterNote, chaptersOf, cleanThoughts, contrary, readingOrder, teaserThought, twoFaced, type MindTable } from './botStory.ts';
 import { fixturePlayers, fixtureStory, fixtureThoughts, ME } from '../../e2e/botFixture.ts';
+import { noteSaid, type BotMinds } from './botMind.ts';
+import { recordVote } from './botRun.ts';
 
 const players = fixturePlayers(8);
 const table: MindTable = { players, story: fixtureStory(8), meId: ME, thoughts: cleanThoughts(fixtureThoughts(8), players) };
@@ -106,4 +108,20 @@ test('missing or broken data shows nothing, never an error', () => {
   assert.deepEqual(readingOrder({ ...table, thoughts: [] }), []);
   assert.ok(readingOrder({ ...table, story: { v: 1, ch: [] } }).length);
   assert.ok(readingOrder({ ...table, story: null }).length);
+});
+
+test('a line said while the vote is open is not a ballot, whomever its private side is about', () => {
+  const store: BotMinds = { seq: 0, minds: {}, thoughts: [] };
+  const names = (id: string) => id;
+  // the pack's own shape: a line, then its private half written under it (botRun's aside)
+  const chat = noteSaid(store, 'bot_1', 1, 'vote', 'thôi, để trắng cái đã')!;
+  Object.assign(chat, { think: 'Lừa được Hoàng là ngon rồi', aboutId: 'bot_3' });
+  assert.equal(ballot(chaptersOf(store.thoughts, 'bot_1')[0].items, 0), null);
+  // the real ballot shows, also with a line said under it, and a second line changes nothing
+  recordVote(store, 'bot_1', 1, 'bot_2', { secret: false, names });
+  noteSaid(store, 'bot_1', 1, 'vote', 'chốt bot_2 nha');
+  const late = noteSaid(store, 'bot_1', 1, 'revote', 'giữ nguyên')!;
+  Object.assign(late, { think: 'kéo Quỳnh Anh ra làm bia', aboutId: 'bot_6' });
+  const items = chaptersOf(store.thoughts, 'bot_1')[0].items;
+  assert.deepEqual(items.map((_, i) => ballot(items, i)), [null, 'vote', null]);
 });

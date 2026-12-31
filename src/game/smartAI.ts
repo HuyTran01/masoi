@@ -11,6 +11,7 @@ import {
 import { ROLES } from './roles';
 import { dealtAtSize, getDyingWolfVictimsForWitch } from './rules';
 import { believedClaim, FOLLOW_CLAIM, pickPackPrey } from './seerTrust';
+import { selfOnly } from './claims.ts';
 import { tallyVotesWithMayor } from './agrouMechanics';
 
 // Pick the bot chat line for the current language (falls back to English).
@@ -2248,7 +2249,7 @@ export function generateHumanChatResponses(
     round,
   });
 
-  const claimedRole = detectHumanRoleClaim(trimmed);
+  const claimedRole = detectHumanRoleClaim(selfOnly(trimmed, brain.humanId, players));
   const mentioned = findMentionedLivingPlayers(trimmed, players, brain.humanId);
   const primaryMentioned = mentioned[0] || null;
   const secondaryMentioned = mentioned[1] || null;
