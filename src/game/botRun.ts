@@ -4,7 +4,7 @@ import { ABSTAIN, hasSecret, mentionsName, packVoteWish, plainName, reasonFor, t
 import { doomedMate, addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, sway, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
 import { ROLES } from './roles.ts';
 import { personaOf, type Persona, honorific } from './botPersona.ts';
-import { againstBallot, bareStock, casualNames, copies, ownSelf, touches, unworn, isDemandTalk, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent } from './botVoice.ts';
+import { againstBallot, bareStock, casualNames, copies, meant, ownSelf, touches, unworn, isDemandTalk, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent } from './botVoice.ts';
 import { aboutNight, drawIntent, NIGHT_KINDS, NIGHT_LINES } from './botIntent.ts';
 import { namedSeats } from './autoGM.ts';
 import { parseClaim } from './claims.ts';
@@ -300,6 +300,9 @@ function ready(s: LiveTable, botId: string, now: number): Ready {
 /** Why somebody asks about a vote or a suspicion. */
 const ASKS_WHY = /sao|vì|vi sao|why|how come|lý do|ly do/i;
 
+/** The ready-made line that fits what a person typed. */
+const SAYS_LINE: Partial<Record<Says, Intent>> = { greet: 'greet', learn: 'teach', rude: 'ribbed', tease: 'ribbed', clean: 'nitpick' };
+
 /** The canned line for a reason to speak, from this bot's own head. */
 function fallbackLine(s: LiveTable, botId: string, why: Why, r: Ready, rng: () => number, victim?: string): BotSay | null {
   const mind = mindOf(s.minds, botId);
@@ -335,11 +338,8 @@ function fallbackLine(s: LiveTable, botId: string, why: Why, r: Ready, rng: () =
         if (top) return say('suspect', nameIn(s, top.id), top.why);
       }
       // to a person something is always said; between bots the line has to fit what was said, or there is none
-      if (why.says) {
-        const by: Partial<Record<Says, Intent>> = { greet: 'greet', learn: 'teach', rude: 'ribbed', tease: 'ribbed', clean: 'nitpick' };
-        const intent = by[why.says];
-        if (intent) return say(intent);
-      }
+      const intent = why.says && SAYS_LINE[why.says];
+      if (intent) return say(intent);
       if (why.human) return say(/\?|sao|ai|gì|nào|who|why|what/i.test(why.text) ? 'answer' : 'ack');
       if (why.toMe && /(?<![\p{L}])(?:nghi|vote|treo|sói|gian|ngờ|im re|suspect|wolf)(?![\p{L}])/iu.test(why.text)) return say('defend');
       if (/=\)\)|haha|hihi|:\)/i.test(why.text)) return say('teased');
@@ -365,7 +365,12 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
     const said = [...names, ...shortNames(names).values()];
     const own = s.chat.filter((c) => c.senderId === botId).map((c) => c.text);
     const cast = new Set(s.seats.filter((p) => p.bot).map((p) => plainName(p.name)));
-    const vi = styleLine(trimTics(casualNames(line.vi, names, (n) => (cast.has(n) ? honorific(n) : undefined)), own, s.chat[s.chat.length - 1]?.text ?? ''), persona, said);
+    let typed = casualNames(line.vi, names, (n) => (cast.has(n) ? honorific(n) : undefined));
+    if (idHead.startsWith('bot_reply')) {
+      const person = [...s.chat].reverse().map((c) => s.seats.find((p) => p.id === c.senderId)).find((p) => p && !p.bot);
+      if (person) typed = meant(typed, plainName(person.name), names);
+    }
+    const vi = styleLine(trimTics(typed, own, s.chat[s.chat.length - 1]?.text ?? ''), persona, said);
     // a phase about to end gets the line at once, without the typing
     const ms = s.endsAt && s.endsAt - room.now() < 3500 ? 0 : typingMs(vi, persona);
     return { line: { vi, en: line.en && styleLine(casualNames(line.en, names), persona, said) }, ms };
@@ -593,7 +598,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
         if (own && lineFault(own.vi, rules)) own = null;
         // twice the same thing: a short word instead
         if (!own) {
-          const short = room.live((s) => scriptedLine(why.t === 'defend' ? 'defend' : 'ack', { persona: prep.ready.persona, recent: ready(s, job.botId, room.now()).rules.recent, rng: () => room.rng() }));
+          const short = room.live((s) => scriptedLine(why.t === 'defend' ? 'defend' : ((why.t === 'answer' && why.says && SAYS_LINE[why.says]) || 'ack'), { persona: prep.ready.persona, recent: ready(s, job.botId, room.now()).rules.recent, rng: () => room.rng() }));
           if (short) await send(room, job.botId, short, owed ? 'bot_reply' : 'bot_ack', { when: 'dawn' });
           return;
         }

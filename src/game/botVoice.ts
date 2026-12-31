@@ -340,6 +340,15 @@ export function casualNames(line: string, names: string[], sex?: (name: string) 
   return sex ? rightHonorifics(s, names, sex) : s;
 }
 
+/** An answer to "TrầnVăn Huy" that says just "Huy" means him, though another Huy sits at the table. */
+export function meant(line: string, person: string, names: string[]): string {
+  const tail = gluedTail(person, names);
+  if (!tail) return line;
+  const last = tail.split(' ').pop()!;
+  const before = [...names, tail].filter((n) => n.endsWith(` ${last}`)).map((n) => n.split(' ').slice(-2)[0]);
+  return line.replace(new RegExp(`(?<![\\p{L}]|(?:${before.join('|')}) )${last}(?![\\p{L}])`, 'gu'), tail);
+}
+
 /** "ông Trâm" for a woman, and "ông Anh" when only one player is an Anh. */
 function rightHonorifics(line: string, names: string[], sex: (name: string) => 'ông' | 'bà' | undefined): string {
   const cased = (was: string, word: string) => (was[0] === was[0].toUpperCase() ? word[0].toUpperCase() + word.slice(1) : word);

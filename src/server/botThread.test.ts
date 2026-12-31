@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newTable, saysOf, tableDue, tableDone, tableNote, tableSync, type TableCtx, type TableLine } from '../game/botTable.ts';
 import { namedSeats } from '../game/autoGM.ts';
-import { casualNames, lineFault, shortNames } from '../game/botVoice.ts';
+import { casualNames, lineFault, meant, shortNames } from '../game/botVoice.ts';
 import { honorific } from '../game/botPersona.ts';
 import { packVoteWish } from '../game/botAi.ts';
 import { parseClaim } from '../game/claims.ts';
@@ -185,5 +185,7 @@ test('a glued full name is called the way friends would, and not mistaken for th
   const names = ['TrầnVăn Huy', 'Quốc Huy', 'Cyan'];
   assert.equal(shortNames(names).get('TrầnVăn Huy'), 'Văn Huy');
   assert.equal(casualNames('TrầnVăn Huy chào nha', names), 'Văn Huy chào nha');
+  assert.equal(meant('anh Huy không phải sói hả, Quốc Huy, Văn Huy', 'TrầnVăn Huy', names), 'anh Văn Huy không phải sói hả, Quốc Huy, Văn Huy');
+  assert.equal(meant('Huy ơi', 'Cyan', names), 'Huy ơi');
   for (const [text, want] of [['Văn Huy ơi', [0]], ['trần văn huy im re', [0]], ['Quốc Huy đâu', [1]], ['Huy đâu', []]] as const) assert.deepEqual(namedSeats(text, names).seats, want, text);
 });
