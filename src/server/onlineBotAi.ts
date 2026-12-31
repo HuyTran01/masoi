@@ -439,6 +439,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         rooms.withLive(code, (room, m, bridge) => {
           if (m.matchId !== expect.matchId || m.round !== expect.round || !dayPhase(m)) return false;
           const minds = (m.botMinds ??= emptyMinds());
+          // read once however often lean is asked: a long chat costs milliseconds a read
+          let said: ReturnType<typeof extractChatVoteSignals> | undefined;
           out = fn({
             matchKey: `${m.matchId}`,
             day: m.round,
@@ -453,7 +455,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
             chat: publicLines(room),
             checks: (id) => (m.players.find((p) => p.id === id)?.roleId === 'seer' ? seerChecks(m, id) : undefined),
             sealed: m.elderSealActive,
-            lean: (id) => scriptedBallot(m, extractChatVoteSignals(room.chatMessages, m.players), id, []),
+            lean: (id) => scriptedBallot(m, (said ??= extractChatVoteSignals(room.chatMessages, m.players)), id, []),
             view: (kind, botId) => {
               const bot = m.players.find((p) => p.id === botId && speaksFor(m, p) && p.isAlive);
               return bot ? buildOnlineBotView(kind, room, m, bot) : null;

@@ -201,6 +201,8 @@ export function claimHead(
 
 export interface BotMind {
   day: number;
+  /** `day:seat` the scripted pick gave this morning (botRun.ts spreadLean). */
+  leant?: string;
   suspects: BotSuspect[];
   trusts: string[];
   vote: BotVoteReason | null;
