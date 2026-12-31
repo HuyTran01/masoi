@@ -39,7 +39,8 @@ export function cleanThoughts(raw: unknown, players: readonly Seated[], lang: La
     if (!Number.isInteger(day) || day < 1 || day > 99 || !Number.isFinite(at)) continue;
     const think = (lang === 'en' && line(t.thinkEn)) || line(t.think);
     const said = (lang === 'en' && line(t.saidEn)) || line(t.said);
-    if (!think && !said) continue;
+    // a ballot with nothing thought or said is filed as an empty string on purpose: broken data is not that
+    if (!think && !said && !((when === 'vote' || when === 'revote') && t.think === '')) continue;
     const about = typeof t.aboutId === 'string' && seats.has(t.aboutId) ? t.aboutId : undefined;
     // the stamp is read off the Vietnamese words, whatever language is on screen
     const vi = lang === 'en' ? { vi: { think: line(t.think), said: line(t.said) } } : {};
@@ -198,9 +199,10 @@ export interface Chapter {
 }
 
 /** What a ballot entry did, against the ones before it that day: nothing to say for a thought that is no ballot. */
-export function ballot(items: readonly BotThought[], i: number): 'vote' | 'still' | 'switch' | null {
+export function ballot(items: readonly BotThought[], i: number): 'vote' | 'still' | 'switch' | 'blank' | null {
   const t = items[i];
-  if ((t.when !== 'vote' && t.when !== 'revote') || !t.aboutId) return null;
+  if (t.when !== 'vote' && t.when !== 'revote') return null;
+  if (!t.aboutId) return 'blank';
   if (t.when === 'vote') return 'vote';
   // a blank ballot names nobody, and coming back from it is a switch too
   const before = items.slice(0, i).reverse().find((x) => x.when === 'vote' || x.when === 'revote');

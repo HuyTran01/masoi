@@ -154,7 +154,7 @@ export type BotAiDecision =
   /**
    * A first ballot carries its reason.
    */
-  | { kind: 'vote'; target: string; why?: string; sure?: number; think?: string; thinkEn?: string; }
+  | { kind: 'vote'; target: string; why?: string; sure?: number; think?: string; thinkEn?: string; moved?: boolean }
   /** What was just said, sorted: the code decides what to do about it. */
   | { kind: 'hear'; loai: HeardKind; trung: string[]; y: string }
   | { kind: 'think'; head: HeadIn }
@@ -1321,7 +1321,9 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
     const caught = view.seen?.filter((x) => x.wolf && alive.has(x.id) && !off.includes(x.id)).map((x) => x.id) ?? [];
     // asked as a villager it may fall on a packmate or its love: it moves at once, standing still would mark it
     const to = caught.length && !caught.includes(picked) ? caught[0] : off.includes(picked) ? offLimits(view) : picked;
-    const reason = to === picked ? why(o.vi) : reasonFor(view, to);
+    // a ballot moved off the seat the model named takes none of what it said or felt about that seat
+    if (to !== picked) return { kind: 'vote', target: to, moved: true };
+    const reason = why(o.vi);
     return { kind: 'vote', target: to, ...(reason ? { why: reason } : {}), ...(o.chac === undefined ? {} : { sure: sure(o.chac) }), ...(think ? { think } : {}), ...(thinkEn ? { thinkEn } : {}) };
   }
 

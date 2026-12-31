@@ -291,18 +291,22 @@ function fit(store: BotMinds): void {
   let size = bytes(store.thoughts);
   while (size > THOUGHT_BYTES && store.thoughts.length > 1) {
     // second thoughts go first, the oldest of them: what a bot thought at dawn and at its vote tells the story
-    let i = store.thoughts.findIndex((t) => t.when === 'revote');
+    // never the last ballot of a day, or the screen would show one the bot had left
+    let i = store.thoughts.findIndex((t, k) => t.when === 'revote' && store.thoughts.some((u, j) => j > k && u.when === 'revote' && u.playerId === t.playerId && u.day === t.day));
     if (i < 0) i = 0;
     size -= bytes(store.thoughts[i]) + 1;
     store.thoughts.splice(i, 1);
   }
 }
 
+/** A ballot is filed even with nothing thought or said: the result screen must show where it ended up. */
+const isBallot = (t: Pick<BotThought, 'when'>): boolean => t.when === 'vote' || t.when === 'revote';
+
 /** Files one entry. `think` is left empty where the bot had no thought of its own: nothing is made up for it. */
 export function addThought(store: BotMinds, t: Omit<BotThought, 'at'>): BotThought | undefined {
   const { thinkEn, saidEn, said, ...rest } = t;
   const think = oneLine(t.think);
-  if (!think && !said) return undefined;
+  if (!think && !said && !isBallot(t)) return undefined;
   const entry: BotThought = { ...rest, think, ...(said ? { said: oneLine(said) } : {}), ...(think && thinkEn ? { thinkEn: oneLine(thinkEn) } : {}), ...(said && saidEn ? { saidEn: oneLine(saidEn) } : {}), at: ++store.seq };
   store.thoughts.push(entry);
   fit(store);

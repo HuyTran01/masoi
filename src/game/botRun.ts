@@ -229,11 +229,21 @@ function noteVote(mind: BotMind, day: number, who: string, why: string, en?: boo
   mind.memo = [...mind.memo.filter((m) => !m.startsWith(head)), `${head} ${who}${why ? ` (${why})` : ''}`].slice(-4);
 }
 
+/**
+ * What of the model's answer goes with the ballot really cast, for recordVote. Every place where code casts another
+ * ballot than the model named (here, in the parser, the pack's wish, a claim the bot believes) goes through this:
+ * the reason is then the one the bot already holds about that seat, and there is no thought it did not have.
+ */
+export function ballotWords(d: BotAiDecision | null | undefined, cast: string): { why?: string; sure?: number; think?: string; thinkEn?: string; moved?: boolean } {
+  if (d?.kind !== 'vote') return {};
+  return d.target === cast && !d.moved ? { why: d.why, sure: d.sure, think: d.think, thinkEn: d.thinkEn } : { moved: true };
+}
+
 /** Files a first ballot and the reason behind it, whoever chose it. */
-export function recordVote(store: BotMinds, botId: string, day: number, target: string, o: { why?: string; sure?: number; think?: string; thinkEn?: string; secret: boolean; names: (id: string) => string; en?: boolean }): void {
+export function recordVote(store: BotMinds, botId: string, day: number, target: string, o: { why?: string; sure?: number; think?: string; thinkEn?: string; moved?: boolean; secret: boolean; names: (id: string) => string; en?: boolean }): void {
   const mind = mindOf(store, botId);
   const known = mind.suspects.find((s) => s.id === target)?.why ?? mind.hunches.find((h) => h.id === target)?.why ?? '';
-  const why = target === ABSTAIN ? (o.why ?? (o.en ? 'nobody is suspicious enough' : 'chưa nghi ai đủ')) : (o.why || known);
+  const why = target === ABSTAIN ? (o.why ?? (o.moved ? '' : o.en ? 'nobody is suspicious enough' : 'chưa nghi ai đủ')) : (o.why || known);
   mind.day = day;
   const backed = mind.suspects.find((s) => s.id === target && s.level >= 4);
   mind.vote = { target, why: backed?.why ?? why, sure: backed?.level ?? o.sure ?? 2 };
@@ -241,7 +251,8 @@ export function recordVote(store: BotMinds, botId: string, day: number, target: 
   noteVote(mind, day, who, why, o.en);
   // with a secret, the reason out of its head is what it shows, never what it thinks
   const own = o.en ? (target === ABSTAIN ? `skipping, ${why}` : why ? `voting ${who}, ${why}` : `voting ${who} on a whim`) : target === ABSTAIN ? `bỏ trắng, ${why}` : why ? `vote ${who}, ${why}` : `vote ${who} bừa thôi`;
-  const think = o.think || (o.secret ? '' : own);
+  // with a secret, or moved by the code with nothing held against that seat: no thought is made up
+  const think = o.think || (o.secret || (o.moved && !why) ? '' : own);
   addThought(store, { playerId: botId, day, when: 'vote', think, thinkEn: o.think ? o.thinkEn : undefined, ...(target === ABSTAIN ? {} : { aboutId: target }) });
 }
 
