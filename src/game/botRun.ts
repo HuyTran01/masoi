@@ -161,7 +161,7 @@ export function seerBook(view: BotAiView, s: Pick<LiveTable, 'table' | 'matchKey
 /** Adds the bot's own head and the table's memory to a view. */
 export function dressView(view: BotAiView, s: Pick<LiveTable, 'minds' | 'table' | 'seats' | 'votes' | 'matchKey'> & Partial<Pick<LiveTable, 'chat' | 'dayStartedAt' | 'day'>>, botId: string): BotAiView {
   if (s.table.claims.length) holdClaims(s, botId, view);
-  if (view.facts) s.table.known = { names: s.seats.map((p) => [p.id, plainName(p.name)]), rounds: view.facts.rounds.map((x) => ({ d: x.round, v: x.votes.map((v): [string, string] => [v.voter, v.target]), out: x.lynched })) };
+  if (view.facts) s.table.known = { names: s.seats.map((p) => [p.id, plainName(p.name)]), rounds: view.facts.rounds.map((x) => ({ d: x.round, v: x.votes.map((v): [string, string] => [v.voter, v.target]), out: x.lynched })), died: view.facts.deaths.map((d): [string, number, string | undefined] => [d.id, d.round, d.how]) };
   const looks = seerBook(view, s, botId);
   if (looks?.length) view.looks = looks;
   if (looks && s.table.sealedDay) view.sealed = s.table.sealedDay;
@@ -319,7 +319,7 @@ export function ballotWords(d: BotAiDecision | null | undefined, cast: string): 
 export function recordVote(store: BotMinds, botId: string, day: number, target: string, o: { why?: string; sure?: number; think?: string; thinkEn?: string; moved?: boolean; secret: boolean; names: (id: string) => string; en?: boolean }): void {
   const mind = mindOf(store, botId);
   const rec = store.table && recallOf(store.table, botId, day, strictNames);
-  if (rec) o = { ...o, why: o.why && keepTrue(o.why, rec), think: o.think && keepTrue(o.think, rec) };
+  if (rec) o = { ...o, why: o.why && keepTrue(o.why, rec, target), think: o.think && keepTrue(o.think, rec) };
   const known = mind.suspects.find((s) => s.id === target)?.why ?? mind.hunches.find((h) => h.id === target)?.why ?? '';
   const why = target === ABSTAIN ? (o.why ?? (o.moved ? '' : o.en ? 'nobody is suspicious enough' : 'chưa nghi ai đủ')) : (o.why || known);
   mind.day = day;
@@ -732,7 +732,7 @@ const strictNames = (names: string[]) => shortNames(names, false, true);
 
 function trueHead(head: HeadIn, rec: Recall, mind: BotMind): HeadIn {
   const held = (id: string) => mind.suspects.find((x) => x.id === id)?.why ?? mind.hunches.find((x) => x.id === id)?.why ?? '';
-  const why = (text: string, id: string) => keepTrue(text, rec) || held(id);
+  const why = (text: string, id: string) => keepTrue(text, rec, id) || held(id);
   return {
     ...head,
     ...(head.suspects ? { suspects: head.suspects.map((x) => ({ ...x, why: why(x.why, x.id) })) } : {}),
