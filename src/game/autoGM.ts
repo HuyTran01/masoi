@@ -849,8 +849,15 @@ export function namedSeats(text: string, names: string[], given = true): { seats
   return { seats: [...new Set(seats)].sort((x, y) => x - y), rest };
 }
 
-/** "Kiệt treo đi": nothing after the verb but these, so the name it is about stands before it. */
-const PARTICLES = /^(?:\s|moi nguoi|anh em|ca nha|ae|oi|truoc|di|nhe|nha|nao|thoi|luon|ha|do|day|nhi|voi|ngay|chu|gap|nhanh|le|vay|a)*$/;
+/** \"Kiệt treo đi\": nothing after the verb but these, so the name it is about stands before it. */
+const PARTICLES = new Set('ae oi truoc di nhe nha nao thoi luon ha do day nhi voi ngay chu gap nhanh le vay a'.split(' '));
+// (word by word: one pattern over the whole line splits \"nhanhanha\" endless ways and never returns)
+const onlyParticles = (rest: string) =>
+  rest
+    .replace(/(?<![a-z])(?:moi nguoi|anh em|ca nha)(?![a-z])/g, ' ')
+    .split(/\s+/)
+    // \"nhaaa\" is \"nha\"
+    .every((word) => !word || PARTICLES.has(word) || PARTICLES.has(word.replace(/(.)\1+/g, '$1')));
 
 /**
  * Who a line aims a verb at: the names after the last of `verbs` (a global pattern), because given names are also
@@ -863,7 +870,7 @@ export function aimedSeats(text: string, names: string[], verbs: RegExp, given =
   const after = text.normalize('NFC').slice(last.index + last[0].length);
   // the verb stays in front as context: a two-letter name typed small is one only after such a word
   const hit = namedSeats(`vote${after}`, names, given).seats;
-  return { rest: all.rest, verb: true, seats: hit.length ? hit : PARTICLES.test(unaccented(after)) ? all.seats : [] };
+  return { rest: all.rest, verb: true, seats: hit.length ? hit : onlyParticles(unaccented(after)) ? all.seats : [] };
 }
 
 /**

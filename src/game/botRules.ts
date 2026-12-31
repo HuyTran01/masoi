@@ -20,9 +20,10 @@ const WIN = {
 /** A line typed with no accent at all is read with patterns that have none. */
 const bare = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').normalize('NFC');
 
-// A rules question opens its clause: what comes before it is only a way of starting to ask. "soi t ra sói là sao" and
-// "m vote sao v" are somebody arguing, so it is better to miss a question than to lecture into a quarrel.
-const LEAD = '(?:^|[.?!…,]\\s*)\\s*(?:(?:mn|mọi người|ae|các bạn|bạn nào|ai biết|ủa|ê|ơi|mà|còn|vậy|thế|à|dạ|ờ|cho (?:mình |t |tui |em )?hỏi(?: ngu| chút| tí)?|hỏi ngu|chỉ (?:mình|t|tui|em) với|vai|con|lá|cái|\\p{L}+ ơi)(?![\\p{L}])[\\s,]*)*';
+// A rules question opens its clause: what comes before it is only a way of starting to ask. \"soi t ra sói là sao\" and
+// \"m vote sao v\" are somebody arguing, so it is better to miss a question than to lecture into a quarrel.
+// (one phrase a match, peeled off in a loop: a repeated group reads \"mn ơi mn ơi…\" endless ways and never returns)
+const LEAD = '(?:\\p{L}+ ơi|mn|mọi người|ae|các bạn|bạn nào|ai biết|ủa|ê|ơi|mà|còn|vậy|thế|à|dạ|ờ|cho (?:mình |t |tui |em )?hỏi(?: ngu| chút| tí)?|hỏi ngu|chỉ (?:mình|t|tui|em) với|vai|con|lá|cái)(?![\\p{L}])[\\s,]*';
 // the question ends there: "sói làm gì mà ác v" is a complaint
 const ENDS = '(?=\\s*(?:$|[?？,.!…:=)]|(?:vậy|vay|z|v|zậy|dạ|thế|ạ|á|a|nha|nhỉ|mn|ta|đó|nè|hả|ha|trong game)(?![\\p{L}])))';
 const WHAT = 'là (?:cái )?(?:gì|sao)|là làm (?:cái )?gì|làm (?:cái |được )?gì|để làm gì|có tác dụng gì|chức năng gì|(?:chơi|dùng) (?:sao|thế nào|kiểu gì|ntn)|hoạt động (?:sao|thế nào)|nghĩa là (?:gì|sao)';
@@ -37,43 +38,69 @@ const EVERY_ROLE = ROLE_WORDS.flatMap((r) => r.words)
   .sort((a, b) => b.length - a.length)
   .join('|');
 
-const wins = (side: string) => `${LEAD}(?:(?:phe )?(?:${side})(?: (?:thì|muốn))? (?:${TO})?thắng ${BY}|${TO}(?:phe )?(?:${side}) thắng)${ENDS}|how (?:do|does|can)(?: the)? (?:${side}) win`;
+const wins = (side: string): Asks => [`(?:(?:phe )?(?:${side})(?: (?:thì|muốn))? (?:${TO})?thắng ${BY}|${TO}(?:phe )?(?:${side}) thắng)${ENDS}`, `how (?:do|does|can)(?: the)? (?:${side}) win`];
 
+/** [the question as it opens a clause, the English one that may stand anywhere] */
+type Asks = [string, string?];
 const SOURCES = {
-  role: `${LEAD}(${EVERY_ROLE})(?: (?:thì|là|trong game|ấy|á))? (?:${WHAT})${ENDS}|what (?:does|do|is)(?: an?| the)? (${EVERY_ROLE})(?![\\p{L}])(?: do)?\\s*(?:\\?|$|do)`,
+  role: [`(${EVERY_ROLE})(?: (?:thì|là|trong game|ấy|á))? (?:${WHAT})${ENDS}`, `what (?:does|do|is)(?: an?| the)? (${EVERY_ROLE})(?![\\p{L}])(?: do)?\\s*(?:\\?|$|do)`] as Asks,
   wolves: wins('sói|ma sói|wolves|werewolves'),
   village: wins('dân|dân làng|làng|villagers?|village'),
-  anyone: `${LEAD}(?:${TO}thắng|thắng (?:kiểu gì|thế nào|cách nào|bằng cách nào))${ENDS}|how (?:do (?:i|we|you)|to) win`,
-  play: `${LEAD}(?:(?:game|trò) này )?(?:luật chơi|luật|chơi) (?:sao|thế nào|kiểu gì|ntn|là sao)${ENDS}`,
-  tie: `${LEAD}(?:phiếu trắng|bỏ trắng|hòa phiếu|hoà phiếu|phiếu hòa)(?: (?:thì|nghĩa))?(?: là)? (?:gì|cái gì|sao|thế nào|để làm gì)${ENDS}|what is (?:a )?(?:blank|skip)`,
-  vote: `${LEAD}(?:bỏ phiếu|vote|treo cổ|treo)(?: nghĩa)? (?:là (?:cái )?(?:gì|sao)|để làm gì)${ENDS}|how does vot\\w+ work`,
-  night: `${LEAD}(?:ban )?đêm(?: (?:thì|là))? (?:làm gì|có gì)${ENDS}|what (?:do we|happens) (?:do )?at night`,
-  mayor: `${LEAD}thị trưởng(?: (?:thì|là))? (?:là (?:cái )?(?:gì|sao)|làm gì|để làm gì|có tác dụng gì)${ENDS}|what (?:does|is)(?: the)? mayor`,
+  anyone: [`(?:${TO}thắng|thắng (?:kiểu gì|thế nào|cách nào|bằng cách nào))${ENDS}`, 'how (?:do (?:i|we|you)|to) win'] as Asks,
+  play: [`(?:(?:game|trò) này )?(?:luật chơi|luật|chơi) (?:sao|thế nào|kiểu gì|ntn|là sao)${ENDS}`] as Asks,
+  tie: [`(?:phiếu trắng|bỏ trắng|hòa phiếu|hoà phiếu|phiếu hòa)(?: (?:thì|nghĩa))?(?: là)? (?:gì|cái gì|sao|thế nào|để làm gì)${ENDS}`, 'what is (?:a )?(?:blank|skip)'] as Asks,
+  vote: [`(?:bỏ phiếu|vote|treo cổ|treo)(?: nghĩa)? (?:là (?:cái )?(?:gì|sao)|để làm gì)${ENDS}`, `how does vot\\w+ work`] as Asks,
+  night: [`(?:ban )?đêm(?: (?:thì|là))? (?:làm gì|có gì)${ENDS}`, `what (?:do we|happens) (?:do )?at night`] as Asks,
+  mayor: [`thị trưởng(?: (?:thì|là))? (?:là (?:cái )?(?:gì|sao)|làm gì|để làm gì|có tác dụng gì)${ENDS}`, `what (?:does|is)(?: the)? mayor`] as Asks,
 };
 type Topic = keyof typeof SOURCES;
-const compile = (turn: (s: string) => string) => Object.fromEntries(Object.entries(SOURCES).map(([k, s]) => [k, new RegExp(turn(s), 'iu')])) as Record<Topic, RegExp>;
+const compile = (turn: (s: string) => string) => ({
+  lead: new RegExp(turn(LEAD), 'iuy'),
+  asks: Object.fromEntries(
+    Object.entries(SOURCES).map(([k, [local, english]]) => [k, [new RegExp(`^${turn(local)}`, 'iu'), english ? new RegExp(turn(english), 'iu') : null]])
+  ) as Record<Topic, [RegExp, RegExp | null]>,
+});
 const ACCENTED = compile((s) => s);
 const PLAIN = compile(bare);
+
+/** The line from every place a question may open: each clause, with its lead-in words peeled off one at a time. */
+function openings(line: string, lead: RegExp): string[] {
+  const at = new Set<number>();
+  for (const clause of [{ index: 0, 0: '' }, ...line.matchAll(/[.?!…,]/g)]) {
+    let from = clause.index! + clause[0].length;
+    from += line.slice(from, from + 40).search(/\S|$/);
+    while (from < line.length && !at.has(from)) {
+      at.add(from);
+      lead.lastIndex = from;
+      from = lead.exec(line) ? lead.lastIndex : line.length;
+    }
+  }
+  return [...at].map((i) => line.slice(i));
+}
 
 /** The rules that answer what this line asks, in the table's language; undefined when it asks none. */
 export function ruleAsked(text: string, lang: Lang = 'vi'): string | undefined {
   const line = text.normalize('NFC').trim();
   const plain = bare(line) === line;
-  const on = plain ? PLAIN : ACCENTED;
+  const { lead, asks } = plain ? PLAIN : ACCENTED;
+  const opened = openings(line, lead);
+  const test = (topic: Topic) => opened.some((o) => asks[topic][0].test(o)) || Boolean(asks[topic][1]?.test(line));
   const out: string[] = [];
-  const role = on.role.exec(line);
-  const word = (role?.[1] ?? role?.[2])?.toLowerCase();
+  let role: RegExpExecArray | null = null;
+  for (const o of opened) if ((role = asks.role[0].exec(o))) break;
+  role ??= asks.role[1]!.exec(line);
+  const word = role?.[1]?.toLowerCase();
   if (word) {
     const id = ROLE_WORDS.find((r) => r.words.some((x) => (plain ? bare(x) : x) === word))!.id;
     // two sentences: the second is often the half that matters
     out.push(`${ROLES[id].name[lang]}: ${ROLES[id].description[lang].split(/(?<=[.!])\s+/).slice(0, 2).join(' ')}`);
   }
-  if (on.wolves.test(line)) out.push(WIN.wolves[lang]);
-  if (on.village.test(line)) out.push(WIN.village[lang]);
-  if (!out.length && on.anyone.test(line)) out.push(`${WIN.village[lang]}; ${WIN.wolves[lang]}`);
-  if (!out.length && on.play.test(line)) out.push(`${WIN.vote[lang]}; ${WIN.village[lang]}; ${WIN.wolves[lang]}`);
-  if (on.tie.test(line) || on.vote.test(line)) out.push(WIN.vote[lang]);
-  if (on.mayor.test(line)) out.push(WIN.mayor[lang]);
-  if (!out.length && on.night.test(line)) out.push(WIN.night[lang]);
+  if (test('wolves')) out.push(WIN.wolves[lang]);
+  if (test('village')) out.push(WIN.village[lang]);
+  if (!out.length && test('anyone')) out.push(`${WIN.village[lang]}; ${WIN.wolves[lang]}`);
+  if (!out.length && test('play')) out.push(`${WIN.vote[lang]}; ${WIN.village[lang]}; ${WIN.wolves[lang]}`);
+  if (test('tie') || test('vote')) out.push(WIN.vote[lang]);
+  if (test('mayor')) out.push(WIN.mayor[lang]);
+  if (!out.length && test('night')) out.push(WIN.night[lang]);
   return out.length ? out.join('. ').replace(/[.]+$/, '') : undefined;
 }

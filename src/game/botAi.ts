@@ -616,7 +616,7 @@ const HONORIFIC = /(?<!\p{L})(?:anh|chị|em) (?=\p{Lu})/gu;
 const UNTONED_NO = /(?<!\p{L})(?:dung|khoi)(?=\s+(?:can|cắn|giet|giết|thit|thịt|treo|vote|chot|dung|bite|kill)\s+(?!(?:di|đi|nha|nhe|nhé|luon|luôn|nao|nào|thoi|thôi|a)(?!\p{L}))\S)/giu;
 const PRONOUN = /(?<!\p{L})(?:nó|ổng|bả|hắn|đứa đó|no)(?!\p{L})/u;
 // what may stand beside a bare name, read without tones
-const BARE = /^(?:\s|[^\p{L}]|(?:di|nha|nhe|nao|thoi|luon|a|u|ok|oke|ha|do|day|nghe|may|ong|ba|anh|em|chi|ban|tui|t|ae|oi|moi nguoi|ca nha|toi nay|dem nay|hom nay)(?![a-z]))*$/u;
+const BARE = /^(?:[^\p{L}]|(?:di|nha|nhe|nao|thoi|luon|a|u|ok|oke|ha|do|day|nghe|may|ong|ba|anh|em|chi|ban|tui|t|ae|oi|moi nguoi|ca nha|toi nay|dem nay|hom nay)(?![a-z]))*$/u;
 const toneless = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
 
 // "đừng tha X" is an order against X, the opposite of "tha X"; "chốt" is read by both the bite and the vote

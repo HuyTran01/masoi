@@ -13,9 +13,10 @@ const VULGAR = /(?<!\p{L})(đụ|đkm|dkm|đm|đmm|dm|dmm|vcl|vl|vkl|cl|cmm|đcm
 const INSULTS = ['ngu như', 'óc chó', 'đồ chó', 'như chó', 'đồ ngu', 'súc vật', 'súc sinh', 'mất dạy', 'khốn nạn', 'vô học', 'mẹ mày', 'má mày', 'bố mày', 'tổ cha', 'chết mẹ', 'câm mồm', 'câm họng', 'idiot', 'moron', 'stupid', 'retard', 'bitch', 'asshole', 'dumbass', 'stfu', 'kys'];
 // typed with no marks at all, or with all of them: "vậy đó cho tui" is nobody's "đồ chó"
 const asTyped = (word: string, bare: boolean): string =>
-  [...word.replace(/ /g, '')].map((c) => (!bare ? c : c === 'đ' || c === 'd' ? '[dđ]' : c.normalize('NFD')[0])).join('[^\\p{L}\\p{N}]*');
-const INSULT = new RegExp(`(?<![\\p{L}\\p{N}])(?:${INSULTS.flatMap((w) => [asTyped(w, false), asTyped(w, true)]).join('|')})(?![\\p{L}\\p{N}])`, 'iu');
-export const insults = (line: string): boolean => INSULT.test(line.normalize('NFC'));
+  [...word.replace(/ /g, '')].map((c) => (!bare ? c : c === 'đ' || c === 'd' ? '[dđ]' : c.normalize('NFD')[0])).join(' ?');
+const INSULT = new RegExp(`(?<![^ ])(?:${INSULTS.flatMap((w) => [asTyped(w, false), asTyped(w, true)]).join('|')})(?![^ ])`, 'iu');
+// (whatever stands between letters is one space first: a gap of any length in the pattern itself is costly to build)
+export const insults = (line: string): boolean => INSULT.test(line.normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, ' '));
 
 /** Talk about somebody keeping quiet. */
 /** Asking others to justify themselves: once a day is plenty. */
