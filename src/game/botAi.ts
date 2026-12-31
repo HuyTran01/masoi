@@ -3,7 +3,7 @@
 // INVARIANT: a view never carries another player's role. The only roles in it are the bot's own and what
 // its own knowledge allows (wolf pack mates, its own seer results, its own lover).
 import { ROLES } from './roles.ts';
-import { aimedSeats, namedSeats } from './autoGM.ts';
+import { aimedSeats, mentionsPlayer, namedSeats } from './autoGM.ts';
 import { roleClaims } from './claims.ts';
 export { parseClaim, roleClaims } from './claims.ts';
 import { witchCanPoison } from './rules.ts';
@@ -535,30 +535,94 @@ const HANG_RE = /(^|\s)(treo|vote|bỏ phiếu|bo phieu|dồn|don|chốt|chot|lo
 
 const WISH_VERBS = /(?<!\S)(?:tha|đừng|dung|chớ|không nên|khong nen|khoan|don'?t|do not|never|spare|treo|vote|bỏ phiếu|bo phieu|dồn|don|chốt|chot|loại|loai|bầu|bau|lynch|hang)(?!\S)/giu;
 
+/** What one kind of pack talk listens for. */
+export interface WishWords {
+  /** Every command word (global): the names a clause is about stand after the last of them. */
+  verbs: RegExp;
+  spare: RegExp;
+  aim: RegExp;
+  /** A clause that is nothing but a name written out ("Tú đi") aims too. */
+  bareName?: boolean;
+}
+
+const VOTE_WORDS: WishWords = { verbs: WISH_VERBS, spare: SPARE_RE, aim: HANG_RE };
+
+// "bảo" of "Bảo Vệ" and a pronoun in "anh em", "mấy chị" are not players
+const NOT_PEOPLE = /(?<!\p{L})(?:bảo vệ|bao ve|anh em|chị em|chi em|(?:mấy|may|các|cac) (?:anh|chị|chi)|(?:anh|chị|em) (?:ơi|oi))(?!\p{L})/giu;
+// "cắn anh Minh": the small word before a written name is not the player Anh
+const HONORIFIC = /(?<!\p{L})(?:anh|chị|em) (?=\p{Lu})/gu;
+// untoned "đừng" and "khỏi" are also the names Dung and Khôi: before a verb that still has an object, they are the words
+const UNTONED_NO = /(?<!\p{L})(?:dung|khoi)(?=\s+(?:can|cắn|giet|giết|thit|thịt|treo|vote|chot|dung|bite|kill)\s+(?!(?:di|đi|nha|nhe|nhé|luon|luôn|nao|nào|thoi|thôi|a)(?!\p{L}))\S)/giu;
+const PRONOUN = /(?<!\p{L})(?:nó|ổng|bả|hắn|đứa đó|no)(?!\p{L})/u;
+// what may stand beside a bare name, read without tones
+const BARE = /^(?:\s|[^\p{L}]|(?:di|nha|nhe|nao|thoi|luon|a|u|ok|oke|ha|do|day|nghe|may|ong|ba|anh|em|chi|ban|tui|t|ae|oi|moi nguoi|ca nha|toi nay|dem nay|hom nay)(?![a-z]))*$/u;
+const toneless = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
+
+/** One order to a clause: cut at punctuation, after "… nha|đi" before a new command, and at a second command. */
+function wishClauses(line: string, names: string[], w: WishWords): string[] {
+  const text = line.normalize('NFC').replace(NOT_PEOPLE, ' ').replace(HONORIFIC, '').replace(UNTONED_NO, 'dont');
+  return text.split(/[,.;!?\n]| (?:mà|nhưng|but) /i).flatMap((clause) => {
+    // names are blanked in `rest` at the same positions, so one called "Dung" cuts nothing
+    const { rest } = namedSeats(clause, names);
+    const typed = clause.toLowerCase(); // the gap between two commands is read with the names still in it
+    const runs: Array<[number, number]> = [];
+    for (const m of rest.matchAll(w.verbs)) {
+      const last = runs[runs.length - 1];
+      if (last && /^\s*(?:(?:có|co|nên|nen)\s*)?$/.test(typed.slice(last[1], m.index))) last[1] = m.index + m[0].length;
+      else runs.push([m.index, m.index + m[0].length]);
+    }
+    const cuts = [0, ...runs.slice(1).map((r) => r[0]), clause.length];
+    return cuts.slice(1).map((end, i) => clause.slice(cuts[i], end));
+  });
+}
+
+/** Where a player's name, or its last word, first stands in a clause. */
+function namedAt(clause: string, name: string): number {
+  const text = ` ${toneless(clause.toLowerCase())} `;
+  const full = toneless(plainName(name).toLowerCase());
+  const at = [full, full.split(' ').pop()!].map((x) => text.search(new RegExp(`(?<![a-z0-9])${x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`))).filter((n) => n >= 0);
+  return at.length ? Math.min(...at) : Infinity;
+}
+
+/** Who pack talk aims at and who it spares, latest word winning. `isAlive` false = may not be picked. */
+export function readWish(lines: string[], players: Array<{ id: string; name: string; isAlive: boolean }>, w: WishWords): PackWish {
+  let target: string | null = null;
+  const spare = new Set<string>();
+  const names = players.map((p) => p.name);
+  let talkedOf: string | undefined; // "Khôi tiên tri đó, thịt nó đi"
+  const aimAt = (id: string) => {
+    target = id;
+    spare.delete(id);
+  };
+  for (const line of lines) {
+    for (const clause of wishClauses(line, names, w)) {
+      const seats = [...clause.matchAll(/(?:số|ghế|seat|number|#)\s*(\d{1,2})(?!\d)/gi)].map((m) => Number(m[1]));
+      const said = aimedSeats(clause, names, w.verbs);
+      const named = players
+        .filter((p, i) => p.isAlive && (seats.includes(i + 1) || said.seats.includes(i)))
+        .sort((a, b) => namedAt(clause, a.name) - namedAt(clause, b.name) || 0);
+      // the verb is read off what is left, so a player called "Dung" is not read as "đừng"
+      if (!named.length) {
+        if (talkedOf && w.bareName && w.aim.test(said.rest) && !w.spare.test(said.rest) && PRONOUN.test(said.rest)) aimAt(talkedOf);
+        continue;
+      }
+      talkedOf = named[0].id;
+      if (w.spare.test(said.rest)) {
+        for (const p of named) spare.add(p.id);
+        if (target && spare.has(target)) target = null;
+      } else if (w.aim.test(said.rest)) aimAt(named[0].id);
+      else if (w.bareName && BARE.test(toneless(said.rest)) && mentionsPlayer(clause, plainName(named[0].name).normalize('NFC'))) aimAt(named[0].id);
+    }
+  }
+  return { target, spare: [...spare] };
+}
+
 /**
  * Who the human wolves asked to hang and to leave alone, latest word winning. A name or a seat number counts.
  * ponytail: a verb and a name per clause; anything subtler is the LLM's job (it reads the same lines).
  */
 export function packVoteWish(lines: string[], players: Array<{ id: string; name: string; isAlive: boolean }>): PackWish {
-  let target: string | null = null;
-  const spare = new Set<string>();
-  for (const line of lines) {
-    for (const clause of line.split(/[,.;!?]| (?:mà|nhưng|but) /i)) {
-      const seats = [...clause.matchAll(/(?:số|ghế|seat|number|#)\s*(\d{1,2})(?!\d)/gi)].map((m) => Number(m[1]));
-      const said = aimedSeats(clause, players.map((p) => p.name), WISH_VERBS);
-      const named = players.filter((p, i) => p.isAlive && (seats.includes(i + 1) || said.seats.includes(i)));
-      if (!named.length) continue;
-      // the verb is read off what is left, so a player called "Dung" is not read as "đừng"
-      if (SPARE_RE.test(said.rest)) {
-        for (const p of named) spare.add(p.id);
-        if (target && spare.has(target)) target = null;
-      } else if (HANG_RE.test(said.rest)) {
-        target = named[0].id;
-        spare.delete(target);
-      }
-    }
-  }
-  return { target, spare: [...spare] };
+  return readWish(lines, players, VOTE_WORDS);
 }
 
 const FOLLOW: Record<Temper, number> = { easy: 0.9, normal: 0.75, stubborn: 0.3 };

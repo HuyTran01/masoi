@@ -16,7 +16,7 @@ import type {
   VoteRecord,
 } from '../types/game.ts';
 import { ROLES } from '../game/roles.ts';
-import { canSeeWolfChat, namedPrey } from '../game/chatChannels.ts';
+import { canSeeWolfChat, packBiteWish } from '../game/chatChannels.ts';
 import { emptyStory, type MatchStory, recordDay, recordNight } from '../game/matchStory.ts';
 import type { MatchHistoryRecord } from './socialStore.ts';
 import { emptyMinds, thoughtsForResult, type BotMinds, type BotThought } from '../game/botMind.ts';
@@ -234,6 +234,8 @@ export interface OnlineMatchState {
   publicLog?: { deaths: Array<{ id: string; round: number; how?: 'night' | 'lynch' | 'day' }>; rounds: Array<{ round: number; votes: VoteRecord[]; lynched: string | null }> };
   /** When the current day's discussion began (counts table-talk lines for the facts block). */
   dayStartedAt?: number;
+  /** When tonight began: the pack's wishes are read from here, not from the running step. */
+  nightStartedAt?: number;
   /**
    * Staggered bot votes of the open vote phase. askAt = when the LLM is asked, at = scripted fallback moment.
    * Persisted so a hibernating DO keeps the schedule; an entry is removed once that bot has voted.
@@ -629,17 +631,15 @@ function computeWolfConsensus(
   return { primary, secondary };
 }
 
-/** Latest victim a living HUMAN wolf proposed in the pack channel during this night (null if none). */
-export function humanWolfWish(match: OnlineMatchState, chat: RealtimeChatMessage[]): string | null {
-  for (let i = chat.length - 1; i >= 0; i--) {
-    const m = chat[i];
-    if (!m.isWolf || m.timestamp < match.phaseStartedAt) continue;
-    const sender = match.players.find((p) => p.id === m.senderId);
-    if (!sender || isAuto(match, sender) || !canSeeWolfChat(sender)) continue;
-    const prey = namedPrey(m.text, match.players);
-    if (prey) return prey.id;
-  }
-  return null;
+/** Whom living HUMAN wolves asked in the pack channel to bite tonight, and to leave alone. */
+export function humanWolfWish(match: OnlineMatchState, chat: RealtimeChatMessage[]): PackWish {
+  // the whole night: a line typed while the Guard was being called still counts when the pack wakes
+  const since = match.nightStartedAt ?? match.phaseStartedAt;
+  const lines = chat.filter((m) => {
+    const sender = m.isWolf && m.timestamp >= since && match.players.find((p) => p.id === m.senderId);
+    return sender && !isAuto(match, sender) && canSeeWolfChat(sender);
+  });
+  return packBiteWish(lines.map((m) => m.text), match.players);
 }
 
 function runBotActionsForCurrentNightStep(
@@ -674,7 +674,11 @@ function runBotActionsForCurrentNightStep(
     new Set(Object.values(chatSignals.suspectsByVoter).flat())
   );
 
-  const botUpdates = computeAutoGMBotNightStepAction(step.key, match.players, match.nightActions, {
+  // whom a living human wolf asked to spare is nobody's prey tonight; a pick already on the board stands
+  const wish = step.key === 'werewolf' ? humanWolfWish(match, ctx.chatMessages) : null;
+  const seen = wish?.spare.length ? match.players.filter((p) => !wish.spare.includes(p.id)) : match.players;
+
+  const botUpdates = computeAutoGMBotNightStepAction(step.key, seen, match.nightActions, {
     round: match.round,
     wolfPupFrenzy: match.wolfPupFrenzy,
     humanPlayerId: '__SERVER_NO_HUMAN__',
@@ -693,14 +697,11 @@ function runBotActionsForCurrentNightStep(
   for (const actor of livingBots) if (match.standIn?.[actor.id]) match.stepConfirmedBy[actor.id] = true;
 
   // A living human wolf named a victim in the pack channel tonight: the bots follow their teammate.
-  if (step.key === 'werewolf') {
-    const wish = humanWolfWish(match, ctx.chatMessages);
-    // ...unless a human wolf already picked on the board: that explicit choice wins over chat.
-    if (wish && !livingHumans.some((h) => match.wolfPackPicks[h.id]?.primary)) {
-      // already the second bite of an enraged pack: trade places, or only one bite is left
-      if (match.nightActions.secondWolfTargetId === wish) match.nightActions.secondWolfTargetId = match.nightActions.wolfTargetId ?? null;
-      match.nightActions.wolfTargetId = wish;
-    }
+  // ...unless a human wolf already picked on the board: that explicit choice wins over chat.
+  if (wish?.target && !livingHumans.some((h) => match.wolfPackPicks[h.id]?.primary)) {
+    // already the second bite of an enraged pack: trade places, or only one bite is left
+    if (match.nightActions.secondWolfTargetId === wish.target) match.nightActions.secondWolfTargetId = match.nightActions.wolfTargetId ?? null;
+    match.nightActions.wolfTargetId = wish.target;
   }
 
   if (
@@ -751,6 +752,7 @@ export function beginNewNight(
   const timers = toCustomTimerConfig(ctx.timerConfig);
   match.phase = 'night';
   match.round = round;
+  match.nightStartedAt = now;
   match.nightSchedule = buildAutoGMNightSchedule(match.players, round, timers);
   match.nightStepIndex = 0;
   match.nightActions = {};
@@ -837,6 +839,7 @@ export function createOnlineMatchState(
     phase: 'night',
     round: 1,
     phaseStartedAt: now,
+    nightStartedAt: now,
     phaseEndsAt: now,
     mayorId,
     elderSealActive: false,

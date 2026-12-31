@@ -1,7 +1,6 @@
 // Chat channel rules (pure, shared by Solo client, server and bots).
 // main = day only · ghost = dead only · wolf = living wolves only, all match long.
-import { aimedSeats, mentionsPlayer } from './autoGM.ts';
-import { JOKE_RE, mentionsName } from './botAi.ts';
+import { JOKE_RE, mentionsName, plainName, readWish, type PackWish, type WishWords } from './botAi.ts';
 import type { Phase, Player, RoleId } from '../types/game.ts';
 
 /** With two or more people in a channel, a line not meant for a bot waits this long for one of them to speak first. */
@@ -28,16 +27,24 @@ export function filterWolfChat<T extends { isWolf?: boolean }>(msgs: T[], viewer
   return canSeeWolfChat(viewer) ? msgs : msgs.filter((m) => !m.isWolf);
 }
 
-/** First living non-wolf whose name the text mentions (a teammate proposing a victim), else null. */
+const BITE_VERB = 'cắn|can|giết|giet|thịt|thit|xử|bite|kill';
+const BITE_AIM = `${BITE_VERB}|chọn|chon|chốt|chot`;
+const BITE_SPARE = `tha|đừng|dung|chớ|khoan|né|chừa|để yên|bỏ qua|giữ|trừ(?!\\s+khử)|don'?t|do not|never|spare|(?:không|khong|k|ko) n[êe]n|(?:k|ko|không|khong|hông|hong|khỏi)(?=\\s+(?:${BITE_AIM}|đụng)(?!\\p{L}))|ne(?=\\s+(?:\\S+\\s+){0,2}ra(?!\\p{L}))`;
+const word = (list: string, flags: string) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${list})(?![\\p{L}\\p{N}])`, flags);
+const BITE_WORDS: WishWords = { verbs: word(`${BITE_AIM}|${BITE_SPARE}|đụng`, 'giu'), spare: word(BITE_SPARE, 'iu'), aim: word(BITE_AIM, 'iu'), bareName: true };
+
+/**
+ * What living non-wolves the pack channel asked to bite and to leave alone, latest word winning. A given name is
+ * enough after a command word; without one only a name written out on its own counts, so a remark is no order.
+ */
+export function packBiteWish(lines: string[], players: Player[]): PackWish {
+  return readWish(lines, players.map((p) => ({ id: p.id, name: p.name ?? '', isAlive: p.isAlive && !isPackRole(p.roleId) })), BITE_WORDS);
+}
+
+/** The living non-wolf one line proposes as the victim, else null. */
 export function namedPrey(text: string, players: Player[]): Player | null {
-  // "đừng cắn X" / "don't bite X" names who to spare.
-  // ponytail: only verb-negations up to the next punctuation; full intent parsing is the LLM's job.
-  text = text.replace(/(đừng|dung|chớ|(?:không|khong)(\s+n[êe]n)?|don'?t|do not|never)\s+(cắn|can|giết|giet|bite|kill)\s+[^,.;!?]*/gi, '');
-  // full names only: "anh" in passing must not send the pack after somebody
-  const { seats, verb } = aimedSeats(text, players.map((p) => p.name ?? ''), /(?<!\S)(?:cắn|can|giết|giet|bite|kill)(?!\S)/giu, false);
-  // with no verb, a word counts only as the name is written: "tu tu da" (slowly now) is not Tú
-  const written = (name: string) => mentionsPlayer(text.normalize('NFC'), name.replace(/\s*\(bot\)\s*$/i, '').trim().normalize('NFC'));
-  return seats.map((i) => players[i]).find((p) => p.isAlive && !isPackRole(p.roleId) && (verb || written(p.name))) ?? null;
+  const { target } = packBiteWish([text], players);
+  return players.find((p) => p.id === target) ?? null;
 }
 
 export type ChatChannel = 'main' | 'ghost' | 'wolf';
@@ -232,6 +239,15 @@ export function scriptedWolfReply(
       { vi: `Đồng ý, cắn ${n}. Nó nói nhiều, để lại là hại cả bầy.`, en: `Agreed, bite ${n}. They talk too much and would hurt the pack.` },
       { vi: `Ok cắn ${n}, hôm nay nó đang được tin, loại sớm cho gọn.`, en: `Ok, ${n}. They are trusted right now; better to remove them early.` },
       { vi: `${n} hả? Được, tôi theo bạn, nhưng nhớ đừng lộ nhé.`, en: `${n}? Fine, I follow you, just stay quiet about it.` },
+    ]);
+  }
+  const spare = packBiteWish([humanText], players).spare;
+  const left = players.find((p) => p.id === spare[0]);
+  if (left) {
+    const n = plainName(left.name);
+    return pick([
+      { vi: `Ok, tha ${n}. Mình tìm đứa khác.`, en: `Ok, we leave ${n}. I will look for someone else.` },
+      { vi: `Ừ, đêm nay không đụng ${n}.`, en: `Fine, nobody touches ${n} tonight.` },
     ]);
   }
   if (prey && ASKS.test(humanText)) {
