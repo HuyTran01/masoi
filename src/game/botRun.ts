@@ -3,7 +3,7 @@
 import { deniesSelf, keepTrue, recallOf, type Recall } from './botRecall.ts';
 import { escapeRe } from './escapeRe.ts';
 import { askedSeats } from './botAsked.ts';
-import { askers, isBigTable, leftOut } from './bigTable.ts';
+import { MORNING_ASKERS, askers, isBigTable, leftOut } from './bigTable.ts';
 import { ABSTAIN, hasSecret, mentionsName, namesDead, packVoteWish, covered, saidWolves, plainName, reasonFor, type BotAct, type BotAiDecision, type BotAiView, type SayTask } from './botAi.ts';
 import { doomedMate, addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, pinDays, sway, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
 import { ROLES } from './roles.ts';
@@ -743,7 +743,7 @@ function trueHead(head: HeadIn, rec: Recall, mind: BotMind): HeadIn {
 async function think(room: BotRoom, job: TableJob): Promise<void> {
   let out = false;
   const view = room.live((s) => {
-    out = isBigTable(s.seats.length) && !askers(s, 'think').includes(job.botId);
+    out = isBigTable(s.seats.length) && !askers(s, 'think', MORNING_ASKERS).includes(job.botId);
     drawHunches(s.minds, s.seats.filter((p) => p.bot).map((p) => p.id), s.seats.filter((p) => p.alive).map((p) => p.id), () => room.rng(), s.en);
     const v = s.view('think', job.botId);
     const mind = mindOf(s.minds, job.botId);
@@ -1242,9 +1242,9 @@ async function claimLine(room: BotRoom, job: TableJob, prep: { view: BotAiView; 
 
 /**
  * How often a cornered Wolf makes the Seer's claim up. If only the true one ever spoke up from the gallows, the claim
- * would be proof. ponytail: one rate for every table, fitted on 01/01; measure with cham-nhanh/linh-cam/tt.sh.
+ * would be proof. 0.2 put a lying Wolf in 24 more Online matches in 100. ponytail: one rate for every table and mode.
  */
-const WOLF_PLEA = 0.2;
+const WOLF_PLEA = 0.03;
 
 /** Leading the gallows vote: a Seer says what it has looked at, and now and then a Wolf says the same kind of thing. */
 async function plead(room: BotRoom, job: TableJob): Promise<void> {

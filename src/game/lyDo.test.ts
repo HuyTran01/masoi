@@ -46,6 +46,12 @@ test('a reason with something that happened in it stays as it was', () => {
 });
 
 test('the scripted bots never go after whoever talks least', () => {
-  const src = readFileSync(new URL('./smartAI.ts', import.meta.url), 'utf8');
-  assert.doesNotMatch(src, /nói quá ít|im hơi|sự im lặng đó|that quiet|quiet makes me|quieter seats|ghế im lặng|spokenCounts\[p\.id\] \?\? 0\) === 0\) score/);
+  for (const file of ['./smartAI.ts', './autoGM.ts']) {
+    const src = readFileSync(new URL(file, import.meta.url), 'utf8');
+    assert.doesNotMatch(src, /nói quá ít|hơi im lặng|ít đưa lập luận|im hơi|sự im lặng đó|né (?:tránh|trả lời|nhắc)|ẩn mình|dodging|pretty quiet|that quiet|quiet makes me|quieter seats|ghế im lặng|spokenCounts\[p\.id\] \?\? 0\) === 0\) score/, file);
+  }
+});
+
+test('no character is written to watch who stays quiet', () => {
+  assert.doesNotMatch(readFileSync(new URL('./botPersona.ts', import.meta.url), 'utf8'), /để ý (?:ai )?im|who(?:'s| is)? (?:quiet|silent)|notices (?:the )?silence/);
 });
