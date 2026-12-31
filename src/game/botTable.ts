@@ -97,6 +97,8 @@ export interface TableState {
   spoke: Record<string, number>;
   rethought: Record<string, number>;
   pend: Record<string, NonNullable<TableJob['args']>>;
+  /** The last line a person typed today while bots' ballots were on them. */
+  answered?: Record<string, string>;
   dayAt: number;
   lineAt: number;
   /** Bots whose morning thought is still out: they start nothing of their own, but a person is still answered. */
@@ -538,10 +540,11 @@ const ASKS_ANY = new RegExp(`[?？]|${w('ai|sao|hả|gì|nào|không|who|why|wha
 const offTopic = (text: string, seats: Seat[]): boolean => !ABOUT_GAME.test(text) && !ASKS_ANY.test(text) && !namedIn(text, seats).length && !saysOf(text) && !isNewToIt(text);
 
 function rethinkSoon(t: TableState, ctx: TableCtx, botId: string, lead: boolean, human: boolean): void {
-  const gap = lead ? LEAD_GAP_MS : RETHINK_GAP_MS;
+  // a person arguing is heard while there is still time to act on it
+  const gap = lead || human ? LEAD_GAP_MS : RETHINK_GAP_MS;
   // a short vote leaves no time for a long think
   const short = Boolean(ctx.endsAt) && ctx.endsAt - ctx.now < 30_000;
-  const wait = pause(ctx, short ? 2500 + ctx.rng() * 1500 : lead ? 900 + ctx.rng() * 700 : 2500 + ctx.rng() * 5000);
+  const wait = pause(ctx, human ? (lead ? 700 + ctx.rng() * 500 : 1200 + ctx.rng() * 1500) : short ? 2500 + ctx.rng() * 1500 : lead ? 900 + ctx.rng() * 700 : 2500 + ctx.rng() * 5000);
   let at = Math.max(ctx.now + wait, (t.rethought[botId] ?? -Infinity) + gap);
   // every argument is weighed before the vote closes
   if (ctx.endsAt) at = Math.max(ctx.now + pause(ctx, 800), Math.min(at, ctx.endsAt - (lead ? 4000 : 6000)));
@@ -761,6 +764,7 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
     // whoever is asked by name answers, not another voter in their place
     const asked = human ? askedBots(line.text, ctx.seats, from).map((a) => a.seat) : [];
     const lead = !human && !plea ? undefined : asked.length ? rested.find((s) => asked.includes(s)) : (rested.find((s) => named.includes(s)) ?? [...rested].sort((a, b) => (t.rethought[a.id] ?? 0) - (t.rethought[b.id] ?? 0) || ctx.rng() - 0.5)[0]);
+    if (human && voters.length) (t.answered ??= {})[from.id] = now;
     for (const s of [...voters, ...rally]) {
       (t.pend[s.id] ??= []).push({ from: from.name, text: now, ...(wish || SKIP_RALLY.test(said) ? { rally: true } : {}), ...(plea ? { plea } : {}) });
       t.pend[s.id] = t.pend[s.id].slice(-6);
@@ -925,6 +929,7 @@ export function tableSync(t: TableState, ctx: TableCtx): boolean {
   if (ctx.phase === 'day_voting' && !t.voting) {
     t.voting = true;
     t.voteAt = ctx.now;
+    delete t.answered;
     t.piled = t.hurried = false;
     t.shout = {};
     t.pend = {};

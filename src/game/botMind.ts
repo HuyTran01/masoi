@@ -88,6 +88,9 @@ const SWAY = {
   xin: { easy: 0.65, normal: 0.26, stubborn: 0.07 },
 } as const;
 
+/** Something did happen behind the ballot: it gives way less than one on a feeling (and less the surer it is). */
+const BACKED = 0.8;
+
 /** The same on a clock too short to be worn down: likelier, and still not certain. */
 const QUICK_SWAY = {
   ly: { easy: 0.9, normal: 0.7, stubborn: 0.4 },
@@ -101,7 +104,7 @@ const QUICK_SWAY = {
  * reason (unset: it hit nobody's in particular).
  * ponytail: the rates are fitted to the target table (31/12); tune here and measure with cham/ep.sh.
  */
-export function sway(vote: BotVoteReason, texts: string[], kind: string | undefined, lay: keyof typeof SWAY.ly, rng: () => number, hit?: boolean, quick?: boolean, from?: string): boolean {
+export function sway(vote: BotVoteReason, texts: string[], kind: string | undefined, lay: keyof typeof SWAY.ly, rng: () => number, hit?: boolean, quick?: boolean, from?: string, on?: 'hunch' | 'fact'): boolean {
   const said = (s: string) => s.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const fresh = [...new Set(texts.map(said))].filter((x) => x && !vote.lines?.includes(x));
   const before = new Set((vote.lines ?? []).flatMap((x) => x.split(' ')));
@@ -111,7 +114,8 @@ export function sway(vote: BotVoteReason, texts: string[], kind: string | undefi
   const push = from === undefined ? undefined : `${from}:${kind}`;
   const worn = push !== undefined && vote.pushed?.includes(push) && !(kind === 'ly' && fresh.some((x) => x.split(' ').filter((w) => !before.has(w)).length * 2 > x.split(' ').length));
   if (push !== undefined) vote.pushed = [...new Set([...(vote.pushed ?? []), push])];
-  const firm = vote.sure >= 4 ? 0.4 : vote.sure === 3 ? 0.7 : 1;
+  // (the model says how sure it is, but a hunch it is sure of is still a hunch)
+  const firm = on === 'hunch' ? 0.75 : (vote.sure >= 4 ? 0.4 : vote.sure === 3 ? 0.7 : 1) * (on === 'fact' ? BACKED : 1);
   const aimed = hit === undefined ? 1 : hit ? 1.2 : 0.85;
   vote.doubt = 1 - (1 - (vote.doubt ?? 0)) * (1 - Math.min(0.95, (quick ? QUICK_SWAY : SWAY)[kind][lay] * firm * aimed) * (worn ? 0.5 : 1));
   vote.hold ??= rng();
