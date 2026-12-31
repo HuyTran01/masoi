@@ -768,9 +768,11 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     if (mind.vote && (plan.say.act === 'why' || plan.say.act === 'keep')) mind.vote.told = true;
     const r = ready(s, job.botId, room.now());
     const written = answer2?.kind === 'chat' ? said(answer2) : undefined;
+    // the line is asked to pick up the speaker's own words: repeating them is not an echo here
+    const rules = { ...r.rules, recent: r.rules.recent.filter((x) => !texts.includes(x)) };
     const fits =
       written &&
-      !lineFault(written.vi, r.rules) &&
+      !lineFault(written.vi, rules) &&
       (!moved || (!STOCK_LINE.test(written.vi) && fitsBallot(written.vi, plan.target, s.seats.map((p) => ({ id: p.id, name: p.name })), [last.from, plan.say.cur])));
     if (fits) return written;
     const canned = (intent: Intent, about?: string, why?: string) =>

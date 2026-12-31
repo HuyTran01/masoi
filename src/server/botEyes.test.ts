@@ -20,6 +20,7 @@ import { startPast } from './testGate.ts';
 import type { ChatMessage, Player, RoleId } from '../types/game.ts';
 
 const MARK = 'ZQMARK';
+// the faked clock starts in the past: a line still waiting when it is handed back then fires at once, not in 15 days
 const flush = async () => {
   for (let i = 0; i < 20; i++) await null;
 };
@@ -154,7 +155,7 @@ test('Online: give one seat a role and it is asked, word for word, what it was a
 });
 
 test('Online over the wire: no packet before the result carries a private field, to a player, a rejoin or a stranger', async () => {
-  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_800_000_000_000 });
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_700_000_000_000 });
   try {
     const store = new MemoryStateStore();
     await store.setJSON('admin/ai', { ...DEFAULT_AI_SETTINGS, enabled: true, online: true, provider: 'workers_ai', model: 'x', perMatchLimit: 1000, dailyLimit: 10_000, netDailyLimit: 10_000 });
@@ -222,7 +223,7 @@ const CASTS: RoleId[][] = [
 
 for (const [i, cast] of CASTS.entries()) {
   test(`Online match ${i + 1}: nothing a secret-eyed answer says is read by the village before the end`, async () => {
-    mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 });
+    mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
     try {
       const model = leaky();
       const ai = { invalidate() {}, noteFallback() {}, peek: () => true, warm: () => Promise.resolve(), chatAllowed: () => true, decide: async (v: BotAiView) => model.answer(v) };
@@ -267,7 +268,7 @@ for (const [i, cast] of CASTS.entries()) {
 
 for (const [i, cast] of CASTS.entries()) {
   test(`Solo match ${i + 1}: the same, through the Solo table`, async () => {
-    mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 });
+    mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
     try {
       const model = leaky();
       // the Solo table only asks when the server says Solo AI is on

@@ -410,6 +410,19 @@ for (const roleId of ['seer'] as const) {
   });
 }
 
+withClock('Online: the line a moved bot writes may quote the speaker back, and it is the line posted', async () => {
+  const bit = 'treo mình là mất một dân đó mọi người';
+  const t = day((v) => (v.hear ? { kind: 'hear', loai: 'ly', trung: [], y: bit } : v.say ? { kind: 'chat', vi: `${v.say.y} ha, thôi ${v.say.act === 'move' ? v.say.to : 'tha'}` } : null));
+  t.mgr.rng = () => 0;
+  t.toVote(600_000);
+  await t.wait(30_000);
+  for (const v of t.m().dayVotes) v.targetId = v.voterId === t.id['Lan Anh'] ? t.id.Cyan : ABSTAIN;
+  t.say('Cyan', bit);
+  await t.wait(30_000);
+  assert.notEqual(t.votes().get(t.id['Lan Anh']), t.id.Cyan);
+  assert.ok(t.chat().some((c) => c.senderId === t.id['Lan Anh'] && c.id.startsWith('bot_rv_') && c.text.toLowerCase().includes('mất một dân')), t.chat().map((c) => c.text).join(' | '));
+});
+
 test('a waiting claim is never pushed out by later talk for the same bot', () => {
   const t = newTable();
   tableAsk(t, 'b1', { t: 'seed', vi: 'x' }, 1000);
