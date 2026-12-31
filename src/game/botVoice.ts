@@ -247,6 +247,22 @@ export const toSelf = (text: string, xung: string): string =>
 /** A slipped "t" is put right rather than thrown away; next to the speaker's own word it may mean the listener, so it stays. */
 export const ownSelf = (line: string, xung: string): string => (wrongSelf(line, xung) && !says(line, xung) ? toSelf(line, xung) : line);
 
+/**
+ * Words borrowed off the one being talked to: "ông nghi ông" is "t nghi ông", and "em" for oneself from somebody who
+ * never says it ("em vote Bảo mà") is their own "t".
+ */
+export function ownPronouns(line: string, me: { xung: string; goi: string }, names: string[]): string {
+  const as = (was: string, word: string) => (was[0] === was[0].toUpperCase() ? word[0].toUpperCase() + word.slice(1) : word);
+  let s = line.normalize('NFC').replace(/(?<![\p{L}])(ông|bà|bạn|m|mày|anh|chị)( (?:nghi|vote|treo|dí|bênh|tin) )\1(?![\p{L}])/giu, (_, was: string, verb: string) => `${as(was, me.xung)}${verb}${was.toLowerCase()}`);
+  // "em" may be anybody for a speaker who uses it at all
+  if (me.xung === 'em' || me.goi === 'em') return s;
+  const somebody = names.map((n) => n.split(' ').pop()!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  const em = `(?<![\\p{L}])(?<!anh )em(?![\\p{L}])(?! (?:${somebody})(?![\\p{L}]))`;
+  // doing something ("em vote", "mà em đâu"), or having it done ("nghi em")
+  s = s.replace(new RegExp(`(?<=(?:^|[,.!?…] ?|(?<![\\p{L}])(?:thế|còn|ủa|mà|tại|thì) ))${em}(?= (?:vote|nghi|đâu|có|không|k|ko|cũng|vẫn|chỉ|thấy|tin|bênh|chưa|đang|hỏi)(?![\\p{L}]))`, 'giu'), (was) => as(was, me.xung));
+  return s.replace(new RegExp(`(?<=(?<![\\p{L}])(?:nghi|vote|hỏi|treo|bênh|tin|tha|dí|dồn) )${em}`, 'giu'), (was) => as(was, me.xung));
+}
+
 /** "tha cho t" from somebody who calls themself "mình": the listener's words read back as their own. Quotes are theirs. */
 export function wrongSelf(line: string, own: string): boolean {
   const mine = line.normalize('NFC').replace(/\"[^\"]*\"|«[^»]*»|“[^”]*”/g, ' ');
@@ -403,7 +419,14 @@ function rightHonorifics(line: string, names: string[], sex: (name: string) => '
   let s = line;
   for (const full of names) {
     const word = sex(full);
-    if (word) for (const n of new Set([full, short.get(full)!])) s = s.replace(new RegExp(`(?<![\\p{L}])(ông|bà)(?= ${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}]))`, 'giu'), (was) => cased(was, word));
+    if (word)
+      for (const n of new Set([full, short.get(full)!])) {
+        const before = `(?= ${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}]))`;
+        s = s.replace(new RegExp(`(?<![\\p{L}])(ông|bà)${before}`, 'giu'), (was) => cased(was, word));
+        // "anh Trâm" from somebody who calls everybody anh or chị
+        // (\"ông anh\", \"bà chị\" are one way of talking to somebody and stay)
+        s = s.replace(new RegExp(`(?<![\\p{L}])(?<!(?:ông|bà) )(anh|chị)${before}`, 'giu'), (was) => cased(was, word === 'bà' ? 'chị' : 'anh'));
+      }
   }
   const anhs = names.filter((n) => / Anh$/.test(n));
   if (anhs.length !== 1) return s;

@@ -19,7 +19,7 @@ export function seatOrder(view: Pick<BotAiView, 'players' | 'self' | 'seed'>): B
 }
 
 const VI_RULES =
-  'Gọi người khác bằng tên như trên (Khôi, Trâm) hay "ông", "bà", đừng mở câu kiểu gọi cả họ tên. Đừng đếm ai nói nhiều nói ít, đừng cứ đòi người ta nêu lý do. Nhắn như đang chat nhóm thật: đa số 1 tới 12 chữ, có khi 1 chữ, lâu lâu mới dài. Đời thường, cảm tính, không văn vẻ, đừng bịa chuyện không có thật trong ván (nghe tiếng động, thấy ai đi lại), không kiểu "theo mình nghĩ thì...", không giải thích cả đoạn. Không chửi tục. Đừng tự gọi tên mình.';
+  'Gọi người khác bằng tên như trên (Khôi, Trâm) hay "ông", "bà", đừng mở câu kiểu gọi cả họ tên. Đừng đếm ai nói nhiều nói ít, đừng cứ đòi người ta nêu lý do. Nhắn như đang chat nhóm thật: đa số 1 tới 12 chữ, có khi 1 chữ, lâu lâu mới dài. Đời thường, cảm tính, không văn vẻ, đừng bịa chuyện không có thật trong ván (nghe tiếng động, thấy ai đi lại), không kiểu "theo mình nghĩ thì...", không giải thích cả đoạn. Không chửi tục. Đừng tự gọi tên mình. Xưng và gọi đúng kiểu của bạn, đừng mượn cách xưng của người đang nói; người có "(nữ)" thì gọi là bà hoặc chị.';
 const EN_RULES =
   'Call people by the short names above. Do not count who talks a lot or little, do not keep asking for reasons. Type like a real group chat: mostly 1 to 12 words, sometimes one word. Casual and gut-driven, never essay-like, never invent things that did not happen (noises, people moving), no explaining at length. No swearing. Never use your own name.';
 

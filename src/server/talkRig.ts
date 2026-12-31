@@ -1,0 +1,40 @@
+// One bot's turn to talk, through the real job code, with a model that writes what the test hands it.
+import { newTable } from '../game/botTable.ts';
+import { runTableJob, type BotRoom, type LiveTable } from '../game/botRun.ts';
+import { emptyMinds } from '../game/botMind.ts';
+import type { BotAiView } from '../game/botAi.ts';
+
+export interface Turn {
+  who: string;
+  asker: string;
+  asked: string;
+  chat?: Array<[string, string]>;
+  /** What the model writes, call by call (the last one repeats). */
+  write: string[];
+  people?: string[];
+  table?: ReturnType<typeof newTable>;
+}
+
+/** The line posted ('' when none) and the views the model was asked with. */
+export async function turn(t: Turn) {
+  const chat = t.chat ?? [[t.asker, t.asked]];
+  const names = [...new Set([t.who, t.asker, ...chat.map((x) => x[0])])];
+  const id = (name: string) => `p${names.indexOf(name)}`;
+  const posted: string[] = [];
+  const asked: BotAiView[] = [];
+  const live: LiveTable = {
+    matchKey: 'm', day: 2, phase: 'day_discussion', endsAt: 0, dayStartedAt: 0, minds: emptyMinds(), table: t.table ?? newTable(),
+    seats: names.map((name) => ({ id: id(name), name, alive: true, bot: !(t.people ?? ['Tèo']).includes(name) })),
+    votes: [], chat: chat.map(([who, text], i) => ({ id: `bot_answer_${i}`, senderId: id(who), text, at: 50_000 + i })),
+    view: () => ({ kind: 'chat', lang: 'vi', round: 2, self: { id: id(t.who), name: t.who, roleId: 'villager' }, players: names.map((name, i) => ({ id: `p${i}`, name, alive: true })), chat: [] }),
+    checks: () => undefined, lean: () => undefined, post: (_id, line) => posted.push(line.vi), vote: () => true,
+  };
+  const room: BotRoom = {
+    live: (fn) => fn(live), keep: (fn) => fn(live.minds),
+    ask: async (v) => ({ kind: 'chat', vi: t.write[Math.min(asked.push(v), t.write.length) - 1] }),
+    typing: () => {}, sleep: () => Promise.resolve(), pace: () => 0, now: () => 100_000, rng: () => 0.4, late: () => {},
+  };
+  const human = (t.people ?? ['Tèo']).includes(t.asker);
+  await runTableJob(room, { at: 0, botId: id(t.who), kind: 'talk', why: { t: 'answer', from: t.asker, text: t.asked, toMe: true, ...(human ? { human: true } : {}) } });
+  return { line: posted[0] ?? '', asked };
+}
