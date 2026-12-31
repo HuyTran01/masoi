@@ -220,12 +220,15 @@ export function deniesSelf(line: string, o: { own: string[]; voted: string[]; to
   const tail = (n: string) => low(n).split(' ').pop()!;
   const ballot = (at?: string) => (at ? o.voted.find((v) => low(v) === low(at)) : o.voted[0]);
   // what it put in quote marks is somebody else's words, not its own claim
-  const claimed = (x: string) => low(x).replace(/["“][^"“”]*["”]/g, ' ');
+  // and a line telling somebody "m nói" that, is about their words
+  const claimed = (x: string) => (/(?<!\p{L})(?:m|mày|ông|bà|bạn) (?:mới |vừa )?(?:nói|bảo|kêu) (?:mà|đó|á)(?!\p{L})/u.test(low(x)) ? '' : low(x).replace(/["“][^"“”]*["”]/g, ' '));
   for (const clause of low(line).split(/[,.!?…]+/)) {
     const w = words(clause);
     const never = w.indexOf('nào') > 0 && w[w.indexOf('nào') - 1] === 'hồi';
     const notYet = /(?<!\p{L})chưa (?:hề )?vote(?!\p{L})/u.test(clause);
     if (!w.includes('đâu') && !never && !notYet) continue;
+    // "chứ đâu" and "đâu có sai" say yes, I did
+    if (/(?<!\p{L})(?:chứ đâu|đâu (?:có )?(?:gì )?sai)(?!\p{L})/u.test(clause)) continue;
     for (let i = w.length - 1; i >= 0; i--) {
       if (!DEEDS.has(w[i])) continue;
       // whose deed: "chứ có …" and a bare start are the speaker's own; "ông có hỏi gì đâu" is not
