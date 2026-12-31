@@ -36,6 +36,7 @@ import { loadOldFriends, matchMemory, pickOldFriends, saveOldFriends } from './g
 import { useTypingFeed } from './utils/botTyping';
 import { ballotWords, recordVote, shoutsVote } from './game/botRun';
 import { createSoloTable } from './game/soloTable';
+import { nightBot } from './game/bigTable';
 import { doomedMate } from './game/botMind';
 import { readFinishedSolo, writeFinishedSolo } from './components/story/finishedSolo';
 
@@ -1875,7 +1876,7 @@ export default function App() {
     const ahead = nightSchedule.slice(from);
     for (const st of ahead) {
       if (st.key === 'witch' || isPlayerAwakeForNightStep(me, st.key, round)) continue; // the human plays that step
-      const bot = players.find((p) => p.isBot && isPlayerAwakeForNightStep(p, st.key, round));
+      const bot = nightBot(players, st.key, round);
       if (bot) void requestNightAi(st.key, buildSoloView('night', { ...base, bot, actions: {} }, st.key));
     }
     const witch = players.find((p) => p.isBot && isPlayerAwakeForNightStep(p, 'witch', round));
@@ -2056,7 +2057,7 @@ export default function App() {
         const aiToken = `${matchInstanceIdRef.current}:${round}`;
         nightAiTokenRef.current = aiToken;
         const actors = players.filter((p) => p.isBot && isPlayerAwakeForNightStep(p, stepKey, round));
-        for (const bot of stepKey === 'werewolf' ? actors.slice(0, 1) : actors) {
+        for (const bot of stepKey === 'werewolf' && actors.length ? [nightBot(players, stepKey, round)!] : actors) {
           const pre = nightAiRef.current.key === aiToken ? nightAiRef.current.calls.get(stepKey) : undefined;
           const call =
             pre ??

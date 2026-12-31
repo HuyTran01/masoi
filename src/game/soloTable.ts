@@ -12,7 +12,7 @@ import { matchBallots, pickReactors, runAfterTalk } from './afterMatch.ts';
 import { memoryLine, oldTalkOnly, tellsStory, type PastMemory } from './oldFriends.ts';
 import type { MatchStory } from './matchStory.ts';
 import { blindBallot, dressView, lateLine, personaIn, runTableJob, type BotRoom, type LiveTable } from './botRun.ts';
-import { newTable, tableAsk, tableDue, tableHurry, tableNote, tablePending, tableSync, type Why } from './botTable.ts';
+import { newTable, type TableState, tableAsk, tableDue, tableHurry, tableNote, tablePending, tableSync, type Why } from './botTable.ts';
 import { hearClaim, type AIMatchBrain, type ScheduledBotBeat } from './smartAI.ts';
 import type { ChatMessage, Language, Phase, Player, RoleId } from '../types/game.ts';
 
@@ -48,8 +48,10 @@ export interface SoloHost {
   sleep(ms: number): Promise<void>;
 }
 
-/** Calls a Solo match on a big table gives itself: under 200 with the nights of a long match and the reunion on top. */
-const SOLO_CAP = 180;
+/** Calls a Solo match on a big table gives its own talk: ballots, night moves and what the bots say unasked. */
+const SOLO_CAP = 300;
+/** And what it gives the person for what they are waiting for: a purse of its own, so neither can empty the other. */
+const PERSON_CAP = 160;
 const isDay = (p: Phase) => p === 'day_discussion' || p === 'day_voting';
 /** How long the line about an earlier match waits for the model before the ready one is said. */
 const GREET_WAIT_MS = 9000;
@@ -128,18 +130,27 @@ export function createSoloTable(h: SoloHost) {
     h.post({ id: `bot_reply_late_${Date.now().toString(36)}_${bots[at].id}`, senderId: bots[at].id, senderName: bots[at].name, text: h.lang() === 'en' ? line.en ?? line.vi : line.vi, timestamp: Date.now() });
   };
 
-  /** Solo has no cap per match, only a day's allowance per network: a big table gives itself one. */
-  const within = (what: AskFor): boolean => {
+  /**
+   * Solo has no cap per match, only a day's allowance per network: a big table gives itself two, each handed out a day
+   * at a time. `table.spent` counts every call, `table.waited` those a person was waiting for.
+   */
+  const within = (what: AskFor, person?: boolean): boolean => {
     const seats = h.players().length;
     if (!isBigTable(seats)) return true;
     const table = (h.minds().table ??= newTable());
     const bots = h.players().filter((p) => p.isBot && p.isAlive).length;
-    // night moves are asked outside the table: four a day are set aside for them
-    return (table.spent ?? 0) + 4 * h.round() < dayLimit({ cap: SOLO_CAP, seats, day: h.round(), what, ballotsDue: h.phase() === 'day_discussion' ? Math.min(ASKERS, bots) : 0 });
+    const limit = (cap: number) => dayLimit({ cap, seats, day: h.round(), what: person ? 'owed' : what, ballotsDue: h.phase() === 'day_discussion' ? Math.min(ASKERS, bots) : 0 });
+    if (person) return (table.waited ?? 0) < limit(PERSON_CAP);
+    return ownSpent(table) < limit(SOLO_CAP);
   };
-  const spend = (what: AskFor): boolean => {
-    if (!within(what)) return false;
-    if (isBigTable(h.players().length)) h.minds().table!.spent = (h.minds().table!.spent ?? 0) + 1;
+  /** Night moves are asked outside the table: four a day are set aside for them. */
+  const ownSpent = (t: TableState): number => (t.spent ?? 0) - (t.waited ?? 0) + 4 * h.round();
+  const spend = (what: AskFor, person?: boolean): boolean => {
+    if (!within(what, person)) return false;
+    if (!isBigTable(h.players().length)) return true;
+    const table = h.minds().table!;
+    table.spent = (table.spent ?? 0) + 1;
+    if (person) table.waited = (table.waited ?? 0) + 1;
     return true;
   };
 
@@ -155,7 +166,7 @@ export function createSoloTable(h: SoloHost) {
       if (h.matchId() === matchId) fn(h.minds());
     },
     act: h.act,
-    ask: (view, what) => (soloAiOn() && spend(what) ? h.ask(view, what === 'owed' ? h.replyNth() : undefined) : Promise.resolve(null)),
+    ask: (view, what, person) => (soloAiOn() && spend(what, person) ? h.ask(view, what === 'owed' ? h.replyNth() : undefined) : Promise.resolve(null)),
     dry: (what) => soloAiOn() && !within(what),
     live: (fn) => {
       const s = h.matchId() === matchId && h.round() === round ? live() : null;
@@ -393,7 +404,7 @@ export function createSoloTable(h: SoloHost) {
       if (!isBigTable(players.length)) return { ask: true };
       const minds = h.minds();
       const table = (minds.table ??= newTable());
-      const n = ballotAsks(SOLO_CAP, players.length, h.round(), (table.spent ?? 0) + 4 * h.round());
+      const n = ballotAsks(SOLO_CAP, players.length, h.round(), ownSpent(table));
       const s = live();
       if (s && askers(s, 'vote', n).includes(botId)) {
         table.spent = (table.spent ?? 0) + 1;

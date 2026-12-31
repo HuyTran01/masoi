@@ -1,10 +1,11 @@
 // Tables over twelve seats: ten bots a day are asked, chosen by public things only, and the calls last the match.
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { askers, ballotAsks, dayLimit, headBallot, leftOut, type Room } from '../game/bigTable.ts';
+import { askers, ballotAsks, dayLimit, headBallot, leftOut, nightAsker, nightBot, type Room } from '../game/bigTable.ts';
 import { newTable } from '../game/botTable.ts';
 import { emptyMinds } from '../game/botMind.ts';
 import { createSoloTable } from '../game/soloTable.ts';
+import { runTableJob, type BotRoom, type LiveTable } from '../game/botRun.ts';
 import { refreshSoloAi } from '../game/soloAi.ts';
 import { RealtimeRoomManager } from './realtimeRooms.ts';
 import { createOnlineBotAi } from './onlineBotAi.ts';
@@ -35,6 +36,55 @@ test('ten askers: whoever is voted, named or claimed, lots for the rest, the sam
   assert.equal(leftOut(r.table, 2, names.map((_, i) => `p${i}`).find((id) => !ids.includes(id) && id !== 'p0')!), true);
   // the lots move with the day; no role is an input at all
   assert.notDeepEqual(askers(room({ day: 3 }), 'vote'), askers(room({ day: 4 }), 'vote'));
+});
+
+test('a night step the pack shares asks each Wolf in turn on a big table, and the same one on a small table', () => {
+  const pack = ['a', 'b', 'c'];
+  assert.deepEqual([1, 2, 3, 4].map((round) => nightAsker(pack, round, 20)), ['a', 'b', 'c', 'a']);
+  assert.deepEqual([1, 2, 3, 4].map((round) => nightAsker(pack, round, 12)), ['a', 'a', 'a', 'a']);
+});
+
+test('the bot asked ahead of the night is the one the step asks, with a dead Wolf or a person among the Wolves', () => {
+  const table = (o: { dead?: number; person?: number }) => names.map((name, i) => ({ id: `p${i}`, name, isAlive: i !== o.dead, isBot: i !== (o.person ?? 0), roleId: i >= 1 && i <= 3 ? 'werewolf' : 'villager' })) as unknown as Player[];
+  const asked = (players: Player[]) => [1, 2, 3, 4].map((round) => nightBot(players, 'werewolf', round)?.id);
+  assert.deepEqual(asked(table({ dead: 2 })), ['p1', 'p3', 'p1', 'p3']);
+  assert.deepEqual(asked(table({ person: 1 })), ['p2', 'p3', 'p2', 'p3']);
+});
+
+test('on a big table a Wolf gets its first two private thoughts above idle talk, later ones from what is left', async () => {
+  const wanted = async (seats: number) => {
+    const minds = emptyMinds();
+    const players = names.slice(0, seats).map((name, i) => ({ id: `p${i}`, name, alive: true, roleId: i === 1 ? 'werewolf' : 'villager' }));
+    const ranks: string[] = [];
+    let said = 0;
+    const live = {
+      matchKey: 'm', day: 1, phase: 'day_discussion', endsAt: 0, dayStartedAt: 0, minds, table: newTable(),
+      seats: players.map((p) => ({ ...p, bot: p.id !== 'p0' })), votes: [], chat: [] as LiveTable['chat'],
+      view: (kind: 'chat' | 'think') => ({ kind, lang: 'vi', round: 1, self: { id: 'p1', name: names[1], roleId: 'werewolf' }, players, chat: [] }),
+      post: (botId: string, line: { vi: string }, id: string) => void live.chat.push({ id, senderId: botId, text: line.vi, at: 1 }),
+    } as unknown as LiveTable & { chat: LiveTable['chat'] };
+    const room = {
+      live: (fn: (s: LiveTable) => unknown) => fn(live),
+      keep: (fn: (m: typeof minds) => void) => fn(minds),
+      ask: async (view: BotAiView, what: string) => {
+        if (!view.aside) return { kind: 'chat', vi: [`t để ý ${names[3]} từ sáng`, `${names[5]} giải thích phiếu đi`, 'làng mình đừng dồn vội'][said++] };
+        ranks.push(what);
+        return { kind: 'think', head: { think: `tính chuyện ${ranks.length}` } };
+      },
+      typing: () => {}, sleep: () => new Promise(() => {}), pace: () => 0, now: () => 100_000, rng: () => 0.5, late: () => {},
+    } as unknown as BotRoom;
+    for (let i = 0; i < 3; i++) {
+      // each line as if the first of its day, so that nothing but the rank differs
+      live.chat.length = 0;
+      live.table = newTable();
+      live.table.asides = i ? { p1: i } : {};
+      await runTableJob(room, { at: 0, botId: 'p1', kind: 'talk', why: { t: 'chat' } });
+      await new Promise((r) => setImmediate(r));
+    }
+    return ranks;
+  };
+  assert.deepEqual(await wanted(20), ['rethink', 'rethink', 'aside']);
+  assert.deepEqual(await wanted(12), ['aside', 'aside', 'aside']);
 });
 
 test('the cap is handed out by day and rank', () => {
@@ -104,7 +154,94 @@ test('twenty seats Online: ten ballots are asked, the rest vote on time and keep
   }
 });
 
-test('twenty seats in Solo: a ten-day match stays under 200 calls, night moves and reunion included', async () => {
+test('twenty seats in Solo: a person who asks a lot on the first two days leaves the later days their table talk', async () => {
+  const { own } = await soloTalk({ days: 5, quietFrom: 3 });
+  // lines nobody was waiting for, each later day
+  for (let day = 3; day <= 5; day++) assert.ok(own[day] >= 8, `day ${day}: ${own[day]} of ${own.slice(1).join(' ')}`);
+});
+
+test('twenty seats in Solo: the table and the person have a purse each, and an empty one does not empty the other', async () => {
+  // the table has talked its own cap away: a person is still answered
+  const talkedOut = await soloTalk({ days: 2, quietFrom: 3, at2: { spent: 2000, waited: 0 } });
+  assert.ok(talkedOut.person[2] >= 4 && talkedOut.own[2] === 0, `person ${talkedOut.person[2]}, table ${talkedOut.own[2]}`);
+  // the person has asked theirs away: the table goes on talking
+  const askedOut = await soloTalk({ days: 2, quietFrom: 3, at2: { spent: 2000, waited: 2000 } });
+  assert.ok(askedOut.person[2] === 0 && askedOut.own[2] >= 8, `person ${askedOut.person[2]}, table ${askedOut.own[2]}`);
+});
+
+async function soloTalk(o: { days: number; quietFrom: number; at2?: { spent: number; waited: number } }): Promise<{ own: number[]; person: number[] }> {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(JSON.stringify({ solo: true }))) as typeof fetch;
+  await refreshSoloAi(true);
+  globalThis.fetch = realFetch;
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.now() });
+  try {
+    const players = names.map((name, i) => ({ id: `p${i}`, name, avatar: '', roleId: i === 1 || i === 5 ? 'werewolf' : 'villager', isAlive: true, isBot: i > 0 })) as unknown as Player[];
+    const minds = emptyMinds();
+    const messages: ChatMessage[] = [];
+    let votes: Array<{ voterId: string; targetId: string }> = [];
+    let phase: Phase = 'day_discussion';
+    let ends = 0;
+    let started = 0;
+    let round = 0;
+    let said = 0;
+    const own: number[] = [];
+    const person: number[] = [];
+    const table = createSoloTable({
+      matchId: () => 1,
+      round: () => round,
+      lang: () => 'vi',
+      phase: () => phase,
+      players: () => players,
+      messages: () => messages,
+      votes: () => votes,
+      brain: () => null,
+      mayorId: () => null,
+      mem: () => undefined,
+      dayStartedAt: () => started,
+      endsAt: () => ends,
+      minds: () => minds,
+      post: (msg) => void messages.push(msg),
+      vote: (voterId, targetId) => ((votes = [...votes.filter((v) => v.voterId !== voterId), { voterId, targetId }]), true),
+      ask: async (view) => {
+        if (view.kind !== 'chat') return null;
+        if (view.replyTo?.from === names[0]) person[round]++;
+        else if (!view.defend) own[round]++;
+        const who = names[1 + (++said % 19)];
+        const vi = `${who} ơi câu ${said} nghĩ sao`;
+        return { kind: 'chat' as const, vi, en: vi };
+      },
+      replyNth: () => 0,
+      act: () => {},
+      sleep: (ms) => new Promise<void>((r) => setTimeout(r, ms)),
+    });
+    for (round = 1; round <= o.days; round++) {
+      own[round] = person[round] = 0;
+      if (round === 2 && o.at2) Object.assign(minds.table!, o.at2);
+      started = Date.now();
+      votes = [];
+      for (const [next, secs] of [['day_discussion', 75], ['day_voting', 45]] as const) {
+        phase = next;
+        ends = Date.now() + secs * 1000;
+        if (next === 'day_voting') for (const p of players.filter((x) => x.isBot && x.isAlive)) table.turn(p.id);
+        for (let t = 0; t < secs * 2; t++) {
+          if (round < o.quietFrom && t % 28 === 3) messages.push({ id: `h_${round}_${next}_${t}`, senderId: 'p0', senderName: names[0], text: `${names[1 + (t % 19)]} với ${names[1 + ((t + 7) % 19)]} nghĩ sao?`, timestamp: Date.now() });
+          table.tick();
+          await flush();
+          mock.timers.tick(500);
+        }
+      }
+      phase = 'night' as Phase;
+      table.tick();
+      players[20 - round].isAlive = false;
+    }
+    return { own, person };
+  } finally {
+    mock.timers.reset();
+  }
+}
+
+test('twenty seats in Solo: a ten-day match stays under its two caps, night moves and reunion included', async () => {
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async () => new Response(JSON.stringify({ solo: true }))) as typeof fetch;
   await refreshSoloAi(true);
@@ -165,7 +302,7 @@ test('twenty seats in Solo: a ten-day match stays under 200 calls, night moves a
       table.tick();
       if (round < 9) players[20 - round].isAlive = false;
     }
-    assert.ok(calls + 4 * 10 + 3 <= 200, `${calls} calls outside the nights`);
+    assert.ok(calls + 4 * 10 + 3 <= 300 + 160, `${calls} calls outside the nights`);
     assert.ok(ballotsByDay.every((n) => n <= 10) && ballotsByDay[0] >= 8 && ballotsByDay[4] >= 8, ballotsByDay.join());
   } finally {
     mock.timers.reset();
