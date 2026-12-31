@@ -30,6 +30,8 @@ async function hostAndSend(browser: Browser): Promise<{ host: Page; code: string
 const seatedIn = async (page: Page, code: string) => {
   await expect(page.getByTestId('lobby-room-code')).toHaveText(code);
   await expect(page.getByTestId('lobby-leave-room-btn')).toBeVisible();
+  // the tab remembers its seat a moment after showing it, and a link followed before that walks straight past the question
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('werewolf_active_online_room'))).toBe(code);
 };
 
 test('a brand new player opens the sent message and sits down in that room', async ({ browser }) => {
