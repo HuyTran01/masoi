@@ -127,7 +127,7 @@ export function doomedMate(
   for (const v of cast) tally.set(v.targetId, (tally.get(v.targetId) ?? 0) + weight(v.voterId));
   return o.pack.find((x) => {
     const n = tally.get(x) ?? 0;
-    return x !== o.me && x !== o.lover && n > out + weight(o.me) && [...tally].every(([t, m]) => t === x || n > m + out + weight(o.me)) && lot(`bus:${o.me}:${o.round}:${x}`) < 65;
+    return x !== o.me && x !== o.lover && n > out + weight(o.me) && [...tally].every(([t, m]) => t === x || n > m + out + weight(o.me)) && lot(`bus:${o.me}:${o.round}:${x}`) < 45;
   });
 }
 
@@ -137,7 +137,7 @@ export function doomedMate(
  */
 function holdsOut(mind: BotMind, key: string, x: string, claimer: string, stubborn: boolean): boolean {
   const wary = stubborn || mind.trusts.includes(x) || mind.suspects.some((s) => s.id === claimer);
-  return ((mind.holds ??= {})[x] ??= lot(`${key}:${mind.day}`) < (wary ? 30 : 4));
+  return ((mind.holds ??= {})[x] ??= lot(`${key}:${mind.day}`) < (wary ? 20 : 2));
 }
 
 /**
