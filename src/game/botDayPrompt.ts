@@ -5,7 +5,7 @@ import { oldTalkOnly } from './oldFriends.ts';
 import { ruleAsked } from './botRules.ts';
 import { personaOf, type Persona, type Pushed } from './botPersona.ts';
 import { shortNames } from './botVoice.ts';
-import { ABSTAIN, JOKE_RE, goalFor, habitLine, type Again, type BotAiPrompt, type BotAiView } from './botAi.ts';
+import { ABSTAIN, JOKE_RE, goalFor, habitLine, mentionsName, plainName, type Again, type BotAiPrompt, type BotAiView } from './botAi.ts';
 import type { RoleId } from '../types/game.ts';
 
 /** Seats in an order of this bot's own: no seat (the person at the table least of all) is always first. */
@@ -261,6 +261,9 @@ const SAID: Record<NonNullable<NonNullable<BotAiView['replyTo']>['says']>, [stri
   ok: ['{from} chỉ ừ cho qua: {said}. Ừ lại hoặc chọc nhẹ, vài chữ. Không hỏi họ nghi ai.', '{from} only said okay: {said}. A few words back, maybe a light jab. No asking whom they suspect.'],
 };
 
+/** A line that reads as a question: named in one, a bot is asked. */
+const QUESTION = /\?|(?<![\p{L}])(?:sao|hả|hở|ai|gì|nào|không|ko|who|why|what)(?![\p{L}])|(?<![\p{L}])(?:v|vậy|z)\s*$/iu;
+
 /** A table line: an answer, a defence, a comeback, or just something to say. */
 export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
   const vi = v.lang !== 'en';
@@ -320,9 +323,16 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
       : vi
         ? r.stance?.as === 'join' ? ` Bạn cũng đang ngờ ${x}: hùa theo.` : r.stance?.as === 'defend' ? ` Bạn đang tin ${x}: bênh.` : r.toMe ? '' : ' Bạn chưa có ý gì: chọc hoặc hỏi lại.'
         : r.stance?.as === 'join' ? ` You doubt ${x} too: back it up.` : r.stance?.as === 'defend' ? ` You trust ${x}: stick up for them.` : r.toMe ? '' : ' You have no view: tease or ask back.';
-    const ask = r.toMe
+    // named in passing is no question, and a line that does not name this bot is not put to it
+    const asked = Boolean(r.part || r.follow || r.again) || QUESTION.test(r.text);
+    const table = v.players.map((p) => plainName(p.name));
+    const to = v.players.filter((p) => p.id !== v.self.id && plainName(p.name) !== r.from && mentionsName(r.text, plainName(p.name), table)).map((p) => plainName(p.name)).join(', ');
+    const aside = lean || (vi ? ' Phản ứng theo kiểu bạn (đồng tình, chọc, cãi, hỏi lại).' : ' React your way (agree, tease, push back, ask).');
+    const ask = r.toMe && asked
       ? vi ? `${r.from} vừa nhắn cho bạn: \"${r.text}\". Trả lời ${r.from}, đúng vào điều đó: hỏi vì sao thì nói lý do, hỏi ai thì nói tên, hỏi có hay không thì nói có hay không.${lean}` : `${r.from} just said to you: \"${r.text}\". Answer ${r.from} on that very point: a why gets the reason, a who gets a name, a yes-or-no gets yes or no.${lean}`
-      : vi ? `${r.from} vừa nhắn: \"${r.text}\". Nối đúng vào câu đó, đừng đổi chuyện.${lean || ' Phản ứng theo kiểu bạn (đồng tình, chọc, cãi, hỏi lại).'}` : `${r.from} just said: \"${r.text}\". Pick that very line up, do not change the subject.${lean || ' React your way (agree, tease, push back, ask).'}`;
+      : r.toMe
+      ? vi ? `${r.from} vừa nhắc tới bạn: \"${r.text}\". Không ai hỏi bạn: nói lại một câu đúng vào điều đó, đừng trả lời như bị hỏi.${lean}` : `${r.from} just mentioned you: \"${r.text}\". Nobody asked you anything: say one thing back on that very point, not an answer to a question.${lean}`
+      : vi ? `${r.from} vừa nói ${to ? `với ${to}` : 'với cả bàn'}: \"${r.text}\". Câu đó không nói riêng với bạn: chen vào như người ngồi cạnh, nối đúng câu đó, đừng đổi chuyện, đừng nhận là mình bị hỏi hay bị nói.${aside}` : `${r.from} just said ${to ? `to ${to}` : 'to the table'}: \"${r.text}\". It was not said to you: chime in like somebody sitting by, on that very line, and do not take it as asked of you or said about you.${aside}`;
     const why = vi ? ' Nếu bị hỏi sao vote/sao nghi: nói đúng lý do trong đầu bạn (đổi lời được, không đổi ý, không chế lý do khác); không có thì nhận là vote bừa. Chuyện ngoài game thì cười một tiếng, chọc một câu hay ừ cho qua; đừng chúc mừng, động viên như trợ lý rồi lái về ván.' : ' If asked why you vote or suspect: give exactly the reason in your head, or admit it is a blind pick. Off-topic chat gets a laugh, a tease or an "ok", never a polite assistant reply that steers back to the game.';
     // a line with more than one thing in it: which of them is this bot's
     const mine = r.part ? (vi ? ` Cả câu có nhiều ý; ý hỏi bạn là: \"${r.part}\". Trả lời đúng ý đó.` : ` The line holds more than one thing; yours is: \"${r.part}\". Answer that one.`) : '';

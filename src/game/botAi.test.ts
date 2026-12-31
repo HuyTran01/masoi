@@ -473,7 +473,14 @@ test('chat prompt: uses names (no P# labels), keeps GM events visible under heav
   assert.match(user, /vừa nhắn cho bạn: "Zq0x ơi, tao nghi mày là sói/);
   // not named: the bot reacts instead of answering as the accused
   const other = buildBotAiPrompt({ ...view, replyTo: replyFrom('Zq3x', 'Zq0x ơi, tao nghi mày là sói', 'Zq9x') }).user;
-  assert.match(other, /vừa nhắn: "Zq0x ơi/);
+  assert.match(other, /Zq3x vừa nói [^:]*: "Zq0x ơi/);
+  assert.match(other, /không nói riêng với bạn/);
+  assert.doesNotMatch(other, /vừa nhắn cho bạn/);
+  // named in passing is no question; asked without a question mark still is one
+  const named = buildBotAiPrompt({ ...view, replyTo: replyFrom('Zq3x', 'tao thấy Zq0x nói cũng đúng', 'Zq0x') }).user;
+  assert.match(named, /Zq3x vừa nhắc tới bạn/);
+  assert.doesNotMatch(named, /vừa nhắn cho bạn/);
+  assert.match(buildBotAiPrompt({ ...view, replyTo: replyFrom('Zq3x', 'Zq0x nghi ai v', 'Zq0x') }).user, /vừa nhắn cho bạn/);
   assert.ok(!/nhắn cho bạn/.test(other));
   assert.ok(maxTokens > 0);
 });

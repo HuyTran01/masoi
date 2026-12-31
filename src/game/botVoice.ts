@@ -149,13 +149,13 @@ export function ballotLie(line: string, held: string | null | undefined, names: 
     } else if (voting && held !== null) return true;
   }
   if (!any) return false;
-  const said = new RegExp(`(?<![\\p{L}])${MINE}\\s+((?:(?:đang|đã|mới|vừa|vẫn|cũng|chốt|giờ)\\s+)*)(?:vote|voted|voting|bầu|bỏ phiếu cho)(?:\\s+(?:for|cho))?\\s+(?:(?:ông|bà|anh|chị|bạn|b|thằng|con)\\s+)?(${any})(?![\\p{L}\\p{N}])([^,.;!?]*)`, 'gu');
+  const said = new RegExp(`(?<![\\p{L}])${MINE}\\s+((?:(?:thì|đang|đã|mới|vừa|vẫn|cũng|chốt|giờ)\\s+)*)(?:vote|voted|voting|bầu|bỏ phiếu cho)(?:\\s+(?:for|cho))?\\s+(?:(?:ông|bà|anh|chị|bạn|b|thằng|con)\\s+)?(${any})(?![\\p{L}\\p{N}])([^,.;!?]*)`, 'gu');
   for (const m of low.matchAll(said)) {
     if (/(?<![\p{L}])(?:không|k|ko|chưa|đừng|nếu|lỡ|sẽ|định|tính|chắc|if|will)(?![\p{L}])/u.test(low.slice(0, m.index).split(/[,.;!?]/).pop()!)) continue;
     if (/^\s*(?:đi|coi|thử|không|ko|hả|à)(?![\p{L}])/u.test(m[3])) continue;
     const done = /(?<![\p{L}])(?:rồi|already)(?![\p{L}])/u.test(m[3]) || /đã|mới|vừa|đang/u.test(m[1]);
-    // \"t vote Khôi nha\" before the ballot is in says what is about to happen
-    if (held === undefined ? done : held !== who.get(m[2])) return true;
+    // "t vote Khôi nha" before ballots open says what is about to happen; with them open and none in it is not so
+    if (held === undefined ? done || voting : held !== who.get(m[2])) return true;
   }
   return false;
 }
@@ -233,7 +233,7 @@ export function falseAccount(line: string, truth: NonNullable<LineRules['truth']
 }
 
 /** Words between who did it and what they did: none of them is a "not". */
-const ADV = '(?:(?:đã|mới|vừa|cũng|cứ|lại|từng|cố|hùa|nãy|hoài|toàn|giờ|sao|theo|hôm (?:qua|nay))\\s+)*';
+const ADV = '(?:(?:thì|đang|vẫn|chốt|đã|mới|vừa|cũng|cứ|lại|từng|cố|hùa|nãy|hoài|toàn|giờ|sao|theo|hôm (?:qua|nay))\\s+)*';
 
 /**
  * "Khôi vote t", "ông cứ dí My", "My bênh Phước", "Huy với Nam vote theo tớ": held against what is on record. "ông"
@@ -266,8 +266,9 @@ function accountFaults(low: string, truth: NonNullable<LineRules['truth']>, who:
       const mine = /^(?:t|tui|tôi|mình|tao|tớ)$/.test(word);
       const by = who.get(word) ?? (mine ? truth.self : you);
       // what a bot itself thinks right now is its own business; what it says it voted is not, once ballots are open
-      // "tớ vote Kiệt nha" before the ballot is in says what it is about to do
-      if (!(by?.length) || (mine && !(verb === 'vote' && truth.mine))) continue;
+      // (`mine` is undefined while no ballot is open: "tớ vote Kiệt nha" then says what it is about to do)
+      if (!(by?.length) || (mine && !(verb === 'vote' && truth.mine !== undefined))) continue;
+      if (mine && !truth.mine && /(?<![\p{L}])(?:nếu|lỡ|hay là|if)(?![\p{L}])/u.test(low.slice(0, m.index).split(/[,.;!?]/).pop()!)) continue;
       // what it says of its ballot now is where the ballot is; only a line about earlier may name an older one
       if (mine && !EARLIER_TODAY.test(low)) {
         if (target !== truth.mine) return true;
@@ -375,15 +376,19 @@ export function wrongSelf(line: string, own: string): boolean {
 }
 
 /** Five words in a row out of somebody else's line, or three of their words about themself: read back, not answered. */
-export const copies = (line: string, theirs: string[]): boolean => {
+const runs = (line: string, theirs: string[]) => {
   const w = words(line);
   const heard = theirs.map((s) => ` ${words(s).join(' ')} `);
-  const run = (n: number, ok: (g: string[]) => boolean) => w.some((_, i) => i + n <= w.length && ok(w.slice(i, i + n)) && heard.some((h) => h.includes(` ${w.slice(i, i + n).join(' ')} `)));
-  // five copied words matter when they are most of the line: "ngày đầu chưa có gì" inside a reply of one's own is talk
+  return { w, run: (n: number, ok: (g: string[]) => boolean) => w.some((_, i) => i + n <= w.length && ok(w.slice(i, i + n)) && heard.some((h) => h.includes(` ${w.slice(i, i + n).join(' ')} `))) };
+};
+/** Most of the line is one run of theirs: five copied words matter only then, "ngày đầu chưa có gì" inside a reply of one's own is talk. */
+export const mostly = (line: string, theirs: string[]): boolean => {
+  const { w, run } = runs(line, theirs);
   let longest = 0;
   while (longest < w.length && run(longest + 1, () => true)) longest++;
-  return (longest >= 5 && longest * 2 > w.length) || run(3, (g) => g.some((x) => SELF.includes(x)));
+  return longest >= 5 && longest * 2 > w.length;
 };
+export const copies = (line: string, theirs: string[]): boolean => mostly(line, theirs) || runs(line, theirs).run(3, (g) => g.some((x) => SELF.includes(x)));
 
 /** Words any line has: they neither make a reason nor tell two apart. */
 const PLAIN = new Set([...FILLER, ...'mình tôi tớ tao thì là thôi mà á đó vậy v nha nhé ừ ờ ừm ok oke chứ rồi đâu gì sao thế hả ông bà bạn m mày cậu anh chị em nó người đứa đang vẫn cũng có không k ko chưa được cho với của một cái vote nghi treo phiếu thấy nói'.split(' ')]);
@@ -546,6 +551,18 @@ export function gluedTail(name: string, names: string[]): string | undefined {
   if (parts.join(' ') === name || parts.length < 3) return;
   const tail = parts.slice(-2).join(' ');
   return names.some((x) => x !== name && x.endsWith(tail)) ? undefined : tail;
+}
+
+/** "chốt đại chị Vy" beside a "Vy Vy" and a "Thảo Vy": the name in full, where the code knows whom the line is at. */
+export function inFull(line: string, aimed: string, names: string[]): string {
+  const last = aimed.split(' ').pop()!;
+  // "anh" and "em" on their own are pronouns
+  if (last === aimed || /^(?:anh|em)$/i.test(last) || !names.some((n) => n !== aimed && n.split(' ').pop() === last)) return line;
+  const kept: string[] = [];
+  const held = [...names].sort((a, b) => b.length - a.length).reduce((t, n) => (n.includes(' ') ? t.split(n).join(`\u0001${kept.push(n) - 1}\u0001`) : t), line);
+  return held
+    .replace(new RegExp(`(?<![\\p{L}\\p{N}\\u0001])${last.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}\\u0001])`, 'gu'), aimed)
+    .replace(/\u0001(\d+)\u0001/g, (_, i: string) => kept[Number(i)]);
 }
 
 /** "Minh Khôi ơi" is how nobody talks in a game chat. */
@@ -969,7 +986,7 @@ export const HUNCHES: ReadonlyArray<[string, string]> = [
   ['giác quan thứ sáu mách vậy', 'my sixth sense says so'],
   ['thấy sao sao á', 'something feels weird'],
   ['cái nết hơi lươn', 'a bit slippery'],
-  ['dễ thương quá mức cần thiết', 'nicer than called for'],
+  ['chưa thấy lập trường gì rõ', 'no clear stance yet'],
   ['mùi drama đâu đây', 'smells like trouble'],
   ['thấy ngờ ngợ', 'something off'],
   ['chưa thấy yên tâm', 'not comfortable'],

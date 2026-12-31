@@ -9,7 +9,8 @@ import { emptyMinds } from '../game/botMind.ts';
 import { createSoloTable } from '../game/soloTable.ts';
 import { refreshSoloAi } from '../game/soloAi.ts';
 import type { ChatMessage, Player } from '../types/game.ts';
-import { againstBallot, ballotLie, deniesBallot, falseAccount, HUNCHES, lineFault, looksIn, parrots, readsOut, saysBlank, scriptedLine, stillOn, styleLine, trimTics, unworn, POOLS, VOICES, VOICE_OF } from '../game/botVoice.ts';
+import { turn } from './talkRig.ts';
+import { againstBallot, ballotLie, inFull, deniesBallot, falseAccount, HUNCHES, lineFault, looksIn, parrots, readsOut, saysBlank, scriptedLine, stillOn, styleLine, trimTics, unworn, POOLS, VOICES, VOICE_OF } from '../game/botVoice.ts';
 import { parseClaim } from '../game/claims.ts';
 import { stances } from '../game/botTable.ts';
 import { closingFault, type Closing } from '../game/botRun.ts';
@@ -626,11 +627,39 @@ test('a line about one\'s own ballot is held against the board', () => {
   // true lines
   for (const [line, held] of [
     ['ai chưa vote thì dồn vô Cyan đi', 'Cyan'], ['mình không vote ông nữa đâu', null], ['Khôi chưa vote kìa', 'Cyan'], ['sao ông chưa vote', 'Cyan'],
-    ['chưa vote, đang coi thêm', undefined], ['không vote ai hết', null], ['t vote Khôi nha', undefined], ['t vote Khôi đó', 'Minh Khôi'],
+    ['chưa vote, đang coi thêm', undefined], ['không vote ai hết', null], ['t vote Khôi đó', 'Minh Khôi'],
     ['t không vote Khôi đâu', 'Thảo Vy'], ['nếu t vote Khôi thì sao', 'Thảo Vy'], ['hôm qua t vote Khôi rồi', 'Thảo Vy'], ['vote Khôi đi mọi người', 'Thảo Vy'], ['mình vote Khôi vì lúc đó ổng bị dồn', 'Thảo Vy'],
   ] as const) assert.equal(lie(line, held), false, `${line} (${held})`);
   // outside the vote, "not voting" is only a word
   assert.equal(lie('hôm nay không vote', undefined, false), false);
+});
+
+test('with ballots open and none in, \"t vote X\" is not so; before they open it says what is coming', () => {
+  const names = ['Tuấn Kiệt', 'Đức Anh', 'Minh Khôi'];
+  const fault = (line: string, mine: string | undefined) => lineFault(line, { recent: [], self: 'Kiệt', spoke: [], truth: { names, self: 'Tuấn Kiệt', mine, voted: [], dead: [], claimed: [], first: true } });
+  for (const line of ['Tui thì vote Đức Anh, ông đó lạ lạ', 'tui vote Đức Anh nha']) {
+    assert.equal(fault(line, ''), 'false', line);
+    assert.equal(fault(line, 'Minh Khôi'), 'false', line);
+    assert.equal(fault(line, 'Đức Anh'), null, line);
+    assert.equal(fault(line, undefined), null, line);
+    assert.equal(ballotLie(line, undefined, names, true), true, line);
+    assert.equal(ballotLie(line, undefined, names, false), false, line);
+  }
+  for (const line of ['nếu tui vote Đức Anh thì sao', 'tui định vote Đức Anh', 'vote Đức Anh đi mọi người']) assert.equal(fault(line, ''), null, line);
+});
+
+test('a short name two people answer to is written out for whom the line is at', () => {
+  const names = ['Vy Vy', 'Thảo Vy', 'Gia Bảo', 'Lan Anh', 'Đức Anh'];
+  assert.equal(inFull('chốt đại chị Vy đi ạ', 'Thảo Vy', names), 'chốt đại chị Thảo Vy đi ạ');
+  assert.equal(inFull('Vy ơi, Vy Vy với Thảo Vy ai đúng', 'Vy Vy', names), 'Vy Vy ơi, Vy Vy với Thảo Vy ai đúng');
+  assert.equal(inFull('anh Anh ơi', 'Lan Anh', names), 'anh Anh ơi');
+  assert.equal(inFull('chị Vy nói đúng', 'Gia Bảo', names), 'chị Vy nói đúng');
+});
+
+test('another bot\'s own words are not said again, even in the answer to them', async () => {
+  const said = 'ủa Khôi chết v ạ, ai được lợi ta';
+  const { line } = await turn({ who: 'Tuấn Kiệt', asker: 'Gia Bảo', asked: said, write: ['Khôi chết v ạ, ai được lợi ta'] });
+  assert.doesNotMatch(line, /ai được lợi ta/);
 });
 
 test('a ballot the table saw cannot be denied', () => {
