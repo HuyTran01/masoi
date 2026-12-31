@@ -77,6 +77,20 @@ export const isWoman = (name: string): boolean => WOMEN.has(name.replace(/\s*\((
 /** The word that goes in front of a cast member's name; undefined for anybody else. */
 export const honorific = (name: string): 'ông' | 'bà' | undefined => (isWoman(name) ? 'bà' : PERSONAS[name.replace(/\s+\d+$/, '')] ? 'ông' : undefined);
 
+/** What somebody does when pushed a third time on the same thing: by who they are, never by their role. */
+export type Pushed = 'snap' | 'laugh' | 'dodge' | 'askBack';
+const PUSHED: Partial<Record<Pushed, string[]>> = {
+  snap: ['Đức Huy', 'Lan Anh', 'Đức Anh', 'Quốc Huy', 'Ngọc Ánh', 'Nhật Minh', 'Anh Tuấn'],
+  laugh: ['Khánh Duy', 'Tuấn Kiệt', 'Thảo My', 'Thiên Kim', 'Gia Bảo', 'Khánh Linh', 'Quỳnh Anh'],
+  dodge: ['Trúc Lam', 'Thảo Vy', 'Bảo Châu', 'Bích Ngọc', 'Hữu Phước'],
+  askBack: ['Bảo Trâm', 'Minh Hoàng', 'Kim Ngân', 'Phương Linh', 'Thanh Trúc', 'Minh Khôi', 'Hải Đăng', 'Hoàng Nam', 'Ngọc Hân', 'Phương Thảo'],
+};
+export function pushedOf(name: string): Pushed {
+  const plain = name.replace(/\s*\((?:bot|Bot)\)\s*$/, '').replace(/\s+\d+$/, '').trim();
+  const kinds = Object.keys(PUSHED) as Pushed[];
+  return kinds.find((k) => PUSHED[k]!.includes(plain)) ?? kinds[hashOf(plain) % kinds.length];
+}
+
 const hashOf = (s: string): number => {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);

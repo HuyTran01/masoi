@@ -49,7 +49,7 @@ export interface BotAiView {
   chat: Array<{ from: string; text: string; sys?: boolean }>;
   /** Chat only: a human just addressed the table; the bot must answer THAT message (defend if accused, answer if asked). */
   /** `bot`: said by another bot inside a thread; `stance`: what this head makes of the subject. */
-  replyTo?: { from: string; text: string; toMe: boolean; /** What of the line was put to this bot. */ part?: string; bot?: boolean; says?: Says; stance?: { as: 'join' | 'defend'; about: string } };
+  replyTo?: { from: string; text: string; toMe: boolean; /** What of the line was put to this bot. */ part?: string; bot?: boolean; says?: Says; stance?: { as: 'join' | 'defend'; about: string }; again?: Again };
   /** A player who said they are new to the game. */
   newbie?: string;
   /** Chat only: a player just threw a prop at this bot (react naturally to that prop). */
@@ -147,7 +147,11 @@ export type HeardKind = (typeof HEARD_KINDS)[number];
 
 /** What a bot has already decided about the line it is now to write. Names are plain names. */
 export const SAY_ACTS = ['drop', 'move', 'keep', 'why', 'snap', 'banter', 'torn'] as const;
-export type SayTask = { act: (typeof SAY_ACTS)[number]; from: string; y: string; cur: string; to?: string; why?: string; told?: boolean; torn?: boolean; mixed?: boolean };
+import type { Pushed } from './botPersona.ts';
+export type SayTask = { act: (typeof SAY_ACTS)[number]; from: string; y: string; cur: string; to?: string; why?: string; told?: boolean; torn?: boolean; mixed?: boolean; again?: Again };
+
+/** Pushed on the same thing again: how often this bot has answered that one already, and what it said. */
+export type Again = { n: number; said: string[]; how: Pushed };
 
 export type BotAiDecision =
   | { kind: 'night'; step: BotAiStep; target?: string | null; second?: string | null; lovers?: [string, string]; heal?: string | null; poison?: string | null; think?: string; thinkEn?: string }
@@ -162,6 +166,7 @@ export type BotAiDecision =
   | { kind: 'chat'; vi?: string; en?: string; act?: BotAct; torn?: { vi?: string; en?: string } };
 
 export const ABSTAIN = CAMPFIRE_ABSTAIN_ID;
+const againOf = (a: any): { again?: Again } => (Number(a?.n) > 0 ? { again: { n: Math.min(9, Math.floor(Number(a.n))), said: (Array.isArray(a.said) ? a.said : []).slice(-2).map((x: unknown) => clean(String(x), 160)), how: (['snap', 'laugh', 'dodge', 'askBack'] as const).find((x) => x === a.how) ?? 'laugh' } } : {});
 const MAX_PLAYERS = 24;
 // Smaller window = fewer input tokens per call (neurons are billed per token): enough for who died, the last vote and the live argument.
 const MAX_TALK = 8;
@@ -391,6 +396,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
         ...(part ? { part } : {}),
         ...(r.replyTo.bot === true ? { bot: true } : {}),
         ...(SAYS.includes(r.replyTo.says) ? { says: r.replyTo.says as Says } : {}),
+        ...againOf(r.replyTo.again),
         ...((stance?.as === 'join' || stance?.as === 'defend') && ids.has(String(stance.about)) ? { stance: { as: stance.as, about: String(stance.about) } } : {}),
       };
   }
@@ -452,7 +458,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   const act = SAY_ACTS.find((a) => a === r.say?.act);
   if (kind === 'chat' && act) {
     const bit = (v: unknown, max: number) => clean(stripBotTag(String(v ?? '')), max);
-    view.say = { act, from: bit(r.say.from, 24), y: bit(r.say.y, 80), cur: bit(r.say.cur, 24), ...(r.say.to ? { to: bit(r.say.to, 24) } : {}), ...(r.say.why ? { why: bit(r.say.why, 100) } : {}), ...(r.say.told === true ? { told: true } : {}), ...(r.say.torn === true ? { torn: true } : {}), ...(r.say.mixed === true ? { mixed: true } : {}) };
+    view.say = { act, from: bit(r.say.from, 24), y: bit(r.say.y, 80), cur: bit(r.say.cur, 24), ...(r.say.to ? { to: bit(r.say.to, 24) } : {}), ...(r.say.why ? { why: bit(r.say.why, 100) } : {}), ...(r.say.told === true ? { told: true } : {}), ...(r.say.torn === true ? { torn: true } : {}), ...(r.say.mixed === true ? { mixed: true } : {}), ...againOf(r.say.again) };
   }
   if (Array.isArray(r.pinned)) {
     const known = (v: unknown): string[] => (Array.isArray(v) ? v.map(String).filter((x) => ids.has(x)).slice(0, 4) : []);
@@ -842,13 +848,13 @@ function quoted(v: BotAiView): BotAiView {
     chat: v.chat.map((c) => (c.sys ? { ...c, text: unquote(c.text) } : line(c))),
     ...(v.wolfTalk ? { wolfTalk: v.wolfTalk.map(line) } : {}),
     ...(v.ghostTalk ? { ghostTalk: v.ghostTalk.map(line) } : {}),
-    ...(v.replyTo ? { replyTo: { ...v.replyTo, ...line(v.replyTo), ...(v.replyTo.part ? { part: unquote(v.replyTo.part) } : {}) } } : {}),
+    ...(v.replyTo ? { replyTo: { ...v.replyTo, ...line(v.replyTo), ...(v.replyTo.part ? { part: unquote(v.replyTo.part) } : {}), ...(v.replyTo.again ? { again: { ...v.replyTo.again, said: v.replyTo.again.said.map(unquote) } } : {}) } } : {}),
     ...(v.hitBy ? { hitBy: { ...v.hitBy, from: named(v.hitBy.from) } } : {}),
     ...(v.args ? { args: v.args.map(line) } : {}),
     ...(v.hear ? { hear: v.hear.map(why) } : {}),
     ...(v.record ? { record: v.record.map((x) => (x.last ? { ...x, last: unquote(x.last) } : x)) } : {}),
     ...(v.say
-      ? { say: { ...v.say, from: named(v.say.from), cur: v.say.cur && named(v.say.cur), y: unquote(v.say.y), ...(v.say.to ? { to: named(v.say.to) } : {}), ...(v.say.why ? { why: unquote(v.say.why) } : {}) } }
+      ? { say: { ...v.say, from: named(v.say.from), cur: v.say.cur && named(v.say.cur), y: unquote(v.say.y), ...(v.say.to ? { to: named(v.say.to) } : {}), ...(v.say.why ? { why: unquote(v.say.why) } : {}), ...(v.say.again ? { again: { ...v.say.again, said: v.say.again.said.map(unquote) } } : {}) } }
       : {}),
     ...(v.redo ? { redo: unquote(v.redo) } : {}),
     ...(v.aside ? { aside: unquote(v.aside) } : {}),

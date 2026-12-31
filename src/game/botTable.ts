@@ -119,6 +119,8 @@ export interface TableState {
   backed?: Array<{ day: number; by: string; at: string }>;
   /** Role claims, pinned for the whole match. */
   claims: Claim[];
+  /** What each bot has answered to each person or bot pushing it today. */
+  told?: Record<string, { day: number; lines: string[] }>;
   /** Bots that have already wavered out loud today, and those that have said aloud where their ballot stands. */
   wavered?: string[];
   stood?: string[];
@@ -288,6 +290,23 @@ export function stances(text: string, seats: Seat[]): { against: Seat[]; backed:
   return { against, backed };
 }
 export const SKIP_RALLY = /(?:bỏ|bo) (?:phiếu |phieu )?tr[ắa]ng|(?:đừng|dung|khỏi|khoi|không|khong|ko|k|hông|hong) treo(?![\p{L}\p{N}])(?=\s*(?:ai|nữa|nua|đi|di|nha|mn|$))|\bskip\b|\babstain\b|no lynch/iu;
+
+/** Pushing for a reason: why, what on, explain yourself. */
+export const PRESSES = new RegExp(
+  `${w('sao|vì sao|vi sao|tại sao|tai sao|why|how come')}[^?.!]{0,40}${w('vote|voted|nghi|nghĩ|treo|dí|dồn|chọn|chỉ|sus|suspect|accuse|hang')}|` +
+    w('cụ thể|cu the|chỗ nào|cho nao|căn cứ|can cu|bằng chứng|chứng cứ|giải thích|giai thich|nói rõ|noi ro|lý do|ly do|dựa (?:vô|vào|đâu)|dua vao|dua vo|(?:lạ|sai|gian|cấn|né) (?:chỗ|gì|sao|đâu)|làm gì (?:lạ|sai|gian)|thấy gì|explain|proof|based on what|what did (?:i|he|she|they)'),
+  'iu'
+);
+
+const toldKey = (botId: string, from: string) => `${botId}<${from}`;
+/** What this bot has already answered to the one pushing it today. Asked the first time, its reason is just said. */
+export function toldBefore(t: TableState, botId: string, from: string): string[] {
+  const had = t.told?.[toldKey(botId, from)];
+  return had && had.day === t.day ? had.lines : [];
+}
+export function noteTold(t: TableState, botId: string, from: string, line: string, before: string[]): void {
+  (t.told ??= {})[toldKey(botId, from)] = { day: t.day, lines: [...before, line].slice(-6) };
+}
 
 const isDay = (phase: string) => phase === 'day_discussion' || phase === 'day_voting';
 

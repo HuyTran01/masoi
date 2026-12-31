@@ -280,6 +280,20 @@ export const copies = (line: string, theirs: string[]): boolean => {
   return (longest >= 5 && longest * 2 > w.length) || run(3, (g) => g.some((x) => SELF.includes(x)));
 };
 
+/** Words any line has: they neither make a reason nor tell two apart. */
+const PLAIN = new Set([...FILLER, ...'mình tôi tớ tao thì là thôi mà á đó vậy v nha nhé ừ ờ ừm ok oke chứ rồi đâu gì sao thế hả ông bà bạn m mày cậu anh chị em nó người đứa đang vẫn cũng có không k ko chưa được cho với của một cái vote nghi treo phiếu thấy nói'.split(' ')]);
+/** The same thing said again, turned round or padded out: half of what the new line carries was said before. */
+export const restates = (line: string, before: string[], names: string[] = []): boolean => {
+  const skip = new Set(names.flatMap((n) => words(n)));
+  const carried = (s: string) => new Set(words(s).filter((w) => !PLAIN.has(w) && !skip.has(w)));
+  const mine = carried(line);
+  return before.some((b) => {
+    const theirs = carried(b);
+    const both = [...mine].filter((w) => theirs.has(w)).length;
+    return both >= 2 && both * 2 >= mine.size;
+  });
+};
+
 /** Words that do not make two reasons the same one. */
 const VAGUE = new Set('sao ấy kiểu cứ thấy quá ghê hơi nói gì cũng như nghe làm cho mà thì là á đó v vậy ông bà nó'.split(' '));
 /** Does the line take up anything of that: one word that carries it, names and fillers aside. */
@@ -489,7 +503,13 @@ export type Intent =
   | 'nitpick'
   | 'rally'
   | 'shout'
-  | 'rule';
+  | 'rule'
+  // pressed on the same thing again: own up, then (by temper) snap, laugh it off, change the subject or ask back
+  | 'admit'
+  | 'pushedSnap'
+  | 'pushedLaugh'
+  | 'pushedDodge'
+  | 'pushedAskBack';
 
 type Line = { vi: string; en: string };
 // {t} = how I call myself, {m} = how I call you, {n} = a name, {w} = a reason
@@ -696,6 +716,31 @@ const POOLS: Record<Intent, Array<[string, string]>> = {
     ['{w} đó nha', '{w}, that is it'],
     ['dễ mà: {w}', 'easy: {w}'],
     ['nè: {w}', 'here: {w}'],
+  ],
+  admit: [
+    ['ừ thì {t} đoán đại đó', 'ok i am just guessing'],
+    ['thiệt ra chưa có gì chắc đâu, {t} đoán thôi', 'honestly nothing solid, just a guess'],
+    ['{t} chịu, không có bằng chứng gì hết', 'you got me, no proof at all'],
+  ],
+  pushedSnap: [
+    ['hỏi hoài, {t} nói rồi đó', 'you keep asking, i told you'],
+    ['gặng gì dữ v', 'why are you grilling me'],
+    ['mệt ghê, tin hay không thì tuỳ', 'so tiring, believe it or not'],
+  ],
+  pushedLaugh: [
+    ['haha tha {t} đi, bí rồi', 'haha spare me, i got nothing'],
+    ['=)) hỏi nữa là {t} khóc á', 'lol ask again and i cry'],
+    ['hỏi khó quá haha', 'haha too hard'],
+  ],
+  pushedDodge: [
+    ['thôi bỏ qua đi, lo cái phiếu kìa', 'drop it, think about the vote'],
+    ['nói chuyện khác được không', 'can we talk about something else'],
+    ['thôi kệ chuyện đó đi', 'let that one go'],
+  ],
+  pushedAskBack: [
+    ['thế {m} thấy sao, nói coi', 'so what do you think'],
+    ['hỏi {t} hoài, {m} thì dựa vô đâu', 'you keep asking me, what do you go on'],
+    ['{m} gặng {t} kỹ thế, có gì không', 'why so keen on grilling me'],
   ],
   rose: [
     ['ui cảm ơn nha', 'aw thanks'],

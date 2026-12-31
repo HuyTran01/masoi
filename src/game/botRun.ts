@@ -5,13 +5,13 @@ import { askers, isBigTable, leftOut } from './bigTable.ts';
 import { ABSTAIN, hasSecret, mentionsName, packVoteWish, plainName, reasonFor, type BotAct, type BotAiDecision, type BotAiView, type SayTask } from './botAi.ts';
 import { doomedMate, addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, sway, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
 import { ROLES } from './roles.ts';
-import { personaOf, type Persona, honorific } from './botPersona.ts';
-import { againstBallot, saysBlank, stillOn, CONCEDE, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent, ownPronouns } from './botVoice.ts';
+import { personaOf, pushedOf, type Persona, type Pushed, honorific } from './botPersona.ts';
+import { againstBallot, saysBlank, stillOn, CONCEDE, bareStock, casualNames, copies, looksIn, meant, restates, ownSelf, touches, unworn, isDemandTalk, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent, ownPronouns } from './botVoice.ts';
 import { aboutNight, drawIntent, NIGHT_KINDS, NIGHT_LINES } from './botIntent.ts';
 import { namedSeats } from './autoGM.ts';
 import { ruleAsked } from './botRules.ts';
 import { parseClaim } from './claims.ts';
-import { dayHistory, RETHINK_LINE, SKIP_RALLY, tableAsk, tableDone, type TableJob, type TableState, type Why, type Says, SILENCE_MS } from './botTable.ts';
+import { dayHistory, RETHINK_LINE, SKIP_RALLY, tableAsk, tableDone, toldBefore, noteTold, PRESSES, type TableJob, type TableState, type Why, type Says, SILENCE_MS } from './botTable.ts';
 
 export type BotSay = { vi: string; en?: string };
 
@@ -525,9 +525,17 @@ async function think(room: BotRoom, job: TableJob): Promise<void> {
   });
 }
 
+/** Pushed once it owns up; pushed again it does what somebody of its temper does. */
+const pressIntent = (n: number, how: Pushed): Intent => (n === 1 ? 'admit' : (({ snap: 'pushedSnap', laugh: 'pushedLaugh', dodge: 'pushedDodge', askBack: 'pushedAskBack' }) as const)[how]);
+
 async function talk(room: BotRoom, job: TableJob): Promise<void> {
   const why = job.why ?? { t: 'chat' };
   let opener: string | undefined;
+  // somebody pushing this bot for a reason, and what it has answered them already
+  const pushedBy = why.t === 'answer' && why.toMe && PRESSES.test(why.text) ? why.from : undefined;
+  let told: string[] = [];
+  let temper: Pushed = 'laugh';
+  let reason: string | undefined;
   const prep = room.live((s) => {
     // a big table is loud enough: whoever got no ballot call says nothing while the vote runs, unless a person or a
     // claim is waiting for it
@@ -540,7 +548,12 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
       const about = why.human ? undefined : (namedSeats(why.text, s.seats.map((p) => p.name)).seats.map((i) => s.seats[i]).find((p) => p.id !== job.botId) ?? s.seats.find((p) => p.name === why.from && p.id !== job.botId));
       const mind = s.minds.minds[job.botId];
       const as = !about ? undefined : mind?.suspects.some((x) => x.id === about.id) ? ('join' as const) : mind?.trusts.includes(about.id) ? ('defend' as const) : undefined;
-      v.replyTo = { from: why.from, text: why.text, toMe: why.toMe, ...(why.part ? { part: why.part } : {}), ...(why.says ? { says: why.says } : {}), ...(why.human ? {} : { bot: true }), ...(as ? { stance: { as, about: about!.id } } : {}) };
+      if (pushedBy) {
+        reason = mind?.vote?.why;
+        told = toldBefore(s.table, job.botId, pushedBy);
+        temper = pushedOf(s.seats.find((p) => p.id === job.botId)?.name ?? '');
+      }
+      v.replyTo = { from: why.from, text: why.text, toMe: why.toMe, ...(why.part ? { part: why.part } : {}), ...(why.says ? { says: why.says } : {}), ...(why.human ? {} : { bot: true }), ...(as ? { stance: { as, about: about!.id } } : {}), ...(told.length ? { again: { n: told.length, said: told.slice(-2), how: temper } } : {}) };
     }
     else if (why.t === 'defend') v.defend = { votes: why.votes, by: why.by };
     else if (why.t === 'hit') v.hitBy = { from: why.from, prop: why.prop };
@@ -557,6 +570,10 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     return { view: v, ready: ready(s, job.botId, room.now()) };
   });
   const owed = why.t === 'answer' && why.human === true;
+  // the same answer again, turned round, is no answer
+  const stale = (line: string) => told.length > 0 && restates(line, reason ? [...told, reason] : told, prep?.ready.names ?? []);
+  const pushed = () => (told.length ? pressIntent(told.length, temper) : undefined);
+  const answered = (line: string) => pushedBy && room.live((s) => noteTold(s.table, job.botId, pushedBy, line, told));
   if (!prep) {
     if (owed) room.late();
     return;
@@ -647,11 +664,11 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     // most of the line being their words is reading it out, however the echo rule was eased
     // the pieces and the whole burst: a payload cut up with " / " is still their words
     const readOut = typed.length ? [...typed, typed.join(' ')] : undefined;
-    let fault = readOut && copies(own.vi, readOut) ? 'echo' : lineFault(own.vi, rules);
+    let fault = readOut && copies(own.vi, readOut) ? 'echo' : (lineFault(own.vi, rules) ?? (stale(own.vi) ? 'repeat' : null));
     // somebody called out keeps what is new in their answer instead of falling back to a grunt
     if (called && (fault === 'echo' || fault === 'repeat')) {
       const rest = unworn(own.vi, rules);
-      if (rest.split(/\s+/).length >= 3 && !lineFault(rest, rules)) {
+      if (rest.split(/\s+/).length >= 3 && !lineFault(rest, rules) && !stale(rest)) {
         own = { ...own, vi: rest };
         fault = null;
       }
@@ -666,7 +683,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
         d = await askSoon(room, { ...prep.view, redo: own.vi }, what);
         own = spoken(d);
         const again = own && lineFault(own.vi, rules);
-        if (own && readOut && copies(own.vi, readOut)) own = null;
+        if (own && ((readOut && copies(own.vi, readOut)) || stale(own.vi))) own = null;
         else if (own && again) {
           // a second draft that only sounds like something already said still beats a ready-made line: cut the worn
           // part if enough is left. Anything else wrong with it, or one of its own lines over again, and it goes.
@@ -676,8 +693,8 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
         }
         // nothing usable: a short word instead
         if (!own) {
-          const short = ruleLine(why, prep.ready.persona, () => room.rng()) ?? room.live((s) => scriptedLine(why.t === 'defend' ? 'defend' : shortWord(why), { persona: prep.ready.persona, recent: ready(s, job.botId, room.now()).rules.recent, rng: () => room.rng(), used: s.table.used ?? [] }));
-          if (short) await send(room, job.botId, short, owed ? 'bot_reply' : 'bot_ack', { when: 'dawn' });
+          const short = ruleLine(why, prep.ready.persona, () => room.rng()) ?? room.live((s) => scriptedLine(why.t === 'defend' ? 'defend' : (pushed() ?? shortWord(why)), { persona: prep.ready.persona, recent: ready(s, job.botId, room.now()).rules.recent, rng: () => room.rng(), used: s.table.used ?? [] }));
+          if (short && (await send(room, job.botId, short, owed ? 'bot_reply' : 'bot_ack', { when: 'dawn' }))) answered(short.vi);
           return;
         }
       }
@@ -685,8 +702,11 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   }
   const canned = (s: LiveTable) => {
     const r = ready(s, job.botId, room.now());
+    const press = pushed();
     const draw = () =>
-      opener
+      press
+        ? scriptedLine(press, { persona: r.persona, recent: r.rules.recent, rng: () => room.rng(), used: s.table.used ?? [] })
+        : opener
         ? scriptedLine('dawnDeath', { persona: r.persona, name: opener, recent: r.rules.recent, rng: () => room.rng(), used: s.table.used ?? [] })
         : fallbackLine(s, job.botId, free && !called ? { t: 'chat' } : why, r, () => room.rng(), victim);
     let out = draw();
@@ -700,13 +720,14 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   // the canned lines pass the same checks: no third time for a reason, no second remark about silence
   if (!own && !owed && line && why.t !== 'rally' && why.t !== 'accused' && room.live((s) => lineFault(line!.vi, ready(s, job.botId, room.now()).rules))) return;
   // somebody is waiting: they still get an answer, never one that would not pass as a written line
-  if (!own && owed && line && room.live((s) => !clean(line!.vi, ready(s, job.botId, room.now()).rules))) line = ruleLine(why, prep.ready.persona, () => room.rng()) ?? room.live((s) => scriptedLine(shortWord(why), { persona: prep.ready.persona, recent: ready(s, job.botId, room.now()).rules.recent, rng: () => room.rng(), used: s.table.used ?? [] }));
+  if (!own && owed && line && room.live((s) => !clean(line!.vi, ready(s, job.botId, room.now()).rules))) line = ruleLine(why, prep.ready.persona, () => room.rng()) ?? room.live((s) => scriptedLine(pushed() ?? shortWord(why), { persona: prep.ready.persona, recent: ready(s, job.botId, room.now()).rules.recent, rng: () => room.rng(), used: s.table.used ?? [] }));
   if (!line) return;
   const when = room.live((s) => (s.phase === 'day_voting' ? ('vote' as const) : ('dawn' as const))) ?? 'dawn';
   // "_can": a line of its own argues nothing, so nobody spends a call weighing it
   // "_dead": a ready-made word on a death waits its turn where other ready-made openers are dropped
   if (line && (await send(room, job.botId, line, `bot_${owed ? 'reply' : why.t}${opener ? '_dead' : ''}${own ? '' : '_can'}`, { when }))) {
     if (own) room.act?.(job.botId, own.act, line.vi);
+    answered(line.vi);
   } else if (owed) room.late();
   // refused (a person had just typed, say): the dead are still unspoken of, so the draw is given back to be drawn again
   else if (opener)
@@ -968,6 +989,10 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     else if (d?.loai === 'chui') act = 'snap';
     else if (d?.loai === 'lac') act = room.rng() < 0.5 ? 'banter' : undefined;
     else act = 'keep';
+    // pushed for the reason once more: it is not read out again, whoever does the asking
+    const pushing = (act === 'why' || act === 'keep') && PRESSES.test(last.text) ? last.from : undefined;
+    const told = pushing ? toldBefore(s.table, job.botId, pushing) : [];
+    if (act === 'why' && (vote.told || told.length)) act = 'keep';
     const full = (id: string) => plainName(s.seats.find((p) => p.id === id)?.name ?? '');
     const say: SayTask | undefined = act && {
       act,
@@ -979,6 +1004,7 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
       ...(vote.told ? { told: true } : {}),
       ...(torn && target !== current ? { torn: true } : {}),
       ...(mixed ? { mixed: true } : {}),
+      ...(told.length ? { again: { n: told.length, said: told.slice(-2), how: pushedOf(s.seats.find((p) => p.id === job.botId)?.name ?? '') } } : {}),
     };
     let ask: BotAiView | undefined;
     if (say) {
@@ -989,7 +1015,7 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
         ask = v;
       }
     }
-    return { target, say, ask, wait, reason, pause };
+    return { target, say, ask, wait, reason, pause, pushing, told, held: vote.why };
   });
   if (!plan) return;
 
@@ -1040,6 +1066,7 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
       const names = s.seats.map((p) => plainName(p.name));
       const fault =
         lineFault(vi, rules) ??
+        (plan.told.length && restates(vi, plan.held ? [...plan.told, plan.held] : plan.told, names) ? 'repeat' : null) ??
         // answering is not reading their words back, and a reason asked for is the one really held
         (copies(raw.vi, texts)
           ? 'copies'
@@ -1064,7 +1091,7 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
         const fine =
           !lineFault(kept, { ...rules, recent: [], said: undefined, looks: undefined }) &&
           !(moved && (againstBallot(kept, plan.target === ABSTAIN ? 'left' : 'moved', nameIn(s, plan.target)) || !fitsBallot(kept, plan.target, s.seats.map((p) => ({ id: p.id, name: p.name })), [last.from, plan.say.cur], plan.say.cur)));
-        if (fine) rough = { ...raw, vi: kept };
+        if (fine && !(plan.told.length && restates(kept, plan.told, names))) rough = { ...raw, vi: kept };
       }
       return { r, line: fault ? undefined : { ...raw, vi }, fault, loose, rough };
     });
@@ -1121,6 +1148,7 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     if (moved && checked.rough) return checked.rough;
     const r = checked.r;
     const canned = (intent: Intent, about?: string, why?: string) => readyMade(s, intent, about, why);
+    if (plan.told.length && (plan.say.act === 'why' || plan.say.act === 'keep')) return canned(pressIntent(plan.told.length, pushedOf(s.seats.find((p) => p.id === job.botId)?.name ?? '')));
     switch (plan.say.act) {
       case 'drop':
         return canned('blank');
@@ -1147,7 +1175,10 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
   let crowded = false;
   const post = (l: BotSay, idHead: string) =>
     send(room, job.botId, l, idHead, { when: 'revote', apart: moved && !voiced, crowded: () => (crowded = true), along: (s) => (move(s), moved && (s.table.movedAt = room.now()), (s.table.stood = [...new Set([...(s.table.stood ?? []), job.botId])])) });
-  if (line && (await post(line, head))) return;
+  if (line && (await post(line, head))) {
+    if (plan.pushing) room.live((s) => noteTold(s.table, job.botId, plan.pushing!, line.vi, plan.told));
+    return;
+  }
   // refused for being somebody else's very words, say: a ready-made one goes with the ballot instead
   if (moved && !crowded) {
     const other = room.live((s) => (plan.target === ABSTAIN ? readyMade(s, 'blank') : readyMade(s, 'switch', nameIn(s, plan.target))));

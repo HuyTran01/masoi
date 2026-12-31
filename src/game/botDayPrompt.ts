@@ -3,9 +3,9 @@
 import { ROLES } from './roles.ts';
 import { oldTalkOnly } from './oldFriends.ts';
 import { ruleAsked } from './botRules.ts';
-import { personaOf, type Persona } from './botPersona.ts';
+import { personaOf, type Persona, type Pushed } from './botPersona.ts';
 import { shortNames } from './botVoice.ts';
-import { ABSTAIN, JOKE_RE, goalFor, habitLine, type BotAiPrompt, type BotAiView } from './botAi.ts';
+import { ABSTAIN, JOKE_RE, goalFor, habitLine, type Again, type BotAiPrompt, type BotAiView } from './botAi.ts';
 import type { RoleId } from '../types/game.ts';
 
 /** Seats in an order of this bot's own: no seat (the person at the table least of all) is always first. */
@@ -307,7 +307,8 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
     const why = vi ? ' Nếu bị hỏi sao vote/sao nghi: nói đúng lý do trong đầu bạn (đổi lời được, không đổi ý, không chế lý do khác); không có thì nhận là vote bừa. Chuyện ngoài game thì cười một tiếng, chọc một câu hay ừ cho qua; đừng chúc mừng, động viên như trợ lý rồi lái về ván.' : ' If asked why you vote or suspect: give exactly the reason in your head, or admit it is a blind pick. Off-topic chat gets a laugh, a tease or an "ok", never a polite assistant reply that steers back to the game.';
     // a line with more than one thing in it: which of them is this bot's
     const mine = r.part ? (vi ? ` Cả câu có nhiều ý; ý hỏi bạn là: \"${r.part}\". Trả lời đúng ý đó.` : ` The line holds more than one thing; yours is: \"${r.part}\". Answer that one.`) : '';
-    task = ask + mine + (joke ? (vi ? ' Họ xin chuyện cười: kể một chuyện cực ngắn có đáp án.' : ' They want a joke: tell one very short one with a punchline.') : why);
+    const tail = r.again ? pressed(vi, r.again) : why;
+    task = ask + mine + (joke ? (vi ? ' Họ xin chuyện cười: kể một chuyện cực ngắn có đáp án.' : ' They want a joke: tell one very short one with a punchline.') : tail);
   } else {
     const what = v.intent ? (vi ? v.intent.vi : v.intent.en) : vi ? 'Nói một điều về ván này.' : 'Say one thing about this match.';
     task = vi ? `${v.nudge ? 'Bàn đang im. ' : ''}Nhắn đúng một câu, chỉ làm một việc này: ${what} Không chen chuyện khác.` : `${v.nudge ? 'The table went quiet. ' : ''}Write one line that does only this: ${what} Nothing else in it.`;
@@ -447,6 +448,21 @@ export function buildHearPrompt(v: BotAiView): BotAiPrompt {
 }
 
 /** One sentence for something already decided: the model does not weigh anything here. */
+const PUSHED_HOW: Record<Pushed, [string, string]> = {
+  snap: ['bực ra mặt', 'show you are fed up'],
+  laugh: ['cười trừ cho qua', 'laugh it off'],
+  dodge: ['lảng sang chuyện khác', 'change the subject'],
+  askBack: ['hỏi vặn lại họ', 'turn the question back on them'],
+};
+/** Asked the same thing again: the first time something new or an honest shrug, after that no more explaining. */
+function pressed(vi: boolean, a: Again): string {
+  const said = a.said.map((x) => `\"${x}\"`).join(', ');
+  const start = vi ? ` Họ hỏi gặng lại. Bạn đã đáp họ: ${said}. Không nói lại ý đó bằng lời nào nữa.` : ` They are pushing again. You already told them: ${said}. Do not say that point again in any words.`;
+  if (a.n === 1) return start + (vi ? ' Đưa ra một ý MỚI có thật trong ván; không có thì nhận thẳng là mình đoán đại.' : ' Give one NEW point that really happened this match, or own up that it is just a guess.');
+  const how = PUSHED_HOW[a.how][vi ? 0 : 1];
+  return start + (vi ? ` Đừng giải thích thêm: ${how}.` : ` Explain nothing more: ${how}.`);
+}
+
 export function buildSayPrompt(v: BotAiView): BotAiPrompt {
   const vi = v.lang !== 'en';
   const both = v.lang === 'both';
@@ -465,7 +481,7 @@ export function buildSayPrompt(v: BotAiView): BotAiPrompt {
     ? {
         drop: `${heard} Nghe xong bạn không nghi ${cur} nữa: rút phiếu khỏi ${cur}, giờ để trắng. Nhắn một câu cho thấy bạn tha ${cur}, có nhắc tới ý đó.${stock}${open}`,
         move: !s.cur ? `${heard} Bạn đang để trắng, nghe xong bạn quyết nhắm ${s.to}${s.why ? ` (vì ${s.why})` : ''}. Nhắn một câu nói rõ giờ bạn chỉ ${s.to}, không tha ai.${stock}` : `${heard} Nghe xong bạn không nghi ${cur} nữa: rút phiếu khỏi ${cur}, giờ vote ${s.to}${s.why ? ` (vì ${s.why})` : ''}. Nhắn một câu có nhắc tới ý đó và tên ${s.to}.${stock}${open}`,
-        keep: `${heard} Bạn vẫn chỉ ${cur}. Đáp thẳng vào ý đó.${stock}${s.told ? ' Lý do của bạn nói rồi, đừng đọc lại: hỏi ngược một câu (ví dụ thế nghi ai).' : s.why ? ` Lý do trong đầu: ${s.why}.` : ''}`,
+        keep: `${heard} Bạn vẫn chỉ ${cur}. Đáp thẳng vào ý đó.${stock}${s.again ? pressed(true, s.again) : s.told ? ' Lý do của bạn nói rồi, đừng đọc lại: hỏi ngược một câu (ví dụ thế nghi ai).' : s.why ? ` Lý do trong đầu: ${s.why}.` : ''}`,
         why: `${s.from} hỏi sao bạn chỉ ${cur}. Trả lời đúng lý do trong đầu: «${s.why || 'vote bừa'}».${same}`,
         snap: `${s.from} vừa chửi hoặc cà khịa bạn. Đáp một câu bực hoặc chọc lại, đừng nhắc chuyện treo ai.`,
         banter: `${s.from} nói chuyện ngoài lề. Đáp một câu phiếm, đừng nhắc chuyện treo ai.`,
@@ -474,7 +490,7 @@ export function buildSayPrompt(v: BotAiView): BotAiPrompt {
     : {
         drop: `${heard} You no longer suspect ${cur}: you pull your vote off ${cur}, and it is blank now. One line that shows you let ${cur} off and touches that point.${stock}${open}`,
         move: !s.cur ? `${heard} You were pointing at nobody; now you point at ${s.to}${s.why ? ` (because ${s.why})` : ''}. One line that says so and lets nobody off.${stock}` : `${heard} You no longer suspect ${cur}: you pull your vote off ${cur} and now vote ${s.to}${s.why ? ` (because ${s.why})` : ''}. One line touching that point and naming ${s.to}.${stock}${open}`,
-        keep: `${heard} You stay on ${cur}. Answer that very point.${stock}${s.told ? ' You have given your reason already: do not repeat it, ask something back.' : s.why ? ` Your reason: ${s.why}.` : ''}`,
+        keep: `${heard} You stay on ${cur}. Answer that very point.${stock}${s.again ? pressed(false, s.again) : s.told ? ' You have given your reason already: do not repeat it, ask something back.' : s.why ? ` Your reason: ${s.why}.` : ''}`,
         why: `${s.from} asks why you point at ${cur}. Answer with the reason in your head: «${s.why || 'a blind pick'}».${same}`,
         snap: `${s.from} just insulted or jabbed you. One annoyed or teasing line back, nothing about hanging anybody.`,
         banter: `${s.from} said something off topic. One small-talk line back, nothing about hanging anybody.`,

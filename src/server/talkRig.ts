@@ -13,6 +13,7 @@ export interface Turn {
   write: string[];
   people?: string[];
   table?: ReturnType<typeof newTable>;
+  role?: 'villager' | 'werewolf';
 }
 
 /** The line posted ('' when none) and the views the model was asked with. */
@@ -26,7 +27,7 @@ export async function turn(t: Turn) {
     matchKey: 'm', day: 2, phase: 'day_discussion', endsAt: 0, dayStartedAt: 0, minds: emptyMinds(), table: t.table ?? newTable(),
     seats: names.map((name) => ({ id: id(name), name, alive: true, bot: !(t.people ?? ['Tèo']).includes(name) })),
     votes: [], chat: chat.map(([who, text], i) => ({ id: `bot_answer_${i}`, senderId: id(who), text, at: 50_000 + i })),
-    view: () => ({ kind: 'chat', lang: 'vi', round: 2, self: { id: id(t.who), name: t.who, roleId: 'villager' }, players: names.map((name, i) => ({ id: `p${i}`, name, alive: true })), chat: [] }),
+    view: () => ({ kind: 'chat', lang: 'vi', round: 2, self: { id: id(t.who), name: t.who, roleId: t.role ?? 'villager' }, players: names.map((name, i) => ({ id: `p${i}`, name, alive: true })), chat: [] }),
     checks: () => undefined, lean: () => undefined, post: (_id, line) => posted.push(line.vi), vote: () => true,
   };
   const room: BotRoom = {
