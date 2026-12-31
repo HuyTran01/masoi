@@ -196,11 +196,14 @@ export function projectLabels(
   const move = (bubble: HTMLElement, plate: Rect, r: Rect) =>
     (bubble.style.transform = `translate(${Math.round(r.x - (plate.x + plate.w / 2 - r.w / 2))}px, ${Math.round(r.y - (plate.y - r.h))}px)`);
   // Lines first: they never leave their owner's head, so everything else moves round them.
+  // The small "typing" dots are placed before the sentences: they must stay on their own head to say who is typing.
   const lines: Rect[] = [];
-  for (const p of res.placed) {
+  const talking = res.placed.flatMap((p) => {
     const bubble = shown.get(p.id)!.querySelector<HTMLElement>('[data-bubble][data-talk]');
-    if (!bubble) continue;
-    const r = placeTalk(p, { w: bubble.offsetWidth, h: bubble.offsetHeight }, { w: cW, h: cH }, lines);
+    return bubble ? [{ p, bubble, dots: Boolean(bubble.querySelector('[data-testid="character-typing-bubble"]')) }] : [];
+  });
+  for (const { p, bubble } of talking.sort((a, b) => Number(b.dots) - Number(a.dots))) {
+    const r = placeTalk(p, { w: bubble.offsetWidth, h: bubble.offsetHeight }, { w: cW, h: cH }, lines, res.placed.filter((o) => o.id !== p.id));
     lines.push(r);
     taken.push(r);
     bubble.style.setProperty('--tail', `${Math.round(r.tail)}px`);

@@ -260,4 +260,12 @@ test('a line and its dots sit centred above the plate, whatever stands around', 
   const second = placeTalk({ ...plate, x: 200 }, { w: 160, h: 40 }, view, [first]);
   assert.ok(second.y + second.h < first.y);
   assert.equal(second.x + second.w / 2, 240);
+  // somebody else's name beside it: the line slides off that name, its pointer still on its own head
+  const name = { x: 60, y: 250, w: 60, h: 24 };
+  const aside = placeTalk(plate, { w: 160, h: 40 }, view, [], [name]);
+  assert.equal(overlaps(aside, name), false);
+  assert.deepEqual([aside.y, aside.x + aside.tail], [first.y, 190]);
+  // and it takes the free side of a neighbour's line before it is lifted
+  const beside = placeTalk(plate, { w: 160, h: 40 }, view, [{ x: 60, y: first.y, w: 80, h: 40 }]);
+  assert.deepEqual([beside.x, beside.y], [140, first.y]);
 });
