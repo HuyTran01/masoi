@@ -2846,8 +2846,8 @@ export default function App() {
       replyLater(() => {
         const bots = playersRef.current.filter((p) => p.isBot);
         const bot = bots[Math.floor(Math.random() * bots.length)];
-        // once the model has had its say at the reunion, nothing ready-made follows
-        if (bot && matchInstanceIdRef.current === mid && !messagesRef.current.some((m) => m.id.startsWith(`bot_after_${mid}_`))) {
+        // with AI on the reunion is the model's: nothing ready-made follows, said or not
+        if (bot && matchInstanceIdRef.current === mid && !soloAiOn() && !messagesRef.current.some((m) => m.id.startsWith(`bot_after_${mid}_`))) {
           const avoid = [...messagesRef.current].reverse().find((m) => !m.isSystem && m.senderId !== me.id && !m.isWolf && !m.isGhost)?.text;
           const text = scriptedAfterMatchReply(avoid)[aiCtxRef.current.lang];
           setMessages((prev) => [...prev, { id: `bot_after_${Date.now()}`, senderId: bot.id, senderName: bot.name, text, timestamp: Date.now() }]);

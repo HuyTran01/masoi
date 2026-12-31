@@ -81,7 +81,9 @@ export interface TableState {
   own: number;
   nudges: number;
   /** The exchange running now: who has spoken in it, how many lines it may hold, when the last one came. */
-  thread?: { by: string[]; size: number; at: number };
+  thread?: { by: string[]; size: number; at: number; /** Started by a person's off-topic line: nobody picks it up. */ off?: boolean };
+  /** How many off-topic lines people have typed today. */
+  offTalk?: { day: number; n: number };
   /** Lines per player: whole match, and today. */
   total: Record<string, number>;
   today: Record<string, number>;
@@ -192,8 +194,69 @@ const BUSY_MS = 30_000;
 /** Lines of a rethink: the ids tell the table not to set everybody thinking again over them. */
 export const RETHINK_LINE = 'bot_rv_';
 
-const ACCUSES = /nghi|sói|soi|treo|vote|chốt|chot|gian|đáng ngờ|dang ngo|khả nghi|lạ|\?|sus|wolf|lynch|suspect/i;
-const DEFENDS = /đừng|bênh|binh|tin|dân|ổn|oan|tha|đúng|có lý|leave|trust|innocent/iu;
+const w = (words: string) => `(?<![\\p{L}])(?:${words})(?![\\p{L}])`;
+// judging somebody: stands even when put as "sao nó gian vậy?"
+const SHADY = new RegExp(w('gian|né|cấn|lạ|khả nghi|đáng ngờ|dang ngo|im quá|im re|im lặng|ít nói|giả vờ|giả nai|diễn sâu|đóng kịch|láo|xạo|nói dối|lươn|mờ ám|tỉnh bơ|sus|shady|guilty|quiet|playing the innocent'), 'iu');
+const WOLFISH = new RegExp(w('sói|wolf|soi'), 'iu');
+// going after somebody: a charge when the speaker does it or calls for it, a report when somebody else is its subject
+const GOES_AT = new RegExp(w('nghi|ngờ|vote|voting|voted|bầu|bỏ phiếu|treo|chốt|chot|dồn|dí|cà(?! chua| khịa)|nghĩ lại rồi|đổi ý|đổi sang|chuyển sang|lynch|hang|suspect'), 'iu');
+const NOT_SO = new RegExp(`${w("không|ko|k|chưa|chả|chẳng|hông|not|don't|dont|never|hết")}\\s+(?:\\p{L}+\\s+)?${w('nghi|vote|treo|dồn|chốt|dí|sus|suspect|wolf|sói|tin|trust')}`, 'iu');
+// "dồn Anh hoài chi dữ vậy": asking them to stop, not joining in
+const PILING = /(?<![\p{L}])(?:dồn|dí)(?![\p{L}])(?:\s+\p{L}+){0,2}?\s+(?:chi|dữ vậy|dữ dị|dữ nha|lẹ dữ)(?![\p{L}])/iu;
+const STANDS_BY = new RegExp(`${w('đừng|bênh|binh|tin|dân|ổn|oan|tha|đúng|có lý|hiền|tốt|sạch|vô tội|leave|trust|innocent|clean')}|${w('không|ko|k|chưa|not')} (?:phải )?(?:là )?${w('sói|wolf')}`, 'iu');
+// "sao m vote Kiệt", "ai tin Kiệt", "Kiệt dân hả?": asking, not saying
+const YES_NO = new RegExp(`${w('hả|hở|à|chưa|không|ko|hông|hong')}[\\s)=:?!.…]*$`, 'iu');
+const ASKING = new RegExp(`[?？]\\s*$|${w('ai|who')}[^?.!]{0,20}${w('vote|voted|nghi|treo|tin|trust|suspect')}|${w('sao|vì sao|tại sao|why')}[^?.!]{0,30}${w('vote|voted|phiếu|nghi|treo|dí|dồn|bênh|tin')}`, 'iu');
+const ME_FIRST = new RegExp(`^(?:(?:treo|vào|vô)\\s+)?${w('t|tui|tôi|toi|mình|minh|tao|tớ|em|me')}`, 'iu');
+const THAT_ONE = new RegExp(w('bả|ổng|ông|bà|nó|m|mày|u|you'), 'iu');
+
+/**
+ * Who a line holds something against, and whom it stands by, read clause by clause: only what it states. A question,
+ * and another player's ballot or suspicion passed on, are neither.
+ */
+export function stances(text: string, seats: Seat[]): { against: Seat[]; backed: Seat[] } {
+  const short = shortNames(seats.map((s) => s.name));
+  const names = seats.flatMap((s) => [s.name, short.get(s.name)!]).map((n) => n.normalize('NFC').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  // "Huy vote", "ông cứ dí": somebody else is the one doing it
+  const other = new RegExp(`${w([...names, 'ông|bà|anh|chị|bạn|cậu|m|mày|nó|hắn|you|u|he|she|they'].join('|'))}\\s+(?:${w('đã|mới|vừa|cũng|cứ|lại|từng|sao|hôm qua|nãy|giờ|hoài|just|also|still|been|keeps?')}\\s+)*$`, 'iu');
+  const against: Seat[] = [];
+  const backed: Seat[] = [];
+  const add = (list: Seat[], them: Seat[]) => them.forEach((s) => list.includes(s) || list.push(s));
+  const clauses = text
+    .normalize('NFC')
+    // "nghĩ lại rồi, Kiệt": the name is what was switched to
+    .replace(/(nghĩ lại rồi|đổi ý(?: rồi)?),\s*/giu, '$1 ')
+    .split(/(?<=[.!?…;,\n])\s*|\s+(?=(?:mà|nhưng|but|nên|vì(?!\s+sao)|so|cause|because)(?![\p{L}]))/u)
+    .filter((c) => c.trim());
+  // "ê Lan Anh, …": whom the line is put to, and so whom its "bả", "m", "u" are
+  const hail = (clauses[0] ?? '').split(/\s+/).length <= 4 && !GOES_AT.test(clauses[0] ?? '') && !SHADY.test(clauses[0] ?? '') ? namedIn(clauses[0] ?? '', seats) : [];
+  const addressed = hail.length === 1 ? hail : [];
+  // the one being talked about, for the clauses that name nobody: "Kiệt kìa, gian lắm"
+  let carried: Seat[] = [];
+  for (const clause of clauses) {
+    const here = namedIn(clause, seats);
+    let them = here.length ? here : THAT_ONE.test(clause) && addressed.length ? addressed : carried;
+    const asked = ASKING.test(clause) || YES_NO.test(clause);
+    const verb = GOES_AT.exec(clause);
+    const after = verb ? clause.slice(verb.index + verb[0].length).trimStart() : '';
+    const atMe = ME_FIRST.test(after);
+    // a call to do it ("ông vote Kiệt đi") and a complaint ("Kiệt dí t hoài") are charges; the rest is a report
+    const report = Boolean(verb && !atMe && other.test(clause.slice(0, verb.index)) && !new RegExp(`${w('đi|nha|nhé|coi|thử')}[\\s!.…]*$`, 'iu').test(clause) && !/^(?:u|m|mày)(?![\p{L}])/iu.test(after));
+    // "Kim nghi tui": the one complained about is who does it, not anybody named after
+    if (atMe) {
+      const doer = namedIn(clause.slice(0, verb!.index), seats);
+      them = doer.length ? doer : addressed.length ? addressed : carried;
+    }
+    const shady = SHADY.test(clause);
+    const stands = STANDS_BY.test(clause) && !shady && !NOT_SO.test(clause.replace(/(?:không|ko|k|chưa|not) (?:phải )?(?:là )?(?:sói|wolf)/giu, ''));
+    const charges = !stands && !NOT_SO.test(clause) && !(PILING.test(clause) && !atMe) && (asked ? shady && !YES_NO.test(clause) && !verb : shady || (WOLFISH.test(clause) && !report) || (Boolean(verb) && !report && !/(?<![\p{L}])bị (?:treo|vote|dồn)/iu.test(clause)));
+    if (charges) add(against, them);
+    if (stands && !asked) add(backed, them);
+    if (asked || charges) carried = [];
+    else if (here.length) carried = [here[0]];
+  }
+  return { against, backed };
+}
 export const SKIP_RALLY = /(?:bỏ|bo) (?:phiếu |phieu )?tr[ắa]ng|(?:đừng|dung|khỏi|khoi|không|khong|ko|k|hông|hong) treo(?![\p{L}\p{N}])(?=\s*(?:ai|nữa|nua|đi|di|nha|mn|$))|\bskip\b|\babstain\b|no lynch/iu;
 
 const isDay = (phase: string) => phase === 'day_discussion' || phase === 'day_voting';
@@ -318,6 +381,11 @@ function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: 
   );
 }
 
+const ABOUT_GAME = new RegExp(w('sói|wolf|tiên tri|seer|bảo vệ|guard|phù thủy|witch|thợ săn|hunter|cupid|dân|villager|vai|role|vote|voting|phiếu|bầu|treo|chốt|nghi|sus|suspect|lynch|hang|cắn|bite|chết|die|died|dead|đêm|night|ngày|làng|village|ván|game|khai|claim|gian|tin|trắng|skip'), 'iu');
+const ASKS_ANY = new RegExp(`[?？]|${w('ai|sao|hả|gì|nào|không|who|why|what|how|m|mày|ông|bà|bạn|cậu|you|u')}`, 'iu');
+/** "trời mưa rồi", "abc": nobody named, nothing of the game in it, nobody asked anything. */
+const offTopic = (text: string, seats: Seat[]): boolean => !ABOUT_GAME.test(text) && !ASKS_ANY.test(text) && !namedIn(text, seats).length && !saysOf(text) && !isNewToIt(text);
+
 function rethinkSoon(t: TableState, ctx: TableCtx, botId: string, lead: boolean, human: boolean): void {
   const gap = lead ? LEAD_GAP_MS : RETHINK_GAP_MS;
   // a short vote leaves no time for a long think
@@ -408,14 +476,17 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
   // What else the line says counts as ever.
   const now = presentPart(line.text, t.day === 1);
   const old = oldTalkOnly(line.text, t.day === 1);
-  const meant = namedIn(now, ctx.seats).filter((s) => s.id !== from.id);
+  const meant = stances(now, ctx.seats);
   t.acts = t.acts.filter((a) => !GESTURES.some((g) => a.endsWith(g) && line.text.toLowerCase().includes(g)));
-  if (!old && ACCUSES.test(now)) {
-    for (const s of meant) t.argued.push({ day: t.day, by: from.id, at: s.id });
+  if (!old) {
+    for (const s of meant.against) if (s.id !== from.id) t.argued.push({ day: t.day, by: from.id, at: s.id });
     t.argued = t.argued.slice(-30);
+    for (const s of meant.backed) if (s.id !== from.id) t.backed = [...(t.backed ?? []), { day: t.day, by: from.id, at: s.id }].slice(-30);
   }
-  if (!old && (!ACCUSES.test(now) || DEFENDS.test(now))) for (const s of meant) t.backed = [...(t.backed ?? []), { day: t.day, by: from.id, at: s.id }].slice(-30);
   const human = !from.bot;
+  // the first of a day is banter like any other; from the second, one bot answers and nobody picks it up
+  if (human && offTopic(line.text, ctx.seats)) t.offTalk = { day: t.day, n: (t.offTalk?.day === t.day ? t.offTalk.n : 0) + 1 };
+  const aside = human && t.offTalk?.day === t.day && t.offTalk.n > 1 && offTopic(line.text, ctx.seats);
   const news = !old && !line.id.startsWith(RETHINK_LINE) && claimed(t, ctx, from, { ...line, text: now });
   const words = line.text.trim().split(/\s+/).length;
 
@@ -442,6 +513,7 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
       // whoever answers for the vote has answered; a second voice only now and then
       const calledOther = named.some((s) => s.bot && s.alive && !voters.includes(s));
       if (!news && (!lead || calledOther || (!ASKS_VOTERS.test(line.text) && ctx.rng() < 0.3))) replies(t, ctx, from, line.text, 1);
+      if (aside) t.thread = { by: [from.id], size: 1, at: line.at, off: true };
       return;
     }
   }
@@ -456,8 +528,8 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
     const r = ctx.rng();
     // the person's thread goes first: whatever the bots were about to say to each other waits
     t.jobs = t.jobs.filter((j) => !(j.why?.t === 'answer' && !j.why.human));
-    t.thread = { by: [from.id], size: 3, at: line.at };
-    replies(t, ctx, from, line.text, r < 0.6 ? 1 : r < 0.88 ? 2 : 3);
+    t.thread = { by: [from.id], size: aside ? 1 : 3, at: line.at, ...(aside ? { off: true } : {}) };
+    replies(t, ctx, from, line.text, aside || r < 0.6 ? 1 : r < 0.88 ? 2 : 3);
     t.nextTalk = Math.max(t.nextTalk, ctx.now + 8000);
     return;
   }
@@ -525,6 +597,7 @@ function follow(t: TableState, ctx: TableCtx, from: Seat, line: TableLine, named
   const th = t.thread;
   th.by.push(from.id);
   th.at = line.at;
+  if (th.off && answers) return;
   // a question put to somebody is answered even by a full thread
   if (th.by.length >= THREAD_MAX && !(named.length && asks(line.text))) return;
   // the exchange gets to run before anybody opens another

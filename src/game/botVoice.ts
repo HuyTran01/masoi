@@ -143,6 +143,8 @@ const ADV = '(?:(?:đã|mới|vừa|cũng|cứ|lại|từng|cố|hùa|nãy|hoài
  * "Khôi vote t", "ông cứ dí My", "My bênh Phước", "Huy với Nam vote theo tớ": held against what is on record. "ông"
  * is whoever is being answered. A line that says not, asks whether, or tells somebody to, states nothing.
  */
+const EARLIER_TODAY = /(?<![\p{L}])(?:hôm (?:qua|trước|bữa)|bữa (?:qua|trước)|nãy|hồi|lúc đầu|ban đầu|trước đó|yesterday|earlier|before|at first|last (?:day|round))(?![\p{L}])/u;
+
 function accountFaults(low: string, truth: NonNullable<LineRules['truth']>, who: Map<string, string>, any: string): boolean {
   if (/^\s*có\s[^?]*\?/.test(low)) return false;
   const subject = `(?:${any}|ông|bà|bạn|cậu|mày|m|t|tui|tôi|mình|tao|tớ)`;
@@ -154,7 +156,8 @@ function accountFaults(low: string, truth: NonNullable<LineRules['truth']>, who:
     const [all, subjects, verb, object, order] = m;
     // "đừng để ông dí", "ai bảo Huy vote": not a statement of fact. "hai ông" is nobody in particular.
     // "ông vote Kiệt hả" asks; "ông vote tui rồi giờ… hả" has already stated it
-    if (/^(?:\s*(?:đó|đấy|á|vậy|v))*\s*(?:hả|à|không|ko|k|chưa)(?![\p{L}])/u.test(low.slice(m.index! + all.length))) continue;
+    // "ông cà Linh với Thảo đâu có nhiều" says the opposite
+    if (/^(?:\s*(?:với|và)\s+\p{L}+)?(?:\s*(?:đó|đấy|á|vậy|v))*\s*(?:hả|à|không|ko|k|chưa|đâu)(?![\p{L}])/u.test(low.slice(m.index! + all.length))) continue;
     if (order || /(?:đừng|khoan|nếu|lỡ|ai bảo|chờ|để)\s+\S*\s*$|(?:hai|ba|mấy|các|tụi|bọn)\s*$/.test(low.slice(Math.max(0, m.index! - 16), m.index))) continue;
     // "Anh ơi, sao ông…": the one called by name in this line, else whoever is being answered
     const called = [...low.slice(0, m.index + m[0].length).matchAll(new RegExp(`(?<![\\p{L}])(${any})\\s*(?=,|ơi|(?:m|mày|ông|bà|bạn)(?![\\p{L}]))`, 'gu'))].pop()?.[1];
@@ -168,7 +171,12 @@ function accountFaults(low: string, truth: NonNullable<LineRules['truth']>, who:
       const by = who.get(word) ?? (mine ? truth.self : you);
       // what a bot itself thinks right now is its own business; what it says it voted is not, once ballots are open
       // "tớ vote Kiệt nha" before the ballot is in says what it is about to do
-      if (!(by?.length) || (mine && !(verb === 'vote' && truth.mine && !/^\s*(?:nha|nè|đây)/.test(low.slice(m.index! + m[0].length))))) continue;
+      if (!(by?.length) || (mine && !(verb === 'vote' && truth.mine))) continue;
+      // what it says of its ballot now is where the ballot is; only a line about earlier may name an older one
+      if (mine && !EARLIER_TODAY.test(low)) {
+        if (target !== truth.mine) return true;
+        continue;
+      }
       const did = (x: string) => {
         const has = (list?: Array<[string, string]>) => list?.some(([a, b]) => a === x && b === target) ?? false;
         // a record that was not handed over cannot be held against anybody

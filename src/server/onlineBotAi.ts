@@ -756,7 +756,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       if (!live) return null;
       const lastBot = [...room.chatMessages].reverse().find((c) => c.senderId.startsWith('bot_') && channelOfMessage(c) === channel)?.text;
       const own = said && live.id === j.bot.id ? said : null;
-      if (!own && channel === 'main' && m.phase === 'game_over' && room.chatMessages.some((c) => c.id.startsWith('bot_after_'))) return null;
+      // after the match a ready-made line is for a table without AI: with it on, a turn that failed is silence
+      if (!own && channel === 'main' && m.phase === 'game_over' && (ai.peek('online') === true || room.chatMessages.some((c) => c.id.startsWith('bot_after_')))) return null;
       const line =
         own ??
         (channel === 'wolf' ? packLine(j, live, m.phase, lastBot) : channel === 'ghost' ? scriptedGhostReply(j.humanText, Math.random, lastBot) : scriptedAfterMatchReply(lastBot));
