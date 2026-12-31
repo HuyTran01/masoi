@@ -196,29 +196,31 @@ export function projectLabels(
   const move = (bubble: HTMLElement, plate: Rect, r: Rect) =>
     (bubble.style.transform = `translate(${Math.round(r.x - (plate.x + plate.w / 2 - r.w / 2))}px, ${Math.round(r.y - (plate.y - r.h))}px)`);
   // Lines first, so other bubbles move round them: a line or its "typing" dots cover no face, body, name or button,
-  // or it is not drawn and its owner's plate carries the speaking mark instead. Dots go first (small, and they say
-  // who is typing), then the newest sentence.
+  // or it is not drawn and the mark in its owner's plate says who is talking. Dots go first (small, and they say who is
+  // typing), then the newest sentence.
   // ponytail: not `keepClear`: plates stand there all match, a line passes over the lantern cord for a few seconds
   const clear: Rect[] = [...hudRects(cW, cH, st.phase), ...lanterns, ...faces, ...bodies, ...res.placed];
   const talking = res.placed.flatMap((p) => {
     const el = shown.get(p.id)!;
-    delete el.dataset.hushed;
-    // a tomato mark has taken the line's place: the plate still says who is talking
-    if (el.querySelector('[data-unsaid]')) el.dataset.hushed = 'true';
     const bubble = el.querySelector<HTMLElement>('[data-bubble][data-talk]');
-    return bubble ? [{ p, el, bubble, dots: Boolean(bubble.querySelector('[data-testid="character-typing-bubble"]')), order: Number(bubble.dataset.order) }] : [];
+    return bubble ? [{ p, bubble, dots: Boolean(bubble.querySelector('[data-testid="character-typing-bubble"]')), order: Number(bubble.dataset.order) }] : [];
   });
   talking.sort((a, b) => Number(b.dots) - Number(a.dots) || b.order - a.order);
   // a phone has room for one sentence: the newest
   const only = Math.min(cW, cH) < 500 ? talking.find((t) => !t.dots) : undefined;
-  for (const { p, el, bubble, dots } of talking) {
-    const old = only && !dots && bubble !== only.bubble;
-    const r = old ? null : placeTalk(p, { w: bubble.offsetWidth, h: bubble.offsetHeight }, { w: cW, h: cH }, clear);
-    bubble.style.visibility = r ? '' : 'hidden';
-    if (!r) {
-      if (!old) el.dataset.hushed = 'true';
-      continue;
+  for (const { p, bubble, dots } of talking) {
+    let r: ReturnType<typeof placeTalk> = null;
+    if (!only || dots || bubble === only.bubble) {
+      // three rows so the point of a sentence is read; two when three have nowhere to go
+      const said = bubble.querySelector<HTMLElement>('[data-said]');
+      for (const rows of said ? ['3', '2'] : ['']) {
+        if (said) said.style.webkitLineClamp = rows;
+        r = placeTalk(p, { w: bubble.offsetWidth, h: bubble.offsetHeight }, { w: cW, h: cH }, clear);
+        if (r) break;
+      }
     }
+    bubble.style.visibility = r ? '' : 'hidden';
+    if (!r) continue;
     clear.push(r);
     taken.push(r);
     bubble.style.setProperty('--tail', `${Math.round(r.tail)}px`);

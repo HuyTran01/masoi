@@ -137,14 +137,14 @@ export function Nameplates({
             <span data-leader className="absolute left-1/2 top-full hidden h-px origin-left bg-[#1E1A17]" />
             {/* Icon only, right above its sender: a sentence covered the neighbour and it was unclear whose it was. */}
             {bubble && (
-              <div data-bubble data-talk={(!propIcon && (typing || said)) || undefined} data-order={talk ? talks.indexOf(talk) : undefined} data-unsaid={(propIcon && (typing || said)) || undefined} className="absolute bottom-full flex flex-col items-center">
+              <div data-bubble data-talk={(!propIcon && (typing || said)) || undefined} data-order={talk ? talks.indexOf(talk) : undefined} className="absolute bottom-full flex flex-col items-center">
                 {!propIcon && (typing || said) && (
                   // Speech: shell paper with an ink line, its tail down to its owner's plate.
                   <div
                     data-testid={typing ? 'character-typing-bubble' : 'character-speech-bubble'}
                     className={`relative rounded-[12px] border-2 border-ink bg-ivory text-ink shadow-lg ${typing ? 'px-2 py-1' : 'w-max max-w-[10rem] [@media(min-width:640px)_and_(min-height:500px)]:max-w-[13rem] px-2 py-0.5 text-[12px] font-bold leading-snug motion-safe:animate-toast-in'}`}
                   >
-                    {typing ? <TypingDots /> : <span className="line-clamp-2 [overflow-wrap:anywhere]">{said}</span>}
+                    {typing ? <TypingDots /> : <span data-said className="line-clamp-3 [overflow-wrap:anywhere]">{said}</span>}
                     <span aria-hidden className="absolute -bottom-[6px] left-[calc(var(--tail,50%)-2px)] w-2.5 h-2.5 -translate-x-1/2 rotate-45 border-b-2 border-r-2 border-ink bg-ivory" />
                   </div>
                 )}
@@ -176,21 +176,22 @@ export function Nameplates({
 
             {/* A short upright phone leaves a strip above the result sheet: the winner's name and role share one line. */}
             <div
-              className={`${isMe && phase !== 'game_over' ? 'invisible ' : ''}relative rounded-lg border text-center shadow-lg px-1.5 h-6 min-w-[28px] max-w-[112px] group-data-[mode=pill]:h-[22px] group-data-[mode=focus]:h-7 group-data-[mode=focus]:max-w-[150px] group-data-[mode=role]:h-auto group-data-[mode=role]:min-h-[42px] group-data-[mode=role]:py-0.5 group-data-[mode=role]:max-w-[150px] group-data-[mode=dead]:h-[22px] group-data-[mode=dead]:max-w-[100px] flex flex-col items-center justify-center ${tone} group-data-[hushed=true]:!border-[#E0A526] group-data-[winner=true]:!bg-[#33220f] group-data-[winner=true]:!border-[#E0A526] [@media(max-height:699px)_and_(orientation:portrait)]:group-data-[winner=true]:!min-h-0 [@media(max-height:699px)_and_(orientation:portrait)]:group-data-[winner=true]:!max-w-[280px] [@media(max-height:699px)_and_(orientation:portrait)]:group-data-[winner=true]:flex-row [@media(max-height:699px)_and_(orientation:portrait)]:group-data-[winner=true]:gap-1.5`}
+              className={`${isMe && phase !== 'game_over' ? 'invisible ' : ''}relative rounded-lg border text-center shadow-lg px-1.5 h-6 min-w-[28px] max-w-[112px] group-data-[mode=pill]:h-[22px] group-data-[mode=focus]:h-7 group-data-[mode=focus]:max-w-[150px] group-data-[mode=role]:h-auto group-data-[mode=role]:min-h-[42px] group-data-[mode=role]:py-0.5 group-data-[mode=role]:max-w-[150px] group-data-[mode=dead]:h-[22px] group-data-[mode=dead]:max-w-[100px] flex flex-col items-center justify-center group-data-[mode=pill]:px-0.5 ${tone} group-data-[winner=true]:!bg-[#33220f] group-data-[winner=true]:!border-[#E0A526] [@media(max-height:699px)_and_(orientation:portrait)]:group-data-[winner=true]:!min-h-0 [@media(max-height:699px)_and_(orientation:portrait)]:group-data-[winner=true]:!max-w-[280px] [@media(max-height:699px)_and_(orientation:portrait)]:group-data-[winner=true]:flex-row [@media(max-height:699px)_and_(orientation:portrait)]:group-data-[winner=true]:gap-1.5`}
             >
-              <div className={`flex w-full min-w-0 items-center justify-center gap-1 text-xs group-data-[mode=focus]:text-[13px] group-data-[mode=role]:text-[13px] font-bold whitespace-nowrap leading-tight ${ink} group-data-[winner=true]:!text-[#F2E6C9] [@media(max-height:699px)_and_(orientation:portrait)]:group-data-[winner=true]:!w-auto`}>
+              <div className={`flex w-full min-w-0 items-center justify-center gap-1 group-data-[mode=pill]:gap-px text-xs group-data-[mode=focus]:text-[13px] group-data-[mode=role]:text-[13px] font-bold whitespace-nowrap leading-tight ${ink} group-data-[winner=true]:!text-[#F2E6C9] [@media(max-height:699px)_and_(orientation:portrait)]:group-data-[winner=true]:!w-auto`}>
                 <Trophy className="hidden group-data-[winner=true]:block w-3 h-3 shrink-0 text-[#E0A526]" aria-hidden />
                 {isMayor && <span title={t.mayorTooltip} className="group-data-[mode=pill]:hidden">👑</span>}
                 <span className="text-[#E0A526] font-mono">{idx + 1}</span>
+                {/* Who is talking, inside the plate right after the number so it cannot read as the neighbour's; it is all
+                    that shows when the line has nowhere clear to go. Not tied to that: a plate whose width followed the
+                    placement would chase it. A plate already lit as speaking has its own after the name. */}
+                {talk && <span aria-hidden data-talk-mark className="group-data-[mode=pill]:text-[10px] [[data-speaking=true]:not([data-mode=pill])_&]:hidden">🔊</span>}
                 <span data-name className={`min-w-0 truncate group-data-[mode=pill]:hidden ${!p.isAlive ? 'line-through group-data-[winner=true]:no-underline' : ''}`} title={p.name}>
                   {plainName(p.name)}
                 </span>
                 {isMe && <span className="hidden sm:inline group-data-[mode=pill]:!hidden text-[#f5c879]">{t.youSuffix}</span>}
                 {isSpeaking && <span aria-hidden className="group-data-[mode=pill]:hidden">🔊</span>}
               </div>
-              {/* A line or its dots with nowhere clear to go: the speaking mark, pinned so the plate keeps its size.
-                  A plate already lit as speaking shows its own (a number chip has no room for that one). */}
-              <span aria-hidden data-talk-mark className="absolute -top-3 -right-3 hidden h-[22px] w-[22px] place-items-center rounded-full border-2 border-[#1E1A17] bg-[#E0A526] text-[13px] leading-none group-data-[hushed=true]:grid [[data-speaking=true]:not([data-mode=pill])_&]:!hidden">🔊</span>
               {showRole && (
                 <div className="group-data-[mode=name]:hidden group-data-[mode=pill]:hidden text-[11px] font-mono text-[#fcd34d] font-semibold leading-tight whitespace-nowrap flex items-center gap-1">
                   <span className="truncate">{ROLES[p.roleId].name[lang]}</span>

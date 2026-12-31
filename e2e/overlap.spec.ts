@@ -250,10 +250,21 @@ async function talkAround(page: Page, tag: string) {
           await page.evaluate(([who, text]) => (window as unknown as { __VILLAGE_DEBUG__: { say: (p: string, t: string) => void } }).__VILLAGE_DEBUG__.say(who, text), [id, line]);
           await page.waitForTimeout(250);
           shown = await bubble.isVisible();
-          if (shown || (await plate.getAttribute('data-hushed')) === 'true') break;
+          if (shown) break;
         }
-        // where no bubble is drawn, the plate says who is talking: the mark, or the one a lit plate already has
-        if (!shown && ((await plate.getAttribute('data-speaking')) !== 'true' || (await plate.getAttribute('data-mode')) === 'pill')) await expect.soft(plate.locator('[data-talk-mark]'), `${tag} ${w}x${h} ${kind} ${id}`).toBeVisible();
+        // drawn or not, the plate says who is talking (a lit plate with its own mark), inside its own box
+        const mark = plate.locator((await plate.getAttribute('data-speaking')) === 'true' && (await plate.getAttribute('data-mode')) !== 'pill' ? '[data-name] ~ [aria-hidden]' : '[data-talk-mark]');
+        if (await plate.isVisible()) {
+          if (!shown) await expect.soft(mark, `${tag} ${w}x${h} ${kind} ${id}`).toBeVisible();
+          if (await mark.isVisible()) {
+            // both boxes in one go: the plate moves between two round trips
+            const out = await mark.evaluate((el) => {
+              const [m, own] = [el.getBoundingClientRect(), el.closest('[data-testid="player-nameplate"]')!.getBoundingClientRect()];
+              return Math.max(0, own.left - m.left, m.right - own.right, own.top - m.top - 1, m.bottom - own.bottom - 1);
+            });
+            expect.soft(out, `${tag} ${w}x${h} ${id} mark inside its plate`).toBeLessThanOrEqual(1);
+          }
+        }
         const t = (tally[kind] ??= [0, 0]);
         t[1]++;
         if (!shown) continue;
