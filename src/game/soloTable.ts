@@ -226,7 +226,7 @@ export function createSoloTable(h: SoloHost) {
       view.oldFriend = { ...memory, player: person.id };
       view.intent = { vi: 'Nhắc lại chuyện ván trước (ở dưới).', en: 'Bring up the old match (below).' };
       emitSoloTyping({ playerId: botId, channel: 'main', ms: GREET_WAIT_MS });
-      const d = soloAiOn() ? await Promise.race([h.ask(view).catch(() => null), h.sleep(GREET_WAIT_MS).then(() => null)]) : null;
+      const d = soloAiOn() ? await Promise.race([room(matchId, 1).ask(view, 'chatter').catch(() => null), h.sleep(GREET_WAIT_MS).then(() => null)]) : null;
       const t = now();
       if (!t) return;
       const names = t.seats.map((p) => plainName(p.name));
