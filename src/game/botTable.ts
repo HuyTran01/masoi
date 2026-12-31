@@ -95,6 +95,8 @@ export interface TableState {
   /** When people last talked among themselves (two or more of them at the table). */
   crosstalk: number;
   spoke: Record<string, number>;
+  /** Per person: the bot answering them, and when its line went up. Today only. */
+  talkingTo?: Record<string, { by: string; at?: number }>;
   rethought: Record<string, number>;
   pend: Record<string, NonNullable<TableJob['args']>>;
   dayAt: number;
@@ -439,6 +441,19 @@ const owedTo = (j: TableJob) => j.why as Extract<Why, { t: 'answer' }>;
 /** The bots a person's line puts something to, by name, the one to speak first leading. */
 const askedBots = (text: string, seats: Seat[], from: Seat) => askedSeats(text, seats).filter((a) => a.seat.bot && a.seat.alive && a.seat.id !== from.id).slice(0, 3);
 
+/** How long after a bot's answer a line with no name in it is still said to that bot. */
+const FOLLOW_UP_MS = 25_000;
+const TO_ALL = /(?<![\p{L}])(?:ai|mn|mọi người|cả làng|cả bàn|cả nhà|mấy (?:bạn|ông|bà|người|đứa)|các bạn|who|anyone|everyone|everybody|guys|yall)(?![\p{L}])/iu;
+// thrown back at what was just heard
+const COMEBACK = /^(?:ủa|ơ|hả|ờ|ừ|ồ|xạo|thiệt|thật|chắc|ghê|ok|oke|nói|thôi|vậy|rõ|giải thích|really|seriously|sure|why)(?![\p{L}])|(?<![\p{L}])(?:m|mày|ông|bà|bạn|cậu|you|u|nói thật|xạo|láo)(?![\p{L}])/iu;
+
+/** A line that carries on with the one who answered: names nobody, is not for the table, asks or comes back at it. */
+function goesOn(text: string, seats: Seat[], from: Seat): boolean {
+  if (namedIn(text, seats).some((s) => s.id !== from.id) || TO_ALL.test(text) || ASKS_VOTERS.test(text) || ASKS_LOOK.test(text) || ruleAsked(text)) return false;
+  const says = saysOf(text);
+  return says !== 'greet' && says !== 'learn' && (asks(text) || COMEBACK.test(text));
+}
+
 function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: number): void {
   // what they typed and nobody has started answering: still one answer, to all of it
   const mine = t.jobs.filter((j) => humanAnswer(j) && owedTo(j).pid === from.id && !following(j, from.id));
@@ -452,6 +467,13 @@ function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: 
       const seat = owedTo(j).asked ? ctx.seats.find((s) => s.id === j.botId && s.alive) : undefined;
       return seat ? [{ seat, part: owedTo(j).part ?? owedTo(j).text }] : [];
     });
+  // "linh cảm thôi á? nói thật đi", typed straight at whoever just answered: theirs, and drawn to somebody else it
+  // read as two bots sharing one head (the one that just spoke is all but never drawn)
+  const last = t.talkingTo?.[from.id];
+  if (!asked.length && last?.at !== undefined && ctx.now - last.at <= FOLLOW_UP_MS && goesOn(text, ctx.seats, from)) {
+    const seat = ctx.seats.find((s) => s.id === last.by && s.bot && s.alive);
+    if (seat && !t.jobs.some((j) => humanAnswer(j) && j.botId === seat.id && owedTo(j).pid !== from.id)) asked = [{ seat, part: text }];
+  }
   let named = asked.length ? asked.map((a) => a.seat) : namedIn(text, ctx.seats).filter((s) => s.bot && s.alive && s.id !== from.id && !reacting.has(s.id)).slice(0, 3);
   // "Khôi, t thấy m lạ": the one spoken to answers, not the one spoken about
   const to = asked.length ? asked[0].seat : named.find((s) => opensWith(text, s.name, ctx.seats.map((x) => x.name)));
@@ -707,6 +729,7 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
   t.today[from.id] = (t.today[from.id] ?? 0) + 1;
   t.lineAt = Math.max(t.lineAt, line.at);
   t.spoke[from.id] = line.at;
+  if (from.bot && /^bot_(reply|follow)/.test(line.id)) for (const x of Object.values(t.talkingTo ?? {})) if (x.by === from.id) x.at ??= line.at;
   const named = namedIn(line.text, ctx.seats).filter((s) => s.id !== from.id);
   // an old match is no charge, no defence, no claim and no argument about today's ballot; it is still answered.
   // What else the line says counts as ever.
@@ -1047,6 +1070,7 @@ export function tableDue(t: TableState, now: number): TableJob[] {
     // one answer to a person at a time: what they type meanwhile joins the next one
     if (queued(t, j, now) && !out.some(humanAnswer)) return true;
     hold(t, j, now);
+    if (humanAnswer(j) && owedTo(j).pid) (t.talkingTo ??= {})[owedTo(j).pid!] = { by: j.botId };
     if (owes(j)) t.owed[j.botId] = j.kind === 'talk' || j.kind === 'claim' ? 'talk' : 'rethink';
     if (j.kind === 'rethink') {
       j.args = t.pend[j.botId] ?? [];

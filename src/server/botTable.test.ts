@@ -1071,3 +1071,34 @@ withClock('Online: a line about somebody who died in the night is no charge agai
   assert.deepEqual(table().argued.map((a) => a.at), [t.id['Lan Anh']]);
   assert.deepEqual((table().backed ?? []).filter((a) => a.at === t.id['Hoàng Nam']), []);
 });
+
+withClock('Online: what a person types straight after an answer, naming nobody, is that same bot\'s to answer', async () => {
+  const random = Math.random;
+  let seed = 3;
+  Math.random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  try {
+    let same = 0;
+    const other = new Set<string>();
+    const words = ['khói bếp', 'trăng non', 'mưa rào', 'gió lạnh', 'cỏ dại', 'đá cuội', 'mây trôi', 'lá khô', 'sóng ngầm', 'đèn dầu'];
+    let n = 0;
+    for (let match = 0; match < 10; match++) {
+      const t = day((v) => (v.replyTo ? { kind: 'chat', vi: `tui thấy ${words[n++ % words.length]} thôi` } : null));
+      await run(3000);
+      const asked = async (text: string) => {
+        t.views.length = 0;
+        t.say('Cyan', text);
+        await run(12_000);
+        return t.views.filter((v) => v.replyTo?.text.includes(text)).map((v) => v.self.id);
+      };
+      assert.deepEqual(await asked('Đức Anh sao nghi Kiệt?'), [t.id['Đức Anh']]);
+      const next = await asked(match % 2 ? 'xạo, nói thật đi' : 'linh cảm thôi á? nói thật đi');
+      if (next.length === 1 && next[0] === t.id['Đức Anh']) same++;
+      // a question to the whole table goes round as before
+      (await asked('vậy ai nghi t?')).forEach((id) => other.add(id));
+    }
+    assert.ok(same >= 9, `the same bot went on ${same}/10 times`);
+    assert.ok(other.size >= 3, `"ai nghi t" was answered by ${other.size} seats`);
+  } finally {
+    Math.random = random;
+  }
+});
