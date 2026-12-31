@@ -1156,7 +1156,9 @@ function seeded(key: string, n: number): number {
 /** The reason this head holds against somebody; an everyday feeling when it holds none. */
 export function reasonFor(view: BotAiView, id: string): string {
   const held = view.mind?.suspects.find((x) => x.id === id)?.why ?? view.mind?.hunches.find((x) => x.id === id)?.why;
-  return held || HUNCHES[seeded(`${view.self.id}:${view.round}:${id}`, HUNCHES.length)][view.lang === 'en' ? 1 : 0];
+  // no two seats reach for the same words: seven apart each, the list being thirty long
+  const seat = Math.max(0, view.players.findIndex((p) => p.id === view.self.id));
+  return held || HUNCHES[(seat * 7 + seeded(`${view.round}:${id}`, HUNCHES.length)) % HUNCHES.length][view.lang === 'en' ? 1 : 0];
 }
 
 /** People this seat's ballot and suspicions never land on: the untouchable, and whom it checked and found good. */

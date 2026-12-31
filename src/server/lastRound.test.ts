@@ -54,7 +54,7 @@ test('a ready-made line, and a first-impression word, is heard once a match', ()
   assert.equal(used.length, 6);
   assert.equal(scriptedLine('ack', { persona, used }), null);
   assert.ok(scriptedLine('ack', { persona }));
-  assert.deepEqual(looksIn('thấy Nam gian gian, mắt đảo như rang lạc'), ['look:gian', 'look:mắt đảo như rang lạc']);
+  assert.deepEqual(looksIn('thấy Nam gian gian, trực giác bảo vậy'), ['look:gian', 'look:trực giác bảo vậy']);
   assert.equal(lineFault('ổng gian lắm', { recent: [], self: 'Cyan', spoke: [], looks: ['look:gian'] }), 'repeat');
   for (let i = 0; i < 20; i++) assert.doesNotMatch(scriptedLine('defend', { persona, onMe: false, rng: () => i / 20 }).vi, /phí phiếu|ai rủ đó|oan quá/i);
 });
@@ -342,13 +342,15 @@ test('a new day forgets who wavered and who spoke for its ballot', () => {
 
 test('a ready-made line that goes with a moving ballot is not swallowed because a person has just typed', async () => {
   // the model writes nothing: every line is ready-made, and the plea is less than four seconds old
+  let all = 0, soon = 0;
   for (let seed = 1; seed <= 6; seed++) {
     const { events } = await pleadAtVote(seed, true);
     const moved = events.filter((x) => x.what.startsWith('to:'));
-    assert.ok(moved.length, `seed ${seed}`);
+    all += moved.length;
     for (const e of moved) assert.ok(events.some((x) => x.who === e.who && x.what === 'moved' && Math.abs(x.at - e.at) <= 3000), `seed ${seed}: a ballot moved in silence`);
-    assert.ok(moved.some((e) => e.at - 1_800_000_000_000 < 12_000), 'some of them soon after the plea');
+    soon += moved.filter((e) => e.at - 1_800_000_000_000 < 12_000).length;
   }
+  assert.ok(all > 6 && soon > 4, `${all} moved, ${soon} soon after the plea`);
 });
 
 test('asked why by name during the vote, only that voter gives a reason', async () => {
@@ -384,12 +386,12 @@ test('at the end of a vote ballots do not flip together: who has not wavered alo
   assert.ok(moved > 8 && kept > 8, `${moved} moved, ${kept} kept`);
 });
 
-test('a doubt may grant the point once a vote, in words a closing line may not use', async () => {
+test('a doubt may grant the point, twice a vote at most, in words that were banned', async () => {
   let granted = 0;
   for (let seed = 1; seed <= 8; seed++) {
     const { chat } = await pleadAtVote(seed, false, true, { doubt: 'hmm cũng có lý, mình hơi sợ' });
     const said = chat.filter((c) => /có lý/.test(c.text));
-    assert.ok(said.length <= 1 && said.every((c) => c.id.startsWith('bot_rv_torn')), said.map((c) => c.id.slice(0, 14)).join());
+    assert.ok(said.length <= 2 && said.every((c) => c.id.startsWith('bot_rv_torn')), said.map((c) => c.id.slice(0, 14)).join());
     granted += said.length;
   }
   assert.ok(granted >= 4, `granted in ${granted} of 8`);

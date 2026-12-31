@@ -363,12 +363,21 @@ export function drawHunches(store: BotMinds, bots: string[], seats: string[], rn
     const i = deck.findIndex((id) => id !== self && !taken.includes(id));
     return i < 0 ? undefined : deck.splice(i, 1)[0];
   };
+  const held = new Set(Object.values(store.minds).flatMap((m) => m.hunches.map((h) => h.why)));
+  // one draw as before; a reason somebody already holds moves along to the next free one
+  const reason = (): string => {
+    const at = Math.floor(rng() * HUNCHES.length) % HUNCHES.length;
+    let why = '';
+    for (let i = 0; i < HUNCHES.length && (!why || held.has(why)); i++) why = HUNCHES[(at + i) % HUNCHES.length][en ? 1 : 0];
+    held.add(why);
+    return why;
+  };
   for (const bot of shuffled(bots)) {
     const mind = mindOf(store, bot);
     if (mind.hunches.length) continue;
     for (let n = rng() < 0.4 ? 2 : 1; n > 0; n--) {
       const id = draw(bot, mind.hunches.map((h) => h.id));
-      if (id) mind.hunches.push({ id, why: HUNCHES[Math.floor(rng() * HUNCHES.length) % HUNCHES.length][en ? 1 : 0] });
+      if (id) mind.hunches.push({ id, why: reason() });
     }
   }
 }

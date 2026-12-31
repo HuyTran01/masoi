@@ -121,9 +121,9 @@ export interface TableState {
   /** Bots that have already wavered out loud today, and those that have said aloud where their ballot stands. */
   wavered?: string[];
   stood?: string[];
-  /** When a ballot last moved with its line, and whether the one allowed concession was made today. */
+  /** When a ballot last moved with its line, and how many lines have granted the point today. */
   movedAt?: number;
-  conceded?: boolean;
+  conceded?: number;
   /** When the last bot let go of its ballot: the next waits a few seconds. */
   pulledAt?: number;
   /** A Wolf's lines whose private side was asked for, today. */
@@ -151,7 +151,7 @@ export interface TableState {
 
 export const newTable = (): TableState => ({
   key: '', day: 0, voting: false, seen: [], jobs: [], busy: {}, owed: {}, crosstalk: -1e15, spoke: {}, rethought: {}, pend: {},
-  dayAt: 0, lineAt: 0, nextTalk: 0, own: 0, nudges: 0, total: {}, today: {}, quiet: false, demanded: false, acts: [], intents: { drawn: [], aimed: {} }, defended: [], argued: [], switched: [], wavered: [], stood: [], conceded: false,
+  dayAt: 0, lineAt: 0, nextTalk: 0, own: 0, nudges: 0, total: {}, today: {}, quiet: false, demanded: false, acts: [], intents: { drawn: [], aimed: {} }, defended: [], argued: [], switched: [], wavered: [], stood: [], conceded: 0,
   claims: [], asides: {}, voteAt: 0, piled: false, allIn: false, hurried: false, shout: {}, cast: [], claimAt: {}, cap: 0, held: false,
 });
 
