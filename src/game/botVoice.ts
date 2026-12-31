@@ -603,6 +603,9 @@ export function namesItself(line: string, r: Pick<LineRules, 'self' | 'truth'>):
   return new RegExp(`(?<![\\p{L}\\p{N}])(?:${name}|${name.toUpperCase()})(?![\\p{L}\\p{N}])`, 'u').test(rest.replace(/bảo vệ/giu, ' '));
 }
 
+/** Swearing, or an insult said to somebody's face. */
+export const foul = (line: string): boolean => VULGAR.test(line) || insults(line);
+
 export function lineFault(line: string, r: LineRules): LineFault | null {
   if (r.anhs && anhAlone(r.anhs).test(line)) return 'who';
   if (r.looks && looksIn(line).some((k) => r.looks!.includes(k))) return 'repeat';
@@ -610,7 +613,7 @@ export function lineFault(line: string, r: LineRules): LineFault | null {
   if (r.noAsk && ASK_WHOM.test(line) && (r.noAsk.toOne || r.noAsk.names.some((n) => line.toLowerCase().includes(n.toLowerCase())))) return 'demand';
   if (r.xung && wrongSelf(line, r.xung)) return 'self';
   if (r.xung && votedSelf(line, r.xung, r.truth)) return 'self';
-  if (VULGAR.test(line) || insults(line)) return 'vulgar';
+  if (foul(line)) return 'vulgar';
   if (BOILERPLATE.test(line)) return 'boilerplate';
   if (namesItself(line, r)) return 'self';
   if (SILENCE.test(line)) {

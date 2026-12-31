@@ -36,13 +36,12 @@ const nameOf = (v: BotAiView) => {
   };
 };
 
-function who(v: BotAiView, p: Persona, vi: boolean): string {
+function who(v: BotAiView, p: Persona, vi: boolean, samples = true): string {
   const me = nameOf(v)(v.self.id);
   if (!vi) return `You are ${me}, one player at a Werewolf table with friends (not a host, not a bot persona announcing itself). You: ${p.en}. ${EN_RULES}`;
   return `Bạn là ${me}, một người đang ngồi chơi Ma Sói với bạn bè.
 Tính: ${p.tinh}. Hay để ý: ${p.deY}. Kiểu nhắn: ${p.noi}.
-Vài câu đúng giọng bạn (chỉ để bắt giọng, đừng chép lại): ${p.mau.map((m) => `"${m}"`).join(' ')}
-${VI_RULES}`;
+${samples ? `Vài câu đúng giọng bạn (chỉ để bắt giọng, đừng chép lại): ${p.mau.map((m) => `"${m}"`).join(' ')}\n` : ''}${VI_RULES}`;
 }
 
 /** The claims, in full and for the whole match, with what every player of this game knows about them. */
@@ -385,45 +384,96 @@ export function buildAfterPrompt(v: BotAiView): BotAiPrompt {
   const roleOf = (id: string) => (a.roles[id] ? ROLES[a.roles[id]].name[vi ? 'vi' : 'en'] : '?');
   const me = v.self.id;
   const h = a.hook;
-  const day = (n: number) => (vi ? `ngày ${n}` : `day ${n}`);
   // every card is up: naming the pack gives nothing away, and a bot that is not told makes one up
   const mates = Object.keys(a.roles).filter((id) => id !== me && ROLES[a.roles[id]]?.faction === 'werewolf');
   const pack = mates.length ? (vi ? `Đồng bọn Sói của bạn: ${mates.map(nm).join(', ')}, ngoài ra không còn ai.` : `Your fellow Werewolves: ${mates.map(nm).join(', ')}, and nobody else.`) : vi ? 'Bạn là Sói duy nhất ván này, không có đồng bọn.' : 'You were the only Werewolf: you had no pack.';
   const since = h.t === 'wolf_won' || h.t === 'wolf_caught' ? h.since : undefined;
   const knew = since
-    ? vi ? `Bạn vốn là Bán Sói, chơi phe Dân, tới đêm ${since} bị cắn mới hóa Sói; trước đó bạn không biết đồng bọn.` : `You were the Cursed, playing with the village until the bite on night ${since} turned you; before that you knew no pack.`
+    ? vi ? `Bạn vốn là Bán Sói, chơi phe Dân, rồi bị cắn mới hóa Sói; trước đó bạn không biết đồng bọn.` : `You were the Cursed, playing with the village until a bite turned you; before that you knew no pack.`
     : vi ? 'Bạn biết từ đầu nên không có gì bất ngờ.' : 'You knew all along, so nothing surprises you.';
+  const f = h.t === 'wolf_won' ? h.feat : undefined;
+  const feat = !f
+    ? ''
+    : f.k === 'hung'
+      ? vi ? `Chuyện đáng khoe: làng treo ${nm(f.who)} (bài thật: ${roleOf(f.who)}), chính bạn cũng bỏ phiếu treo. ` : `Worth bragging: the village hanged ${nm(f.who)} (card: ${roleOf(f.who)}) with your vote among them. `
+      : f.k === 'dodged'
+        ? vi ? `Chuyện đáng khoe: ${f.by.map(nm).join(', ')} vote bạn mà bạn không bị treo. ` : `Worth bragging: ${f.by.map(nm).join(', ')} voted for you and you were not hanged. `
+        : vi ? `Chuyện đáng khoe: ${f.by.map(nm).join(', ')} bỏ phiếu giống bạn, cùng vote ${nm(f.who)} là người phe Dân. ` : `Worth bragging: ${f.by.map(nm).join(', ')} voted as you did, for ${nm(f.who)}, who was no Wolf. `;
+  const side = a.roles[me] && a.roles[me] !== 'tanner' && (a.winner === 'werewolves' || a.winner === 'villagers') ? { wolf: ROLES[a.roles[me]]?.faction === 'werewolf', won: (ROLES[a.roles[me]]?.faction === 'werewolf') === (a.winner === 'werewolves') } : null;
+  const names = (ids: string[]) => ids.map(nm).join(', ');
+  // what somebody reading only this line has to come away with
+  const must: [string, string] =
+    h.t === 'tanner_won'
+      ? ['bạn muốn bị treo, và mấy đứa vote bạn đã mắc bẫy', 'you wanted the rope, and whoever voted for you fell for it']
+      : h.t === 'hanged_wrong'
+        ? ['bạn không phải Sói mà bị treo', 'you were hanged and were no Wolf']
+        : h.t === 'trusted_wolf'
+          ? [`bạn đã tin ${nm(h.who)} mà ${nm(h.who)} là Sói`, `you trusted ${nm(h.who)} and ${nm(h.who)} was a Wolf`]
+          : h.t === 'wolf_won'
+            ? f?.k === 'hung'
+              ? [`làng treo nhầm ${nm(f.who)} là ${roleOf(f.who)}, bạn là Sói mà còn góp một phiếu`, `the village hanged ${nm(f.who)}, the ${roleOf(f.who)}, and you, a Wolf, added a vote`]
+              : f?.k === 'dodged'
+                ? ['bạn là Sói, bị vote mà vẫn sống', 'you are a Wolf, were voted and still survived']
+                : f?.k === 'backed'
+                  ? [`bạn là Sói mà ${names(f.by)} vote chung với bạn`, `you are a Wolf and ${names(f.by)} voted along with you`]
+                  : ['bạn là Sói và đã thắng', 'you are a Wolf and won']
+            : h.t === 'wolf_caught'
+              ? h.by?.length
+                ? [`bạn là Sói và bị ${names(h.by)} tóm`, `you were a Wolf and ${names(h.by)} caught you`]
+                : ['bạn là Sói và đã thua', 'you were a Wolf and lost']
+              : h.t === 'caught_wolf'
+                ? [`bạn đã vote đúng Sói ${nm(h.who)}`, `you voted right: ${nm(h.who)} was a Wolf`]
+                : h.t === 'dogged'
+                  ? ROLES[a.roles[h.who]]?.faction === 'werewolf'
+                    ? [`bạn dí ${nm(h.who)} và ${nm(h.who)} đúng là Sói`, `you went at ${nm(h.who)} and ${nm(h.who)} was a Wolf`]
+                    : [`bạn dí ${nm(h.who)} mà ${nm(h.who)} là ${roleOf(h.who)}, tức là bạn sai`, `you went at ${nm(h.who)}, who was the ${roleOf(h.who)}: you were wrong`]
+                  : [`giờ bạn mới biết ${nm(h.who)} là Sói`, `only now you learn ${nm(h.who)} was a Wolf`];
+  // one clear feeling a hook; the persona decides how it comes out
+  const sly = h.t === 'dogged' && ROLES[a.roles[h.who]]?.faction === 'werewolf';
+  const feels: Record<typeof h.t, [string, string]> = {
+    tanner_won: ['cười đã đời vì cả bàn mắc bẫy', 'laughing hard: the whole table fell for it'],
+    hanged_wrong: ['ức, trách đúng tên đứa đã vote mình', 'sore: blame whoever voted for you, by name'],
+    wolf_won: ['khoái chí, cười vào chuyện trên, chọc đúng đứa bị lừa trong chuyện đó; không dùng chữ "oan"', 'crowing: laugh at what happened above and tease the one fooled in it'],
+    wolf_caught: ['cay mà phục, hoặc quê; tuyệt đối không kêu oan, không hỏi sao lại vote mình', 'stung but impressed, or sheepish; never wronged, never asking why they voted you'],
+    caught_wolf: ['vênh, kiểu đã bảo rồi mà', 'smug: told you so'],
+    trusted_wolf: ['quê, tự trách mình, giận con Sói đó', 'sheepish, kicking yourself, cross with that Wolf'],
+    dogged: sly ? ['vênh vì dí trúng', 'smug: you went at the right one'] : ['ngượng, xin lỗi người mình đã dí', 'embarrassed: say sorry to the one you went at'],
+    found_out: ['ngã ngửa vì giờ mới biết', 'floored: only now you know'],
+  };
   const fact =
-    h.t === 'hanged_wrong'
+    h.t === 'tanner_won'
       ? vi
-        ? `Bạn bị treo oan ${day(h.day)}: bạn không phải Sói.${h.by.length ? ` Mấy đứa vote treo bạn: ${h.by.map(nm).join(', ')}.` : ''}`
-        : `You were hanged on ${day(h.day)} though you were no Werewolf.${h.by.length ? ` Those who voted for you: ${h.by.map(nm).join(', ')}.` : ''}`
+        ? `Bạn là Kẻ Chán Đời, muốn bị treo, và làng treo đúng bạn nên bạn thắng một mình.${h.by.length ? ` Mấy đứa vote treo bạn: ${names(h.by)}.` : ''}`
+        : `You were the Tanner, wanted to be hanged, and they hanged you: you win alone.${h.by.length ? ` Those who voted for you: ${names(h.by)}.` : ''}`
+      : h.t === 'hanged_wrong'
+      ? vi
+        ? `Bạn bị treo oan: bạn không phải Sói.${h.by.length ? ` Mấy đứa vote treo bạn: ${h.by.map(nm).join(', ')}.` : ''}`
+        : `You were hanged though you were no Werewolf.${h.by.length ? ` Those who voted for you: ${h.by.map(nm).join(', ')}.` : ''}`
       : h.t === 'found_out'
         ? vi ? `Tới lúc lật bài bạn mới biết ${nm(h.who)} là Sói.` : `Only as the cards turned did you learn ${nm(h.who)} was a Werewolf.`
       : h.t === 'trusted_wolf'
-        ? vi ? `Bạn đã tin ${nm(h.who)}, giờ lật bài ra ${nm(h.who)} là Sói.` : `You trusted ${nm(h.who)}, and the cards show ${nm(h.who)} was a Werewolf.`
+        ? vi ? `Bạn chưa từng nghi ${nm(h.who)}, chỉ vậy thôi (nó không bênh bạn, bạn không bênh nó). Giờ lật bài: ${nm(h.who)} là Sói.` : `You never suspected ${nm(h.who)}, that is all (no standing up for each other). The cards show ${nm(h.who)} was a Werewolf.`
         : h.t === 'wolf_won'
           ? vi
-            ? `Bạn là Sói và phe Sói vừa thắng: cả làng bị bạn lừa. ${pack} ${knew} Khoe hoặc chọc đứa bị lừa, đừng tỏ ra ngạc nhiên hay tiếc.`
-            : `You were a Werewolf and the pack just won: you fooled the village. ${pack} ${knew} Brag or tease the fooled, never act surprised or sorry.`
+            ? `Bạn là Sói và phe Sói vừa thắng. ${pack} ${knew} ${feat}Chỉ nói chuyện đó.`
+            : `You were a Werewolf and the pack just won. ${pack} ${knew} ${feat}Speak of that and nothing else.`
           : h.t === 'wolf_caught'
-            ? vi ? `Bạn là Sói và phe bạn vừa thua.${h.day ? ` Làng treo đúng bạn ${day(h.day)}.` : ''} ${pack}${since ? ` ${knew}` : ''}` : `You were a Werewolf and your side just lost.${h.day ? ` The village hanged you on ${day(h.day)}.` : ''} ${pack}${since ? ` ${knew}` : ''}`
+            ? vi ? `Bạn là Sói và phe bạn vừa thua.${h.day ? ` Làng treo đúng bạn${h.by?.length ? `, mấy đứa vote treo: ${h.by.map(nm).join(', ')}` : ''}.` : ''} ${pack}${since ? ` ${knew}` : ''}` : `You were a Werewolf and your side just lost.${h.day ? ` The village hanged you${h.by?.length ? `, voted by ${h.by.map(nm).join(', ')}` : ''}.` : ''} ${pack}${since ? ` ${knew}` : ''}`
             : h.t === 'dogged'
-              ? vi ? `${day(h.day)} bạn vote treo ${nm(h.who)}. Giờ lật bài: ${nm(h.who)} là ${roleOf(h.who)}.` : `On ${day(h.day)} you voted to hang ${nm(h.who)}. The cards show ${nm(h.who)} was the ${roleOf(h.who)}.`
-              : vi ? `${day(h.day)} bạn vote đúng, ${nm(h.who)} bị treo và đúng là Sói.` : `On ${day(h.day)} you voted right: ${nm(h.who)} hanged and was a Werewolf.`;
+              ? vi ? `Bạn đã vote treo ${nm(h.who)}. Giờ lật bài: ${nm(h.who)} là ${roleOf(h.who)}.` : `You voted to hang ${nm(h.who)}. The cards show ${nm(h.who)} was the ${roleOf(h.who)}.`
+              : vi ? `Bạn vote đúng, ${nm(h.who)} bị treo và đúng là Sói.` : `You voted right: ${nm(h.who)} hanged and was a Werewolf.`;
   const winner =
     a.winner === 'werewolves' ? (vi ? 'Phe Sói thắng' : 'The Werewolves won') : a.winner === 'villagers' ? (vi ? 'Phe Dân thắng' : 'The village won') : a.winner === 'draw' ? (vi ? 'Ván hòa' : 'A draw') : a.winner === 'lovers' ? (vi ? 'Cặp đôi thắng' : 'The lovers won') : vi ? 'Kẻ Chán Đời thắng' : 'The Tanner won';
   const talkSoFar = v.chat.filter((c) => !c.sys).slice(-4);
   const task = vi
-    ? `Nhắn đúng một câu bật ra lúc lật bài, chỉ về chuyện của bạn ở trên, đúng giọng bạn (hả hê, ức, quê, chọc, nhận lỗi, đòi gỡ...). Gọi tên người liên quan nếu có. Dưới 16 chữ. Đừng kể lại ván, đừng "chơi hay lắm", đừng "làm ván nữa", đừng giống câu người khác vừa nhắn.`
-    : `Blurt one line as the cards are turned, only about what happened to you, in your own voice (gloat, fume, cringe, tease, own up, want revenge). Name the person involved if any. Under 16 words. No recap, no "good game", no "another round", and unlike what others just typed.`;
+    ? `Cảm xúc của bạn lúc này: ${feels[h.t]?.[0]}. Nhắn đúng một câu bật ra đúng cảm xúc đó, theo tính của bạn (đứa nóng thì gắt, đứa cà khịa thì xỏ, đứa nhát thì xuýt xoa). Chỉ về chuyện của chính bạn ở trên, gọi đúng tên người liên quan, không lôi thêm tên nào khác, không gọi tên cảm xúc ra miệng. Không đọc số ngày, không kể như biên bản. Dưới 14 chữ, người ta đọc một lần là hiểu. Đừng đoán ai tin ai, ai nghĩ gì. Đừng giống câu người khác vừa nhắn.`
+    : `How you feel right now: ${feels[h.t]?.[1]}. Blurt one line with exactly that feeling, the way your temper would. Only about what happened to you, naming the person involved and nobody else, never naming the feeling itself. No day numbers, no report. Under 14 words, clear at one reading. Do not guess who trusted whom or what anybody thought. Unlike what others just typed.`;
   const user = [
-    who(v, p, vi),
+    who(v, p, vi, false),
     vi ? `Ván vừa xong, bài đã lật hết. ${winner}. Bạn cầm vai ${roleOf(me)}.` : `The match is over and every card is up. ${winner}. You were the ${roleOf(me)}.`,
+    ...(side ? [vi ? `Phe của bạn: ${side.wolf ? 'Sói' : 'Dân'}, vừa ${side.won ? 'THẮNG' : 'THUA'}.` : `Your side: ${side.wolf ? 'Werewolves' : 'village'}, which just ${side.won ? 'WON' : 'LOST'}.`] : []),
     `${vi ? 'Chuyện của bạn' : 'What happened to you'}: ${fact}`,
-    ...(a.ballots?.length
-      ? [`${vi ? 'Bảng phiếu ngày cuối (nói ai vote ai thì đúng như đây)' : 'The last ballots (if you say who voted whom, say it as it is)'}: ${a.ballots.filter((b) => b[0] === a.ballots![a.ballots!.length - 1][0]).map(([, x, y]) => `${nm(x)}→${y === ABSTAIN ? (vi ? 'trắng' : 'blank') : nm(y)}`).join(', ')}.`]
-      : []),
+    vi ? `Ai chỉ đọc đúng câu của bạn cũng phải hiểu: ${must[0]}.` : `Somebody reading only your line must understand: ${must[1]}.`,
     ...(v.redo ? [vi ? `Câu "${v.redo}" sai so với bài đã lật ở trên, viết lại cho đúng.` : `"${v.redo}" is not what the cards show: write it again, truthfully.`] : []),
     ...(talkSoFar.length ? [`${vi ? 'Vừa nhắn' : 'Just typed'}: ${talkSoFar.map((c) => `${c.from}: "${c.text}"`).join(' | ')}`] : []),
     `${vi ? 'Việc' : 'Task'} [AFTER]: ${task} ${vi ? 'Trả' : 'Reply'} {${jsonSay(both, vi)}}`,
