@@ -1,10 +1,10 @@
 // After the match the table still talks: two or three bots react to the roles coming out, each to what happened to it.
 // The code picks who and hands over the fact as ids; the model only finds the words. Shared by Solo and Online.
-import type { BotAiDecision, BotAiView } from './botAi.ts';
+import { ABSTAIN, plainName, type BotAiDecision, type BotAiView } from './botAi.ts';
 import { personaOf } from './botPersona.ts';
 import type { MatchStory } from './matchStory.ts';
 import { ROLES } from './roles.ts';
-import { casualNames, styleLine, typingMs } from './botVoice.ts';
+import { casualNames, falseAccount, styleLine, typingMs } from './botVoice.ts';
 import type { Player, RoleId } from '../types/game.ts';
 
 export type AfterHook =
@@ -27,7 +27,13 @@ export interface AfterView {
   winner: string;
   /** Every seat's role: the match is over. */
   roles: Record<string, RoleId>;
+  /** Every ballot of the match as [day, voter, target or 'abstain']. */
+  ballots?: Array<[number, string, string]>;
 }
+
+/** The ballots as the final board shows them. */
+export const matchBallots = (story: MatchStory | null | undefined, players: ReadonlyArray<{ id: string }>): Array<[number, string, string]> =>
+  (story?.ch ?? []).flatMap((c) => (c.k === 'day' ? (c.votes ?? []) : []).flatMap(([from, to]): Array<[number, string, string]> => (players[from] ? [[c.r, players[from].id, players[to]?.id ?? ABSTAIN]] : [])));
 
 export interface AfterInput {
   players: ReadonlyArray<Pick<Player, 'id' | 'roleId' | 'isBot'>>;
@@ -106,7 +112,10 @@ export function cleanAfter(raw: unknown, ids: ReadonlySet<string>): AfterView | 
   if (!hook) return undefined;
   const roles: Record<string, RoleId> = {};
   for (const [k, r] of Object.entries(a.roles && typeof a.roles === 'object' ? a.roles : {})) if (ids.has(k) && Object.prototype.hasOwnProperty.call(ROLES, String(r))) roles[k] = r as RoleId;
-  return { hook, winner: String(a.winner), roles };
+  const ballots = (Array.isArray(a.ballots) ? a.ballots : [])
+    .filter((b): b is [number, string, string] => Array.isArray(b) && day(b[0]) !== null && ids.has(String(b[1])) && (ids.has(String(b[2])) || b[2] === ABSTAIN))
+    .slice(-200);
+  return { hook, winner: String(a.winner), roles, ...(ballots.length ? { ballots } : {}) };
 }
 
 export interface AfterRoom {
@@ -146,6 +155,9 @@ export async function runAfterTalk(room: AfterRoom, picks: ReadonlyArray<{ botId
     const names = view.players.map((p) => p.name);
     const line = { vi: styleLine(casualNames(vi, names), persona, names), en: styleLine(casualNames(d.en ?? vi, names), persona, names) };
     if (!line.vi || said.includes(line.vi)) continue;
+    const name = (id: string) => plainName(view.players.find((p) => p.id === id)?.name ?? '');
+    const truth = { names: view.players.map((p) => plainName(p.name)), self: name(botId), claimed: view.players.map((p) => plainName(p.name)), seer: true, past: false, mine: name(view.after?.ballots?.filter((b) => b[1] === botId).pop()?.[2] ?? ''), voted: (view.after?.ballots ?? []).map(([, a, b]) => [name(a), name(b)] as [string, string]), to: said.length ? [name(picks[i - 1].botId)] : [] };
+    if (view.after?.ballots && falseAccount(line.vi, truth)) continue;
     said.push(line.vi);
     const typing = typingMs(line.vi, persona);
     const early = start + DUE[Math.min(i, DUE.length - 1)] + room.rng() * 1000 - typing - room.now();

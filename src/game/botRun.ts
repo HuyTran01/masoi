@@ -104,7 +104,7 @@ const nameIn = (s: Pick<LiveTable, 'seats'>, id: string) => {
 export const personaIn = (s: Pick<LiveTable, 'seats'>, id: string): Persona => personaOf(plainName(s.seats.find((p) => p.id === id)?.name ?? '?'));
 
 /** Adds the bot's own head and the table's memory to a view. */
-export function dressView(view: BotAiView, s: Pick<LiveTable, 'minds' | 'table' | 'seats' | 'votes' | 'matchKey'>, botId: string): BotAiView {
+export function dressView(view: BotAiView, s: Pick<LiveTable, 'minds' | 'table' | 'seats' | 'votes' | 'matchKey'> & Partial<Pick<LiveTable, 'chat' | 'dayStartedAt' | 'day'>>, botId: string): BotAiView {
   if (s.table.claims.length) holdClaims(s, botId, view);
   const mind = s.minds.minds[botId];
   if (mind) view.mind = mind;
@@ -126,6 +126,14 @@ export function dressView(view: BotAiView, s: Pick<LiveTable, 'minds' | 'table' 
   if (history.length) view.history = history;
   if (s.table.acts.length) view.acts = s.table.acts;
   if (s.votes.length) view.votes = s.votes.filter((v) => v.targetId).map((v) => ({ voter: v.voterId, target: v.targetId }));
+  // what each seat has really done today, for whoever is about to talk about it
+  const today = (s.chat ?? []).filter((c) => c.at >= (s.dayStartedAt ?? 0));
+  const mine = (list: Array<{ day: number; by: string; at: string }> | undefined, id: string) => [...new Set((list ?? []).filter((x) => x.by === id && x.day === s.day).map((x) => x.at))].slice(-4);
+  if (s.chat)
+    view.record = s.seats.filter((p) => p.alive).map((p) => {
+      const lines = today.filter((c) => c.senderId === p.id);
+      return { id: p.id, said: lines.length, ...(lines.length ? { last: lines[lines.length - 1].text } : {}), against: mine(s.table.argued, p.id), backed: mine(s.table.backed, p.id) };
+    });
   return view;
 }
 
@@ -238,6 +246,9 @@ interface Ready {
 
 function ready(s: LiveTable, botId: string, now: number): Ready {
   const self = nameIn(s, botId);
+  const plain = (id: string) => plainName(s.seats.find((p) => p.id === id)?.name ?? '');
+  const pairs = (list: Array<readonly [string, string]>) => list.map(([a, b]) => [plain(a), plain(b)] as [string, string]);
+  const others = [...new Set([...s.chat].reverse().filter((c) => c.senderId !== botId).map((c) => c.senderId))].slice(0, 3);
   const persona = personaIn(s, botId);
   return {
     persona,
@@ -262,6 +273,10 @@ function ready(s: LiveTable, botId: string, now: number): Ready {
         claimed: s.table.claims.filter((c) => c.role === 'seer').map((c) => plainName(s.seats.find((p) => p.id === c.by)?.name ?? '')),
         dead: s.seats.filter((p) => !p.alive).map((p) => plainName(p.name)),
         mine: s.phase === 'day_voting' ? plainName(s.seats.find((p) => p.id === s.votes.find((v) => v.voterId === botId)?.targetId)?.name ?? '') : undefined,
+        against: pairs([...s.table.argued.map((x) => [x.by, x.at] as const), ...s.table.claims.flatMap((c) => c.wolves.map((w) => [c.by, w] as const))]),
+        backed: pairs((s.table.backed ?? []).map((x) => [x.by, x.at] as const)),
+        moved: s.table.switched.map((x) => plain(x.by)),
+        to: others.map(plain),
       },
     },
   };
@@ -498,7 +513,8 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   const drawn = prep.view.intent && room.live((s) => NIGHT_KINDS.includes(s.table.intents.drawn[s.table.intents.drawn.length - 1]?.kind as never));
   if (own && idle && !drawn && aboutNight(own.vi, victim) && room.live((s) => (s.table.night = (s.table.night ?? 0) + 1) > NIGHT_LINES)) return;
   if (own) {
-    const rules = { ...(room.live((s) => ready(s, job.botId, room.now()).rules) ?? prep.ready.rules), noBegging: prep.ready.rules.noBegging };
+    const now = room.live((s) => ready(s, job.botId, room.now()).rules) ?? prep.ready.rules;
+    const rules = { ...now, noBegging: prep.ready.rules.noBegging, ...(now.truth ? { truth: { ...now.truth, past: Boolean(prep.view.oldFriend) } } : {}) };
     if (lineFault(own.vi, rules)) {
       // a second call only for words somebody is waiting for
       if (what !== 'owed') return;

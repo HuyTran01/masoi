@@ -3,7 +3,7 @@
 import { buildSoloView, soloAiOn } from './soloAi.ts';
 import { plainName, type BotAct, type BotAiDecision, type BotAiView } from './botAi.ts';
 import { emitSoloTyping, type BotMinds } from './botMind.ts';
-import { pickReactors, runAfterTalk } from './afterMatch.ts';
+import { matchBallots, pickReactors, runAfterTalk } from './afterMatch.ts';
 import type { MatchStory } from './matchStory.ts';
 import { blindBallot, dressView, lateLine, runTableJob, type BotRoom, type LiveTable } from './botRun.ts';
 import { newTable, tableAsk, tableDue, tableHurry, tableNote, tablePending, tableSync, type Why } from './botTable.ts';
@@ -181,7 +181,7 @@ export function createSoloTable(h: SoloHost) {
           const pick = picks.find((x) => x.botId === botId);
           if (!on() || !me || !pick) return null;
           const view = buildSoloView('chat', { lang: h.lang(), round: h.round(), bot: me, players: h.players(), messages: h.messages() });
-          view.after = { hook: pick.hook, winner, roles: Object.fromEntries(h.players().map((p) => [p.id, p.roleId])) };
+          view.after = { hook: pick.hook, winner, roles: Object.fromEntries(h.players().map((p) => [p.id, p.roleId])), ballots: matchBallots(story, h.players()) };
           return view;
         },
         name: (id) => plainName(bot(id)?.name ?? ''),

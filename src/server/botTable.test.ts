@@ -518,3 +518,14 @@ test('a bot keeps its own temper and voice at a table that calls it by its short
   const table = { seats: seats.map((s) => ({ ...s, alive: true, bot: true })) };
   for (const s of seats) assert.equal(personaIn(table, s.id), personaOf(s.name), s.name);
 });
+
+withClock('Online: whoever a line is about, what they really did today stands above the task', async () => {
+  const asked: BotAiView[] = [];
+  const t = day((v) => (v.kind === 'chat' ? (asked.push(v), { kind: 'chat', vi: `ờ ${asked.length}` }) : null));
+  t.say('Cyan', 'Khôi nghĩ sao');
+  await t.wait(30_000);
+  const mine = asked.find((v) => v.self.id === t.id['Minh Khôi'] && v.replyTo)!;
+  const u = promptOf(mine);
+  assert.match(u, /Hôm nay chưa ai vote/);
+  assert.match(u, /Sổ hôm nay[^\n]*\n- «?Cyan»?: chưa vote ai;[^\n]*nhắn 1 câu, mới nhất: "Khôi nghĩ sao"/);
+});

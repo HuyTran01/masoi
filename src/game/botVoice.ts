@@ -51,7 +51,15 @@ export interface LineRules {
   /** The speaker's own lines so far: a reason is not given a third time. */
   said?: string[];
   /** What really happened, to hold a line's account of it against. */
-  truth?: { names: string[]; self: string; voted: Array<[string, string]>; claimed: string[]; dead?: string[]; mine?: string; seer?: boolean };
+  truth?: {
+    names: string[]; self: string; voted: Array<[string, string]>; claimed: string[]; dead?: string[]; mine?: string; seer?: boolean;
+    /** Who has gone at whom, and stood up for whom, out loud. */
+    against?: Array<[string, string]>; backed?: Array<[string, string]>; moved?: string[];
+    /** Whom "ông", "bà" may mean: the last three others to speak. */
+    to?: string[];
+    /** This line was handed a memory of an earlier match. */
+    past?: boolean;
+  };
   /** The Tanner never asks to be hanged. */
   noBegging?: boolean;
 }
@@ -86,14 +94,54 @@ export function falseAccount(line: string, truth: NonNullable<LineRules['truth']
     const names = [d, short.get(d) ?? d].map((n) => esc(n)).join('|');
     if (new RegExp(`(?:dồn|chốt|đừng (?:dồn|treo|vote))\\s+(?:(?:hết|vô|vào)\\s+)*(?:${names})(?![\\p{L}\\p{N}])`, 'u').test(low)) return true;
   }
-  // "Khôi vote t", "Trâm đã vote Khôi": only a named voter can be checked. A question or an order states nothing.
-  if (!/\?|đi\b|nha\b|coi\b|thử\b/.test(low)) {
-    for (const m of low.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])(${any})\\s+(?:(?:đã|mới|vừa|cũng|cứ|lại|từng)\\s+)*vote\\s+(${any}|${ME})(?![\\p{L}\\p{N}])`, 'gu'))) {
-      const voter = who.get(m[1])!;
-      const target = who.get(m[2]) ?? truth.self;
-      if (!truth.voted.some(([v, t]) => v === voter && t === target)) return true;
+  return accountFaults(low, truth, who, any) || falseSeerClaim(low, truth, who, any);
+}
+
+/** Words between who did it and what they did: none of them is a "not". */
+const ADV = '(?:(?:đã|mới|vừa|cũng|cứ|lại|từng|cố|hùa|nãy|hoài|toàn|giờ|sao|theo|hôm (?:qua|nay))\\s+)*';
+
+/**
+ * "Khôi vote t", "ông cứ dí My", "My bênh Phước", "Huy với Nam vote theo tớ": held against what is on record. "ông"
+ * is whoever is being answered. A line that says not, asks whether, or tells somebody to, states nothing.
+ */
+function accountFaults(low: string, truth: NonNullable<LineRules['truth']>, who: Map<string, string>, any: string): boolean {
+  if (/(?:không|ko|k|chưa|à)\s*\?|(?<![\p{L}])hả(?![\p{L}])/u.test(low) || /^\s*có\s[^?]*\?/.test(low)) return false;
+  const subject = `(?:${any}|ông|bà|bạn|cậu|mày|m|t|tui|tôi|mình|tao|tớ)`;
+  const re = new RegExp(
+    `(?<![\\p{L}\\p{N}])(${subject}(?:\\s*(?:với|và|,)\\s*(?:${any}))*)\\s+${ADV}(vote|bỏ phiếu cho|dí|nghi|cà|dồn|đẩy|vu|gài|bênh|binh|đổi phiếu|quay xe)(?![\\p{L}])(?:\\s+(?:(?:treo|vào|vô|hết|theo)\\s+)*(${any}|${ME}|tớ)(?![\\p{L}\\p{N}]))?(\\s+(?:đi|coi|thử)(?![\\p{L}]))?`,
+    'gu'
+  );
+  for (const m of low.matchAll(re)) {
+    const [, subjects, verb, object, order] = m;
+    // "đừng để ông dí", "ai bảo Huy vote": not a statement of fact. "hai ông" is nobody in particular.
+    if (order || /(?:đừng|khoan|nếu|lỡ|ai bảo|chờ|để)\s+\S*\s*$|(?:hai|ba|mấy|các|tụi|bọn)\s*$/.test(low.slice(Math.max(0, m.index! - 16), m.index))) continue;
+    // "Anh ơi, sao ông…": the one called by name in this line, else whoever is being answered
+    const called = [...low.slice(0, m.index + m[0].length).matchAll(new RegExp(`(?<![\\p{L}])(${any})\\s*(?=,|ơi|(?:m|mày|ông|bà|bạn)(?![\\p{L}]))`, 'gu'))].pop()?.[1];
+    // without a name, any of the last few speakers may be meant
+    const you = called ? [who.get(called)!] : (truth.to ?? []);
+    const moved = verb === 'đổi phiếu' || verb === 'quay xe';
+    if (!moved && !object) continue;
+    const target = object ? (who.get(object) ?? truth.self) : '';
+    for (const word of subjects.split(/\s*(?:với|và|,)\s*|\s+(?=$)/)) {
+      const mine = /^(?:t|tui|tôi|mình|tao|tớ)$/.test(word);
+      const by = who.get(word) ?? (mine ? truth.self : you);
+      // what a bot itself thinks right now is its own business; what it says it voted is not, once ballots are open
+      // "tớ vote Kiệt nha" before the ballot is in says what it is about to do
+      if (!(by?.length) || (mine && !(verb === 'vote' && truth.mine && !/^\s*(?:nha|nè|đây)/.test(low.slice(m.index! + m[0].length))))) continue;
+      const did = (x: string) => {
+        const has = (list?: Array<[string, string]>) => list?.some(([a, b]) => a === x && b === target) ?? false;
+        // a record that was not handed over cannot be held against anybody
+        if (verb === 'vote' || verb === 'bỏ phiếu cho') return has(truth.voted);
+        const list = verb === 'bênh' || verb === 'binh' ? truth.backed : truth.against;
+        return moved ? (truth.moved?.includes(x) ?? true) : !list || has(list) || (list === truth.against && has(truth.voted));
+      };
+      if (![by].flat().some(did)) return true;
     }
   }
+  return false;
+}
+
+function falseSeerClaim(low: string, truth: NonNullable<LineRules['truth']>, who: Map<string, string>, any: string): boolean {
   const claim = new RegExp(`(?<![\\p{L}\\p{N}])(${any})\\s+(?:(?:đã|mới|vừa|cũng|lại)\\s+)*(?:nhận|khai)\\s+(?:là\\s+)?tiên tri`, 'u').exec(low);
   return Boolean(claim && !truth.claimed.includes(who.get(claim[1])!));
 }
@@ -103,6 +151,10 @@ const FILLER = new Set('t tui tao mình em anh tớ m mày ông bà bạn cậu 
 
 /** A phrase this speaker has already used in two lines: the same reason a third time. */
 export function wornOut(line: string, said: string[]): boolean {
+  // one jab of four words is enough to say twice: "cười kiểu khó hiểu" again two minutes later
+  const run = words(line);
+  const before = said.map((s) => ` ${words(s).join(' ')} `);
+  if (run.some((_, i) => i + 4 <= run.length && run.slice(i, i + 4).filter((w) => !FILLER.has(w)).length >= 3 && before.some((p) => p.includes(` ${run.slice(i, i + 4).join(' ')} `)))) return true;
   const grams = (s: string) => {
     const w = words(s);
     return w.slice(1).map((x, i) => [w[i], x]).filter(([a, b]) => !FILLER.has(a) || !FILLER.has(b)).map((g) => g.join(' '));
@@ -132,6 +184,7 @@ const hasName = (line: string, name: string): boolean => {
   return n.length > 0 && new RegExp(`(?<![\\p{L}\\p{N}])${n}(?![\\p{L}\\p{N}])`, 'u').test(line.toLowerCase());
 };
 
+const PAST = /(?:ván|lần) (?:trước|bữa|hôm|hổm|rồi)|bữa (?:hổm|trước)|hôm bữa|last (?:game|match)/iu;
 const WAIT_SEER = /(?:chờ|đợi) (?:cho )?tiên tri|tiên tri (?:đâu|có gì thì)|seer, speak up|wait for the seer/iu;
 
 export function lineFault(line: string, r: LineRules): LineFault | null {
@@ -143,6 +196,8 @@ export function lineFault(line: string, r: LineRules): LineFault | null {
     if (NEVER_SPOKE.test(line) && r.spoke.some((n) => hasName(line, n) || hasName(line, n.split(' ').pop()!))) return 'silence';
   }
   if (r.noDemand && isDemandTalk(line)) return 'demand';
+  // only the one handed a memory of an earlier match may bring one up
+  if (r.truth && !r.truth.past && PAST.test(line)) return 'false';
   // nobody waits for a Seer who has already spoken up
   if (r.truth?.claimed.length && WAIT_SEER.test(line)) return 'false';
   if (r.said && wornOut(line, r.said)) return 'repeat';

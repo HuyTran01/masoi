@@ -79,6 +79,8 @@ export interface TableState {
   night?: number;
   defended: string[];
   argued: Array<{ day: number; by: string; at: string }>;
+  /** Who has spoken up for whom. */
+  backed?: Array<{ day: number; by: string; at: string }>;
   /** Role claims, pinned for the whole match. */
   claims: Claim[];
   /** Bots that have already wavered out loud today. */
@@ -162,6 +164,7 @@ const BUSY_MS = 30_000;
 export const RETHINK_LINE = 'bot_rv_';
 
 const ACCUSES = /nghi|sói|soi|treo|vote|chốt|chot|gian|đáng ngờ|dang ngo|khả nghi|lạ|\?|sus|wolf|lynch|suspect/i;
+const DEFENDS = /đừng|bênh|binh|tin|dân|ổn|oan|tha|đúng|có lý|leave|trust|innocent/iu;
 export const SKIP_RALLY = /(?:bỏ|bo) (?:phiếu |phieu )?tr[ắa]ng|(?:đừng|dung|khỏi|khoi|không|khong|ko|k|hông|hong) treo(?![\p{L}\p{N}])(?=\s*(?:ai|nữa|nua|đi|di|nha|mn|$))|\bskip\b|\babstain\b|no lynch/iu;
 
 const isDay = (phase: string) => phase === 'day_discussion' || phase === 'day_voting';
@@ -332,6 +335,7 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
     for (const s of named) t.argued.push({ day: t.day, by: from.id, at: s.id });
     t.argued = t.argued.slice(-30);
   }
+  if (!ACCUSES.test(line.text) || DEFENDS.test(line.text)) for (const s of named) t.backed = [...(t.backed ?? []), { day: t.day, by: from.id, at: s.id }].slice(-30);
   const human = !from.bot;
   if (human) t.chain = 0;
   const news = !line.id.startsWith(RETHINK_LINE) && claimed(t, ctx, from, line);
@@ -399,7 +403,7 @@ export function tableSync(t: TableState, ctx: TableCtx): boolean {
   const key = `${ctx.matchKey}:${ctx.day}`;
   if (t.key !== key) {
     const newMatch = t.key.split(':')[0] !== ctx.matchKey;
-    Object.assign(t, newTable(), newMatch ? {} : { total: t.total, argued: t.argued, switched: t.switched, seen: t.seen, claims: t.claims, cast: t.cast, claimAt: t.claimAt, intents: { drawn: [], aimed: t.intents?.aimed ?? {} } }, { key, day: ctx.day, dayAt: ctx.now, lineAt: ctx.now });
+    Object.assign(t, newTable(), newMatch ? {} : { total: t.total, argued: t.argued, backed: t.backed, switched: t.switched, seen: t.seen, claims: t.claims, cast: t.cast, claimAt: t.claimAt, intents: { drawn: [], aimed: t.intents?.aimed ?? {} } }, { key, day: ctx.day, dayAt: ctx.now, lineAt: ctx.now });
     ctx.seats.filter((s) => s.bot && s.alive).forEach((s, i) => t.jobs.push({ at: ctx.now + i * 120, botId: s.id, kind: 'think' }));
     t.nextTalk = ctx.now + 2500 + ctx.rng() * 2000;
   }

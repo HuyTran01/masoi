@@ -158,6 +158,32 @@ function talk(v: BotAiView, vi: boolean): string[] {
   return lines.length ? [vi ? 'Chat gần đây:' : 'Recent chat:', ...lines.map((c) => `${c.from}: "${c.text}"`)] : [vi ? 'Hôm nay chưa ai nhắn gì.' : 'Nobody has typed anything today.'];
 }
 
+/** What the people this line is about have really done today: the model may say that and nothing else about them. */
+function facts(v: BotAiView, vi: boolean, task: string): string[] {
+  if (!v.record) return [];
+  const nm = nameOf(v);
+  const plain = (s: string) => s.replace(/[«»]/g, '');
+  const short = shortNames(v.players.map((x) => x.name));
+  const low = task.toLowerCase();
+  const about = v.players.filter((x) => x.id !== v.self.id && x.alive && [x.name, short.get(x.name) ?? x.name].some((n) => new RegExp(`(?<![\\p{L}])${plain(n).toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'u').test(low))).slice(0, 2);
+  const names = (ids: string[]) => ids.map(nm).join(', ');
+  const vote = (id: string) => {
+    const t = v.votes?.find((x) => x.voter === id)?.target;
+    return t === undefined ? (vi ? 'chưa vote ai' : 'has not voted') : t === ABSTAIN ? (vi ? 'bỏ phiếu trắng' : 'voted blank') : `vote ${nm(t)}`;
+  };
+  const lines = v.record
+    .filter((x) => about.some((y) => y.id === x.id))
+    .map((x) =>
+      vi
+        ? `- ${nm(x.id)}: ${vote(x.id)}; ${x.against.length ? `đã cà ${names(x.against)}` : 'chưa cà ai'}; ${x.backed.length ? `đã bênh ${names(x.backed)}` : 'chưa bênh ai'}; ${x.said ? `nhắn ${x.said} câu, mới nhất: "${x.last}"` : 'chưa nhắn câu nào'}.`
+        : `- ${nm(x.id)}: ${vote(x.id)}; ${x.against.length ? `has gone at ${names(x.against)}` : 'has gone at nobody'}; ${x.backed.length ? `has stood up for ${names(x.backed)}` : 'has stood up for nobody'}; ${x.said ? `typed ${x.said} lines, the last: "${x.last}"` : 'has typed nothing'}.`
+    );
+  return [
+    ...(v.votes?.length ? [] : [vi ? 'Hôm nay chưa ai vote, kể cả bạn: đừng nói ai đã vote.' : 'Nobody has voted today, you included: say nobody did.']),
+    ...(lines.length ? [vi ? 'Sổ hôm nay (chỉ được kể đúng thế này, không thêm chuyện ai đã làm gì):' : 'Today on record (tell it only as it is, add nothing anybody did):', ...lines] : []),
+  ];
+}
+
 const jsonSay = (both: boolean, vi: boolean) => (both ? '"vi":"<câu tiếng Việt>","en":"<same in casual English>"' : vi ? '"say":"<câu của bạn>"' : '"say":"<your message>"');
 
 const MEMORY_TEXT = {
@@ -233,7 +259,7 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
   // while the vote is open the ballot stands right above the task, so the line never says otherwise
   const held = v.votes?.find((x) => x.voter === v.self.id)?.target;
   const ballot = held === undefined ? [] : [`${vi ? 'Phiếu của bạn lúc này' : 'Your vote right now'}: ${held === ABSTAIN ? (vi ? 'trắng (không chỉ ai)' : 'nobody') : nm(held)}.`];
-  const user = [who(v, p, vi), ...table(v, vi), ...secret(v, vi), ...head(v, vi), ...talk(v, vi), ...ballot, `${vi ? 'Việc' : 'Task'} [CHAT]: ${task} ${act} ${vi ? 'Trả' : 'Reply'} {${jsonSay(both, vi)}}`].join('\n');
+  const user = [who(v, p, vi), ...table(v, vi), ...secret(v, vi), ...head(v, vi), ...talk(v, vi), ...facts(v, vi, task), ...ballot, `${vi ? 'Việc' : 'Task'} [CHAT]: ${task} ${act} ${vi ? 'Trả' : 'Reply'} {${jsonSay(both, vi)}}`].join('\n');
   return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: (both ? 220 : 130) + (joke ? 90 : 0), temperature: 1 };
 }
 
@@ -289,6 +315,9 @@ export function buildAfterPrompt(v: BotAiView): BotAiPrompt {
     who(v, p, vi),
     vi ? `Ván vừa xong, bài đã lật hết. ${winner}. Bạn cầm vai ${roleOf(me)}.` : `The match is over and every card is up. ${winner}. You were the ${roleOf(me)}.`,
     `${vi ? 'Chuyện của bạn' : 'What happened to you'}: ${fact}`,
+    ...(a.ballots?.length
+      ? [`${vi ? 'Bảng phiếu ngày cuối (nói ai vote ai thì đúng như đây)' : 'The last ballots (if you say who voted whom, say it as it is)'}: ${a.ballots.filter((b) => b[0] === a.ballots![a.ballots!.length - 1][0]).map(([, x, y]) => `${nm(x)}→${y === ABSTAIN ? (vi ? 'trắng' : 'blank') : nm(y)}`).join(', ')}.`]
+      : []),
     ...(talkSoFar.length ? [`${vi ? 'Vừa nhắn' : 'Just typed'}: ${talkSoFar.map((c) => `${c.from}: "${c.text}"`).join(' | ')}`] : []),
     `${vi ? 'Việc' : 'Task'} [AFTER]: ${task} ${vi ? 'Trả' : 'Reply'} {${jsonSay(both, vi)}}`,
   ].join('\n');

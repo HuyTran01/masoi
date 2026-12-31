@@ -64,6 +64,8 @@ export interface BotAiView {
   /** Set with `revote`: the ones voting that seat and why. The turn only sorts what was heard. */
   hear?: Array<{ id: string; why: string }>;
   say?: SayTask;
+  /** Chat only: what each living seat has done today, all of it public. */
+  record?: Array<{ id: string; said: number; last?: string; against: string[]; backed: string[] }>;
   /** Re-think only: the lines that have to be weighed, oldest first. */
   args?: Array<{ from: string; text: string }>;
   /** The bot's OWN head (botMind.ts). Its honest private line never goes into a prompt. */
@@ -418,6 +420,13 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   if (mind) view.mind = mind;
   if (Array.isArray(r.history)) view.history = r.history.slice(-3).map((x: unknown) => clean(x, 400)).filter(Boolean);
   if (kind === 'chat' && r.nudge === true) view.nudge = true;
+  if (kind === 'chat' && Array.isArray(r.record)) {
+    const known = (v: unknown) => (Array.isArray(v) ? v.map(String).filter((x) => ids.has(x)).slice(0, 4) : []);
+    view.record = r.record
+      .filter((x: any) => ids.has(String(x?.id)))
+      .slice(0, 20)
+      .map((x: any) => ({ id: String(x.id), said: Math.max(0, Math.min(99, Math.floor(Number(x.said)) || 0)), ...(x.last ? { last: clean(x.last, 160) } : {}), against: known(x.against), backed: known(x.backed) }));
+  }
   const act = SAY_ACTS.find((a) => a === r.say?.act);
   if (kind === 'chat' && act) {
     const bit = (v: unknown, max: number) => clean(stripBotTag(String(v ?? '')), max);
@@ -750,6 +759,7 @@ function quoted(v: BotAiView): BotAiView {
     ...(v.hitBy ? { hitBy: { ...v.hitBy, from: named(v.hitBy.from) } } : {}),
     ...(v.args ? { args: v.args.map(line) } : {}),
     ...(v.hear ? { hear: v.hear.map(why) } : {}),
+    ...(v.record ? { record: v.record.map((x) => (x.last ? { ...x, last: unquote(x.last) } : x)) } : {}),
     ...(v.say
       ? { say: { ...v.say, from: named(v.say.from), cur: v.say.cur && named(v.say.cur), y: unquote(v.say.y), ...(v.say.to ? { to: named(v.say.to) } : {}), ...(v.say.why ? { why: unquote(v.say.why) } : {}) } }
       : {}),
