@@ -558,9 +558,38 @@ const PRONOUN = /(?<!\p{L})(?:nó|ổng|bả|hắn|đứa đó|no)(?!\p{L})/u;
 const BARE = /^(?:\s|[^\p{L}]|(?:di|nha|nhe|nao|thoi|luon|a|u|ok|oke|ha|do|day|nghe|may|ong|ba|anh|em|chi|ban|tui|t|ae|oi|moi nguoi|ca nha|toi nay|dem nay|hom nay)(?![a-z]))*$/u;
 const toneless = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
 
+// "đừng tha X" is an order against X, the opposite of "tha X"; "chốt" is read by both the bite and the vote
+const NOT_SPARED = /(?<!\p{L})(?:(?:đừng|không|khong|ko|k|hông|hong|chẳng|chang|khỏi)\s+(?:(?:có|co|thể|the|nên|nen|được|duoc)\s+)?(?:tha|chừa)(?:\s+cho)?|(?:don'?t|do not|never)\s+spare)(?!\p{L})/giu;
+// "không cắn X thì cắn ai" asks for X
+const WHO_ELSE = /(?<!\p{L})(?:không|khong|ko|k)\s+(?=(cắn|can|giết|giet|thịt|thit|xử|treo|vote|chốt|chot)\s[^,.;!?]*(?:thì|thi)\s+\1\s+ai(?!\p{L}))/giu;
+// "chừa ai ra chứ Vy phải cắn": whoever one might spare, that names nobody
+const ANYBODY = /(?<!\p{L})(?:tha|chừa|né|trừ)\s+ai(?:\s+(?:ra|cũng được|thì tha))?(?!\p{L})/giu;
+const SWITCH = /(?<!\p{L})(?:(?:chuyển|chuyen|đổi|doi)\s+(?:qua|sang)|switch\s+to)(?!\p{L})/giu;
+const LEAVE_ALONE = /(?<!\p{L})leave\s+([^,.;!?]{1,30}?)\s+alone(?!\p{L})/giu;
+
+/** Turns of phrase that say the opposite of their words, or aim without a verb, put into the reader's words. */
+function plainOrders(line: string, names: string[]): string {
+  const forms = names.flatMap((n) => {
+    const full = plainName(n).normalize('NFC');
+    return [full, full.split(' ').pop()!];
+  });
+  const said = new Set([...forms, ...forms.map(toneless)].map((x) => x.toLowerCase()));
+  let text = line.normalize('NFC');
+  // typed without tones "dung tha" is "đừng tha", unless somebody at the table is called Dung
+  for (const [bare, name] of [['dung', 'dung'], ['khoi', 'khoi']]) {
+    if (!forms.some((x) => toneless(x.toLowerCase()) === name)) text = text.replace(new RegExp(`(?<!\\p{L})${bare}\\s+(?:(?:co|có)\\s+)?tha(?:\\s+cho)?(?!\\p{L})`, 'giu'), 'chốt');
+  }
+  text = text.replace(NOT_SPARED, 'chốt').replace(WHO_ELSE, '').replace(ANYBODY, '').replace(SWITCH, 'chốt').replace(LEAVE_ALONE, 'spare $1');
+  // "not Huy" leaves Huy out; "why not bite Huy" does not
+  return text.replace(/(?<!why )(?<!\p{L})not\s+(\p{L}+(?:\s+\p{L}+)?)/giu, (all, after: string) => {
+    const words = after.toLowerCase().split(/\s+/);
+    return said.has(words[0]) || said.has(words.join(' ')) ? `spare ${after}` : all;
+  });
+}
+
 /** One order to a clause: cut at punctuation, after "… nha|đi" before a new command, and at a second command. */
 function wishClauses(line: string, names: string[], w: WishWords): string[] {
-  const text = line.normalize('NFC').replace(NOT_PEOPLE, ' ').replace(HONORIFIC, '').replace(UNTONED_NO, 'dont');
+  const text = plainOrders(line, names).replace(NOT_PEOPLE, ' ').replace(HONORIFIC, '').replace(UNTONED_NO, 'dont');
   return text.split(/[,.;!?\n]| (?:mà|nhưng|but) /i).flatMap((clause) => {
     // names are blanked in `rest` at the same positions, so one called "Dung" cuts nothing
     const { rest } = namedSeats(clause, names);
