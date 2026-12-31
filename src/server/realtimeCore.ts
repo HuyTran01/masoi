@@ -2125,6 +2125,7 @@ export function createRealtimeCore(opts: RealtimeCoreOptions): RealtimeCoreHandl
           crouchBlend: Number(poseObj.crouchBlend) || 0,
           jumpOffset: Number(poseObj.jumpOffset) || 0,
           isGhost: Boolean(poseObj.isGhost),
+          noBob: Boolean(poseObj.noBob),
         });
         if (res.ok) {
           broadcastPoseToRoom(code, res.pose, ws);
