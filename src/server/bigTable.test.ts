@@ -130,7 +130,7 @@ test('the cap is handed out by day and rank', () => {
       const at = (day: number, what: 'owed' | 'rethink' | 'chatter' | 'think') => dayLimit({ cap, seats, day, what, ballotsDue: 8 });
       for (let day = 1; day <= 12; day++) {
         assert.ok(at(day, 'owed') <= cap && at(day, 'owed') >= at(day, 'rethink'), `${cap}/${seats}/${day}`);
-        assert.ok(at(day, 'rethink') >= at(day, 'think') && at(day, 'think') >= at(day, 'chatter'));
+        assert.ok(at(day, 'rethink') >= at(day, 'chatter') && at(day, 'chatter') >= at(day, 'think'));
         if (day > 1) assert.ok(at(day, 'chatter') >= at(day - 1, 'chatter'));
       }
       assert.ok(ballotAsks(cap, seats, 1, 4) >= 8);

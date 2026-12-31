@@ -18,7 +18,7 @@ test('a cap is short below about 250 at 8 to 12 seats, always planned on a big t
 });
 
 test('what gives way first: bot talk, private thought, bot-to-bot sway, first ballots, then the person', () => {
-  for (const [cap, seats] of [[116, 8], [116, 10], [116, 12], [196, 10], [116, 20], [356, 20]]) {
+  for (const [cap, seats] of [[116, 8], [116, 10], [116, 12], [196, 10]]) {
     for (let day = 1; day <= 8; day++) {
       const at = (what: 'owed' | 'rethink' | 'chatter' | 'think' | 'aside') => dayLimit({ cap, seats, day, what, ballotsDue: seats - 1 });
       const at0 = `${cap}/${seats}/${day}`;

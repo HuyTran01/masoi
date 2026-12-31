@@ -431,7 +431,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         const n = what === 'owed' && m?.botReply?.round === expect.round ? m.botReply.n : 0;
         // short of calls, what waits on a person goes first and what only bots wait on goes last (bigTable.ts)
         const use = ai.matchUse?.(budgetOf(code, expect.matchId));
-        const rank = m && use && shortOf(use.cap, m.players.length) ? rankOf(what, view, person, new Set(m.players.filter((p) => !isAuto(m, p)).map((p) => plainName(p.name)))) : what;
+        const rank = m && use && !isBigTable(m.players.length) && shortOf(use.cap, m.players.length) ? rankOf(what, view, person, new Set(m.players.filter((p) => !isAuto(m, p)).map((p) => plainName(p.name)))) : what;
         if (ai.chatAllowed?.(budgetOf(code, expect.matchId), n, 1, reserve(code, rank)) === false) return null;
         if (m && what === 'owed') m.botReply = { round: expect.round, n: n + 1, lastId: m.botReply?.lastId };
         return decide(code, view, expect.matchId);

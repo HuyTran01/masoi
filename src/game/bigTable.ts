@@ -51,8 +51,9 @@ const hash = (s: string): number => {
  * plan. A cap that cannot pay for every day the table may last asks for eight ballots, so later days still talk.
  */
 function plan(cap: number, seats: number): { days: number; ballots: number; tail: number } {
-  // a small table's matches end about when two seats a day have left: everybody is asked while there are calls
-  if (!isBigTable(seats)) return { days: Math.max(1, Math.ceil((seats - 2) / 2)), ballots: seats, tail: 8 };
+  // a small table's matches mostly end a day before two seats a day would have emptied it: planned over one day more,
+  // a third of a short allowance was still unspent at the result. Everybody is asked while there are calls.
+  if (!isBigTable(seats)) return { days: Math.max(1, Math.ceil((seats - 2) / 2) - 1), ballots: seats, tail: 8 };
   // few matches go past eight days: planning further would starve every day to feed days that rarely come
   const full = Math.min(8, Math.ceil((seats - 2) / 2));
   const days = Math.max(1, Math.min(full, Math.floor(cap / DAY_CALLS)));
@@ -67,21 +68,24 @@ const later = (cap: number, seats: number, day: number): number => {
 
 /**
  * How many of the match's calls may be spent by now for a rank. Day 1 is worth a day and a half (it is when a person
- * stays or leaves) and what a day does not spend stays for the next. What gives way first: bots talking among
- * themselves, private thought, sway between bots, first ballots, and last a person's answers and claims.
+ * stays or leaves) and what a day does not spend stays for the next. What gives way first at a small table short of
+ * calls: bots talking among themselves, private thought, sway between bots, first ballots, and last a person's answers
+ * and claims. A big table drops private thought before talk: the other way round it read far more ready-made lines
+ * (20 seats, cap 360: 28% against 17%).
  */
 export function dayLimit(o: { cap: number; seats: number; day: number; what: AskFor; ballotsDue: number }): number {
   if (o.what === 'owed') return o.cap - later(o.cap, o.seats, o.day);
   const p = plan(o.cap, o.seats);
   const last = o.day >= p.days;
   const byNow = last ? o.cap - later(o.cap, o.seats, o.day) : Math.floor(((o.cap - p.tail) / (p.days + 0.5)) * (o.day + 0.5));
-  const above = o.what === 'rethink' ? 2 : o.what === 'chatter' ? 12 : 8;
+  const chatter = isBigTable(o.seats) ? (last ? 8 : 5) : 12;
+  const above = o.what === 'rethink' ? 2 : o.what === 'chatter' ? chatter : isBigTable(o.seats) ? 14 : 8;
   return byNow - Math.min(o.ballotsDue, p.ballots) - above;
 }
 
 /** Ballots the model is asked for today. */
 export const ballotAsks = (cap: number, seats: number, day: number, spent: number): number =>
-  Math.max(0, Math.min(plan(cap, seats).ballots, cap - spent - later(cap, seats, day) - OWED_A_DAY));
+  Math.max(0, Math.min(plan(cap, seats).ballots, cap - spent - later(cap, seats, day) - (isBigTable(seats) ? 0 : OWED_A_DAY)));
 
 export interface Room {
   matchKey: string;
