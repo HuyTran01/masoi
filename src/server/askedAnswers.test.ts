@@ -56,6 +56,7 @@ test('whom a line is put to, typed with or without accents and capitals', () => 
     ['lan anh noi gi di', ['Lan Anh']],
     ['Phước nghĩ sao? tui thấy My kỳ', ['Hữu Phước']],
     ['còn Kiệt thì sao', ['Tuấn Kiệt']],
+    ['Kiệt vote Huy à', ['Tuấn Kiệt']],
     ['sao Huy im quá vậy', ['Đức Huy']],
     ['khôi nghi bạn, bạn nói gì đi lan anh ơi', ['Lan Anh']],
   ] as const)

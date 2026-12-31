@@ -43,7 +43,7 @@ const CALLED = re(`^\\s*(?:ơi|oi)(?![\\p{L}])`);
 const REQUEST = re(
   `${w('khai')}[^,.!?]{0,20}${w('đi|coi|lẹ')}|${w('đi|di|coi|xem|nha|nhé|thử|đừng|pls|please|say|tell|explain')}(?=\\s*(?:$|[,.!?…=):]|\\p{Extended_Pictographic}|${w('chứ|chu|em|nè|k|ko|rồi|roi')}))|${w('nói|noi|giải thích|giai thich|trả lời|tra loi|đưa|dua')}[^,.!?]{0,30}${w('đi|di|coi|xem')}|${w('đừng|cho (?:t|tui|tao|mình) |giùm|giúp|say smth|u|ur|bạn|cậu')}`
 );
-const QUESTION = re(`[?？]|${w('sao|gì|đâu|nào|hả|ai|why|what|how')}|${w('không|ko|k|chưa|chua|v|z|vậy|thế|ta|đấy|đó')}[\\s.!…=):]*$`);
+const QUESTION = re(`[?？]|${w('sao|gì|đâu|nào|hả|ai|why|what|how')}|${w('không|ko|k|chưa|chua|v|z|vậy|thế|ta|đấy|đó|à')}[\\s.!…=):]*$`);
 // the speaker back to talking of themself
 const SELF = re(`^\\s*(?:(?:nên|mà|nhưng|còn|thì|chứ)\\s+)?(?:t|tui|tao|mình)(?![\\p{L}])`);
 const JOIN = re(`^\\s*(?:với|và|voi|va|and|&|,)?\\s*$`);
