@@ -248,6 +248,12 @@ test('somebody else\'s ballot on a packmate is told as it was, their name said s
   for (const line of ['sao v, hôm qua Vy vote Lan Anh là vì sao', 'Khôi vote Lan Anh thật nên t k chắc, không có gì rõ thì bỏ trắng']) assert.equal(said(v, { say: line })?.vi, line);
 });
 
+test('a refused call and a copied second draft still make two calls, not three', async () => {
+  const chat: Array<[string, string]> = [['Lan Anh', 'đêm qua mất người mà sáng ra chẳng ai chịu nói gì hết'], ['Tèo', 'treo Sún không']];
+  const { asked } = await turn({ who: 'Thảo Vy', asker: 'Tèo', asked: 'treo Sún không', chat, pack: ['Sún'], role: 'werewolf', write: ['ok treo Sún', chat[0][1]] });
+  assert.equal(asked.filter((v) => !v.aside).length, 2);
+});
+
 test('a flat "not voting" about a packmate is written again, not given up for a ready line', async () => {
   const d = said(view({ replyTo: { from: 'Chi', text: 'sao?', toMe: true } }), { say: 'không, tui không treo Vy' });
   assert.deepEqual([d?.vi, d?.refused], [undefined, 'không, tui không treo Vy']);
