@@ -179,7 +179,7 @@ test('scripted reply agrees with a named victim; a human wolf wish steers bot wo
   const r = scriptedWolfReply(`cắn ${vera.name} đi`, m().players, null, () => 0);
   assert.ok(r.vi.includes(vera.name) && r.en.includes(vera.name));
   say('g1', `cắn ${vera.name} nhé`);
-  assert.equal(humanWolfWish(m(), mgr.getRoom(code)!.chatMessages), 'u_v');
+  assert.equal(humanWolfWish(m(), mgr.getRoom(code)!.chatMessages).target, 'u_v');
   const packmate = m().players.find((p) => p.id !== 'u_w' && p.roleId === 'werewolf')!;
   assert.equal(scriptedWolfReply(`cắn ${packmate.name}`, m().players, null, () => 0).vi.includes(`cắn ${packmate.name}`), false);
 });

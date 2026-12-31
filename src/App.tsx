@@ -198,7 +198,7 @@ import { buildNightMemory, packFor, inferAct, plainName, planBotVoteSlots, CHOT_
 import { matchNote } from './utils/serverText';
 import { GHOST_REPLIERS, isTalk, canSeeGhostChat, canSeeWolfChat, replyMayUseAi, scriptedAfterMatchReply, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, tabAtPhaseChange, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, joinChat, writeDraft, carryDraft, type ChatChannel, type ChatDrafts, lastPackLine } from './game/chatChannels';
 import { createReplyLane, REPLY_QUIET_MS, type ReplyLane } from './game/replyLane';
-import { isPackRole, namedPrey, soloSpeakers, tabSpeakers } from './game/chatChannels';
+import { isPackRole, packBiteWish, soloSpeakers, tabSpeakers } from './game/chatChannels';
 import { aiPackBites, askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
 import { MENU_TEXT } from './utils/i18nMenu';
@@ -4159,9 +4159,9 @@ export default function App() {
     const msgs = messagesRef.current;
     let from = msgs.length;
     while (from > 0 && !/^(lynch|tie)_/.test(msgs[from - 1].id)) from--;
-    const said = msgs.slice(from).filter((m) => m.isWolf && m.senderId === me.id).reverse();
-    const wish = said.map((m) => namedPrey(m.text, players)).find(Boolean);
-    return fillPackBites(players, me.id, { wolfTargetId: primary, secondWolfTargetId: second }, { frenzy: wolfPupFrenzy, wishId: wish?.id, claimerIds: extractChatVoteSignals(msgs, players).seerClaims?.map((c) => c.by), claims: aiBrainRef.current?.publicClaims });
+    const said = msgs.slice(from).filter((m) => m.isWolf && m.senderId === me.id);
+    const wish = packBiteWish(said.map((m) => m.text), players);
+    return fillPackBites(players, me.id, { wolfTargetId: primary, secondWolfTargetId: second }, { frenzy: wolfPupFrenzy, wishId: wish.target, spare: wish.spare, claimerIds: extractChatVoteSignals(msgs, players).seerClaims?.map((c) => c.by), claims: aiBrainRef.current?.publicClaims });
   };
 
   // Resolve Night Actions -> Transition to Day with Authentic Real-Life GM Morning Briefing
