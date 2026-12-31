@@ -851,6 +851,8 @@ export type Intent =
   | 'proofGood'
   | 'roleClaim'
   | 'goodClaim'
+  // from the gallows, with nobody caught
+  | 'pleaClaim'
   | 'teased'
   | 'greet'
   | 'teach'
@@ -898,6 +900,7 @@ export const POOLS: Record<Intent, Array<[string, string]>> = {
   noMoreLooks: [['{t} hết soi được rồi nha', 'no more checks from me'], ['từ đêm qua {t} không soi được nữa', 'i could not look at anybody last night'], ['mất quyền rồi, {t} hết soi', 'power is gone, no more checks'], ['hết soi rồi mn ơi', 'that was my last check, folks']],
   seerClaim: [['{t} là tiên tri nè, {n} là sói đó', 'i am the Seer, {n} is a Wolf'], ['{t} tiên tri, soi {n} ra sói', 'im seer. {n} is a wolf'], ['{t} là tiên tri, soi ra {n} là sói nha', 'seer here, checked {n}, wolf'], ['khai luôn: {t} tiên tri, {n} là sói', 'ok im the seer, {n} is wolf'], ['{n} là sói đó, {t} là tiên tri, soi rồi', '{n} is a Wolf, i am the Seer, i checked']],
   roleClaim: [['đừng treo, {t} là {n}', 'dont hang me, im the {n}'], ['khoan, {t} là {n} nha', 'wait, i am the {n}'], ['khai luôn, {t} là {n}', 'fine. im the {n}'], ['{t} là {n} thật á', 'no seriously im {n}']],
+  pleaClaim: [['khoan, {t} là tiên tri, soi {n} ra dân', 'wait, i am the Seer, i checked {n}: Villager'], ['đừng treo, {t} tiên tri, soi {n} ra dân hết á', 'dont hang me, im the Seer, checked {n}: all Villager']],
   goodClaim: [['{t} là tiên tri nè, soi {n} ra dân', 'i am the Seer, i checked {n}: Villager'], ['khai luôn: {t} là tiên tri, {n} là dân', 'saying it now: i am the Seer and {n} is a Villager']],
   rally: [['dồn {n} đi', 'push {n}'], ['đừng để hòa, {n} đi', 'no ties pls, {n}'], ['chốt {n} lẹ', 'lock in {n}'], ['ai vote {n} với {t} k', 'who else is on {n}']],
   rose: [['ui cảm ơn nha', 'aw thanks'], ['tự nhiên tặng hoa, nghi ghê =))', 'flowers out of nowhere? suspicious lol'], ['dễ thương ghê', 'that is sweet']],

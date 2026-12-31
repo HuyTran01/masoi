@@ -1051,7 +1051,9 @@ export function computeSmartBotVotes(
   );
 
   return aliveBots.map((bot) => {
-    const validOthers = alive.filter((p) => p.id !== bot.id && p.id !== bot.loverId);
+    // a Seer never votes whom it looked at and found clean
+    const found = bot.roleId === 'seer' ? brain.seerChecksByBot[bot.id] : undefined;
+    const validOthers = alive.filter((p) => p.id !== bot.id && p.id !== bot.loverId && found?.[p.id] !== 'good');
     const fallbackOthers = alive.filter((p) => p.id !== bot.id);
     const pool = validOthers.length > 0 ? validOthers : fallbackOthers;
 

@@ -121,9 +121,9 @@ export const personaIn = (s: Pick<LiveTable, 'seats'>, id: string): Persona => p
  * are what it was shown. A false claim's are what it has said, and on every other night a seat outside its pack found
  * "villager", the same one however often it is asked. `opening`: whom the claim it is about to make names a Wolf.
  */
-export function seerBook(view: BotAiView, s: Pick<LiveTable, 'table' | 'matchKey'> & Partial<Pick<LiveTable, 'day'>>, botId: string, opening?: string): NonNullable<BotAiView['looks']> | undefined {
+export function seerBook(view: BotAiView, s: Pick<LiveTable, 'table' | 'matchKey'> & Partial<Pick<LiveTable, 'day'>>, botId: string, opening?: string, starting?: boolean): NonNullable<BotAiView['looks']> | undefined {
   const claim = s.table.claims.find((c) => c.by === botId && c.role === 'seer');
-  if (!claim && !opening) return;
+  if (!claim && !opening && !starting) return;
   if (view.self.roleId === 'seer') return (view.seen ?? []).map((x, i) => ({ ...x, night: x.night ?? i + 1 })).sort((a, b) => a.night - b.night);
   // no night looks at anybody once the powers are gone, so a false claim has nothing new either
   const day = Math.min(s.day ?? view.round, (s.table.sealedDay ?? Infinity) - 1);
@@ -595,7 +595,7 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
     const worn = wornHabits(persona, own);
     const vi = styleLine(dropHabits(trimTics(typed, own, before), worn), persona, said);
     // a phase about to end gets the line at once, without the typing
-    const ms = s.endsAt && s.endsAt - room.now() < 3500 ? 0 : typingMs(vi, persona);
+    const ms = s.endsAt && s.endsAt - room.now() < 3500 ? 0 : Math.min(typingMs(vi, persona), idHead.startsWith('bot_claim') ? 2500 : Infinity);
     return { line: { vi, en: line.en && styleLine(dropHabits(trimTics(casualNames(line.en, names, undefined, true), own, before), worn), persona, said) }, ms };
   });
   if (!plan || !plan.line.vi) return false;
@@ -860,7 +860,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   if (why.t === 'seed') {
     if (why.report) return reportLook(room, job);
     // already claimed: the morning report says what is new, and the script's older result is not said again
-    if (room.live((s) => s.table.claims.some((c) => c.by === job.botId && c.role === 'seer') && (why.claim ?? parseClaim(why.vi, job.botId, s.seats).role) === 'seer')) return;
+    if (room.live((s) => (s.table.claiming?.[job.botId] === s.day || s.table.claims.some((c) => c.by === job.botId && c.role === 'seer')) && (why.claim ?? parseClaim(why.vi, job.botId, s.seats).role) === 'seer')) return;
     if (room.claim?.(job.botId, why) === false) return;
     // a Seer's claim is the loudest line of the match: the bot says it in its own words
     const target = room.live((s) => {
@@ -1154,22 +1154,87 @@ const HERD_FOLLOW = 0.6;
 
 /** The last call, or a solid reason heard mid-vote: close ranks on one of the names in front, or not. No model call. */
 /** The claim in the bot's own voice; a canned one of the same voice when the model gives nothing usable. */
-async function claimLine(room: BotRoom, job: TableJob, prep: { view: BotAiView; ready: Ready }, target: string): Promise<void> {
-  const to = room.live((s) => ({ name: nameIn(s, target), full: plainName(s.seats.find((p) => p.id === target)?.name ?? ''), day: s.day }));
+/**
+ * A Seer's claim in the bot's own words, a ready line if they will not do. `target`: the Wolf it names. `plea`: the
+ * book told from the gallows, during the vote, where the line has to land before the ballots close.
+ */
+async function claimLine(room: BotRoom, job: TableJob, prep: { view: BotAiView; ready: Ready }, target: string | undefined, plea?: NonNullable<BotAiView['looks']>): Promise<void> {
+  const to = room.live((s) => ({ name: target ? nameIn(s, target) : '', full: plainName(s.seats.find((p) => p.id === target)?.name ?? ''), day: s.day }));
   if (!to) return;
   prep.view.event = { t: 'mustClaim', by: '', at: to.name };
-  const looks = room.live((s) => bookOf(s, job.botId, target));
+  const looks = plea ?? room.live((s) => bookOf(s, job.botId, target));
   if (looks?.length) prep.view.looks = looks;
-  const d = await askSoon(room, prep.view, 'owed');
+  room.live((s) => void (s.table.claiming = { ...s.table.claiming, [job.botId]: s.day }));
+  const left = (plea && room.live((s) => (s.endsAt ? s.endsAt - room.now() : undefined))) || Infinity;
+  // no time to wait for a slow model at the end of a vote: the ready line goes up instead
+  const d = left < 7000 ? null : await (Number.isFinite(left) ? Promise.race([askSoon(room, prep.view, 'owed'), room.sleep(left - 4500).then(() => null)]) : askSoon(room, prep.view, 'owed'));
   let line = d?.kind === 'chat' ? said(d) : null;
-  // it has to name the one it caught
-  if (line && (!namedSeats(line.vi, [to.full]).seats.length || lineFault(line.vi, { ...prep.ready.rules, said: undefined, truth: { ...prep.ready.rules.truth!, seer: true, book: room.live((s) => bookOf(s, job.botId, target)?.map((x) => ({ name: plainName(s.seats.find((p) => p.id === x.id)?.name ?? ''), wolf: x.wolf }))) } }))) line = null;
+  const book = room.live((s) => (plea ?? bookOf(s, job.botId, target))?.map((x) => ({ name: plainName(s.seats.find((p) => p.id === x.id)?.name ?? ''), wolf: x.wolf })));
+  // it has to name the one it caught, or with nobody caught say what it is and whom it looked at
+  const names = target ? [to.full] : (book ?? []).map((x) => x.name);
+  if (line && (!namedSeats(line.vi, names).seats.length || (!target && room.live((s) => parseClaim(line!.vi, job.botId, s.seats).role) !== 'seer') || lineFault(line.vi, { ...prep.ready.rules, said: undefined, truth: { ...prep.ready.rules.truth!, seer: true, book } }))) line = null;
   const own = line;
   const final = room.live((s) => {
-    s.table.claimAt = { ...s.table.claimAt, [job.botId]: target };
-    return own ?? scriptedLine('seerClaim', { persona: prep.ready.persona, name: to.name, rng: () => room.rng() });
+    const { [job.botId]: _at, ...at } = s.table.claimAt ?? {};
+    const { [job.botId]: _goods, ...goods } = s.table.claimGoods ?? {};
+    s.table.claimAt = target ? { ...at, [job.botId]: target } : at;
+    s.table.claimGoods = plea ? { ...goods, [job.botId]: plea.filter((x) => !x.wolf).map((x) => x.id) } : goods;
+    const clean = plea?.filter((x) => !x.wolf).slice(-3).map((x) => nameIn(s, x.id)) ?? [];
+    const canned = () => {
+      const line = scriptedLine(target ? 'seerClaim' : 'pleaClaim', { persona: prep.ready.persona, name: target ? to.name : clean.join(' với '), rng: () => room.rng() });
+      return target ? line : { ...line, en: line.en.replaceAll(' với ', ' and ') };
+    };
+    return own ?? canned();
   });
-  if (final) await send(room, job.botId, final, `bot_claim${own ? '' : '_can'}`, { when: 'dawn' });
+  if (final) await send(room, job.botId, final, `bot_claim${own ? '' : '_can'}`, { when: plea ? 'vote' : 'dawn' });
+}
+
+/**
+ * How often a cornered Wolf makes the Seer's claim up. If only the true one ever spoke up from the gallows, the claim
+ * would be proof. ponytail: one rate for every table, fitted on 01/01; measure with cham-nhanh/linh-cam/tt.sh.
+ */
+const WOLF_PLEA = 0.2;
+
+/** Leading the gallows vote: a Seer says what it has looked at, and now and then a Wolf says the same kind of thing. */
+async function plead(room: BotRoom, job: TableJob): Promise<void> {
+  const prep = room.live((s) => {
+    if (s.phase !== 'day_voting' || (s.endsAt && s.endsAt <= room.now())) return null;
+    const on = (id: string) => s.votes.filter((v) => v.targetId === id).length;
+    if (on(job.botId) < 2 || s.seats.some((p) => on(p.id) > on(job.botId))) {
+      // off the lead again: asked anew if it comes back
+      delete s.table.cornered?.[job.botId];
+      return null;
+    }
+    const claimers = s.table.claims.filter((c) => c.role === 'seer').map((c) => c.by);
+    if (s.table.claiming?.[job.botId] === s.day || claimers.includes(job.botId)) return null;
+    const view = s.view('chat', job.botId);
+    if (!view) return null;
+    const alive = (id: string) => s.seats.some((p) => p.id === id && p.alive);
+    let target: string | undefined;
+    let book: NonNullable<BotAiView['looks']> | undefined;
+    if (view.self.roleId === 'seer') {
+      target = view.seen?.find((x) => x.wolf && alive(x.id))?.id;
+      book = view.seen?.map((x, i) => ({ ...x, night: x.night ?? i + 1 })).sort((a, b) => a.night - b.night);
+    } else {
+      if (view.self.roleId !== 'werewolf' && view.self.roleId !== 'wolf_pup') return null;
+      // one of the pack claiming is enough, and it is drawn once a day
+      if (view.pack?.some((id) => claimers.includes(id) || s.table.claiming?.[id] === s.day) || s.table.plea?.[job.botId] === s.day) return null;
+      s.table.plea = { ...s.table.plea, [job.botId]: s.day };
+      if (room.rng() >= WOLF_PLEA) return null;
+      // as often as a true Seer that many nights in would have caught one
+      if (room.rng() < 1 - 0.75 ** s.day) {
+        const marks = s.seats.filter((p) => p.alive && p.id !== job.botId && p.id !== view.lover && !view.pack?.includes(p.id) && !claimers.includes(p.id));
+        target = marks[Math.floor(room.rng() * marks.length)]?.id;
+      }
+      book = seerBook(view, s, job.botId, target, true);
+    }
+    if (!book?.length) return null;
+    // whatever it was about to say in its own defence gives way
+    s.table.jobs = s.table.jobs.filter((j) => !(j.botId === job.botId && j.kind === 'talk' && (j.why?.t === 'defend' || j.why?.t === 'seed')));
+    dressView(view, s, job.botId);
+    return { view, ready: ready(s, job.botId, room.now()), target, book };
+  });
+  if (prep) await claimLine(room, job, prep, prep.target, prep.book);
 }
 
 const JUST_SAID_MS = 10_000;
@@ -1293,7 +1358,7 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     const left = s.endsAt - room.now();
     if (s.phase !== 'day_voting' || (left > 0 && left < RETHINK_MIN_MS)) return null;
     // left out of today's asks: only a person arguing is still worth a call
-    if (leftOut(s.table, s.day, job.botId) && !job.args!.some((a) => s.seats.some((p) => !p.bot && plainName(p.name) === a.from))) return null;
+    if (leftOut(s.table, s.day, job.botId) && !job.args!.some((a) => a.plea || s.seats.some((p) => !p.bot && plainName(p.name) === a.from))) return null;
     const current = s.votes.find((v) => v.voterId === job.botId)?.targetId;
     const v = current ? s.view('vote', job.botId) : null;
     if (!v || !current) return null;
@@ -1344,7 +1409,7 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     const aimed = d?.trung.length ? d.trung.includes(job.botId) : undefined;
     // under a rally a bot moves once: asked again, the ones that could not go there would be the ones still moving
     // said by a person, at some length, with the vote about to close
-    const short = Boolean(s.endsAt) && s.endsAt - room.now() < SHORT_VOTE_MS && args.some((a) => a.text.trim().split(/\s+/).length >= 4 && s.seats.some((p) => !p.bot && plainName(p.name) === a.from));
+    const short = Boolean(s.endsAt) && s.endsAt - room.now() < SHORT_VOTE_MS && args.some((a) => a.plea || (a.text.trim().split(/\s+/).length >= 4 && s.seats.some((p) => !p.bot && plainName(p.name) === a.from)));
     const doubted = vote.doubt;
     const moved = !proof && !nailed && !(wish && mind.eased?.length) && sway(vote, texts, kind, persona.lay, () => room.rng(), aimed, short, last.from);
     // nearly let go: the doubt grew and stopped just short
@@ -1597,7 +1662,7 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
 
 export async function runTableJob(room: BotRoom, job: TableJob): Promise<void> {
   try {
-    await (job.kind === 'think' ? think(room, job) : job.kind === 'talk' ? talk(room, job) : job.kind === 'pile' ? pile(room, job) : rethink(room, job));
+    await (job.kind === 'think' ? think(room, job) : job.kind === 'talk' ? talk(room, job) : job.kind === 'pile' ? pile(room, job) : job.kind === 'claim' ? plead(room, job) : rethink(room, job));
   } finally {
     room.live((s) => tableDone(s.table, job.botId, job.kind));
   }

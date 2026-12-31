@@ -1993,13 +1993,14 @@ export function packPick(match: OnlineMatchState, bot: Player, pick: string, wis
 
 /** Whom the rule-based vote would have this bot pick, seen the way the board stands. */
 export function scriptedBallot(match: OnlineMatchState, chatSignals: ReturnType<typeof extractChatVoteSignals>, botId: string, currentVotes: VoteRecord[]): string | undefined {
+  const seen = botSeerMemory(match, livingBotSeerId(match));
   return computeSmartBotDayVotes(
     hideNewWolves(asPlayed(match), match.cursedWolfSince, match.round),
-    botSeerMemory(match, livingBotSeerId(match)).wolves,
+    seen.wolves,
     null,
     chatSignals,
     null,
-    { currentVotes, mayorId: match.mayorId }
+    { currentVotes, mayorId: match.mayorId, cleared: seen.checked.filter((id) => !seen.wolves.includes(id)) }
   ).find((v) => v.voterId === botId)?.targetId;
 }
 

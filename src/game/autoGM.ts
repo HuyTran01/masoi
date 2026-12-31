@@ -992,7 +992,7 @@ export function computeSmartBotDayVotes(
   humanTargetId?: string | null,
   chatSignals?: BotChatVoteSignals | null,
   brain?: AIMatchBrain | null,
-  voteContext?: { currentVotes?: VoteRecord[]; mayorId?: string | null; round?: number }
+  voteContext?: { currentVotes?: VoteRecord[]; mayorId?: string | null; round?: number; /** Whom the Seer bot found clean: it never votes them. */ cleared?: string[] }
 ): VoteRecord[] {
   if (brain) {
     return computeSmartBotVotes(brain, players, {
@@ -1011,7 +1011,7 @@ export function computeSmartBotDayVotes(
 
   return aliveBots.map((bot) => {
     const validOthers = alive.filter(
-      (p) => p.id !== bot.id && p.id !== bot.loverId
+      (p) => p.id !== bot.id && p.id !== bot.loverId && !(bot.roleId === 'seer' && voteContext?.cleared?.includes(p.id))
     );
     const fallbackOthers = alive.filter((p) => p.id !== bot.id);
     const basePool = validOthers.length > 0 ? validOthers : fallbackOthers;

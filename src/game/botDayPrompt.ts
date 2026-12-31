@@ -293,7 +293,11 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
   const nm = nameOf(v);
   const joke = Boolean(v.replyTo && JOKE_RE.test(v.replyTo.text));
   let task: string;
-  if (v.event?.t === 'mustClaim') {
+  if (v.event?.t === 'mustClaim' && !v.event.at) {
+    task = vi
+      ? `Bạn là Tiên Tri và đang sắp bị treo. Khai ngay bây giờ: một câu ngắn, đúng giọng và xưng hô của bạn, nói rõ bạn là tiên tri và đã soi ai ra dân. Đừng bảo ai là Sói.`
+      : `You are the Seer and about to be hanged. Claim it now: one short line in your own voice, say you are the Seer and whom you checked and found to be a Villager. Call nobody a Werewolf.`;
+  } else if (v.event?.t === 'mustClaim') {
     task = vi
       ? `Bạn là Tiên Tri thật và đã soi ra «${v.event.at}» là Sói. Khai ngay bây giờ: một câu, đúng giọng và xưng hô của bạn, nói rõ bạn là tiên tri, soi ai ra gì, rủ mọi người làm gì. Đây là câu quan trọng nhất ván, đừng viết như thông báo.`
       : `You are the real Seer and you found «${v.event.at}» is a Werewolf. Claim it now: one line in your own voice, say you are the Seer, whom you checked and what you saw.`;
