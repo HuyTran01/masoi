@@ -102,6 +102,8 @@ export interface BotAiView {
   redo?: string;
   /** With `redo`: the second draft is not to call for this player yet. */
   holdOff?: string;
+  /** With `holdOff`: a draw in [0, 1) for what that second draft does instead. */
+  holdWay?: number;
   /** Seeds the seat order each bot sees (one per match). */
   seed?: string;
   /** Think only, a Wolf: the line it has just typed to the village; asked for what was really behind it. */
@@ -534,6 +536,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   if (Array.isArray(r.acts)) view.acts = r.acts.slice(-4).map((x: unknown) => clean(x, 80)).filter(Boolean);
   if (kind === 'chat' && r.redo) view.redo = clean(r.redo, 200) || undefined;
   if (view.redo && players.some((p) => p.id === r.holdOff)) view.holdOff = String(r.holdOff);
+  if (view.holdOff && typeof r.holdWay === 'number' && r.holdWay >= 0 && r.holdWay < 1) view.holdWay = r.holdWay;
   // what the game drew for an unprompted line: it goes into the task, so one bounded line in each language
   if (kind === 'chat' && r.intent && typeof r.intent === 'object') {
     const vi = clean(r.intent.vi, 320);

@@ -267,10 +267,18 @@ const SAID: Record<NonNullable<NonNullable<BotAiView['replyTo']>['says']>, [stri
   ok: ['{from} chỉ ừ cho qua: {said}. Ừ lại hoặc chọc nhẹ, vài chữ. Không hỏi họ nghi ai.', '{from} only said okay: {said}. A few words back, maybe a light jab. No asking whom they suspect.'],
 };
 
-/** The second draft of a call that may not be made: an intent in place of "keep the point", which would repeat it. */
+/**
+ * The second draft of a call that may not be made. "Keep the point" repeats it, and any wording of "not yet" comes
+ * back in the line as its mark, so it is given one thing a Villager does too. The game draws which.
+ */
 const holdingOff = (v: BotAiView, vi: boolean): string => {
-  const who = v.players.find((p) => p.id === v.holdOff)?.name;
-  return vi ? `Bạn chưa muốn treo ${who} lúc này: nói một câu theo ý đó, kiểu của bạn.` : `You do not want to hang ${who} yet: say one line to that effect, your way.`;
+  const name = (id: string) => v.players.find((p) => p.id === id && p.alive)?.name;
+  // somebody else its head already holds, never one of those it covers
+  const sus = [...(v.mind?.suspects ?? []), ...(v.mind?.hunches ?? [])].find((x) => x.id !== v.holdOff && x.id !== v.self.id && x.id !== v.lover && !v.pack?.includes(x.id) && name(x.id));
+  const jobs = vi
+    ? [`Hỏi sao họ chắc vậy.`, `Bảo là để coi đã.`, `Nói là sớm quá.`, `Cười hoặc ậm ừ cho qua.`, ...(sus ? [`Lái sang ${name(sus.id)}, người bạn đang nghi.`] : [])]
+    : [`Ask why they are so sure.`, `Say you will see first.`, `Say it is too early.`, `Laugh or mumble it off.`, ...(sus ? [`Turn to ${name(sus.id)}, the one you suspect.`] : [])];
+  return `${vi ? 'Đừng trả lời có hay không, chỉ làm việc này:' : 'Do not answer yes or no, only do this:'} ${jobs[Math.floor((v.holdWay ?? 0) * jobs.length)]} ${vi ? 'Một câu, kiểu của bạn.' : 'One line, your way.'}`;
 };
 
 /** A line that reads as a question: named in one, a bot is asked. */
