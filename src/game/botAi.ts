@@ -530,10 +530,10 @@ export interface PackWish {
   spare: string[];
 }
 
-const SPARE_RE = /(^|\s)(tha|đừng|dung|chớ|không nên|khong nen|k nên|ko nên|khoan|don'?t|do not|never|spare)(\s|$)|(^|\s)(k|ko|hông|hong|khỏi)\s+(treo|vote|dồn|chốt|chot)(\s|$)/i;
+const SPARE_RE = /(^|\s)(tha|đừng|dung|chớ|không nên|khong nen|k nên|ko nên|khoan|don'?t|do not|never|spare|won'?t|will not)(\s|$)|(^|\s)(k|ko|hông|hong|khỏi|(?<!sao\s)(?:không|khong)|(?<!why\s)not|shouldn'?t|no)\s+(treo|vote|dồn|chốt|chot|đụng|lynch|hang)(\s|$)/i;
 const HANG_RE = /(^|\s)(treo|vote|bỏ phiếu|bo phieu|dồn|don|chốt|chot|loại|loai|bầu|bau|lynch|hang)(\s|$)/i;
 
-const WISH_VERBS = /(?<!\S)(?:tha|đừng|dung|chớ|không nên|khong nen|khoan|don'?t|do not|never|spare|treo|vote|bỏ phiếu|bo phieu|dồn|don|chốt|chot|loại|loai|bầu|bau|lynch|hang)(?!\S)/giu;
+const WISH_VERBS = /(?<!\S)(?:tha|đừng|dung|chớ|không nên|khong nen|khoan|don'?t|do not|never|spare|won'?t|will not|treo|vote|bỏ phiếu|bo phieu|dồn|don|chốt|chot|loại|loai|bầu|bau|lynch|hang)(?!\S)/giu;
 
 /** What one kind of pack talk listens for. */
 export interface WishWords {
@@ -564,6 +564,8 @@ const NOT_SPARED = /(?<!\p{L})(?:(?:đừng|không|khong|ko|k|hông|hong|chẳng
 const WHO_ELSE = /(?<!\p{L})(?:không|khong|ko|k)\s+(?=(cắn|can|giết|giet|thịt|thit|xử|treo|vote|chốt|chot)\s[^,.;!?]*(?:thì|thi)\s+\1\s+ai(?!\p{L}))/giu;
 // "chừa ai ra chứ Vy phải cắn": whoever one might spare, that names nobody
 const ANYBODY = /(?<!\p{L})(?:tha|chừa|né|trừ)\s+ai(?:\s+(?:ra|cũng được|thì tha))?(?!\p{L})/giu;
+// "ai vote Kiệt vậy" asks who did; "ai vote Kiệt đi" and "ai cũng vote Kiệt" still order it
+const WHO_DID = /(?<!\p{L})(?:ai\s+(?:(?:đã|da|vừa|vua|mới|moi|lại|lai|đang|dang)\s+)?(?:vote|treo|cắn|can|giết|giet|bầu|bau)(?!\p{L})(?![^,.;!?\n]*(?<!\p{L})(?:đi|di|nha|nhé|nhe)(?!\p{L}))|who\s+(?:(?:is|did|just|has)\s+)?(?:vot|bit|kill|hang|lynch)\p{L}*)[^,.;!?\n]*/giu;
 const SWITCH = /(?<!\p{L})(?:(?:chuyển|chuyen|đổi|doi)\s+(?:qua|sang)|switch\s+to)(?!\p{L})/giu;
 const LEAVE_ALONE = /(?<!\p{L})leave\s+([^,.;!?]{1,30}?)\s+alone(?!\p{L})/giu;
 
@@ -579,7 +581,7 @@ function plainOrders(line: string, names: string[]): string {
   for (const [bare, name] of [['dung', 'dung'], ['khoi', 'khoi']]) {
     if (!forms.some((x) => toneless(x.toLowerCase()) === name)) text = text.replace(new RegExp(`(?<!\\p{L})${bare}\\s+(?:(?:co|có)\\s+)?tha(?:\\s+cho)?(?!\\p{L})`, 'giu'), 'chốt');
   }
-  text = text.replace(NOT_SPARED, 'chốt').replace(WHO_ELSE, '').replace(ANYBODY, '').replace(SWITCH, 'chốt').replace(LEAVE_ALONE, 'spare $1');
+  text = text.replace(NOT_SPARED, 'chốt').replace(WHO_ELSE, '').replace(ANYBODY, '').replace(WHO_DID, '').replace(SWITCH, 'chốt').replace(LEAVE_ALONE, 'spare $1');
   // "not Huy" leaves Huy out; "why not bite Huy" does not
   return text.replace(/(?<!why )(?<!\p{L})not\s+(\p{L}+(?:\s+\p{L}+)?)/giu, (all, after: string) => {
     const words = after.toLowerCase().split(/\s+/);
@@ -667,17 +669,115 @@ function packHash(key: string): number {
   return h >>> 0;
 }
 
+// ---------- the ballot in the pack's channel: what was said about it is a promise ----------
+
+/** A line of the pack channel since tonight began; `night` = typed before this day's dawn. */
+export interface PackLine {
+  text: string;
+  night: boolean;
+}
+/** In a bot's `spare`: it said it votes "somewhere else" without naming anybody. */
+export const ELSEWHERE = 'elsewhere';
+
+const DAY_VERB = /(?<!\p{L})(?:treo|vote|phiếu|phieu|dồn|bầu|bau|lynch|hang|bỏ trắng|abstain)(?!\p{L})/iu;
+const TOMORROW = /(?<!\p{L})(?:mai|tomorrow)(?!\p{L})/iu;
+const PAST = /(?<!\p{L})(?:hôm qua|hom qua|tối qua|toi qua|yesterday|last night)(?!\p{L})/iu;
+const BLANK = /(?<!\p{L})(?:phiếu trắng|phieu trang|bỏ trắng|bo trang|abstain)(?!\p{L})/iu;
+const GOES_ELSEWHERE = /(?<!\p{L})(?:chỗ khác|cho khac|đứa khác|dua khac|elsewhere|someone else)(?!\p{L})/iu;
+// a bot's promise needs a ballot word ("đừng gắt ông Cuội" is manners), and "Vy nó hay dẫn vote" is about Vy, not for her
+const ABOUT_A_BALLOT = /(?<!\p{L})(?:treo|vote|phiếu|phieu|dồn|chốt|chot|bầu|bau|loại|loai|tha|đụng|lynch|hang|spare|bỏ trắng|abstain|chỗ khác|đứa khác|elsewhere|someone else)(?!\p{L})/iu;
+const ENDS_ON_VERB = /(?<!\p{L})(?:vote|treo)[\s.!…]*$/iu;
+
+/** The part of a pack line that is about today's ballot: by day "mai vote X" waits, at night only a ballot word counts. */
+function aboutToday(line: PackLine, names: string[], promise: boolean): string {
+  return (line.text.normalize('NFC').match(/[^.;!?…\n]+[.;!?…]*/g) ?? [])
+    .filter((s) => !(promise && s.trim().endsWith('?')))
+    .flatMap((s) => {
+      const clauses = s.split(',');
+      // "vote Mắm, Trâm để mai" is today's up to "mai"; "mai vote Huy, đừng vote Anh" is tomorrow's to the end
+      const later = line.night ? -1 : clauses.findIndex((c) => TOMORROW.test(namedSeats(c, names).rest));
+      return later < 0 ? clauses : clauses.slice(0, later);
+    })
+    .filter((c) => !PAST.test(c) && (!line.night || DAY_VERB.test(c)) && (!promise || (ABOUT_A_BALLOT.test(c) && !ENDS_ON_VERB.test(c))))
+    .join(', ');
+}
+
 /**
- * A wolf bot's ballot with the pack's wish taken in. `candidates` = the living players outside the pack.
- * Told to spare its pick, it joins whoever leads the vote; ties are split by bot and round, not by seat.
+ * Today's ballot as pack lines leave it, latest word winning. `promise` = one bot's own lines: a question binds nobody,
+ * the dead still count (a promise whose target is gone has to be taken back aloud), "trắng" is a target too.
  */
-export function packBallot(botId: string, round: number, pick: string, wish: PackWish, candidates: string[], votes: Array<{ targetId: string }> = []): string {
+export function packDayWish(lines: PackLine[], players: Array<{ id: string; name: string; isAlive: boolean }>, promise = false): PackWish {
+  const pool = promise ? players.map((p) => ({ ...p, isAlive: true })) : players;
+  const names = pool.map((p) => p.name);
+  let target: string | null = null;
+  const spare = new Set<string>();
+  for (const line of lines) {
+    const text = aboutToday(line, names, promise);
+    const w = packVoteWish([text], pool);
+    if (promise && !w.target && !w.spare.length) {
+      if (BLANK.test(text)) target = ABSTAIN;
+      else if (GOES_ELSEWHERE.test(text)) spare.add(ELSEWHERE);
+    }
+    for (const id of w.spare) {
+      spare.add(id);
+      if (target === id) target = null;
+    }
+    if (w.target) {
+      target = w.target;
+      spare.delete(w.target);
+    }
+  }
+  return { target, spare: [...spare] };
+}
+
+const KEEP_APART = 0.7;
+/**
+ * Three wolves on one name show the village a block. With two of the pack already standing on a name, most of the others
+ * say they vote elsewhere, and do. `standing` = packmates promised to or voting for `targetId`.
+ */
+export const keepsApart = (botId: string, round: number, targetId: string, standing: number): boolean =>
+  standing >= 2 && (packHash(`apart:${botId}:${round}:${targetId}`) % 100) / 100 < KEEP_APART;
+
+/** What the bot says when it does: the name stays in it, so the same reader holds it to its word. */
+export const apartLine = (name: string): { vi: string; en: string } => ({
+  vi: `t vote chỗ khác cho đỡ lộ, không dồn ${name} nha`,
+  en: `I will vote elsewhere so we do not stand out, don't vote ${name} all together`,
+});
+
+/** A promise that no longer holds is taken back in the pack's channel: nobody there is left believing it. */
+export const takeBackLine = (ballot: string | null): { vi: string; en: string } =>
+  ballot
+    ? { vi: `tình hình đổi rồi, t vote ${ballot} nha`, en: `things changed, I vote ${ballot}` }
+    : { vi: 'tình hình đổi rồi, t bỏ phiếu trắng', en: 'things changed, I abstain' };
+
+/** Whether a ballot goes against what the bot said. */
+export const breaksWord = (own: PackWish, ballot: string): boolean => Boolean((own.target && own.target !== ballot) || own.spare.includes(ballot));
+
+/**
+ * A wolf bot's ballot. Its own word comes first (`own`, with `living` to know the name can still be voted); then the
+ * human wolf's wish. `candidates` = the living players outside the pack. Told to spare its pick, it joins whoever leads
+ * the vote; ties are split by bot and round, not by seat.
+ */
+export function packBallot(
+  botId: string,
+  round: number,
+  pick: string,
+  wish: PackWish,
+  candidates: string[],
+  votes: Array<{ targetId: string }> = [],
+  own?: PackWish,
+  living: string[] = candidates
+): string {
+  if (own?.target === ABSTAIN) return ABSTAIN;
+  if (own?.target && own.target !== botId && living.includes(own.target)) return own.target;
+  const off = own?.spare ?? [];
   const { target, spare } = wish;
-  if (target && target !== botId && candidates.includes(target) && followsPack(botId, round, target)) return target;
-  if (!spare.includes(pick) || !followsPack(botId, round, pick)) return pick;
+  if (target && target !== botId && candidates.includes(target) && !off.includes(target) && !off.includes(ELSEWHERE) && followsPack(botId, round, target)) return target;
+  if (!off.includes(pick) && !(off.includes(ELSEWHERE) && pick === target) && !(spare.includes(pick) && followsPack(botId, round, pick))) return pick;
   const tally = (id: string) => votes.filter((v) => v.targetId === id).length;
   const tie = (id: string) => packHash(`${botId}:${round}:${id}`);
-  return candidates.filter((c) => c !== botId && !spare.includes(c)).sort((a, b) => tally(b) - tally(a) || tie(a) - tie(b))[0] ?? ABSTAIN;
+  const apart = off.includes(ELSEWHERE) ? target : null;
+  return candidates.filter((c) => c !== botId && c !== apart && !spare.includes(c) && !off.includes(c)).sort((a, b) => tally(b) - tally(a) || tie(a) - tie(b))[0] ?? ABSTAIN;
 }
 
 /** Said when a wolf bot changes its ballot after pack talk: it must not name anybody as the reason. */

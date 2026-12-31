@@ -29,7 +29,7 @@ export function filterWolfChat<T extends { isWolf?: boolean }>(msgs: T[], viewer
 
 const BITE_VERB = 'cắn|can|giết|giet|thịt|thit|xử|bite|kill';
 const BITE_AIM = `${BITE_VERB}|chọn|chon|chốt|chot`;
-const BITE_SPARE = `tha|đừng|dung|chớ|khoan|né|chừa|để yên|bỏ qua|giữ|trừ(?!\\s+khử)|don'?t|do not|never|spare|(?:không|khong|k|ko) n[êe]n|(?:k|ko|không|khong|hông|hong|khỏi)(?=\\s+(?:${BITE_AIM}|đụng)(?!\\p{L}))|ne(?=\\s+(?:\\S+\\s+){0,2}ra(?!\\p{L}))`;
+const BITE_SPARE = `tha|đừng|dung|chớ|khoan|né|chừa|để yên|bỏ qua|giữ|trừ(?!\\s+khử)|don'?t|do not|never|spare|(?:không|khong|k|ko) n[êe]n|(?:k|ko|không|khong|hông|hong|khỏi)(?=\\s+(?:${BITE_AIM}|đụng)(?!\\p{L}))|ne(?=\\s+(?:\\S+\\s+){0,2}ra(?!\\p{L}))|(?<!why )(?:not(?=\\s+(?:bite|kill))|shouldn'?t)`;
 const word = (list: string, flags: string) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${list})(?![\\p{L}\\p{N}])`, flags);
 const BITE_WORDS: WishWords = { verbs: word(`${BITE_AIM}|${BITE_SPARE}|đụng`, 'giu'), spare: word(BITE_SPARE, 'iu'), aim: word(BITE_AIM, 'iu'), bareName: true };
 
@@ -277,21 +277,21 @@ export function scriptedPackDayReply(wish: { name: string; spare: boolean; agree
     : wish.spare
       ? wish.agree
         ? [
-            { vi: `Ừ, tha ${n}. Mình tìm người khác.`, en: `Yes, leave ${n}. I will pick someone else.` },
-            { vi: `Được, hôm nay không đụng ${n}.`, en: `Fine, we do not touch ${n} today.` },
+            { vi: `Ừ, tha ${n}. Mình tìm người khác.`, en: `Yes, spare ${n}. I will pick someone else.` },
+            { vi: `Được, hôm nay không đụng ${n}.`, en: `Fine, I won't vote ${n} today.` },
           ]
         : [
-            { vi: `Tha ${n} cũng được, nhưng dân dồn vào đó thì mình theo cho đỡ lộ.`, en: `Maybe, but if the village piles on ${n} I will go with them.` },
+            { vi: `Giữ ${n} cũng được, nhưng dân dồn vào đó thì mình theo cho đỡ lộ.`, en: `Maybe, but if the village piles on ${n} I will go with them.` },
             { vi: `Mình chưa chắc nên giữ ${n} đâu, để xem thêm.`, en: `I am not sure ${n} is worth keeping, let us see.` },
           ]
       : wish.agree
         ? [
-            { vi: `Ừ, dồn ${n} đi. Mình vote theo, nhưng đừng vote sát giờ nhau.`, en: `Yes, ${n}. I will vote with you, just not right after you.` },
-            { vi: `Được, ${n} nhé. Mình nói bóng gió cho dân theo.`, en: `Ok, ${n}. I will nudge the village that way.` },
+            { vi: `Ừ, dồn ${n} đi. Mình vote theo, nhưng đừng vote sát giờ nhau.`, en: `Yes, vote ${n}. I am with you, just not right after you.` },
+            { vi: `Được, mình vote ${n}. Để mình nói bóng gió cho dân theo.`, en: `Ok, I vote ${n}. I will nudge the village that way.` },
           ]
         : [
-            { vi: `Khoan, đẩy ${n} lúc này dễ bị soi lại mình. Tính kỹ đã.`, en: `Wait, pushing ${n} now could turn eyes on us. Think first.` },
-            { vi: `Mình ngại ${n}, dân chưa nghi mà mình đẩy là lộ.`, en: `Not keen on ${n}: nobody suspects them, pushing shows our hand.` },
+            { vi: `Khoan, mình không vote ${n} đâu, đẩy lúc này dễ bị soi lại mình.`, en: `Wait, I won't vote ${n}: pushing now could turn eyes on us.` },
+            { vi: `Mình không vote ${n} đâu, dân chưa nghi mà mình đẩy là lộ.`, en: `I won't vote ${n}: nobody suspects them, pushing shows our hand.` },
           ];
   return freshLine(pool, rng, avoid);
 }
