@@ -343,7 +343,7 @@ withClock('Online: a claim from the gallows does not wait long for a slow model'
 });
 
 withClock('Online: a Wolf on the gallows now and then claims the Seer the same way', async () => {
-  for (const [draw, claims] of [[0.05, 1], [0.95, 0]] as const) {
+  for (const [draw, claims] of [[0.01, 1], [0.95, 0]] as const) {
     const t = day(() => null, false);
     t.mgr.rng = () => draw;
     await cornered(t, 'Minh Khôi');
