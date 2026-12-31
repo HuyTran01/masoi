@@ -10,7 +10,11 @@ import { recordVote, runTableJob, type BotRoom, type LiveTable } from '../game/b
 import { newTable, type TableJob } from '../game/botTable.ts';
 import { createSoloTable } from '../game/soloTable.ts';
 import { buildSoloView, refreshSoloAi } from '../game/soloAi.ts';
-import { createOnlineBotAi } from './onlineBotAi.ts';
+import { buildOnlineBotView, createOnlineBotAi } from './onlineBotAi.ts';
+import type { OnlineMatchState } from './onlineMatchEngine.ts';
+import { createRealtimeCore } from './realtimeCore.ts';
+import { MemoryStateStore } from './stateStore.ts';
+import { DEFAULT_AI_SETTINGS } from './aiService.ts';
 import { RealtimeRoomManager } from './realtimeRooms.ts';
 import { startPast } from './testGate.ts';
 import type { ChatMessage, Player, RoleId } from '../types/game.ts';
@@ -130,6 +134,83 @@ test('a seat with a secret is asked word for word what a villager in it would be
   assert.ok(late.live.table.jobs.some((j) => j.botId === 'p1' && j.why?.t === 'seed' && j.why.claim === 'seer'), JSON.stringify(late.live.table.jobs));
 });
 
+test('Online: give one seat a role and it is asked, word for word, what it was asked as a villager', () => {
+  const deck: RoleId[] = ['villager', 'villager', 'villager', 'villager', 'werewolf', 'seer', 'bodyguard', 'witch', 'tanner', 'hunter', 'traitor', 'cursed', 'elder', 'cupid'];
+  // the role moves between two seats, so the list of roles in the game is the same
+  const ask = (roleId: RoleId, holder: number) => {
+    const players = deck.map((r, i) => ({ id: `p${i}`, name: names[i] ?? `Ghế ${i}`, roleId: (r === roleId ? 'villager' : r) as RoleId, isAlive: true, isBot: true, avatar: '' })) as Player[];
+    players[holder].roleId = roleId;
+    const match = {
+      round: 2, mayorId: null, players, wolfPupFrenzy: false, dayVotes: [], phase: 'day_discussion', dayStartedAt: 0, publicLog: { deaths: [], rounds: [] },
+      nightActions: { guardTargetId: 'p2', healTargetId: 'p3' }, checkedIdsByBotSeer: ['p4'], knownWolfIdsByBotSeer: ['p4'], botSeerId: 'p1',
+    } as unknown as OnlineMatchState;
+    const room = { chatMessages: [] };
+    return (['chat', 'vote', 'think'] as const).map((kind) => buildBotAiPrompt(buildOnlineBotView(kind, room, match, players[1])).user);
+  };
+  for (const roleId of ['seer', 'bodyguard', 'witch', 'tanner', 'hunter', 'traitor', 'cursed', 'elder', 'cupid'] as const) assert.deepEqual(ask(roleId, 1), ask(roleId, 2), roleId);
+});
+
+test('Online over the wire: no packet before the result carries a private field, to a player, a rejoin or a stranger', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_800_000_000_000 });
+  try {
+    const store = new MemoryStateStore();
+    await store.setJSON('admin/ai', { ...DEFAULT_AI_SETTINGS, enabled: true, online: true, provider: 'workers_ai', model: 'x', perMatchLimit: 1000, dailyLimit: 10_000, netDailyLimit: 10_000 });
+    let n = 0;
+    // every private field marked; the words said aloud are plain
+    const runWorkersAi = async (_m: string, input: { messages: Array<{ content: string }> }) => {
+      const user = input.messages.map((x) => x.content).join('\n');
+      const label = /among (P\d+)/.exec(user)?.[1];
+      const thought = { think: `${MARK} ${++n}`, think_en: `${MARK} en ${n}` };
+      return { response: JSON.stringify({ say: `ờ để coi ${n}`, nghe: 1, ...(label ? { target: label } : {}), ...thought }) };
+    };
+    const core = createRealtimeCore({ store, disableRateLimits: true, noSnapshotTimer: true, ai: { runWorkersAi: runWorkersAi as never } } as never);
+    await core.ready;
+    const socks: string[][] = [];
+    const connect = () => {
+      const frames: string[] = [];
+      socks.push(frames);
+      const h = core.onConnection({ readyState: 1, send: (s: string) => void frames.push(s), close() {} } as never, `10.0.0.${socks.length}`);
+      return { frames, send: async (msg: object) => (await h.onMessage(JSON.stringify({ code: 'WIRE1', ...msg })), await flush()) };
+    };
+    const user = (id: string, name: string) => ({ id, name, avatar: 'x', elo: 1500 });
+    let host = connect();
+    await host.send({ type: 'room:join', user: user('u_host', 'Cyan'), options: { villageSize: 8 } });
+    const playerSecret = host.frames.map((f) => JSON.parse(f)).find((f) => f.playerSecret)?.playerSecret;
+    await host.send({ type: 'room:fill_bots' });
+    await host.send({ type: 'room:start' });
+    const state = () => {
+      for (let i = host.frames.length - 1; i >= 0; i--) if (host.frames[i].includes('"view":')) return JSON.parse(host.frames[i]).view;
+    };
+    for (let tick = 0; tick < 2500 && state()?.phase !== 'game_over'; tick++) {
+      const m = state();
+      if (m?.gate) await host.send({ type: 'room:gate_ready', kind: m.gate.kind, round: m.round });
+      if (m?.phase === 'day_discussion' && tick % 9 === 0) await host.send({ type: 'room:chat', text: 'sao vote t' });
+      // the same seat on a new socket, and somebody who was never in the match
+      if (tick === 40 || tick === 130) {
+        host = connect();
+        await host.send({ type: 'room:join', user: user('u_host', 'Cyan'), playerSecret });
+        await connect().send({ type: 'room:join', user: user(`u_spy${tick}`, 'Spy') });
+      }
+      await flush();
+      mock.timers.tick(1000);
+      await flush();
+      await core.tick(Date.now());
+      await flush();
+    }
+    assert.equal(state()?.phase, 'game_over');
+    for (const frames of socks) {
+      for (const f of frames) {
+        if (f.includes('"phase":"game_over"')) break;
+        assert.doesNotMatch(f, new RegExp(`${MARK}|"botMinds"|"thoughts"|"hunches"|"suspects"|"memo"|"botDayLines"|"botVotePlan"`));
+      }
+    }
+    assert.ok(socks.some((frames) => frames.some((f) => f.includes(MARK))), 'the thoughts do arrive with the result');
+    core.closeAll?.();
+  } finally {
+    mock.timers.reset();
+  }
+});
+
 const CASTS: RoleId[][] = [
   ['villager', 'seer', 'werewolf', 'villager', 'villager', 'villager', 'werewolf', 'villager', 'bodyguard', 'villager'],
   ['villager', 'traitor', 'werewolf', 'tanner', 'cursed', 'seer', 'werewolf', 'witch', 'villager', 'villager'],
@@ -202,7 +283,15 @@ for (const [i, cast] of CASTS.entries()) {
       const brain = { dawnDeathHistory: [] as Array<{ round: number; victimIds: string[] }>, voteHistory: [], publicClaims: [], seerChecksByBot: checks };
       const isWolf = (p: Player) => p.roleId === 'werewolf' || p.roleId === 'wolf_pup';
       const alive = () => players.filter((p) => p.isAlive);
-      const ask = async (v: BotAiView) => model.answer(sanitizeBotAiView(v)!);
+      // what the server rebuilds from the request must ask the very same question as the game built
+      const lost: string[] = [];
+      const ask = async (v: BotAiView) => {
+        const sent = sanitizeBotAiView(JSON.parse(JSON.stringify(v)))!;
+        const [mine, theirs] = [v, sent].map((x) => buildBotAiPrompt(x).user.split('\n'));
+        const diff = mine.filter((l) => !theirs.includes(l));
+        if (diff.length) lost.push(`${v.kind}: ${diff.join(' | ').slice(0, 300)}`);
+        return model.answer(sent);
+      };
       const table = createSoloTable({
         matchId: () => 1,
         round: () => round,
@@ -271,6 +360,7 @@ for (const [i, cast] of CASTS.entries()) {
         const out = players.find((p) => p.id === [...tally].sort((a, b) => b[1] - a[1])[0]?.[0]);
         if (out) out.isAlive = false;
       }
+      assert.deepEqual(lost.slice(0, 4), []);
       assert.deepEqual(model.seen.dirty.slice(0, 3), []);
       assert.deepEqual(messages.filter((c) => c.text.includes(MARK)).map((c) => c.text), []);
       assert.ok(!JSON.stringify(minds.minds).includes(MARK), 'no head holds it');

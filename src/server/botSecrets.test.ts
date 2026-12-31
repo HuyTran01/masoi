@@ -194,6 +194,9 @@ test('a line stating whom its speaker never votes is dropped, whoever speaks: it
     assert.equal(said(villager({ replyTo: { from: 'Chi', text: 'sao?', toMe: true } }), { say: line })?.vi, undefined, line);
   }
   assert.equal(said(villager({ replyTo: { from: 'Chi', text: 'sao?', toMe: true } }), { say: 'Đừng treo Thảo Vy.' })?.vi, 'Đừng treo Thảo Vy.');
+  // a bare refusal reads the habit out only about somebody it spares; about anybody else it is ordinary talk
+  assert.equal(said(asked('sao?'), { say: 't không vote Vy, t quen vậy' })?.vi, undefined);
+  assert.equal(said(villager({ replyTo: { from: 'Chi', text: 'sao?', toMe: true } }), { say: 't không vote Vy đâu' })?.vi, 't không vote Vy đâu');
 });
 
 test('a packmate is renamed only when the line aims at them', () => {

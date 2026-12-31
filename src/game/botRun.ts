@@ -466,8 +466,10 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   const what: AskFor = owed || why.t === 'defend' || why.t === 'accused' || why.t === 'hit' ? 'owed' : 'chatter';
   if (prep.view.self.roleId === 'tanner') prep.ready.rules.noBegging = true;
   // small talk is the first to go when the match runs short of calls: quiet, not a flood of canned lines
-  const idle = why.t === 'open' || why.t === 'chat' || (why.t === 'answer' && !owed);
+  const idle = why.t === 'open' || why.t === 'chat' || why.t === 'nudge' || (why.t === 'answer' && !owed);
   let budget: AskFor = what;
+  // no call left for it: a ready-made line, and only once the table has gone quiet
+  let free = false;
   if (idle && room.dry?.(what)) {
     // but no day is silent: a few lines come out of the margin kept under the match's cap
     const spared = room.live((s) => {
@@ -476,10 +478,14 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
       s.table.spared = { day: s.day, n: used + 1 };
       return true;
     });
-    if (!spared) return;
-    budget = 'owed';
+    if (spared) budget = 'rethink';
+    else if (room.live((s) => room.now() - (s.chat.at(-1)?.at ?? s.dayStartedAt) < QUIET_MS)) {
+      // nothing was said, so it does not count against the lines the table starts by itself today
+      room.live((s) => (why.t === 'nudge' ? s.table.nudges-- : why.t === 'answer' ? 0 : s.table.own--));
+      return;
+    } else free = true;
   }
-  let d = await askSoon(room, prep.view, budget);
+  let d = free ? null : await askSoon(room, prep.view, budget);
   const spoken = (x: BotAiDecision | null) => (x?.kind === 'chat' && said(x) ? { ...said(x)!, act: x.act } : null);
   let own = spoken(d);
   const night = prep.view.facts?.deaths.find((x) => x.how === 'night' && x.round === prep.view.round)?.id;
@@ -503,9 +509,17 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
       }
     }
   }
-  const line = own ? { vi: own.vi, en: own.en } : room.live((s) => fallbackLine(s, job.botId, why, ready(s, job.botId, room.now()), () => room.rng(), victim));
+  const canned = (s: LiveTable) => {
+    const r = ready(s, job.botId, room.now());
+    const draw = () => fallbackLine(s, job.botId, free ? { t: 'chat' } : why, r, () => room.rng(), victim);
+    let out = draw();
+    // a free line is what stands between the table and silence: draw again rather than drop it
+    for (let i = 0; free && i < 6 && out && lineFault(out.vi, r.rules); i++) out = draw();
+    return out;
+  };
+  const line = own ? { vi: own.vi, en: own.en } : room.live(canned);
   // one impatient canned line a day is enough
-  if (!own && why.t === 'nudge' && !room.live((s) => (s.table.nudged === s.day ? false : (s.table.nudged = s.day)))) return;
+  if (!own && !free && why.t === 'nudge' && !room.live((s) => (s.table.nudged === s.day ? false : (s.table.nudged = s.day)))) return;
   // the canned lines pass the same checks: no third time for a reason, no second remark about silence
   if (!own && !owed && line && why.t !== 'rally' && why.t !== 'accused' && room.live((s) => lineFault(line.vi, ready(s, job.botId, room.now()).rules))) return;
   const when = room.live((s) => (s.phase === 'day_voting' ? ('vote' as const) : ('dawn' as const))) ?? 'dawn';
@@ -606,8 +620,10 @@ async function pile(room: BotRoom, job: TableJob): Promise<void> {
 }
 
 const RETHINK_MIN_MS = 6000;
-/** Idle lines a day still gets once chatter has used up its share of the match's calls. */
+/** Idle lines a day still gets once chatter has no calls left of its own. */
 const SPARED_A_DAY = 3;
+/** Past this much silence a table out of calls says a ready-made line. */
+const QUIET_MS = 12_000;
 
 async function rethink(room: BotRoom, job: TableJob): Promise<void> {
   const args = job.args ?? [];

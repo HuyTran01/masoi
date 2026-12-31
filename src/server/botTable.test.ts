@@ -52,14 +52,14 @@ const CAST: Array<[string, RoleId]> = [
 ];
 
 /** An Online day with one person ("Cyan") and nine bots carrying the cast's names, already at day talk. */
-function day(answer: Answer = () => null, on = true, allowed: (share: number) => boolean = () => true) {
+function day(answer: Answer = () => null, on = true, allowed: (reserve: number) => boolean = () => true) {
   const views: BotAiView[] = [];
   const ai = {
     invalidate() {},
     noteFallback() {},
     peek: () => on,
     warm: () => Promise.resolve(),
-    chatAllowed: (_match: unknown, _answered: number, share = 0.6) => allowed(share),
+    chatAllowed: (_match: unknown, _answered: number, _share: number, reserve = 0) => allowed(reserve),
     decide(view: BotAiView) {
       views.push(view);
       return Promise.resolve(answer(view));
@@ -383,10 +383,31 @@ test('a bot that never looked at anybody cannot talk itself into being the Seer'
 
 withClock('Online: with chatter out of calls a day still gets a few AI lines, not silence', async () => {
   const asked: string[] = [];
-  const t = day((v) => (v.kind === 'chat' ? { kind: 'chat', vi: `câu số ${asked.push('x')} nè` } : null), true, (share) => share > 0.8);
+  const t = day((v) => (v.kind === 'chat' ? { kind: 'chat', vi: `câu số ${asked.push('x')} nè` } : null), true, (reserve) => reserve <= 59); // ten seats, day 1: re-thinking still has calls (keeps 59 back), idle talk (71) has none
   await run(70_000);
   assert.ok(asked.length >= 1 && asked.length <= 3, `${asked.length}`);
 });
+
+for (const roleId of ['seer'] as const) {
+  withClock(`Online, AI off: no ready-made line of a ${roleId} tells its check outside the claim`, async () => {
+    for (let seed = 1; seed <= 12; seed++) {
+      let x = seed;
+      mock.method(Math, 'random', () => (x = (x * 48271) % 2147483647) / 2147483647);
+      const t = day(() => null, false);
+      Object.assign(t.m(), { botSeerId: t.id['Bảo Trâm'], checkedIdsByBotSeer: [t.id['Minh Khôi']], knownWolfIdsByBotSeer: [t.id['Minh Khôi']] });
+      await t.wait(30_000);
+      t.say('Cyan', 'Trâm nghĩ sao, sao vậy');
+      await t.wait(8_000);
+      if (t.m().phase === 'day_discussion') t.toVote(30_000);
+      await t.wait(20_000);
+      const told = t.chat().filter((c) => c.senderId === t.id['Bảo Trâm'] && /soi/i.test(c.text) && !c.id.startsWith('bot_claim') && !c.id.startsWith('bot_seed'));
+      // once it has claimed out loud it may say so again
+      const claimedAt = t.chat().find((c) => c.senderId === t.id['Bảo Trâm'] && c.id.startsWith('bot_claim'))?.timestamp ?? Infinity;
+      assert.deepEqual(told.filter((c) => c.timestamp < claimedAt).map((c) => `${c.id}: ${c.text}`), [], `seed ${seed}`);
+      mock.restoreAll();
+    }
+  });
+}
 
 test('a waiting claim is never pushed out by later talk for the same bot', () => {
   const t = newTable();
