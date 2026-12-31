@@ -600,6 +600,8 @@ function reaction(t: TableState, ctx: TableCtx, from: Seat, line: TableLine): bo
   if (line.id.startsWith(RETHINK_LINE) || line.id.startsWith('bot_claim') || ruleAsked(line.text)) return false;
   const q = t.quiz?.[from.id];
   if (!q) return false;
+  // a question of their own, put to somebody else, is not their answer
+  if (ASKS_THEM.test(line.text) && askedSeats(line.text, ctx.seats.filter((s) => s.id !== from.id && s.id !== q.by)).length) return false;
   delete t.quiz![from.id];
   const asker = ctx.seats.find((s) => s.id === q.by && s.bot && s.alive);
   // drawn whatever the answer is worth

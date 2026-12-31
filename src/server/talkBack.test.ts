@@ -74,6 +74,9 @@ test('a name said in passing is not a question', () => {
   assert.equal(r.t.quiz?.[id('Tùng')], undefined);
   r.say('Đức Huy', 'Vy sao im vậy', 'bot_chat');
   assert.ok(r.t.quiz?.[id('Thảo Vy')]);
+  // Vy asking somebody else something is not Vy answering
+  assert.equal(r.say('Thảo Vy', 'Kiệt nghi ai vậy').back, undefined);
+  assert.ok(r.t.quiz?.[id('Thảo Vy')], 'still unanswered');
 });
 
 test('a person is pressed at most twice a day, and saying nothing is not held against them', () => {
