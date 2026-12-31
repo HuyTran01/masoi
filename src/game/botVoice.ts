@@ -223,7 +223,10 @@ export const copies = (line: string, theirs: string[]): boolean => {
   const w = words(line);
   const heard = theirs.map((s) => ` ${words(s).join(' ')} `);
   const run = (n: number, ok: (g: string[]) => boolean) => w.some((_, i) => i + n <= w.length && ok(w.slice(i, i + n)) && heard.some((h) => h.includes(` ${w.slice(i, i + n).join(' ')} `)));
-  return run(5, () => true) || run(3, (g) => g.some((x) => SELF.includes(x)));
+  // five copied words matter when they are most of the line: "ngày đầu chưa có gì" inside a reply of one's own is talk
+  let longest = 0;
+  while (longest < w.length && run(longest + 1, () => true)) longest++;
+  return (longest >= 5 && longest * 2 > w.length) || run(3, (g) => g.some((x) => SELF.includes(x)));
 };
 
 /** Words that do not make two reasons the same one. */
@@ -253,7 +256,7 @@ export const sameReason = (line: string, why: string): boolean => {
 /** Words that let somebody off, or that keep a ballot on them. A negation right before turns each one around. */
 const LETS_OFF = /(?<![\p{L}])(?:tha(?! hồ)|đừng treo|khỏi treo|chờ thêm|đợi thêm|để trắng|bỏ (?:phiếu )?trắng|rút (?:phiếu|vote)|bỏ (?:phiếu|vote))(?![\p{L}])/giu;
 const HOLDS_ON = /(?<![\p{L}])(?:vẫn (?:vote|bầu|treo|chỉ|chốt|giữ)|cứ (?:vote|bầu|treo|chốt)|giữ (?:phiếu|vote|nguyên)|chốt treo)(?![\p{L}])/giu;
-const NOT_BEFORE = /(?<![\p{L}])(?:không|k|ko|hông|chưa|chẳng|chả|đâu|sao|đừng hòng|khỏi|hết|éo)(?:\s+[\p{L}]+)?\s*$/iu;
+const NOT_BEFORE = /(?<![\p{L}])(?:không|k|ko|hông|chưa|chẳng|chả|đâu|sao|đừng hòng|khỏi|hết|éo|định|muốn|đòi|tính)(?:\s+[\p{L}]+)?\s*$/iu;
 const said = (line: string, re: RegExp): boolean => [...line.matchAll(re)].some((m) => !NOT_BEFORE.test(line.slice(0, m.index)));
 
 /**
