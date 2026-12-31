@@ -148,6 +148,11 @@ test('after the match a line that the cards say is not so is caught', () => {
   // the same words from the side that won
   assert.equal(afterFault('ráng chịu đi nha mấy ông', after(4, 'werewolves')), false);
   assert.equal(afterFault('bị treo oan ghê', after(1, 'villagers')), false);
+  // the loser saying who won is "well played"; claiming the win is still crowing
+  assert.equal(afterFault('làng thắng rồi nè', after(4, 'villagers')), false);
+  assert.equal(afterFault('sói thắng dễ ợt', after(1, 'werewolves')), false);
+  assert.equal(afterFault('tụi mình thắng rồi', after(1, 'werewolves')), true);
+  assert.equal(afterFault('tụi mình thắng rồi nè', after(4, 'villagers')), true);
 });
 
 test('a false after-match line is written again once; still false, nothing is said', async () => {

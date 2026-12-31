@@ -78,7 +78,9 @@ export function afterFault(line: string, view: Pick<BotAiView, 'self' | 'players
   // the side that lost does not crow
   const won = a.winner === 'werewolves' ? wolf(mine) : a.winner === 'villagers' ? !wolf(mine) && mine !== 'tanner' : undefined;
   const crow = GLOATS.exec(low);
-  return won === false && Boolean(crow) && !NOT_REALLY.test(low.slice(0, crow!.index));
+  // naming the winners before it is a loser's "well played", not crowing: "làng thắng rồi nè"
+  const theirs = a.winner === 'werewolves' ? 'sói|wolves|werewolves' : 'dân|làng|villagers|village';
+  return won === false && Boolean(crow) && !NOT_REALLY.test(low.slice(0, crow!.index)) && !new RegExp(bounded(theirs), 'u').test(low.slice(0, crow!.index));
 }
 
 /** Two or three bots with something of their own to say, the most telling first. */
