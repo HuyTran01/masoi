@@ -429,6 +429,7 @@ test('a line about who did what is held against the record, and only that', () =
     voted: [['Đức Huy', 'Thảo My'], ['Quỳnh Anh', 'Cyan']] as Array<[string, string]>,
     against: [['Tuấn Kiệt', 'Hữu Phước']] as Array<[string, string]>,
     backed: [] as Array<[string, string]>,
+    moved: [] as string[],
     to: ['Cyan', 'Tuấn Kiệt'],
   };
   for (const made of ['ừa, tui cũng thấy ông dí My nè', 'My bênh Cyan dữ ha', 'Huy với Kiệt vote theo tui hết rồi', 'Kiệt đổi phiếu nhanh dữ', 'Cyan ơi, sao bạn vote Huy vậy'])
