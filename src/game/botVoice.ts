@@ -117,6 +117,14 @@ export interface LineRules {
 
 /** Asking a person whom they suspect or will vote: once a day is a question, four times is a machine. */
 export const ASK_WHOM = /(?:nghi|nghĩ|ngờ|vote|chọn|thấy)\s+(?:ai|đứa nào|con nào|thằng nào|người nào)(?![\p{L}])|(?<![\p{L}])ai (?:đáng|khả) nghi|who (?:do|would|will|are) you (?:suspect|think|vote|voting)/iu;
+const AROUND_A_NAME = new Set(['á', 'à', 'ơ', 'ủa', 'ừ', 'ờ', 'nha', 'nè', 'đó', 'đấy', 'hả', 'hở', 'thôi', 'ông', 'bà', 'em', 'anh', 'chị', 'oh', 'um']);
+/** Asked something other than who, a name on its own ("Bảo á") answers nothing. */
+export function bareName(line: string, asked: string, names: string[]): boolean {
+  if (/(?<![\p{L}])(?:ai|who)(?![\p{L}])/iu.test(asked)) return false;
+  const named = new Set(names.flatMap((n) => words(n)));
+  const said = words(line);
+  return said.some((w) => named.has(w)) && said.every((w) => named.has(w) || AROUND_A_NAME.has(w));
+}
 export type LineFault = 'boilerplate' | 'vulgar' | 'echo' | 'self' | 'silence' | 'demand' | 'repeat' | 'false' | 'begging' | 'who';
 
 const BEGGING = /(?:treo|vote|soi)\s+(?:t|tui|tôi|mình|tao|em)(?![\p{L}\p{N}])|(?:t|tui|mình|tao|em)\s+(?:cũng |thật sự )?đáng nghi|(?:vote|hang|lynch) me\b|i(?:'| a)m (?:so )?sus/iu;
