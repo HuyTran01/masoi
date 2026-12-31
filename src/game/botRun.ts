@@ -1,6 +1,6 @@
 // Carries out one job of the table (botTable.ts): build this bot's view, ask the model, fall back to a line of its own,
 // type it, post it, change the vote. Solo and Online differ only in the two objects they hand in.
-import { keepTrue, recallOf, type Recall } from './botRecall.ts';
+import { deniesSelf, keepTrue, recallOf, type Recall } from './botRecall.ts';
 import { escapeRe } from './escapeRe.ts';
 import { askedSeats } from './botAsked.ts';
 import { askers, isBigTable, leftOut } from './bigTable.ts';
@@ -909,6 +909,19 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
         return parroting(sansProof(vi, rules), [...others, ...mine].map((c) => c.text), s.seats.map((p) => plainName(p.name)));
       })
     );
+  // what it typed today and where its ballot is: a line may not deny either
+  const denies = (vi: string) =>
+    room.live((s) =>
+      deniesSelf(vi, {
+        own: s.chat.filter((c) => c.senderId === job.botId && c.at >= s.dayStartedAt).map((c) => c.text),
+        voted: s.votes.filter((v) => v.voterId === job.botId).flatMap((v) => s.seats.filter((p) => p.id === v.targetId).map((p) => plainName(p.name))),
+        to: why.t === 'answer' ? plainName(why.from) : undefined,
+        names: s.seats.map((p) => plainName(p.name)),
+      })
+    ) ?? null;
+  /** A claimed Seer's result read out again nearly word for word. */
+  const readAgain = (vi: string) =>
+    Boolean(room.live((s) => s.table.claims.some((c) => c.by === job.botId && c.role === 'seer') && parroting(vi, s.chat.filter((c) => c.senderId === job.botId).map((c) => c.text), s.seats.map((p) => plainName(p.name)), 0.8)));
   // two bots asked at once never saw each other's draft: compared again with what went up since, as the line goes out
   let beaten: ((s: LiveTable, vi: string) => boolean) | undefined;
   const spoken = (x: BotAiDecision | null) => (x?.kind === 'chat' && said(x) ? { ...said(x)!, vi: ownSelf(said(x)!.vi, prep.ready.persona.xung), act: x.act } : null);
@@ -968,9 +981,13 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     // asked for a reason, its own again is what a person says
     const again_why = why.t === 'answer' && ASKS_WHY.test(why.text);
     const parrot = (vi: string) => apes(vi, rules, !again_why);
-    let fault: import('./botVoice.ts').LineFault | 'parrot' | null = (readOut && copies(sansResult(own.vi, rules), readOut)) || aped(sansProof(own.vi, rules)) ? 'echo' : (lineFault(own.vi, rules) ?? (stale(own.vi) ? 'repeat' : null));
+    let fault: import('./botVoice.ts').LineFault | 'parrot' | 'denial' | null = (readOut && copies(sansResult(own.vi, rules), readOut)) || aped(sansProof(own.vi, rules)) ? 'echo' : (lineFault(own.vi, rules) ?? (stale(own.vi) ? 'repeat' : null));
     // a copy, however else it was caught, is put right with another idea
     if ((!fault || fault === 'echo' || fault === 'repeat') && parrot(own.vi)) fault = 'parrot';
+    if (!fault && readAgain(own.vi)) fault = 'repeat';
+    // denying its own line or ballot is worse than any fault of manner
+    const denied = denies(own.vi);
+    if (denied) fault = 'denial';
     // somebody called out keeps what is new in their answer instead of falling back to a grunt
     if (called && (fault === 'echo' || fault === 'repeat' || fault === 'parrot')) {
       const rest = cut(own.vi);
@@ -982,16 +999,18 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     if (fault) {
       dropped.on?.(prep.view.self.name, fault, own.vi);
       const aping = fault === 'parrot';
+      const anew = aping || fault === 'denial';
       // a second call only for words somebody is waiting for, or a copy that another idea can replace; whoever was
       // called out says the ready-made one
-      if (what !== 'owed' && !(aping && !room.dry?.(what))) {
-        if (!called || aping) return;
+      if (what !== 'owed' && !(anew && !room.dry?.(what))) {
+        if (!called || anew) return;
         own = null;
       } else {
-        if (!redone) d = await askSoon(room, { ...prep.view, redo: own.vi, ...(aping ? { aped: true } : {}) }, what, owed);
+        if (!redone) d = await askSoon(room, { ...prep.view, redo: own.vi, ...(aping ? { aped: true } : {}), ...(denied ? { denied } : {}) }, what, owed);
         own = spoken(d);
         // bots among themselves can simply keep quiet
-        if (own && !owed && parrot(own.vi)) return;
+        if (own && !owed && (parrot(own.vi) || denies(own.vi))) return;
+        if (own && denies(own.vi)) own = null;
         // (the same point once more is not judged here: said as written it still beats a ready-made line)
         const again = own && lineFault(own.vi, rules);
         if (own && ((readOut && copies(sansResult(own.vi, rules), readOut)) || aped(sansProof(own.vi, rules)))) own = null;

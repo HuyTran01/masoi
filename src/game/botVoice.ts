@@ -55,11 +55,9 @@ const SPELLED: Record<string, string> = { ko: 'không', k: 'không', hok: 'khôn
  * Most of the line's pairs of meaning words are in one of those lines: somebody else's said back as one's own, or
  * one's own turned round. Under four such words says too little to tell (a yes, a name and a vote).
  */
-export function parroting(line: string, before: string[], names: string[]): boolean {
-  const skip = new Set(names.flatMap((n) => words(n.normalize('NFC'))));
-  const bones = (s: string) => words(s.normalize('NFC')).filter((w) => !BONELESS.has(w) && !skip.has(w)).map((w) => SPELLED[w] ?? w);
+export function parroting(line: string, before: string[], names: string[], share = 0.5): boolean {
   const pairs = (w: string[]) => new Set(w.slice(1).map((x, i) => `${w[i]} ${x}`));
-  const carried = bones(line);
+  const carried = bones(line, names);
   if (carried.length < 4) return false;
   const mine = [...pairs(carried)];
   // the same question put to another person, or about another one, is another question
@@ -67,9 +65,15 @@ export function parroting(line: string, before: string[], names: string[]): bool
   const asked = /\?\s*$/.test(line) ? named(line) : [];
   return before.some((b) => {
     if (asked.some((n) => !named(b).includes(n))) return false;
-    const theirs = pairs(bones(b));
-    return mine.filter((p) => theirs.has(p)).length * 2 >= mine.length;
+    const theirs = pairs(bones(b, names));
+    return mine.filter((p) => theirs.has(p)).length >= mine.length * share;
   });
+}
+
+/** What a line carries: names, who is speaking to whom and filler out, short forms spelled one way. */
+export function bones(line: string, names: string[]): string[] {
+  const skip = new Set(names.flatMap((n) => words(n.normalize('NFC'))));
+  return words(line.normalize('NFC')).filter((w) => !BONELESS.has(w) && !skip.has(w)).map((w) => SPELLED[w] ?? w);
 }
 
 /** Words that move a ballot: everybody moving one says them. */

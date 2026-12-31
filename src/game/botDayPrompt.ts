@@ -5,7 +5,7 @@ import { ROLES } from './roles.ts';
 import { oldTalkOnly } from './oldFriends.ts';
 import { ruleAsked } from './botRules.ts';
 import { personaOf, type Persona, type Pushed } from './botPersona.ts';
-import { shortNames } from './botVoice.ts';
+import { bones, shortNames } from './botVoice.ts';
 import { ABSTAIN, JOKE_RE, goalFor, habitLine, mentionsName, plainName, type Again, type BotAiPrompt, type BotAiView, type SayTask } from './botAi.ts';
 import type { RoleId } from '../types/game.ts';
 
@@ -36,6 +36,41 @@ const nameOf = (v: BotAiView) => {
     return full ? `«${short.get(full)}»` : '?';
   };
 };
+
+/** The bot's own mark on a chat line. */
+const MINE = ['bạn', 'you'];
+
+/**
+ * Every chat list as the reader knows it: its own lines marked as its own, the others under the very names of the living
+ * list. Unmarked, a bot denied to the table the line it had just typed. The same for every seat: all of it is public.
+ */
+export function asSaid(v: BotAiView): BotAiView {
+  const nm = nameOf(v);
+  const you = v.lang === 'en' || v.kind === 'night' ? 'you' : 'bạn';
+  const line = <T extends { from: string; sys?: boolean }>(c: T): T => {
+    const id = c.sys ? undefined : v.players.find((p) => p.name === c.from)?.id;
+    return id ? { ...c, from: id === v.self.id ? you : nm(id) } : c;
+  };
+  return { ...v, chat: v.chat.map(line), ...(v.wolfTalk ? { wolfTalk: v.wolfTalk.map(line) } : {}), ...(v.ghostTalk ? { ghostTalk: v.ghostTalk.map(line) } : {}), ...(v.args ? { args: v.args.map(line) } : {}) };
+}
+
+/** Said beside the question, like its ballots: what it typed that the question is about. */
+function myLine(v: BotAiView, vi: boolean): string {
+  const r = v.replyTo;
+  const own = v.chat.filter((c) => !c.sys && MINE.includes(c.from)).map((c) => c.text).reverse();
+  if (!r || !own.length) return '';
+  if (v.pinned?.some((c) => c.by === v.self.id && c.role === 'seer')) {
+    const told = own.find((x) => /(?<![\p{L}])(?:soi|tiên tri|seer|checked)(?![\p{L}])/iu.test(x));
+    if (told) return vi ? ` Bạn đã khai rồi, cả bàn đọc được: \"${told}\". Bị hỏi lại thì cùng kết quả, chữ khác, ngắn hơn, đừng đọc lại câu đó.` : ` You have claimed already, and the table read it: \"${told}\". Asked again, give the same result in other words and shorter; do not read that line out.`;
+  }
+  const names = v.players.map((p) => p.name.replace(/[«»]/g, ''));
+  const from = r.from.replace(/[«»]/g, '');
+  const theirs = new Set(bones(r.text, names));
+  const about = own.find((x) => mentionsName(x, from, names) || bones(x, names).some((w) => theirs.has(w)));
+  // asked about its words with nothing to match: the last thing it typed is what is meant
+  const line = about ?? (/(?<![\p{L}])(?:nói|hỏi|kêu|bảo|nghi|vote|nãy|said|say|ask|suspect)(?![\p{L}])/iu.test(r.text) ? own[0] : undefined);
+  return line ? (vi ? ` Bạn đã nhắn (cả bàn thấy, đừng chối): \"${line}\".` : ` You typed (the table saw it, do not deny it): \"${line}\".`) : '';
+}
 
 function who(v: BotAiView, p: Persona, vi: boolean, samples = true): string {
   const me = nameOf(v)(v.self.id);
@@ -356,7 +391,9 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
     if (v.round > 1) task += vi ? ' Nếu có hỏi ai thì hỏi chuyện đã xảy ra thật: phiếu hôm qua, ai đổi phiếu, lời khai, người vừa chết.' : ' If you ask somebody, ask about what really happened: a ballot from yesterday, who switched, a claim, who just died.';
   }
   if (v.pinned?.some((c) => c.wolves.includes(v.self.id) || (c.by === v.self.id && c.wolves.length))) task += vi ? ' Bạn đang dính chuyện lớn (lời khai ở trên): đừng đổi sang chuyện khác, đừng bốc đại tên người khác.' : ' You are in the middle of the claim above: stay on it, do not drag in random names.';
+  task += myLine(v, vi);
   if (v.holdOff) task += ` (${holdingOff(v, vi)})`;
+  else if (v.redo && v.denied) task += vi ? ` (Câu \"${v.redo}\" chối điều chính bạn đã làm, cả bàn thấy: \"${v.denied}\". Viết lại một câu: nhận, cười trừ, hoặc nói rõ ý bạn lúc đó. Không chối.)` : ` (\"${v.redo}\" denies what you yourself did, and the table saw it: \"${v.denied}\". Write one line that owns it, laughs it off, or says what you meant. No denying.)`;
   else if (v.redo && v.aped) task += vi ? ` (Câu "${v.redo}" nhại lại lời vừa nói trên bàn. Bỏ hẳn ý đó, nói một ý khác hẳn của riêng bạn, chỉ một trong ba: hỏi một người cụ thể về một việc cụ thể vừa xảy ra, bắt bẻ một chỗ lệch, hoặc rủ phiếu. Câu mới không mở đầu như câu đó, không dùng lại cụm chữ nào của nó, không thêm chuyện chưa hề xảy ra. Đang có người hỏi bạn thì vẫn đáp đúng câu họ hỏi, bằng chữ của bạn.)` : ` ("${v.redo}" said the table's words back. Drop that point and bring a clearly different one of your own, just one of: ask one person about one thing that just happened, pick at something that does not add up, or call for a vote. Do not open the way that line did, reuse none of its phrases, and add nothing that never happened. If somebody asked you, still answer what they asked, in your own words.)`;
   else if (v.redo) task += vi ? ` (Câu "${v.redo}" nghe văn mẫu hoặc giống người khác: giữ ý cũ, nói kiểu khác, ngắn hơn.)` : ` ("${v.redo}" sounded canned or copied: keep the point, put it another way, shorter.)`;
   const act = vi

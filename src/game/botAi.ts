@@ -14,7 +14,7 @@ import { personaOf, isWoman } from './botPersona.ts';
 import type { Says } from './botTable.ts';
 import { cleanOldFriend, type OldFriend } from './oldFriends.ts';
 import { cleanAfter, type AfterView } from './afterMatch.ts';
-import { buildAfterPrompt, buildGhostPrompt, buildHearPrompt, buildPackPrompt, buildSayPrompt, buildTalkPrompt, buildThinkPrompt, buildVotePrompt, seatOrder } from './botDayPrompt.ts';
+import { buildAfterPrompt, buildGhostPrompt, buildHearPrompt, buildPackPrompt, buildSayPrompt, buildTalkPrompt, buildThinkPrompt, buildVotePrompt, seatOrder, asSaid } from './botDayPrompt.ts';
 import type { BotMind, HeadIn } from './botMind.ts';
 import { CAMPFIRE_ABSTAIN_ID } from './agrouMechanics.ts';
 import type { AgrouEmoteId } from './agrouMechanics.ts';
@@ -104,6 +104,8 @@ export interface BotAiView {
   holdOff?: string;
   /** The draft in `redo` said somebody's line, or this bot's own, over again. */
   aped?: boolean;
+  /** With `redo`: the draft denied what this bot did; this is the line or ballot it denied. */
+  denied?: string;
   /** Seeds the seat order each bot sees (one per match). */
   seed?: string;
   /** Think only, a Wolf: the line it has just typed to the village; asked for what was really behind it. */
@@ -537,6 +539,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   if (kind === 'chat' && r.redo) view.redo = clean(r.redo, 200) || undefined;
   if (view.redo && players.some((p) => p.id === r.holdOff)) view.holdOff = String(r.holdOff);
   if (view.redo && r.aped === true) view.aped = true;
+  if (view.redo && typeof r.denied === 'string') view.denied = clean(r.denied, 200) || undefined;
   // what the game drew for an unprompted line: it goes into the task, so one bounded line in each language
   if (kind === 'chat' && r.intent && typeof r.intent === 'object') {
     const vi = clean(r.intent.vi, 320);
@@ -1085,6 +1088,7 @@ function quoted(v: BotAiView): BotAiView {
       ? { say: { ...v.say, from: named(v.say.from), cur: v.say.cur && named(v.say.cur), y: unquote(v.say.y), ...(v.say.to ? { to: named(v.say.to) } : {}), ...(v.say.why ? { why: unquote(v.say.why) } : {}), ...(v.say.end?.z ? { end: { ...v.say.end, z: named(v.say.end.z) } } : {}), ...(v.say.again ? { again: { ...v.say.again, said: v.say.again.said.map(unquote) } } : {}) } }
       : {}),
     ...(v.redo ? { redo: unquote(v.redo) } : {}),
+    ...(v.denied ? { denied: unquote(v.denied) } : {}),
     ...(v.aside ? { aside: unquote(v.aside) } : {}),
     ...(v.acts ? { acts: v.acts.map(unquote) } : {}),
     ...(v.pinned ? { pinned: v.pinned.map((c) => ({ ...c, replies: c.replies.map((x) => ({ ...x, text: unquote(x.text) })) })) } : {}),
@@ -1118,7 +1122,7 @@ export function buildBotAiPrompt(raw: BotAiView): BotAiPrompt {
 
 function promptFor(raw: BotAiView): BotAiPrompt {
   const typed = quoted(raw);
-  const view = writesForVillage(typed) ? villagerEyes(typed) : typed;
+  const view = asSaid(writesForVillage(typed) ? villagerEyes(typed) : typed);
   if (view.kind === 'chat') {
     // a blurted line as the cards turn: nothing to think over
     if (view.after) return { ...buildAfterPrompt(view), quick: true };
