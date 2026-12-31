@@ -3,6 +3,7 @@ import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildTalkPrompt } from '../game/botDayPrompt.ts';
 import { doomedMate } from '../game/botMind.ts';
+import { runTableJob, type BotRoom, type LiveTable } from '../game/botRun.ts';
 import { newTable, saysOf, tableDone, tableDue, tableNextAt, tablePending } from '../game/botTable.ts';
 import { emptyMinds } from '../game/botMind.ts';
 import { createSoloTable } from '../game/soloTable.ts';
@@ -358,4 +359,24 @@ test('a match saved before the waverers were counted carries on', async () => {
   const { events, table } = await pleadAtVote(2, false, true, { old: true });
   assert.ok(events.some((x) => x.what.startsWith('to:')));
   assert.ok((table.stood?.length ?? 0) > 0);
+});
+
+test('a reason that said "yesterday" or "just now" carries its day number once that day is over', async () => {
+  const minds = emptyMinds();
+  minds.minds.a = {
+    day: 2,
+    suspects: [{ id: 'b', level: 3, why: 'hôm qua vote t' }, { id: 'c', level: 3, why: 'voted me yesterday and dodged just now' }],
+    trusts: [], vote: null, memo: ['ngày 2 t vote B (hôm qua vote t)', 'nãy giờ im re, tối qua cũng vậy'], hunches: [{ id: 'e', why: 'linh cảm' }],
+  };
+  const players = ['a', 'b', 'c', 'e'].map((id) => ({ id, name: id.toUpperCase(), alive: true }));
+  const live = {
+    matchKey: 'm', day: 3, phase: 'day_discussion', endsAt: 0, dayStartedAt: 0, minds, table: newTable(),
+    seats: players.map((p) => ({ ...p, bot: true })), votes: [], chat: [],
+    view: () => ({ kind: 'think', lang: 'vi', round: 3, self: { id: 'a', name: 'A', roleId: 'villager' }, players, chat: [] }),
+  } as unknown as LiveTable;
+  const room = { live: (fn: (s: LiveTable) => unknown) => fn(live), ask: async () => null, sleep: () => new Promise(() => {}), rng: () => 0.5 } as unknown as BotRoom;
+  await runTableJob(room, { at: 0, botId: 'a', kind: 'think' });
+  const why = Object.fromEntries(minds.minds.a.suspects.map((s) => [s.id, s.why]));
+  assert.deepEqual([why.b, why.c], ['ngày 1 vote t', 'voted me day 1 and dodged day 2']);
+  assert.deepEqual(minds.minds.a.memo, ['ngày 2 t vote B (ngày 1 vote t)', 'ngày 2 im re, đêm 2 cũng vậy']);
 });

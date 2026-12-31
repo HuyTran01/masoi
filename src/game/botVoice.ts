@@ -338,11 +338,15 @@ export function lineFault(line: string, r: LineRules): LineFault | null {
   return echoes(line, r.recent) ? 'echo' : null;
 }
 
-/** Full name -> the last word of it, when nobody else at the table answers to it. */
-export function shortNames(names: string[]): Map<string, string> {
+// given names that are words of their own in an English line: "calling my a wolf?" (no diacritics: "Hà" and "Tí" are safe)
+const ENGLISH_WORD = /^(?:am|an|as|at|be|bin|but|by|can|day|die|do|gay|go|ha|he|hi|him|his|how|if|in|is|it|long|man|may|me|men|my|na|no|not|now|of|on|one|or|our|out|sang|say|see|she|so|son|song|sun|tan|than|the|then|tin|to|too|two|up|us|van|we|who|why|win|yes|you)$/i;
+
+/** Full name -> the last word of it, when nobody else at the table answers to it. `en`: the line is read in English. */
+export function shortNames(names: string[], en?: boolean): Map<string, string> {
   const last = (n: string) => n.split(' ').pop()!;
   // "Lan Anh" is not "Anh": on its own that reads as a pronoun
-  return new Map(names.map((n) => [n, names.filter((x) => last(x) === last(n)).length === 1 && !/^(?:\d+|anh|em)$/i.test(last(n)) ? last(n) : (gluedTail(n, names) ?? n)]));
+  const taken = (w: string) => /^(?:\d+|anh|em)$/i.test(w) || Boolean(en && ENGLISH_WORD.test(w));
+  return new Map(names.map((n) => [n, names.filter((x) => last(x) === last(n)).length === 1 && !taken(last(n)) ? last(n) : (gluedTail(n, names) ?? n)]));
 }
 
 /** "TrầnVăn Huy" beside an "Đức Huy": nobody types all that, it is "Văn Huy". */
@@ -354,9 +358,9 @@ export function gluedTail(name: string, names: string[]): string | undefined {
 }
 
 /** "Minh Khôi ơi" is how nobody talks in a game chat. */
-export function casualNames(line: string, names: string[], sex?: (name: string) => 'ông' | 'bà' | undefined): string {
+export function casualNames(line: string, names: string[], sex?: (name: string) => 'ông' | 'bà' | undefined, en?: boolean): string {
   let s = line.replace(/\s*\(nữ\)/giu, '');
-  for (const [full, short] of shortNames(names)) {
+  for (const [full, short] of shortNames(names, en)) {
     if (full !== short) s = s.split(full).join(short);
     // "t tin bảo nha": a name keeps its capital. A short one only where a person is meant: "ai bảo" is "who says".
     const lower = (x: string) => x.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

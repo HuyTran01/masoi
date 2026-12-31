@@ -228,6 +228,24 @@ export function onSoloTyping(fn: (e: BotTyping) => void): () => void {
 }
 export const emitSoloTyping = (e: BotTyping): void => typingSubs.forEach((fn) => fn(e));
 
+const WHEN = /(?<![\p{L}])(?:(đêm qua|tối qua|hồi đêm|last night)|(hôm qua|bữa qua|hôm trước|yesterday)|(?:(?:từ|hồi|lúc) )?nãy(?: giờ)?|sáng nay|hôm nay|this morning|just now|earlier(?: today)?|today)(?![\p{L}])/giu;
+
+/**
+ * A reason kept past its day is read again as if said now: "hôm qua vote t" written on day 2 means day 1 for good.
+ * `day`: the day these words were written.
+ */
+export function pinDays(mind: BotMind, day: number): void {
+  const pin = (s: string) =>
+    s.replace(WHEN, (word, night?: string, before?: string) => {
+      const vi = !/^[a-z ]+$/i.test(word);
+      if (night) return `${vi ? 'đêm' : 'night'} ${day}`;
+      return `${vi ? 'ngày' : 'day'} ${before ? Math.max(1, day - 1) : day}`;
+    });
+  for (const x of [...mind.suspects, ...mind.hunches]) x.why = pin(x.why);
+  mind.memo = mind.memo.map(pin);
+  if (mind.plan) mind.plan = pin(mind.plan);
+}
+
 /** A head as a model (or the code) wrote it: every part optional. */
 export interface HeadIn {
   suspects?: BotSuspect[];

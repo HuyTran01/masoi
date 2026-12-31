@@ -3,7 +3,7 @@
 import { askedSeats } from './botAsked.ts';
 import { askers, isBigTable, leftOut } from './bigTable.ts';
 import { ABSTAIN, hasSecret, mentionsName, packVoteWish, plainName, reasonFor, type BotAct, type BotAiDecision, type BotAiView, type SayTask } from './botAi.ts';
-import { doomedMate, addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, sway, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
+import { doomedMate, addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, pinDays, sway, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
 import { ROLES } from './roles.ts';
 import { personaOf, type Persona, honorific } from './botPersona.ts';
 import { againstBallot, saysBlank, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent } from './botVoice.ts';
@@ -100,9 +100,9 @@ async function aside(room: BotRoom, view: BotAiView, entry: BotThought, seats: A
 const ASK_DEADLINE_MS = 14_000;
 
 /** The name the way friends say it ("Khôi"), the same everywhere the bot reads or writes it. */
-const nameIn = (s: Pick<LiveTable, 'seats'>, id: string) => {
+const nameIn = (s: Pick<LiveTable, 'seats' | 'en'>, id: string) => {
   const full = plainName(s.seats.find((p) => p.id === id)?.name ?? '?');
-  return shortNames(s.seats.map((p) => plainName(p.name))).get(full) ?? full;
+  return shortNames(s.seats.map((p) => plainName(p.name)), s.en).get(full) ?? full;
 };
 
 /** Who is in that seat. Personas go by the full name: "Kiệt" would silently draw somebody else's temper and voice. */
@@ -115,7 +115,7 @@ export function dressView(view: BotAiView, s: Pick<LiveTable, 'minds' | 'table' 
   if (mind) view.mind = mind;
   view.seed = s.matchKey;
   if (s.table.newbie) view.newbie = s.table.newbie;
-  const short = shortNames(view.players.map((p) => p.name));
+  const short = shortNames(view.players.map((p) => p.name), view.lang === 'en');
   const name = (id: string) => {
     const full = view.players.find((p) => p.id === id)?.name;
     return full ? (short.get(full) ?? full) : '?';
@@ -147,7 +147,7 @@ export function dressView(view: BotAiView, s: Pick<LiveTable, 'minds' | 'table' 
 export function scriptedHead(view: BotAiView, mind: BotMind): HeadIn {
   const me = view.self.id;
   const living = view.players.filter((p) => p.alive && p.id !== me).map((p) => p.id);
-  const short = shortNames(view.players.map((p) => p.name));
+  const short = shortNames(view.players.map((p) => p.name), view.lang === 'en');
   const name = (id: string) => {
     const full = view.players.find((p) => p.id === id)?.name ?? '?';
     return short.get(full) ?? full;
@@ -386,7 +386,7 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
     const said = [...names, ...shortNames(names).values()];
     const own = s.chat.filter((c) => c.senderId === botId).map((c) => c.text);
     const cast = new Set(s.seats.filter((p) => p.bot).map((p) => plainName(p.name)));
-    let typed = casualNames(line.vi, names, (n) => (cast.has(n) ? honorific(n) : undefined));
+    let typed = casualNames(line.vi, names, (n) => (cast.has(n) ? honorific(n) : undefined), s.en);
     if (idHead.startsWith('bot_reply')) {
       const person = [...s.chat].reverse().map((c) => s.seats.find((p) => p.id === c.senderId)).find((p) => p && !p.bot);
       if (person) typed = meant(typed, plainName(person.name), names);
@@ -394,7 +394,7 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
     const vi = styleLine(trimTics(typed, own, s.chat[s.chat.length - 1]?.text ?? ''), persona, said);
     // a phase about to end gets the line at once, without the typing
     const ms = s.endsAt && s.endsAt - room.now() < 3500 ? 0 : typingMs(vi, persona);
-    return { line: { vi, en: line.en && styleLine(casualNames(line.en, names), persona, said) }, ms };
+    return { line: { vi, en: line.en && styleLine(casualNames(line.en, names, undefined, true), persona, said) }, ms };
   });
   if (!plan || !plan.line.vi) return false;
   const key = (line as { key?: string }).key;
@@ -478,6 +478,7 @@ async function think(room: BotRoom, job: TableJob): Promise<void> {
     const mind = mindOf(s.minds, job.botId);
     mind.vote = null;
     mind.eased = mind.weighed = mind.holds = undefined; // a new day, a clean look
+    if (mind.day < s.day) pinDays(mind, mind.day);
     mind.day = s.day;
     return v ? dressView(v, s, job.botId) : null;
   });
