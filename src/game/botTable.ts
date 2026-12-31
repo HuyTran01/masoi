@@ -183,6 +183,12 @@ export const newTable = (): TableState => ({
   claims: [], asides: {}, voteAt: 0, piled: false, allIn: false, hurried: false, shout: {}, cast: [], claimAt: {}, cap: 0, held: false,
 });
 
+/**
+ * What a new day of the same match keeps. Everything else starts over: newTable() names no optional field, so laying
+ * it over the old table alone left yesterday's in place (two lines about the first night silenced every later death).
+ */
+const CARRIED = ['total', 'argued', 'backed', 'switched', 'seen', 'claims', 'cast', 'claimAt', 'sealedDay', 'newbie', 'taught', 'used', 'spent', 'waited', 'noted', 'ends', 'known'] as const;
+
 /** A table read back from storage has no call running for it: what it waited on went with the page or the server. */
 export function tableReload(t: TableState): void {
   t.busy = {};
@@ -904,7 +910,11 @@ export function tableSync(t: TableState, ctx: TableCtx): boolean {
   const key = `${ctx.matchKey}:${ctx.day}`;
   if (t.key !== key) {
     const newMatch = t.key.split(':')[0] !== ctx.matchKey;
-    Object.assign(t, newTable(), newMatch ? {} : { total: t.total, argued: t.argued, backed: t.backed, switched: t.switched, seen: t.seen, claims: t.claims, cast: t.cast, claimAt: t.claimAt, sealedDay: t.sealedDay, newbie: t.newbie, taught: t.taught, used: t.used, spent: t.spent, waited: t.waited, intents: { drawn: [], aimed: t.intents?.aimed ?? {}, angles: t.intents?.angles } }, { key, day: ctx.day, dayAt: ctx.now, lineAt: ctx.now });
+    // (a table not looked at yet belongs to this match: what was counted on it before its first day stays)
+    const kept = newMatch && t.key ? {} : Object.fromEntries(CARRIED.filter((k) => t[k] !== undefined).map((k) => [k, t[k]]));
+    const intents = newMatch ? newTable().intents : { drawn: [], aimed: t.intents?.aimed ?? {}, angles: t.intents?.angles };
+    for (const k of Object.keys(t)) delete (t as Partial<TableState>)[k as keyof TableState];
+    Object.assign(t, newTable(), kept, { intents, key, day: ctx.day, dayAt: ctx.now, lineAt: ctx.now });
     ctx.seats.filter((s) => s.bot && s.alive).forEach((s, i) => t.jobs.push({ at: ctx.now + i * 120, botId: s.id, kind: 'think' }));
     t.nextTalk = ctx.now + 2500 + ctx.rng() * 2000;
     if (ctx.sealed && !newMatch) t.sealedDay ??= ctx.day;
