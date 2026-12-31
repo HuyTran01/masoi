@@ -14,19 +14,21 @@ export interface Turn {
   people?: string[];
   table?: ReturnType<typeof newTable>;
   role?: 'villager' | 'werewolf';
+  /** Ballots in, voter then target. */
+  votes?: Array<[string, string]>;
 }
 
 /** The line posted ('' when none) and the views the model was asked with. */
 export async function turn(t: Turn) {
   const chat = t.chat ?? [[t.asker, t.asked]];
-  const names = [...new Set([t.who, t.asker, ...chat.map((x) => x[0])])];
+  const names = [...new Set([t.who, t.asker, ...chat.map((x) => x[0]), ...(t.votes ?? []).flat()])];
   const id = (name: string) => `p${names.indexOf(name)}`;
   const posted: string[] = [];
   const asked: BotAiView[] = [];
   const live: LiveTable = {
     matchKey: 'm', day: 2, phase: 'day_discussion', endsAt: 0, dayStartedAt: 0, minds: emptyMinds(), table: t.table ?? newTable(),
     seats: names.map((name) => ({ id: id(name), name, alive: true, bot: !(t.people ?? ['Tèo']).includes(name) })),
-    votes: [], chat: chat.map(([who, text], i) => ({ id: `bot_answer_${i}`, senderId: id(who), text, at: 50_000 + i })),
+    votes: (t.votes ?? []).map(([a, b]) => ({ voterId: id(a), targetId: id(b) })), chat: chat.map(([who, text], i) => ({ id: `bot_answer_${i}`, senderId: id(who), text, at: 50_000 + i })),
     view: () => ({ kind: 'chat', lang: 'vi', round: 2, self: { id: id(t.who), name: t.who, roleId: t.role ?? 'villager' }, players: names.map((name, i) => ({ id: `p${i}`, name, alive: true })), chat: [] }),
     checks: () => undefined, lean: () => undefined, post: (_id, line) => posted.push(line.vi), vote: () => true,
   };

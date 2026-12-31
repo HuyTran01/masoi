@@ -1,7 +1,7 @@
 // How a bot's line may read: everyday, not a form letter, not an echo. Plus the lines used when the AI is off or late.
 import { askedSeats, ASKS_THEM } from './botAsked.ts';
 import { parseClaim, saysItChecked } from './claims.ts';
-import { PERSONAS, type Persona } from './botPersona.ts';
+import { PERSONAS, personaOf, type Persona } from './botPersona.ts';
 
 // ---------- checks on a line the model wrote ----------
 
@@ -925,6 +925,12 @@ function inMouth(line: string, persona: Persona, voice: Voice | undefined): stri
   s = s.replace(/(^|[.!?…]\s+)(\p{Ll})/gu, (_, before: string, first: string) => before + first.toUpperCase());
   return /[\p{L}\p{N}]$/u.test(s) ? `${s}.` : s;
 }
+
+/** A canned line of the pack or of the dead, as this one would type it. */
+export const inVoice = (vi: string, name: string): string => {
+  const persona = personaOf(name);
+  return inMouth(toSelf(vi, persona.xung), persona, VOICE_OF[name]);
+};
 
 /** One canned line in this bot's voice, not one the table has just heard when there is any other. */
 export function scriptedLine(intent: Intent, c: ScriptContext & { used: string[] }): Line | null;

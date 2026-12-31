@@ -200,6 +200,7 @@ import { matchNote } from './utils/serverText';
 import { GHOST_REPLIERS, isTalk, canSeeGhostChat, canSeeWolfChat, replyMayUseAi, scriptedAfterMatchReply, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedPackVoted, tabAtPhaseChange, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, joinChat, writeDraft, carryDraft, type ChatChannel, type ChatDrafts, lastPackLine } from './game/chatChannels';
 import { createReplyLane, REPLY_QUIET_MS, type ReplyLane } from './game/replyLane';
 import { isPackRole, packBiteWish, soloSpeakers, tabSpeakers } from './game/chatChannels';
+import { inVoice } from './game/botVoice';
 import { aiPackBites, askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
 import { MENU_TEXT } from './utils/i18nMenu';
@@ -2879,6 +2880,10 @@ export default function App() {
     [gameMode, me.isAlive, me.name, round, lang]
   );
 
+  /** A canned line of the pack or the dead, as this bot types it (the English one is nobody's in particular). */
+  const asTyped = (botId: string, text: string): string =>
+    aiCtxRef.current.lang === 'vi' ? inVoice(text, plainName(playersRef.current.find((p) => p.id === botId)?.name ?? '')) : text;
+
   /** One bot answer in a hidden channel: the AI's words, or a canned line unlike the channel's last one. */
   const answerHidden = (channel: 'wolf' | 'ghost', text: string, mid: number) => {
     const can = (p: Player) => p.isBot && (channel === 'wolf' ? soloPack().some((w) => w.id === p.id) : canSeeGhostChat(p));
@@ -2894,6 +2899,7 @@ export default function App() {
             line = await askHidden(channel, bot, replyNth(channel));
             if (stale()) return;
           }
+          const scripted = !line;
           if (!line) {
             const avoid = lastBotLine(channel);
             if (channel === 'ghost') line = scriptedGhostReply(text, Math.random, avoid)[c.lang];
@@ -2910,7 +2916,7 @@ export default function App() {
               )[c.lang];
             }
           }
-          sayHidden(channel, bot, line, `bot_${channel}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+          sayHidden(channel, bot, scripted ? asTyped(bot.id, line) : line, `bot_${channel}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
         } finally {
           done();
         }
@@ -2947,18 +2953,18 @@ export default function App() {
     const c = aiCtxRef.current;
     let said = packDayWish([{ text, night: phaseRef.current === 'night' }], playersRef.current, true);
     const ballot = phaseRef.current === 'day_voting' ? votesRef.current.find((v) => v.voterId === botId)?.targetId : undefined;
-    if (ballot) return breaksWord(said, ballot) ? scriptedPackVoted(ballot === CAMPFIRE_ABSTAIN_ID ? null : plainName(playersRef.current.find((p) => p.id === ballot)?.name ?? '?'))[c.lang] : text;
+    if (ballot) return breaksWord(said, ballot) ? asTyped(botId, scriptedPackVoted(ballot === CAMPFIRE_ABSTAIN_ID ? null : plainName(playersRef.current.find((p) => p.id === ballot)?.name ?? '?'))[c.lang]) : text;
     // a bare "ok" to my order is said with the name, or as the refusal it is
     const order = phaseRef.current === 'night' || !bareAgreement(text, said) ? null : soloWish();
     const asked = order && playersRef.current.find((p) => p.id === (order.target ?? order.spare[0]));
     if (asked) {
-      text = scriptedPackDayReply({ name: plainName(asked.name), spare: !order.target, agree: followsPack(botId, c.round, asked.id) })[c.lang];
+      text = asTyped(botId, scriptedPackDayReply({ name: plainName(asked.name), spare: !order.target, agree: followsPack(botId, c.round, asked.id) })[c.lang]);
       said = packDayWish([{ text, night: false }], playersRef.current, true);
     }
     const named = playersRef.current.find((p) => p.id === said.target);
     if (!named) return text;
     const standing = soloPack().filter((p) => p.id !== botId && (votesRef.current.some((v) => v.voterId === p.id && v.targetId === named.id) || soloWord(p.id).target === named.id)).length;
-    return keepsApart(botId, c.round, named.id, standing) ? apartLine(plainName(named.name))[c.lang] : text;
+    return keepsApart(botId, c.round, named.id, standing) ? asTyped(botId, apartLine(plainName(named.name))[c.lang]) : text;
   };
   const sayHidden = (channel: 'wolf' | 'ghost', bot: Player, line: string, id: string) => {
     const text = channel === 'wolf' ? soloPackSay(bot.id, line) : line;
@@ -2982,7 +2988,7 @@ export default function App() {
       const all = packDayWish(soloPackLines(bot.id), playersRef.current, true);
       if (!ballot || !breaksWord(all, ballot) || ballot === soloWish().target) continue;
       const named = playersRef.current.find((p) => p.id === ballot);
-      sayHidden('wolf', bot, takeBackLine(named ? plainName(named.name) : null)[aiCtxRef.current.lang], `bot_wolf_back_${round}_${bot.id}_${Date.now().toString(36)}`);
+      sayHidden('wolf', bot, asTyped(bot.id, takeBackLine(named ? plainName(named.name) : null)[aiCtxRef.current.lang]), `bot_wolf_back_${round}_${bot.id}_${Date.now().toString(36)}`);
     }
   }, [votes, phase, gameMode]);
   const askHidden = async (channel: 'wolf' | 'ghost', bot: Player, replyN: number): Promise<string | undefined> => {
@@ -3019,7 +3025,7 @@ export default function App() {
       revoteLastRef.current.set(rk, { at: Date.now(), from: current, to: target });
       aiVotesRef.current.byBot.set(bot.id, target);
       setVotes((prev) => [...prev.filter((v) => v.voterId !== bot.id), { voterId: bot.id, targetId: target }]);
-      const say = packSwitchLine(named ? plainName(named.name) : null)[c.lang];
+      const say = asTyped(bot.id, packSwitchLine(named ? plainName(named.name) : null)[c.lang]);
       setMessages((prev) => [...prev, { id: `bot_pv_${Date.now()}_${bot.id}`, senderId: bot.id, senderName: bot.name, text: say, timestamp: Date.now() }]);
     }
   };
@@ -3040,7 +3046,7 @@ export default function App() {
       const bots = soloPack().filter((p) => p.isBot);
       if (stale() || spoken() || !bots.length || !soloPack().some((p) => p.id === me.id)) return;
       const bot = bots[Math.floor(Math.random() * bots.length)];
-      const line = (soloAiOn() ? await askHidden('wolf', bot, replyNth('wolf')) : undefined) ?? scriptedPackOpener(lastBotLine('wolf'))[aiCtxRef.current.lang];
+      const line = (soloAiOn() ? await askHidden('wolf', bot, replyNth('wolf')) : undefined) ?? asTyped(bot.id, scriptedPackOpener(lastBotLine('wolf'))[aiCtxRef.current.lang]);
       if (!stale() && !spoken()) sayHidden('wolf', bot, line, `${id}${bot.id}`);
     }, 6000 + Math.random() * 6000);
   }, [phase, round, shellState, gameMode]);

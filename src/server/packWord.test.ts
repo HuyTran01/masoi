@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import test, { mock } from 'node:test';
 import { packBiteWish, scriptedPackDayReply, scriptedPackOpener, scriptedPackVoted, scriptedWolfReply } from '../game/chatChannels.ts';
-import { apartLine, keepsApart, packBallot, packDayWish, packHeld, packSwitchLine, packVoteWish, takeBackLine, ABSTAIN } from '../game/botAi.ts';
-import { toSelf } from '../game/botVoice.ts';
+import { apartLine, keepsApart, packBallot, packDayWish, packHeld, packSwitchLine, packVoteWish, takeBackLine, ABSTAIN, plainName } from '../game/botAi.ts';
+import { inVoice, toSelf } from '../game/botVoice.ts';
 import { PERSONAS } from '../game/botPersona.ts';
 import { RealtimeRoomManager } from './realtimeRooms.ts';
 import { createOnlineBotAi } from './onlineBotAi.ts';
@@ -99,6 +99,25 @@ test('every scripted answer in the pack\'s channel about a bite binds what it sa
     const open = scriptedWolfReply('sao giờ', players, null, rng);
     for (const text of [open.vi, open.en]) assert.equal(bite(text).target, null, text);
   }
+});
+
+test('a canned line of the pack, typed in any mouth, still binds what it said', () => {
+  const players = table.map((p) => ({ ...p, roleId: 'villager' as const })) as never;
+  const lines: string[] = [takeBackLine('Thảo Vy').vi, takeBackLine(null).vi, packSwitchLine('Thảo Vy').vi, packSwitchLine(null).vi, scriptedPackVoted('Thảo Vy').vi, scriptedPackVoted(null).vi, apartLine('Thảo Vy').vi];
+  for (let i = 0; i < 8; i++) {
+    const rng = () => i / 8;
+    lines.push(scriptedPackOpener(undefined, rng).vi);
+    for (const spare of [false, true]) for (const agree of [false, true]) lines.push(scriptedPackDayReply({ name: 'Thảo Vy', spare, agree }, undefined, rng).vi);
+    for (const said of ['cắn Vy đi', 'đừng cắn Vy', 'sao giờ']) lines.push(scriptedWolfReply(said, players, null, rng).vi);
+  }
+  const meant = (text: string) => JSON.stringify([read(text), packBiteWish([text], players)]);
+  const mouths = new Set<string>();
+  for (const name of Object.keys(PERSONAS)) {
+    mouths.add(PERSONAS[name].xung);
+    for (const line of lines) assert.equal(meant(inVoice(line, name)), meant(line), `${name}: ${inVoice(line, name)}`);
+  }
+  for (const xung of ['mình', 'em', 'tui', 'tớ']) assert.ok(mouths.has(xung), xung);
+  assert.equal(inVoice('t vote Thảo Vy r', 'Minh Khôi'), 'Mình vote Thảo Vy rồi.');
 });
 
 test('the fallback word of a move is said in each mouth\'s own way and still binds it', () => {
@@ -237,10 +256,12 @@ test('Online: a nameless "ok" to an order is not posted as such: the bot says wh
 test('Online: a line for the pack never promises against the cast ballot, nor makes a third on one name', () => {
   const t = setup();
   const kept = () => ({ vi: 'giữ', en: 'kept' });
+  // a ready line comes out as its speaker types
+  const own = (vi: string) => inVoice(vi, plainName(t.name(t.bw)));
   const line = { vi: `ok t vote ${t.name(t.bv)}`, en: 'x' };
   assert.deepEqual(packSay(t.m(), t.chat(), t.bw, line, kept), line);
   t.m().dayVotes = [{ voterId: t.bw, targetId: t.bs }];
-  assert.equal(packSay(t.m(), t.chat(), t.bw, line, kept).vi, 'giữ');
+  assert.equal(packSay(t.m(), t.chat(), t.bw, line, kept).vi, own('giữ'));
   t.m().dayVotes = [];
   // two packmates already stand on the name (one more wolf for the test)
   t.m().players.find((p) => p.id === t.bv2)!.roleId = 'werewolf';
@@ -252,7 +273,8 @@ test('Online: a line for the pack never promises against the cast ballot, nor ma
     const out = packSay(t.m(), t.chat(), t.bw, line, kept);
     if (out.vi !== line.vi) {
       apart++;
-      assert.deepEqual(out, apartLine(t.name(t.bv)));
+      const want = apartLine(t.name(t.bv));
+      assert.deepEqual(out, { ...want, vi: own(want.vi) });
     }
   }
   assert.ok(apart > 15, String(apart));

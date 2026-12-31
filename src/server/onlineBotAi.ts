@@ -13,7 +13,7 @@ import { ballotWords, blindBallot, dressView, lateLine, recordVote, runTableJob,
 import { CAMPFIRE_ABSTAIN_ID } from '../game/agrouMechanics.ts';
 import { newTable, tableAsk, tableDue, tableNextAt, tableNote, tablePending, tableSync, type TableJob } from '../game/botTable.ts';
 import { personaOf } from '../game/botPersona.ts';
-import { typingMs } from '../game/botVoice.ts';
+import { inVoice, typingMs } from '../game/botVoice.ts';
 import { GHOST_REPLIERS, HOLD_MS, callsForBot, canSeeGhostChat, canSeeWolfChat, channelOfMessage, replyMayUseAi, scriptedAfterMatchReply, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedPackVoted, scriptedWolfReply, type ChatChannel } from '../game/chatChannels.ts';
 import { createReplyLane, type ReplyLane } from '../game/replyLane.ts';
 import type { Player } from '../types/game.ts';
@@ -769,9 +769,9 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       const own = said && live.id === j.bot.id ? said : null;
       // after the match a ready-made line is for a table without AI: with it on, a turn that failed is silence
       if (!own && channel === 'main' && m.phase === 'game_over' && (ai.peek('online') === true || room.chatMessages.some((c) => c.id.startsWith('bot_after_')))) return null;
-      const line =
-        own ??
-        (channel === 'wolf' ? packLine(j, live, m.phase, castName(m, live.id), lastBot) : channel === 'ghost' ? scriptedGhostReply(j.humanText, Math.random, lastBot) : scriptedAfterMatchReply(lastBot));
+      const canned = () => (channel === 'wolf' ? packLine(j, live, m.phase, castName(m, live.id), lastBot) : channel === 'ghost' ? scriptedGhostReply(j.humanText, Math.random, lastBot) : scriptedAfterMatchReply(lastBot));
+      const hidden = (l: { vi: string; en: string }) => (channel === 'main' ? l : { ...l, vi: inVoice(l.vi, plainName(live.name)) });
+      const line = own ?? hidden(canned());
       return { live, own, line };
     };
     let next: ReturnType<typeof compose> = null;

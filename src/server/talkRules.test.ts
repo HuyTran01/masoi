@@ -71,3 +71,8 @@ test('the rule goes into the question, and the answer stands even when the model
   const silent = await turn({ who: 'Đức Huy', asker: 'Tèo', asked: 'tiên tri là làm gì vậy mn', write: [''] });
   assert.match(silent.line.toLowerCase(), /tiên tri.*soi/);
 });
+
+test('in an answer a bare short name is the person answered, whoever the ballot is on', async () => {
+  const { line } = await turn({ who: 'Gia Bảo', asker: 'Vy Vy', asked: 'sao giờ, mình nghĩ vậy đúng không', people: ['Vy Vy'], votes: [['Gia Bảo', 'Thảo Vy']], write: ['Vy nói cũng đúng á'] });
+  assert.match(line.toLowerCase(), /^vy vy nói cũng đúng/);
+});

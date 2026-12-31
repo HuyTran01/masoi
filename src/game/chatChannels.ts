@@ -200,9 +200,13 @@ export const channelOfMessage = (m: { isWolf?: boolean; isGhost?: boolean }): Ch
 
 type Line = { vi: string; en: string };
 
+// the last line was typed in somebody's own mouth: its own word for "I", words in full, capitals and stops
+const core = (s: string) =>
+  s.toLowerCase().replace(/(?<![\p{L}])(?:t|tui|tớ|tôi|mình|em|anh|chị|r|rồi|k|ko|không|v|z|vậy|đc|được|mn|mọi người)(?![\p{L}])/gu, '').replace(/[^\p{L}\p{N}]+/gu, '');
+
 /** A canned line that is not the one just said in this channel. */
 function freshLine(pool: Line[], rng: () => number, avoid?: string): Line {
-  const rest = pool.filter((l) => l.vi !== avoid && l.en !== avoid);
+  const rest = pool.filter((l) => core(l.vi) !== core(avoid ?? '') && l.en !== avoid);
   const from = rest.length ? rest : pool;
   return from[Math.floor(rng() * from.length) % from.length];
 }

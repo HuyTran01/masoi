@@ -515,7 +515,8 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
       const on = s.votes.find((v) => v.voterId === botId)?.targetId;
       const spoke = idHead.startsWith('bot_reply') ? [...s.chat].reverse().find((c) => s.seats.some((p) => p.id === c.senderId && !p.bot))?.senderId : undefined;
       const seated = s.seats.map((p) => plainName(p.name));
-      for (const id of [on, spoke]) {
+      // in an answer the bare name is the one being answered, whoever the ballot is on
+      for (const id of [spoke, on]) {
         const aimed = plainName(s.seats.find((p) => p.id === id)?.name ?? '');
         if (aimed) plan.line = { ...plan.line, vi: inFull(plan.line.vi, aimed, seated) };
       }
