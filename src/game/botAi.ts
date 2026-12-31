@@ -9,7 +9,7 @@ import { roleClaims } from './claims.ts';
 export { parseClaim, roleClaims } from './claims.ts';
 import { witchCanPoison } from './rules.ts';
 import { flat, insults, isSilenceTalk, HUNCHES, shortNames } from './botVoice.ts';
-import { claimsAbsentRole, givesSelfAway, steerOffMates } from './wolfTell.ts';
+import { callsMate, claimsAbsentRole, givesSelfAway } from './wolfTell.ts';
 import { personaOf, isWoman } from './botPersona.ts';
 import type { Says } from './botTable.ts';
 import { cleanOldFriend, type OldFriend } from './oldFriends.ts';
@@ -33,6 +33,8 @@ export interface BotAiView {
   self: { id: string; name: string; roleId: RoleId };
   /** `nu`: a woman of the cast, so a Vietnamese prompt can say so. */
   players: Array<{ id: string; name: string; alive: boolean; nu?: boolean }>;
+  /** Words of its own it has used enough this match: left out of how it is described. */
+  worn?: string[];
   /** Living wolf pack (incl. self) when the bot is a wolf: lets one call decide for the whole pack. */
   pack?: string[];
   /** A Cursed bitten last night: already a Wolf, but has not yet woken with the pack, so it knows no teammates until next night. */
@@ -102,6 +104,8 @@ export interface BotAiView {
   hushed?: boolean;
   /** Chat only: the line just written read as canned or copied; write another. */
   redo?: string;
+  /** The draft in `redo` said somebody's line, or this bot's own, over again. */
+  aped?: boolean;
   /** Seeds the seat order each bot sees (one per match). */
   seed?: string;
   /** Think only, a Wolf: the line it has just typed to the village; asked for what was really behind it. */
@@ -197,7 +201,7 @@ export type BotAiDecision =
   | { kind: 'hear'; loai: HeardKind; trung: string[]; y: string }
   | { kind: 'think'; head: HeadIn }
   /** `torn`: asked of somebody about to let go, the sentence of doubt said before the closing one. */
-  | { kind: 'chat'; vi?: string; en?: string; act?: BotAct; torn?: { vi?: string; en?: string }; /** How the answer it asked for reads. */ doc?: 'xuoi' | 'ne' | 'vo_ly' };
+  | { kind: 'chat'; vi?: string; en?: string; act?: BotAct; torn?: { vi?: string; en?: string }; /** How the answer it asked for reads. */ doc?: 'xuoi' | 'ne' | 'vo_ly'; /** The line that was thrown out, to be written again: never to be said. */ refused?: string };
 
 export const ABSTAIN = CAMPFIRE_ABSTAIN_ID;
 const againOf = (a: any): { again?: Again } => (Number(a?.n) > 0 ? { again: { n: Math.min(9, Math.floor(Number(a.n))), said: (Array.isArray(a.said) ? a.said : []).slice(-2).map((x: unknown) => clean(String(x), 160)), how: (['snap', 'laugh', 'dodge', 'askBack'] as const).find((x) => x === a.how) ?? 'laugh' } } : {});
@@ -288,7 +292,7 @@ const DEATH_WORD = /(?<![a-z])(?:chet|die|died|dead|gone|di roi|bi can|mat roi|b
 export function namesDead(text: string, name: string, table: string[], en?: boolean): boolean {
   // "anh" in passing is a pronoun, even with one Anh at the table: only the name in full will do
   if (/(?<!\p{L})(?:anh|em)$/iu.test(name)) return flat(text).includes(flat(name));
-  const short = shortNames(table, en);
+  const short = shortNames(table, en, true);
   const given = short.get(name) ?? name;
   if (mentionsName(text, name, table) || mentionsName(text, given, table.map((n) => short.get(n) ?? n))) return true;
   // "vy chet r": two letters are too little to go on, until the line also says somebody died
@@ -539,6 +543,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   if (ev && ['accused', 'claim', 'rally', 'mustClaim', 'voted', 'moved'].includes(ev.t)) view.event = { t: ev.t, by: clean(ev.by, 24), at: clean(ev.at, 24) };
   if (Array.isArray(r.acts)) view.acts = r.acts.slice(-4).map((x: unknown) => clean(x, 80)).filter(Boolean);
   if (kind === 'chat' && r.redo) view.redo = clean(r.redo, 200) || undefined;
+  if (view.redo && r.aped === true) view.aped = true;
   // what the game drew for an unprompted line: it goes into the task, so one bounded line in each language
   if (kind === 'chat' && r.intent && typeof r.intent === 'object') {
     const vi = clean(r.intent.vi, 320);
@@ -551,6 +556,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
     if (f) view.oldFriend = f;
   }
   if (r.seed) view.seed = clean(r.seed, 64) || undefined;
+  if (Array.isArray(r.worn)) view.worn = r.worn.slice(0, 12).map((h: unknown) => clean(h, 30)).filter(Boolean);
   if (kind !== 'night' && (r.myVote === null || r.myVote === ABSTAIN || ids.has(String(r.myVote)))) view.myVote = r.myVote === undefined ? undefined : r.myVote;
   if (r.facts && typeof r.facts === 'object') {
     const f = r.facts as Record<string, any>;
@@ -1305,7 +1311,8 @@ export function sanitizeChatLine(raw: unknown, view: BotAiView): string | null {
   const max = view.replyTo && JOKE_RE.test(view.replyTo.text) ? 240 : 160;
   s = truncateChatLine(s, max);
   // every channel a model speaks in passes here
-  return s.length >= 2 && !insults(s) ? s : null;
+  // "k" is a whole answer
+  return (s.length >= 2 || /\p{L}/u.test(s)) && !insults(s) ? s : null;
 }
 
 /** Validates the optional body language of a chat answer: emote id, or a prop thrown at another LIVING player. */
@@ -1355,9 +1362,10 @@ export function buildNightMemory(players: Player[], a: NightActions): Record<str
 
 /**
  * The words a chat or changed-vote answer may carry. A table line in which the speaker gives itself away (any bot's)
- * is dropped, and the caller says what it says for any bot; a Wolf-side bot's line is steered off its packmates.
+ * is dropped, and the caller says what it says for any bot; so is a Wolf-side bot's call for a packmate's rope,
+ * handed back in `refused` to be written again. No name is ever changed.
  */
-function spokenWords(view: BotAiView, o: Record<string, any>): { vi: string | null; en: string | null; dropped: boolean } {
+function spokenWords(view: BotAiView, o: Record<string, any>): { vi: string | null; en: string | null; dropped: boolean; refused?: string } {
   // Models drift between keys ("say"/"vi"/"en"/"message"/"text"): accept any of them for the one language in use.
   let vi = sanitizeChatLine(view.lang === 'both' ? (o.vi ?? o.say ?? o.message ?? o.text) : (o.say ?? o[view.lang] ?? o.message ?? o.text), view);
   let en = view.lang === 'both' ? sanitizeChatLine(o.en, view) : null;
@@ -1368,19 +1376,23 @@ function spokenWords(view: BotAiView, o: Record<string, any>): { vi: string | nu
     : [];
   const spared = untouchable(view).map((id) => view.players.find((p) => p.id === id)?.name ?? '').filter(Boolean);
   // by the name in full or as friends say it: "Vy" is too short for the name reader to guess on its own
-  const short = shortNames(names);
+  const short = shortNames(names, false, true);
   const spares = (x: string) => REFUSES.test(x) && spared.some((n) => mentionsName(x, n, names) || mentionsName(x, short.get(n) ?? n, names.map((f) => short.get(f) ?? f)));
-  const tells = (x: string | null) => x !== null && (HABIT_TELL.test(x) || spares(x) || givesSelfAway(x, names, view.replyTo?.text) || claimsAbsentRole(x, absent));
+  const tells = (x: string | null) => x !== null && (HABIT_TELL.test(x) || givesSelfAway(x, names, view.replyTo?.text) || claimsAbsentRole(x, absent));
   if (tells(vi) || tells(en)) return { vi: null, en: null, dropped: true };
+  // a flat "not voting X" reads the habit out, but it is an answer: written again, not given up for a ready line
+  const flatNo = [vi, en].find((x) => x !== null && spares(x));
+  if (flatNo) return { vi: null, en: null, dropped: true, refused: flatNo };
   if (!wolfSide(view)) return { vi, en, dropped: false };
-  const mate = (id: string) => covered(view).includes(id);
+  // a packmate it has voted for in front of everybody, today or before, needs no cover: telling that ballot is only true
+  const cast = [...(view.votes ?? []), ...(view.facts?.rounds.flatMap((r) => r.votes) ?? [])].filter((v) => v.voter === view.self.id).map((v) => v.target);
+  const mate = (id: string) => covered(view).includes(id) && !cast.includes(id);
   const seats = view.players.map((p, i) => ({ id: p.id, name: p.name, seat: i + 1, alive: p.alive }));
   const mates = seats.filter((p) => mate(p.id));
-  const free = seats.filter((p) => p.alive && p.id !== view.self.id && !mate(p.id));
-  const start = seeded(`${view.self.id}:${view.round}`, free.length);
-  const standIns = [...free.slice(start), ...free.slice(0, start)].map((p) => p.name);
-  const others = view.players.filter((p) => !mate(p.id)).map((p) => p.name);
-  [vi, en] = steerOffMates([vi, en], mates, standIns, { others, asked: view.replyTo?.text });
+  // as friends say them too: "Vy vote Lan Anh" is Vy's ballot
+  const others = view.players.filter((p) => !mate(p.id)).flatMap((p) => [p.name, short.get(p.name) ?? p.name]);
+  const called = [vi, en].find((x) => x !== null && callsMate(x, mates, { others, asked: view.replyTo?.text }));
+  if (called) return { vi: null, en: null, dropped: true, refused: called };
   return { vi, en, dropped: false };
 }
 
@@ -1394,7 +1406,7 @@ function seeded(key: string, n: number): number {
 /** The reason this head holds against somebody; an everyday feeling when it holds none. */
 export function reasonFor(view: BotAiView, id: string): string {
   const held = view.mind?.suspects.find((x) => x.id === id)?.why ?? view.mind?.hunches.find((x) => x.id === id)?.why;
-  // no two seats reach for the same words: seven apart each, the list being thirty long
+  // no two seats reach for the same words: seven apart each, a step that shares no factor with the length of the list
   const seat = Math.max(0, view.players.findIndex((p) => p.id === view.self.id));
   return held || HUNCHES[(seat * 7 + seeded(`${view.round}:${id}`, HUNCHES.length)) % HUNCHES.length][view.lang === 'en' ? 1 : 0];
 }
@@ -1479,8 +1491,8 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
 
   if (view.kind === 'chat') {
     const act = view.ghostChannel || view.after ? null : parseAct(o.act, view);
-    const { vi, en, dropped } = spokenWords(view, o);
-    if (dropped) return { kind: 'chat' };
+    const { vi, en, dropped, refused } = spokenWords(view, o);
+    if (dropped) return refused ? { kind: 'chat', refused } : { kind: 'chat' };
     // the doubt goes through the same checks as anything said
     const first = view.say?.torn && typeof o.nghi === 'string' ? spokenWords(view, { say: o.nghi, vi: o.nghi, en: o.nghi_en }) : undefined;
     const torn = first && !first.dropped && (first.vi ?? first.en) ? { torn: view.lang === 'both' ? { vi: first.vi ?? first.en!, en: first.en ?? first.vi! } : { [view.lang]: first.vi! } } : {};

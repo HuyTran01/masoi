@@ -1,6 +1,7 @@
 // The table's turn-taking, the same for Solo and Online: who speaks, when, and who thinks again. Pure: it takes what
 // happened and hands back the jobs that are due (botRun.ts carries them out). Its state is plain data kept with the
 // match, so a room that slept picks up where it was.
+import type { Known } from './botRecall.ts';
 import { escapeRe } from './escapeRe.ts';
 import { ASK_WHOM, shortNames } from './botVoice.ts';
 import { askedSeats, ASKS_THEM } from './botAsked.ts';
@@ -155,6 +156,8 @@ export interface TableState {
   shout: Record<string, number>;
   /** Every (voter, target) seen on the board this match, to check what bots say happened. */
   cast: Array<[string, string]>;
+  /** The public half of the match as a head last saw it (botRecall.ts). */
+  known?: Known;
   /** Whom a bot's claim line was written to name: the words themselves need not be readable. */
   claimAt: Record<string, string>;
   /** The first night the village's powers were gone (the Elder hanged): no claimed Seer has a look from then on. */
@@ -174,6 +177,13 @@ export const newTable = (): TableState => ({
   dayAt: 0, lineAt: 0, nextTalk: 0, own: 0, nudges: 0, total: {}, today: {}, quiet: false, demanded: false, acts: [], intents: { drawn: [], aimed: {} }, defended: [], argued: [], switched: [], wavered: [], stood: [], conceded: 0,
   claims: [], asides: {}, voteAt: 0, piled: false, allIn: false, hurried: false, shout: {}, cast: [], claimAt: {}, cap: 0, held: false,
 });
+
+/** A table read back from storage has no call running for it: what it waited on went with the page or the server. */
+export function tableReload(t: TableState): void {
+  t.busy = {};
+  t.owed = {};
+  delete t.musing;
+}
 
 export interface Seat {
   id: string;
@@ -868,7 +878,7 @@ export function tableSync(t: TableState, ctx: TableCtx): boolean {
   const key = `${ctx.matchKey}:${ctx.day}`;
   if (t.key !== key) {
     const newMatch = t.key.split(':')[0] !== ctx.matchKey;
-    Object.assign(t, newTable(), newMatch ? {} : { total: t.total, argued: t.argued, backed: t.backed, switched: t.switched, seen: t.seen, claims: t.claims, cast: t.cast, claimAt: t.claimAt, sealedDay: t.sealedDay, newbie: t.newbie, taught: t.taught, used: t.used, spent: t.spent, waited: t.waited, intents: { drawn: [], aimed: t.intents?.aimed ?? {} } }, { key, day: ctx.day, dayAt: ctx.now, lineAt: ctx.now });
+    Object.assign(t, newTable(), newMatch ? {} : { total: t.total, argued: t.argued, backed: t.backed, switched: t.switched, seen: t.seen, claims: t.claims, cast: t.cast, claimAt: t.claimAt, sealedDay: t.sealedDay, newbie: t.newbie, taught: t.taught, used: t.used, spent: t.spent, waited: t.waited, intents: { drawn: [], aimed: t.intents?.aimed ?? {}, angles: t.intents?.angles } }, { key, day: ctx.day, dayAt: ctx.now, lineAt: ctx.now });
     ctx.seats.filter((s) => s.bot && s.alive).forEach((s, i) => t.jobs.push({ at: ctx.now + i * 120, botId: s.id, kind: 'think' }));
     t.nextTalk = ctx.now + 2500 + ctx.rng() * 2000;
     if (ctx.sealed && !newMatch) t.sealedDay ??= ctx.day;

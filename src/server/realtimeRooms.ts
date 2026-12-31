@@ -3,6 +3,7 @@ import type { Language, RoleId } from '../types/game.ts';
 import { sanitizeRolePool } from '../game/rules.ts';
 import { isValidMapBiome, type AgrouMapBiome } from '../game/agrouMechanics.ts';
 import { canSeeWolfChat, channelOfMessage } from '../game/chatChannels.ts';
+import { tableReload } from '../game/botTable.ts';
 import { POSE_KEEP_MS } from '../game/remotePoseSmoothing.ts';
 import { netEntry } from './loginLimits.ts';
 import { cleanText, faceOf, safeName } from './names.ts';
@@ -906,6 +907,9 @@ export class RealtimeRoomManager {
       this.importSnapshot(snap);
       const code = normalizeRoomCode(snap.room.code);
       const room = this.rooms.get(code)!;
+      // no bot call survives a restart: a seat left marked as writing would hold up its answer, and an early close
+      const table = this.matchStates.get(code)?.botMinds?.table;
+      if (table) tableReload(table);
       const hadConnectedHuman = room.participants.some((p) => !p.isBot && p.connected !== false);
       for (const p of room.participants) {
         if (p.isBot) continue;

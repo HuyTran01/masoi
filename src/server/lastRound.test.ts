@@ -556,6 +556,11 @@ test('"ê" is a habit like the others: not on two lines running', () => {
 
 test('a reason from the code is dealt to one head only, and none of them is about a face nobody can see', () => {
   for (const [vi] of HUNCHES) assert.doesNotMatch(vi, /mặt|mắt|cười|nhìn|nhấp nhổm|né/, vi);
+  // nor one that is only true of somebody who has not spoken: it would pile the votes on the quiet ones
+  for (const [vi, en] of HUNCHES) {
+    assert.doesNotMatch(vi, /(?<!\p{L})(?:nói|lập trường|im|ít|trả lời)(?!\p{L})/u, vi);
+    assert.doesNotMatch(en, /\b(?:stance|quiet|silent|talks?|answers?)\b/, en);
+  }
   assert.equal(new Set(HUNCHES.map(([vi]) => vi)).size, HUNCHES.length);
   for (let seed = 1; seed <= 30; seed++) {
     let x = seed * 7919 + 1;
@@ -827,7 +832,7 @@ test('a ready line is said only when it is true of the moment', () => {
   never(drawn('nudge', { voting: false }), /hết giờ|vote luôn/);
 });
 
-test('a careful mouth writes the words out, a Southern one keeps its own, a tidy one its capitals and stops', () => {
+test('a careful mouth writes the words out, a Southern one keeps its own, a tidy one its capitals', () => {
   const intents = [...new Set([...Object.keys(POOLS), ...Object.values(VOICES).flatMap((v) => Object.keys(v))])] as Array<Parameters<typeof scriptedLine>[0]>;
   const short = /(?<![\p{L}])(?:r|k|ko|v|z|đc|mn)(?![\p{L}])/iu;
   const north = /(?<![\p{L}])(?:chả|thế|nhé|đấy)(?![\p{L}])/iu;
@@ -841,7 +846,7 @@ test('a careful mouth writes the words out, a Southern one keeps its own, a tidy
           if (!line) continue;
           if (VOICE_OF[who] === 'ky' && short.test(line.vi)) bad.push(`${who} short: ${line.vi}`);
           if (/Minh Hoàng|Hữu Phước/.test(who) && north.test(line.vi)) bad.push(`${who} north: ${line.vi}`);
-          if (persona.tidy && (/(^|[.!?…]\s+)\p{Ll}/u.test(line.vi) || /[\p{L}\p{N}]$/u.test(line.vi))) bad.push(`${who} untidy: ${line.vi}`);
+          if (persona.tidy && (/(^|[.!?…]\s+)\p{Ll}/u.test(line.vi) || /(?<![.…])\.$/.test(line.vi))) bad.push(`${who} untidy: ${line.vi}`);
         }
   }
   assert.deepEqual([...new Set(bad)].slice(0, 8), []);

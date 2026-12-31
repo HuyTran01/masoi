@@ -1,0 +1,209 @@
+// What a bot may remember of the public game. A model's sentence is checked clause by clause before it is said or
+// kept in a head: a false one kept once is handed back to the bot as fact for the rest of the match.
+// Public record only, never a role, so what gets dropped cannot differ with the cards.
+import { parseClaim } from './claims.ts';
+import { escapeRe } from './escapeRe.ts';
+
+export interface Recall {
+  /** Full names, and how each is typed (short and full), lower case. */
+  who: Map<string, string>;
+  self: string;
+  day: number;
+  /** [voter, voted, day]; day 0 = seen on the board, day not kept. */
+  ballots: Array<[string, string, number]>;
+  /** Days whose ballots are all on record. */
+  closed: number[];
+  /** What each claimed Seer has told. */
+  claims: Array<{ by: string; about: string[] }>;
+  /** Who has moved a ballot, today or before. */
+  moved: Set<string>;
+  /** Somebody was spared by a day that ended with nobody hanged. */
+  tied: boolean;
+  /** Village lines, oldest first. */
+  said: Array<[string, string]>;
+}
+
+const L = '(?<![\\p{L}\\p{N}])';
+const R = '(?![\\p{L}\\p{N}])';
+const SELF = 't|tao|tui|tôi|mình|tớ';
+const HE = 'nó|ổng|bả|hắn';
+/** A wish, a condition, a "not", or a time still to come: nothing is being told. */
+const UNSAID = new RegExp(`${L}(?:đừng|khoan|nếu|lỡ|giả sử|chưa|không|k|ko|chẳng|chả|sẽ|định|tính|chắc|mai|muốn|phải|nên|để|hay là|sợ|kẻo|coi chừng|if|will|would|should|not|never|don'?t)${R}`, 'u');
+/** The words after it make it a question or a request. */
+const ASKED = /^(?:\s+\p{L}+){0,2}?\s+(?:đi|coi|thử|hả|à|không|ko|chưa|đâu|nhé)(?![\p{L}])|\?/u;
+const bare = (s: string) => s.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+const only1 = (who: string[]) => (new Set(who).size === 1 ? who[0] : undefined);
+
+/** The clause says something about the game that did not happen. `before`: the line up to it, for "nó", "ổng". */
+function lie(clause: string, before: string, r: Recall): boolean {
+  const names = [...r.who.keys()].sort((a, b) => b.length - a.length).map(escapeRe).join('|');
+  if (!names) return false;
+  const low = clause.normalize('NFC').toLowerCase();
+  // "nó", "ổng": the one person named before it; two names and nobody can tell which
+  const named = (upTo: string) => [...upTo.matchAll(new RegExp(`${L}(${names})${R}`, 'gu'))].map((m) => r.who.get(m[1])!);
+  const whom = (word: string, at: number): string | undefined =>
+    r.who.get(word) ?? (new RegExp(`^(?:${SELF})$`).test(word) ? r.self : new RegExp(`^(?:${HE})$`).test(word) ? only1(named(before + low.slice(0, at))) : undefined);
+  // a question tells nothing
+  if (/(?:\?|(?<![\p{L}])(?:hả|à))\s*(?:=\)+)?[.!)]*\s*$/u.test(low)) return false;
+  const day = /(?<![\p{L}])(?:ngày|day) (\d+)(?![\p{L}\p{N}])/u.exec(low);
+  const on = day ? Number(day[1]) : /(?<![\p{L}])(?:hôm qua|bữa qua|yesterday)(?![\p{L}])/u.test(low) ? r.day - 1 : undefined;
+  const times = /(?<![\p{L}\p{N}])(hai|ba|bốn|\d+) (?:lần|ngày liền|times)(?![\p{L}])|(?<![\p{L}])(twice)(?![\p{L}])/u.exec(low);
+  const n = times ? (times[2] ? 2 : ({ hai: 2, ba: 3, bốn: 4 } as Record<string, number>)[times[1]] ?? Number(times[1])) : 0;
+
+  // ballots: "<who> [ngày N] vote <whom>"
+  const vote = new RegExp(`${L}(${names}|${SELF}|${HE})${R}((?:\\s+(?:đã|mới|vừa|cũng|lại|từng|có|toàn|cứ|hôm qua|hôm nay|bữa qua|ngày \\d+|yesterday))*)\\s+(?:vote|voted|bầu|bỏ phiếu cho|bỏ phiếu treo)(?:\\s+(?:treo|cho|for))?\\s+(?:(?:ông|bà|anh|chị|bạn|thằng|con)\\s+)?(${names}|${SELF}|em)${R}`, 'gu');
+  for (const m of low.matchAll(vote)) {
+    const lead = low.slice(0, m.index);
+    if (UNSAID.test(lead) || UNSAID.test(m[2]) || ASKED.test(low.slice(m.index + m[0].length))) continue;
+    const by = whom(m[1], m.index);
+    const at = m[3] === 'em' ? undefined : whom(m[3], m.index + m[0].length - m[3].length);
+    if (!by || !at || by === at) continue;
+    // of itself with no day or count: what it is about to do, which the ballot checks hold already
+    if (by === r.self && on === undefined && !n && !/(?<![\p{L}])(?:đã|rồi)(?![\p{L}])/u.test(low)) continue;
+    const hits = r.ballots.filter(([a, b]) => a === by && b === at);
+    if (on !== undefined && (on < 1 || on > r.day)) return true;
+    if (on !== undefined && r.closed.includes(on) ? !hits.some((h) => h[2] === on) : !hits.length) return true;
+    // a ballot with no day kept may stand for any one day
+    if (n && new Set(hits.map((h) => h[2] || -1)).size < n) return true;
+  }
+  // "vote t hôm qua": whoever is meant, nobody may have
+  const atMe = new RegExp(`${L}vote (?:${SELF}) (?:hôm qua|bữa qua|ngày (\\d+))${R}`, 'u').exec(low);
+  if (atMe && !UNSAID.test(low.slice(0, atMe.index))) {
+    const d = atMe[1] ? Number(atMe[1]) : r.day - 1;
+    if (d < 1 || d > r.day || (r.closed.includes(d) && !r.ballots.some((b) => b[1] === r.self && b[2] === d))) return true;
+  }
+  // a ballot moved by somebody who never moved one
+  const moved = new RegExp(`${L}(${names}|${HE})${R}(?:\\s+(?:đã|mới|lại|cứ|toàn|đừng))*\\s+đổi phiếu(?:\\s+(?:nữa|hoài|riết|liên tục|miết))${R}`, 'u').exec(low);
+  if (moved) {
+    const by = whom(moved[1], moved.index);
+    if (by && !r.moved.has(by)) return true;
+  }
+  // "em rút vì …" told as something done, by one whose ballot never moved; said while moving it, it is left alone
+  const pulled = new RegExp(`${L}(?:${SELF}|em)\\s+(?:(?:đã|mới|vừa|có)\\s+)?(?:rút(?: phiếu)?|đổi phiếu)\\s+(?:vì|tại|do)${R}`, 'u').exec(low);
+  if (pulled && !r.moved.has(r.self) && !UNSAID.test(low.slice(0, pulled.index)) && /(?<![\p{L}])(?:đã|mới|vừa|hồi nãy|lúc nãy|chớ|chứ)(?![\p{L}])/u.test(low)) return true;
+  // "ngày 5 vote Đăng": nobody at all voted Đăng that day
+  const dated = new RegExp(`${L}(?:ngày|day) (\\d+)\\s+(?:(?:${names}|${SELF}|${HE})\\s+)?(?:vote|voted|bầu)\\s+(${names})${R}`, 'u').exec(low);
+  if (dated && !UNSAID.test(low.slice(0, dated.index)) && r.closed.includes(Number(dated[1])) && !r.ballots.some((b) => b[1] === r.who.get(dated[2]) && b[2] === Number(dated[1]))) return true;
+
+  // a check is told only by somebody who claimed Seer, and only of whom it named
+  const soi = new RegExp(`${L}(${names}|${HE})${R}(?:\\s+(?:đã|mới|vừa|cũng|đêm qua|hôm qua))*\\s+(?:soi|checked)\\s+(?:(?:trúng|ra|thấy|được)${R}(?:\\s+(${names}|${SELF}))?|(${names}|${SELF}))${R}`, 'gu');
+  for (const m of low.matchAll(soi)) {
+    if (UNSAID.test(low.slice(0, m.index)) || /\?|(?<![\p{L}])(?:ai|đi|coi|thử|chưa|không|ko|hả)(?![\p{L}])/u.test(low.slice(m.index + m[0].length))) continue;
+    // "soi tui hoài" is picking on somebody, not a night check
+    if (/^\s+(?:hoài|kỹ|miết|suốt|mãi|dữ|quá|wài)(?![\p{L}])/u.test(low.slice(m.index + m[0].length))) continue;
+    const by = whom(m[1], m.index);
+    if (!by || by === r.self) continue;
+    const claim = r.claims.find((c) => c.by === by);
+    // "vote Lan Anh vì Đăng soi trúng đó": the result meant is the one about Lan Anh
+    const meant = !m[2] && !m[3] && /^\s*(?:vì|tại|do)(?![\p{L}])/u.test(low) ? new RegExp(`vote (${names})\\s*$`, 'u').exec(before.trimEnd())?.[1] : undefined;
+    const about = whom(m[2] ?? m[3] ?? meant ?? '', m.index + m[0].length);
+    const other = about && about !== by ? about : undefined;
+    // the claim reader misses some wordings: a line of theirs about checking that name counts too
+    const typed = r.said.some(([a, t]) => a === by && /(?<![\p{L}])(?:soi|tiên tri|seer|checked)(?![\p{L}])/iu.test(t) && (!other || [...r.who].some(([as, full]) => full === other && bare(t).includes(bare(as)))));
+    if (!typed && (!claim || (other && !claim.about.includes(other)))) return true;
+  }
+
+  // "hòa nữa", "hòa mãi" when no day has ended without a hanging
+  if (!r.tied && /(?<![\p{L}])(?:(?:hòa|hoà)(?: phiếu)? (?:nữa|mãi|hoài|hoài luôn)|lại (?:hòa|hoà)|(?:tied|a tie) again)(?![\p{L}])/u.test(low)) return true;
+
+  // words put in another mouth that only the speaker has typed, or its own words denied
+  const mine = r.said.filter(([a]) => a === r.self).map(([, t]) => bare(t));
+  const theirs = (them: string) => r.said.filter(([a]) => a === them).map(([, t]) => bare(t));
+  // the words in order, at most two others between
+  // (walked by hand: as a pattern, one word typed over and over backtracked for seconds)
+  const holds = (q: string) => (t: string) => {
+    const [first, ...rest] = q.split(' ');
+    const w = t.split(' ');
+    let at = new Set(w.flatMap((x, i) => (x === first ? [i] : [])));
+    for (const x of rest) at = new Set([...at].flatMap((i) => [i + 1, i + 2, i + 3]).filter((i) => w[i] === x));
+    return at.size > 0;
+  };
+  const only = (words: string, them?: string) => {
+    const q = bare(words);
+    if (q.length < 8 || !q.includes(' ')) return false;
+    // "m" could be anyone: then it is who typed the words first
+    if (!them) return r.said.find(([, t]) => holds(q)(bare(t)))?.[0] === r.self;
+    return mine.some(holds(q)) && !theirs(them).some(holds(q));
+  };
+  const put = new RegExp(`${L}câu (.+?) (?:đó|đấy|kia)\\s+(m|mày|ông|bà|bạn|${names})${R}(?:\\s+(?:mới|vừa))?\\s+(?:nói|bảo)`, 'u').exec(low);
+  if (put && only(put[1], r.who.get(put[2]))) return true;
+  const quote = new RegExp(`${L}(m|mày|${names})${R}(?:\\s+(?:đã|mới|vừa))?\\s+(?:nói|bảo|kêu)(?:\\s+là)?\\s+(.+)`, 'u').exec(low);
+  const quoted = quote?.[2].replace(/\s+(?:mà|đó|kìa|á|hả|cơ)$/u, '') ?? '';
+  // four words or more, and not "nói y chang Linh", which compares and quotes nothing
+  if (quote && !UNSAID.test(low.slice(0, quote.index)) && bare(quoted).split(' ').length >= 4 && !/^(?:y chang|giống|như|vậy|thế)(?![\p{L}])/u.test(quoted) && only(quoted, r.who.get(quote[1]))) return true;
+  const deny = new RegExp(`${L}(?:${SELF})\\s+(?:có|đâu có|không hề|chưa hề)\\s+(?:nói|bảo)\\s+(.+?)\\s+đâu${R}`, 'u').exec(low);
+  if (deny) {
+    const q = bare(deny[1]);
+    if (q.length >= 8 && q.includes(' ') && mine.some(holds(q))) return true;
+  }
+  return false;
+}
+
+// ("rút vì" is one thing said, so no cut there)
+const CLAUSES = /(?<=[.!?…;,])\s+|\s+(?=(?:mà|nhưng|but)(?![\p{L}]))|(?<!rút|phiếu)\s+(?=(?:vì|tại|do)(?![\p{L}]))/u;
+
+/** The line says something that did not happen. */
+export function misremembers(text: string, r: Recall): boolean {
+  let before = '';
+  for (const clause of text.split(CLAUSES)) {
+    if (lie(clause, before, r)) return true;
+    before += `${clause.toLowerCase()} `;
+  }
+  return false;
+}
+
+/** The text with its false clauses left out; '' when nothing true is left. */
+export function keepTrue(text: string, r: Recall): string {
+  let before = '';
+  const kept: string[] = [];
+  for (const clause of text.split(CLAUSES)) {
+    if (!lie(clause, before, r)) kept.push(clause);
+    before += `${clause.toLowerCase()} `;
+  }
+  if (kept.length === text.split(CLAUSES).length) return text;
+  // no "mà" or "but" left hanging where the false half was
+  return kept.filter((c) => !/^(?:mà|nhưng|but)[,;.!]?$/iu.test(c)).join(' ').replace(/^(?:mà|nhưng|but)\s+/iu, '').replace(/[,;]\s*$/, '').trim();
+}
+
+/** The public half of the table, as dressView last saw it. */
+export interface Known {
+  names: Array<[string, string]>;
+  rounds: Array<{ d: number; v: Array<[string, string]>; out: string | null }>;
+}
+
+export function recallOf(
+  o: { known?: Known; switched?: Array<{ day: number; by: string; from: string; to: string }>; cast?: Array<[string, string]>; claims?: Array<{ by: string; role: string; wolves: string[]; goods: string[] }> },
+  self: string,
+  day: number,
+  short: (names: string[]) => Map<string, string>,
+  now: { votes?: Array<{ voterId: string; targetId: string }>; said?: Array<{ senderId: string; text: string }> } = {}
+): Recall | undefined {
+  if (!o.known) return undefined;
+  const id = new Map(o.known.names);
+  const name = (x: string) => id.get(x) ?? '';
+  const who = new Map<string, string>();
+  for (const [full, s] of short([...id.values()])) for (const typed of [full, s]) who.set(typed.normalize('NFC').toLowerCase(), full);
+  const ballots: Recall['ballots'] = [];
+  const add = (a: string, b: string, d: number) => name(a) && name(b) && ballots.push([name(a), name(b), d]);
+  for (const r of o.known.rounds) for (const [a, b] of r.v) add(a, b, r.d);
+  for (const m of o.switched ?? []) {
+    add(m.by, m.from, m.day);
+    add(m.by, m.to, m.day);
+  }
+  for (const v of now.votes ?? []) add(v.voterId, v.targetId, day);
+  // the board as it was watched, day unkept
+  const dated = new Set(ballots.map(([a, b]) => `${a}>${b}`));
+  for (const [a, b] of o.cast ?? []) if (!dated.has(`${name(a)}>${name(b)}`)) add(a, b, 0);
+  return {
+    who,
+    self: name(self),
+    day,
+    ballots,
+    moved: new Set((o.switched ?? []).map((m) => name(m.by))),
+    closed: o.known.rounds.map((r) => r.d).filter((d) => d < day),
+    claims: (o.claims ?? []).filter((c) => c.role === 'seer').map((c) => ({ by: name(c.by), about: [...c.wolves, ...c.goods].map(name) })),
+    tied: o.known.rounds.some((r) => r.d < day && !r.out),
+    said: (now.said ?? []).map((c) => [name(c.senderId), c.text]),
+  };
+}
