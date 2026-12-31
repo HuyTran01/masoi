@@ -91,8 +91,14 @@ export function pushedOf(name: string): Pushed {
   return kinds.find((k) => PUSHED[k]!.includes(plain)) ?? kinds[hashOf(plain) % kinds.length];
 }
 
-/** The words a character is described as typing ("vẫn thế", "lol"): a model repeats them for as long as it reads them. */
-export const habitsOf = (p: Persona): string[] => [p.noi, p.en].flatMap((text) => [...text.matchAll(/"([^"]+)"/g)].map((m) => m[1].toLowerCase()));
+/**
+ * Padding everybody types all day ("ủa", "nha", "lol"): it is the voice, so it is never counted here; trimTics
+ * (botVoice.ts) keeps each to a third of a player's lines.
+ */
+export const PADDING = ['ủa', 'ê', 'ơ', 'á', 'à à', 'nè', 'nha', 'nghen', 'cơ', 'v ạ', 'v trời', 'ghê ta', 'dữ dị', 'hihi', 'hehe', 'haha', 'huhu', '=))', ':(', '<3', 'trời', 'khoan', 'lol', 'omg', 'pls', 'welp', 'oh', 'ohhh', 'hmm', 'nooo', 'bro', 'ngl', 'tbh'];
+
+/** The catchphrases a character is described as typing ("vẫn thế"): a model repeats them for as long as it reads them. */
+export const habitsOf = (p: Persona): string[] => [p.noi, p.en].flatMap((text) => [...text.matchAll(/"([^"]+)"/g)].map((m) => m[1].toLowerCase()).filter((h) => !PADDING.includes(h)));
 
 /** Whether a line uses a habit, as a word or phrase of its own. */
 export const usesHabit = (line: string, habit: string): boolean =>

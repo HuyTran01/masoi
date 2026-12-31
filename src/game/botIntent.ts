@@ -165,7 +165,7 @@ export function drawIntent(log: IntentLog, c: IntentCtx, rng: () => number): Dra
   ways('deck', c.day === 1 ? 1 : 0.4, [
     ['Đoán xem ván này mấy Sói, có những vai gì.', 'Guess how many wolves and which roles are in this game.'],
     ['Hỏi cả bàn ván này có những vai nào.', 'Ask the table which roles are in this game.'],
-    ['Đếm còn bao nhiêu người và nói treo nhầm mấy lần nữa là thua.', 'Count the players left and say how many wrong hangings the village can afford.'],
+    ['Đoán xem ván này xong nhanh hay còn dây dưa.', 'Guess whether this match ends fast or drags on.'],
     ['Nói bàn cỡ này thì Sói dễ hay khó trốn.', 'Say whether a table this size makes hiding easy or hard for a wolf.'],
   ]);
   // a slip, a dodge, a lazy argument: anybody does one now and then, somebody who wants to be hanged far more often

@@ -45,6 +45,16 @@ test('a catchphrase said twice leaves the description, without being named as fo
   assert.deepEqual(wornHabits(p, ['k đổi đâu']), ['k đổi']);
   assert.equal(dropHabits('ông đổi nhanh quá, t vẫn thế', worn), 'ông đổi nhanh quá');
   assert.equal(dropHabits('t vẫn thế', worn), 't vẫn thế');
+  assert.equal(dropHabits('t giữ Linh k đổi, bà đừng dí t hoài', ['k đổi']), 't giữ Linh, bà đừng dí t hoài');
+  assert.equal(dropHabits('ông hay đẩy dồn, k đổi đâu', ['k đổi']), 'ông hay đẩy dồn');
+  // in the middle of a sentence, or with only a name left, it stays
+  assert.equal(dropHabits('t vẫn thế mà nghi Vy lắm', worn), 't vẫn thế mà nghi Vy lắm');
+  assert.equal(dropHabits('chốt lẹ Vy đi', ['chốt lẹ']), 'chốt lẹ Vy đi');
+  // nothing that leans on the phrase loses it
+  for (const [line, worn] of [['ông chối t cũng k đổi đâu', 'k đổi'], ['ok fair enough, still same on jamie tho', 'still same'], ['hanged me for nothing. not changing my read', 'not changing'], ["he's asking like everyone else. still same, Jamie", 'still same']]) assert.equal(dropHabits(line, [worn]), line);
+  assert.equal(dropHabits('Linh né câu hỏi k đổi đâu', ['k đổi']), 'Linh né câu hỏi');
+  assert.equal(dropHabits('t vẫn vote Linh, k đổi đâu. Cấn thì cứ cấn', ['k đổi']), 't vẫn vote Linh. Cấn thì cứ cấn');
+  assert.equal(dropHabits('tính ra mình chắc 2 sói', ['tính ra']), 'mình chắc 2 sói');
 });
 
 test('a habit is in at most a third of what one player says, in either language', () => {
@@ -63,4 +73,16 @@ test('a subject tossed round the bots past four lines is left', () => {
   assert.equal(looped(chat(Array.from({ length: 6 }, (_, i) => [`p${2 + (i % 3)}`, 't nghi Lan Anh á'] as [string, string]))), undefined);
   const d = drawIntent({ drawn: [], aimed: {} }, ctx({ nightDone: true, victim: undefined, looped: 'đoán bừa', suspects: [{ id: 'p2', why: 'đoán bừa' }] }), rng(3));
   assert.ok(!['suspect', 'tease', 'defend', 'claim'].includes(d.kind), d.kind);
+});
+
+test('padding is the voice: it is never a catchphrase, and leaves only its own word', () => {
+  for (const [name, line] of [['Thiên Kim', 'Nam ơi, hôm qua sao Nam vote Vy vậy nè? hihi'], ['Gia Bảo', 'anh Duy hỏi em hả, em cũng đâu biết mà rối v ạ'], ['Thiên Kim', 'Lam nhìn là thấy có biến, mình nghi Lam hihi']]) {
+    const p = personaOf(name);
+    const worn = wornHabits(p, [line, line, line]);
+    assert.equal(dropHabits(line, worn), line);
+    assert.doesNotMatch(worn.join(' '), /hihi|nè|v ạ/);
+  }
+  assert.equal(trimTics('anh Duy hỏi em hả, em cũng đâu biết mà rối v ạ', ['ủa v ạ'], ''), 'anh Duy hỏi em hả, em cũng đâu biết mà rối');
+  assert.equal(trimTics('mình nghi Lam hihi', ['hihi chưa biết'], ''), 'mình nghi Lam');
+  assert.equal(trimTics('căng ghê ta', ['ghê ta'], ''), 'căng');
 });
