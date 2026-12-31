@@ -248,6 +248,23 @@ test('somebody else\'s ballot on a packmate is told as it was, their name said s
   for (const line of ['sao v, hôm qua Vy vote Lan Anh là vì sao', 'Khôi vote Lan Anh thật nên t k chắc, không có gì rõ thì bỏ trắng']) assert.equal(said(v, { say: line })?.vi, line);
 });
 
+test('a flat "not voting" about a packmate is written again, not given up for a ready line', async () => {
+  const d = said(view({ replyTo: { from: 'Chi', text: 'sao?', toMe: true } }), { say: 'không, tui không treo Vy' });
+  assert.deepEqual([d?.vi, d?.refused], [undefined, 'không, tui không treo Vy']);
+  const at = { who: 'Thảo Vy', asker: 'Tèo', asked: 'treo Sún không', pack: ['Sún'], role: 'werewolf' as const };
+  const { line } = await turn({ ...at, write: ['không, tui không treo Sún', 'chưa, chưa thấy gì để treo Sún'] });
+  assert.equal(line, 'chưa, chưa thấy gì để treo Sún');
+});
+
+test('a ballot it has cast on a packmate, today or before, is told as it was', () => {
+  const at = { replyTo: { from: 'Chi', text: 'sao?', toMe: true } };
+  const line = 't vote Vy, sắp hết giờ rồi';
+  assert.equal(said(view(at), { say: line })?.vi, undefined);
+  assert.equal(said(view({ ...at, votes: [{ voter: 'p1', target: 'p2' }] }), { say: line })?.vi, line);
+  assert.equal(said(view({ ...at, facts: { rounds: [{ round: 1, votes: [{ voter: 'p1', target: 'p2' }], lynched: null }] } as never }), { say: line })?.vi, line);
+  assert.equal(said(view({ ...at, votes: [{ voter: 'p3', target: 'p2' }] }), { say: line })?.vi, undefined, 'somebody else\'s ballot covers nothing');
+});
+
 test('the real case: a Wolf repeats a claim about its packmate word for word', () => {
   const v = view({
     pack: ['p1', 'p2'],
@@ -264,6 +281,10 @@ test('asked about a packmate\'s rope, the Wolf writes again and still answers', 
   const second = await turn({ ...at, write: ['ok treo Sún', 'chưa chắc đâu, nghe Sún nói đã'] });
   assert.equal(second.line, 'chưa chắc đâu, nghe Sún nói đã');
   assert.equal(second.asked[1]?.redo, 'ok treo Sún');
+  // the second draft is given an intent, not "keep the point"
+  const again = buildBotAiPrompt(sanitizeBotAiView(JSON.parse(JSON.stringify(second.asked[1])))!).user;
+  assert.match(again, /Bạn chưa muốn treo «Sún» lúc này: nói một câu theo ý đó, kiểu của bạn\./);
+  assert.doesNotMatch(again, /giữ ý cũ/);
   const stubborn = await turn({ ...at, write: ['ok treo Sún'] });
   assert.ok(stubborn.line && !/Sún/i.test(stubborn.line), stubborn.line);
   assert.equal(stubborn.asked.filter((v) => v.redo).length, 1, 'written again once, no more');

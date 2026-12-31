@@ -99,6 +99,8 @@ export interface BotAiView {
   hushed?: boolean;
   /** Chat only: the line just written read as canned or copied; write another. */
   redo?: string;
+  /** With `redo`: the second draft is not to call for this player yet. */
+  holdOff?: string;
   /** Seeds the seat order each bot sees (one per match). */
   seed?: string;
   /** Think only, a Wolf: the line it has just typed to the village; asked for what was really behind it. */
@@ -194,7 +196,7 @@ export type BotAiDecision =
   | { kind: 'hear'; loai: HeardKind; trung: string[]; y: string }
   | { kind: 'think'; head: HeadIn }
   /** `torn`: asked of somebody about to let go, the sentence of doubt said before the closing one. */
-  | { kind: 'chat'; vi?: string; en?: string; act?: BotAct; torn?: { vi?: string; en?: string }; /** How the answer it asked for reads. */ doc?: 'xuoi' | 'ne' | 'vo_ly'; /** The line that was thrown out, to be written again: never to be said. */ refused?: string };
+  | { kind: 'chat'; vi?: string; en?: string; act?: BotAct; torn?: { vi?: string; en?: string }; /** How the answer it asked for reads. */ doc?: 'xuoi' | 'ne' | 'vo_ly'; /** The line that was thrown out, to be written again: never to be said. */ refused?: string; /** Whom it called for and must not yet. */ holdOff?: string };
 
 export const ABSTAIN = CAMPFIRE_ABSTAIN_ID;
 const againOf = (a: any): { again?: Again } => (Number(a?.n) > 0 ? { again: { n: Math.min(9, Math.floor(Number(a.n))), said: (Array.isArray(a.said) ? a.said : []).slice(-2).map((x: unknown) => clean(String(x), 160)), how: (['snap', 'laugh', 'dodge', 'askBack'] as const).find((x) => x === a.how) ?? 'laugh' } } : {});
@@ -530,6 +532,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   if (ev && ['accused', 'claim', 'rally', 'mustClaim', 'voted', 'moved'].includes(ev.t)) view.event = { t: ev.t, by: clean(ev.by, 24), at: clean(ev.at, 24) };
   if (Array.isArray(r.acts)) view.acts = r.acts.slice(-4).map((x: unknown) => clean(x, 80)).filter(Boolean);
   if (kind === 'chat' && r.redo) view.redo = clean(r.redo, 200) || undefined;
+  if (view.redo && players.some((p) => p.id === r.holdOff)) view.holdOff = String(r.holdOff);
   // what the game drew for an unprompted line: it goes into the task, so one bounded line in each language
   if (kind === 'chat' && r.intent && typeof r.intent === 'object') {
     const vi = clean(r.intent.vi, 320);
@@ -1349,7 +1352,7 @@ export function buildNightMemory(players: Player[], a: NightActions): Record<str
  * is dropped, and the caller says what it says for any bot; so is a Wolf-side bot's call for a packmate's rope,
  * handed back in `refused` to be written again. No name is ever changed.
  */
-function spokenWords(view: BotAiView, o: Record<string, any>): { vi: string | null; en: string | null; dropped: boolean; refused?: string } {
+function spokenWords(view: BotAiView, o: Record<string, any>): { vi: string | null; en: string | null; dropped: boolean; refused?: string; holdOff?: string } {
   // Models drift between keys ("say"/"vi"/"en"/"message"/"text"): accept any of them for the one language in use.
   let vi = sanitizeChatLine(view.lang === 'both' ? (o.vi ?? o.say ?? o.message ?? o.text) : (o.say ?? o[view.lang] ?? o.message ?? o.text), view);
   let en = view.lang === 'both' ? sanitizeChatLine(o.en, view) : null;
@@ -1358,20 +1361,31 @@ function spokenWords(view: BotAiView, o: Record<string, any>): { vi: string | nu
   const absent = view.deck
     ? Object.values(ROLES).filter((r) => !view.deck!.includes(r.id)).flatMap((r) => [r.name.vi, r.name.en, ...(r.id === 'villager' ? ['dân thường'] : [])])
     : [];
-  const spared = untouchable(view).map((id) => view.players.find((p) => p.id === id)?.name ?? '').filter(Boolean);
+  const spared = view.players.filter((p) => untouchable(view).includes(p.id));
   // by the name in full or as friends say it: "Vy" is too short for the name reader to guess on its own
   const short = shortNames(names);
-  const spares = (x: string) => REFUSES.test(x) && spared.some((n) => mentionsName(x, n, names) || mentionsName(x, short.get(n) ?? n, names.map((f) => short.get(f) ?? f)));
-  const tells = (x: string | null) => x !== null && (HABIT_TELL.test(x) || spares(x) || givesSelfAway(x, names, view.replyTo?.text) || claimsAbsentRole(x, absent));
+  const spares = (x: string) =>
+    REFUSES.test(x) ? spared.find(({ name: n }) => mentionsName(x, n, names) || mentionsName(x, short.get(n) ?? n, names.map((f) => short.get(f) ?? f))) : undefined;
+  const tells = (x: string | null) => x !== null && (HABIT_TELL.test(x) || givesSelfAway(x, names, view.replyTo?.text) || claimsAbsentRole(x, absent));
   if (tells(vi) || tells(en)) return { vi: null, en: null, dropped: true };
+  // a flat "not voting X" reads the habit out, but it is an answer: written again, not given up for a ready line
+  for (const x of [vi, en]) {
+    const who = x === null ? undefined : spares(x);
+    if (who) return { vi: null, en: null, dropped: true, refused: x!, holdOff: who.id };
+  }
   if (!wolfSide(view)) return { vi, en, dropped: false };
-  const mate = (id: string) => covered(view).includes(id);
+  // a packmate it has voted for in front of everybody, today or before, needs no cover: telling that ballot is only true
+  const cast = [...(view.votes ?? []), ...(view.facts?.rounds.flatMap((r) => r.votes) ?? [])].filter((v) => v.voter === view.self.id).map((v) => v.target);
+  const mate = (id: string) => covered(view).includes(id) && !cast.includes(id);
   const seats = view.players.map((p, i) => ({ id: p.id, name: p.name, seat: i + 1, alive: p.alive }));
   const mates = seats.filter((p) => mate(p.id));
   // as friends say them too: "Vy vote Lan Anh" is Vy's ballot
   const others = view.players.filter((p) => !mate(p.id)).flatMap((p) => [p.name, short.get(p.name) ?? p.name]);
-  const called = [vi, en].find((x) => x !== null && callsMate(x, mates, { others, asked: view.replyTo?.text }));
-  if (called) return { vi: null, en: null, dropped: true, refused: called };
+  for (const called of [vi, en]) {
+    if (called === null) continue;
+    const at = mates.find((m) => callsMate(called, [m], { others: [...others, ...mates.filter((x) => x !== m).map((x) => x.name)], asked: view.replyTo?.text }));
+    if (at) return { vi: null, en: null, dropped: true, refused: called, holdOff: at.id };
+  }
   return { vi, en, dropped: false };
 }
 
@@ -1470,8 +1484,8 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
 
   if (view.kind === 'chat') {
     const act = view.ghostChannel || view.after ? null : parseAct(o.act, view);
-    const { vi, en, dropped, refused } = spokenWords(view, o);
-    if (dropped) return refused ? { kind: 'chat', refused } : { kind: 'chat' };
+    const { vi, en, dropped, refused, holdOff } = spokenWords(view, o);
+    if (dropped) return refused ? { kind: 'chat', refused, holdOff } : { kind: 'chat' };
     // the doubt goes through the same checks as anything said
     const first = view.say?.torn && typeof o.nghi === 'string' ? spokenWords(view, { say: o.nghi, vi: o.nghi, en: o.nghi_en }) : undefined;
     const torn = first && !first.dropped && (first.vi ?? first.en) ? { torn: view.lang === 'both' ? { vi: first.vi ?? first.en!, en: first.en ?? first.vi! } : { [view.lang]: first.vi! } } : {};

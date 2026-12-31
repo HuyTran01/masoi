@@ -266,6 +266,12 @@ const SAID: Record<NonNullable<NonNullable<BotAiView['replyTo']>['says']>, [stri
   ok: ['{from} chỉ ừ cho qua: {said}. Ừ lại hoặc chọc nhẹ, vài chữ. Không hỏi họ nghi ai.', '{from} only said okay: {said}. A few words back, maybe a light jab. No asking whom they suspect.'],
 };
 
+/** The second draft of a call that may not be made: an intent in place of "keep the point", which would repeat it. */
+const holdingOff = (v: BotAiView, vi: boolean): string => {
+  const who = v.players.find((p) => p.id === v.holdOff)?.name;
+  return vi ? `Bạn chưa muốn treo ${who} lúc này: nói một câu theo ý đó, kiểu của bạn.` : `You do not want to hang ${who} yet: say one line to that effect, your way.`;
+};
+
 /** A line that reads as a question: named in one, a bot is asked. */
 const QUESTION = /\?|(?<![\p{L}])(?:sao|hả|hở|ai|gì|nào|không|ko|who|why|what)(?![\p{L}])|(?<![\p{L}])(?:v|vậy|z)\s*$/iu;
 
@@ -349,7 +355,8 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
     if (v.round > 1) task += vi ? ' Nếu có hỏi ai thì hỏi chuyện đã xảy ra thật: phiếu hôm qua, ai đổi phiếu, lời khai, người vừa chết.' : ' If you ask somebody, ask about what really happened: a ballot from yesterday, who switched, a claim, who just died.';
   }
   if (v.pinned?.some((c) => c.wolves.includes(v.self.id) || (c.by === v.self.id && c.wolves.length))) task += vi ? ' Bạn đang dính chuyện lớn (lời khai ở trên): đừng đổi sang chuyện khác, đừng bốc đại tên người khác.' : ' You are in the middle of the claim above: stay on it, do not drag in random names.';
-  if (v.redo) task += vi ? ` (Câu "${v.redo}" nghe văn mẫu hoặc giống người khác: giữ ý cũ, nói kiểu khác, ngắn hơn.)` : ` ("${v.redo}" sounded canned or copied: keep the point, put it another way, shorter.)`;
+  if (v.holdOff) task += ` (${holdingOff(v, vi)})`;
+  else if (v.redo) task += vi ? ` (Câu "${v.redo}" nghe văn mẫu hoặc giống người khác: giữ ý cũ, nói kiểu khác, ngắn hơn.)` : ` ("${v.redo}" sounded canned or copied: keep the point, put it another way, shorter.)`;
   const act = vi
     ? 'Có thể thêm "act": {"emote":"laugh|accuse|panic|clap|wave|dance"} hoặc {"prop":"tomato|egg|water|rose","to":"<tên>"}; thường thì bỏ.'
     : 'Optional "act": {"emote":"laugh|accuse|panic|clap|wave|dance"} or {"prop":"tomato|egg|water|rose","to":"<name>"}; usually leave it out.';
@@ -620,7 +627,7 @@ export function buildSayPrompt(v: BotAiView): BotAiPrompt {
       : ' Before settling you are torn: add "nghi", one line of doubt said first, in your own temper (a hot one snaps at being unsure, a timid one feels sorry, a stubborn one is annoyed that it landed), no decision in it yet, nobody let off, no stock phrase. "say" is the line that settles it, said after.';
   // no room left to say the doubt first: it goes into the one line
   const mixed = !s.mixed ? '' : vi ? ' Một câu, nửa đầu còn lưỡng lự, nửa sau mới chốt.' : ' One line: the first half still unsure, the second half settling it.';
-  const again = !v.redo ? '' : vi ? ` Câu "${v.redo}" chưa dùng được: giữ ý cũ, nói kiểu khác.` : ` "${v.redo}" will not do: keep the point, put it another way.`;
+  const again = v.holdOff ? ` ${holdingOff(v, vi)}` : !v.redo ? '' : vi ? ` Câu "${v.redo}" chưa dùng được: giữ ý cũ, nói kiểu khác.` : ` "${v.redo}" will not do: keep the point, put it another way.`;
   const shape = s.torn ? (both ? '{"nghi":"...","nghi_en":"...","say":"...","en":"..."}' : '{"nghi":"...","say":"..."}') : both ? '{"say":"...","en":"..."}' : '{"say":"..."}';
   const user = [
     who(v, p, vi),
