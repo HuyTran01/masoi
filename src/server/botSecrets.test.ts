@@ -1,4 +1,4 @@
-import { againstBallot, bareStock, casualNames, copies, lineFault, ownSelf, sameReason, scriptedLine, touches, wrongSelf } from '../game/botVoice.ts';
+import { againstBallot, bareStock, casualNames, copies, lineFault, ownSelf, sameReason, scriptedLine, touches, unworn, wrongSelf } from '../game/botVoice.ts';
 import { sway } from '../game/botMind.ts';
 import { PERSONAS } from '../game/botPersona.ts';
 import { wornOut } from '../game/botVoice.ts';
@@ -516,4 +516,9 @@ test('a bot still on somebody neither lets them go in words nor says it has nobo
   assert.equal(falseAccount('tui chưa nghĩ ra ai cả', truth), true);
   assert.equal(falseAccount('không bỏ Linh đâu', truth), false);
   assert.equal(falseAccount('tui bỏ phiếu cho Linh', truth), false);
+});
+
+test('one worn phrase costs its clause, not the answer', () => {
+  const rules = { recent: ['m nghi t là sao? t có làm gì đâu'], self: 'Lan Anh', spoke: [] };
+  assert.equal(unworn('ổng chỉ tay kệ ổng chứ, t có làm gì đâu', rules), 'ổng chỉ tay kệ ổng chứ,');
 });

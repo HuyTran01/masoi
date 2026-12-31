@@ -278,6 +278,10 @@ export function againstBallot(line: string, held: 'keeps' | 'left' | 'moved', to
   return said(low, LETS_OFF) || /(?<![\p{L}])(?:không|k|ko|hông) (?:có )?(?:vote|bầu|treo) (?:m|mày|ông|bà|bạn|cậu|anh|chị|em)(?![\p{L}])|có (?:vote|bầu|treo) [^.!?]{0,12}đâu/u.test(low);
 }
 
+/** The clauses of a line that were not said already: one worn phrase should not cost the whole answer. */
+export const unworn = (line: string, r: LineRules): string =>
+  line.split(/(?<=[,.?!…])\s+/).filter((c) => !echoes(c, r.recent) && !(r.said && wornOut(c, r.said))).join(' ');
+
 export function lineFault(line: string, r: LineRules): LineFault | null {
   if (r.xung && wrongSelf(line, r.xung)) return 'self';
   if (VULGAR.test(line)) return 'vulgar';
@@ -361,6 +365,7 @@ export type Intent =
   | 'smalltalk'
   | 'claim'
   | 'seerClaim'
+  | 'teased'
   | 'rally'
   | 'shout';
 
@@ -434,11 +439,16 @@ const POOLS: Record<Intent, Array<[string, string]>> = {
     ['ok để coi', 'ok, we will see'],
     ['thế á', 'really'],
   ],
+  teased: [
+    ['=)) thôi đi', 'lol come on'],
+    ['rảnh quá ha', 'so much free time'],
+    ['chọc hoài', 'always teasing'],
+    ['cười gì đó', 'what is so funny'],
+  ],
   answer: [
     ['chưa chắc đâu', 'not sure yet'],
     ['{t} cũng đang thắc mắc', 'i was wondering too'],
     ['hỏi khó thế', 'tough one'],
-    ['{m} nghĩ sao', 'what do you think'],
     ['ai biết, coi phiếu đã', 'who knows, watch the votes'],
     ['để {t} nghĩ đã', 'let me think'],
     ['không rõ nữa', 'no idea'],

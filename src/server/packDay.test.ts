@@ -440,8 +440,8 @@ test('the one hanged or bitten is the name after the verb: an everyday word befo
   for (const [line, target] of [
     ['minh bao treo Tuan Kiet', 'Tuấn Kiệt'],
     ['mình bảo treo Tuấn Kiệt', 'Tuấn Kiệt'],
-    ['bao nay treo Vy', null],
-    ['bảo nãy treo Vy', null],
+    ['bao nay treo Vy', 'Thảo Vy'],
+    ['bảo nãy treo Vy', 'Thảo Vy'],
     ['minh dang tinh treo Kiet', 'Tuấn Kiệt'],
     ['mình đang tính treo Kiệt', 'Tuấn Kiệt'],
     ['mình bảo treo Kiệt đi', 'Tuấn Kiệt'],

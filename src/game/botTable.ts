@@ -74,6 +74,8 @@ export interface TableState {
   demanded: boolean;
   /** Body language seen lately ("Huy ném trứng Vy"). */
   acts: string[];
+  /** Gestures already told of this match. */
+  noted?: string[];
   /** What today's unprompted lines were drawn about, and how often each seat was their target this match. */
   intents: IntentLog;
   /** Lines about the night just gone, today. */
@@ -189,12 +191,7 @@ function queue(t: TableState, job: TableJob): void {
 function namedIn(text: string, seats: Seat[]): Seat[] {
   const all = seats.map((s) => s.name);
   const found = namedSeats(text, all).seats.map((i) => seats[i]);
-  // "Vy" is too short for the name reader: written with its capital at this table, it is her
   const short = shortNames(all);
-  for (const s of seats) {
-    const n = short.get(s.name)!;
-    if (n !== s.name && n.length < 3 && !found.includes(s) && new RegExp(`(?<![\\p{L}])${n}(?![\\p{L}])`, 'u').test(text)) found.push(s);
-  }
   // in the order the line says them: \"Vy, sao m vote Nam\" calls Vy first
   const low = text.normalize('NFC').toLowerCase();
   const at = (s: Seat) => {
@@ -359,6 +356,7 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
   t.lineAt = Math.max(t.lineAt, line.at);
   t.spoke[from.id] = line.at;
   const named = namedIn(line.text, ctx.seats).filter((s) => s.id !== from.id);
+  t.acts = t.acts.filter((a) => !GESTURES.some((g) => a.endsWith(g) && line.text.toLowerCase().includes(g)));
   if (ACCUSES.test(line.text)) {
     for (const s of named) t.argued.push({ day: t.day, by: from.id, at: s.id });
     t.argued = t.argued.slice(-30);
@@ -415,6 +413,8 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
 
 /** The opening line and two or three after it. */
 const threadSize = (ctx: TableCtx) => 3 + Math.floor(ctx.rng() * 2);
+const asks = (text: string): boolean => /\?|(?<![\p{L}])(?:sao|hả)(?![\p{L}])/iu.test(text);
+const GESTURES = ['cười', 'chỉ tay', 'hoảng', 'vỗ tay', 'vẫy', 'nhảy'];
 /** No thread runs longer; chiming in stops earlier, at the size drawn for it. */
 const THREAD_MAX = 5;
 /** A thread that has been quiet this long is over. */
@@ -435,7 +435,8 @@ function follow(t: TableState, ctx: TableCtx, from: Seat, line: TableLine, named
   const th = t.thread;
   th.by.push(from.id);
   th.at = line.at;
-  if (th.by.length >= THREAD_MAX) return;
+  // a question put to somebody is answered even by a full thread
+  if (th.by.length >= THREAD_MAX && !(named.length && asks(line.text))) return;
   // the exchange gets to run before anybody opens another
   if (th.by.length < th.size) t.nextTalk = Math.max(t.nextTalk, ctx.now + 7000);
   const bots = ctx.seats.filter((s) => s.bot && s.alive);
@@ -444,6 +445,9 @@ function follow(t: TableState, ctx: TableCtx, from: Seat, line: TableLine, named
   const worn = (id: string) => tail.length === 4 && tail.every((x) => x === from.id || x === id);
   const called = named.filter((s) => s.bot && s.alive && !worn(s.id));
   let next: Seat | undefined = called[0];
+  // "m nghi t là sao?": nobody is named, but it is put to the one just answered
+  if (!next && !named.length && /^bot_(answer|reply)/.test(line.id) && asks(line.text) && /(?<![\p{L}])(?:m|mày|ông|bà|bạn|cậu)(?![\p{L}])/iu.test(line.text))
+    next = bots.find((s) => s.id === th.by[th.by.length - 2] && s.id !== from.id && !worn(s.id));
   const toMe = Boolean(next);
   if (!next) {
     // a vote announcement or a grunt that names nobody is left alone, as is a thread already waiting for a reply
@@ -628,6 +632,12 @@ export function tableHurry(t: TableState, now: number): void {
 
 /** Something the whole yard saw. */
 export function tableNote(t: TableState, what: string): void {
+  // a gesture is news once a match: the fourth tease about somebody pointing is a machine
+  const gesture = GESTURES.find((g) => what.endsWith(g));
+  if (gesture) {
+    if (t.noted?.includes(gesture)) return;
+    t.noted = [...(t.noted ?? []), gesture];
+  }
   t.acts = [...t.acts, what].slice(-4);
 }
 

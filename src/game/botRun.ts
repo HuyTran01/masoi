@@ -4,7 +4,7 @@ import { ABSTAIN, hasSecret, mentionsName, packVoteWish, plainName, reasonFor, t
 import { addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, sway, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
 import { ROLES } from './roles.ts';
 import { personaOf, type Persona } from './botPersona.ts';
-import { againstBallot, bareStock, casualNames, copies, ownSelf, touches, isDemandTalk, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent } from './botVoice.ts';
+import { againstBallot, bareStock, casualNames, copies, ownSelf, touches, unworn, isDemandTalk, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent } from './botVoice.ts';
 import { aboutNight, drawIntent, NIGHT_KINDS, NIGHT_LINES } from './botIntent.ts';
 import { namedSeats } from './autoGM.ts';
 import { parseClaim } from './claims.ts';
@@ -321,7 +321,11 @@ function fallbackLine(s: LiveTable, botId: string, why: Why, r: Ready, rng: () =
         if (vote && vote !== ABSTAIN) return mind.vote?.target === vote && mind.vote.why ? say('why', undefined, mind.vote.why) : say('whyRandom');
         if (top) return say('suspect', nameIn(s, top.id), top.why);
       }
-      return say(/\?|sao|ai|gì|nào|who|why|what/i.test(why.text) ? 'answer' : 'ack');
+      // to a person something is always said; between bots the line has to fit what was said, or there is none
+      if (why.human) return say(/\?|sao|ai|gì|nào|who|why|what/i.test(why.text) ? 'answer' : 'ack');
+      if (why.toMe && /(?<![\p{L}])(?:nghi|vote|treo|sói|gian|ngờ|im re|suspect|wolf)(?![\p{L}])/iu.test(why.text)) return say('defend');
+      if (/=\)\)|haha|hihi|:\)/i.test(why.text)) return say('teased');
+      return /\?|(?<![\p{L}])(?:sao|ai|gì|nào|hả|who|why|what)(?![\p{L}])/iu.test(why.text) ? say('answer') : null;
     case 'chat':
       if (rng() < 0.5) return say('smalltalk');
       if (!top || rng() < 0.3) return say('noIdea');
@@ -331,6 +335,8 @@ function fallbackLine(s: LiveTable, botId: string, why: Why, r: Ready, rng: () =
 
 /** Types the line, then posts it: only a line that is going to appear is ever shown being typed. */
 const RUSHED_MS = 3000;
+/** Between two lines on the table. */
+const LINE_GAP_MS = 2500;
 const OWED_LINE = /^bot_(reply|claim|seed|defend|accused|rv_said)/;
 
 async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, opts: { when: 'dawn' | 'vote' | 'revote' }): Promise<boolean> {
@@ -350,6 +356,20 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
     room.typing({ playerId: botId, channel: 'main', ms: plan.ms });
     const wait = room.pace?.(plan.ms) ?? plan.ms;
     if (wait) await room.sleep(wait);
+  }
+  // a phone cannot read a line a second: what can wait does, what says nothing is dropped
+  const urgent = /^bot_(reply|claim|seed|defend)/.test(idHead);
+  const cheap = /_can$|^bot_ack/.test(idHead);
+  for (let i = 0; !urgent && i < 8; i++) {
+    const gap = room.live((s) => {
+      const left = LINE_GAP_MS - (room.now() - (s.chat[s.chat.length - 1]?.at ?? -Infinity));
+      if (left <= 0) return 0;
+      return cheap || (s.endsAt && s.endsAt - room.now() < left + 300) ? -1 : left;
+    });
+    if (gap === null || gap === undefined || gap < 0) return false;
+    const wait = gap && (room.pace?.(gap) ?? gap);
+    if (!wait) break;
+    await room.sleep(wait);
   }
   let ask: { view: BotAiView; entry: BotThought; seats: LiveTable['seats'] } | undefined;
   const posted = Boolean(
@@ -526,7 +546,17 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   if (own) {
     const now = room.live((s) => ready(s, job.botId, room.now()).rules) ?? prep.ready.rules;
     const rules = { ...now, noBegging: prep.ready.rules.noBegging, ...(now.truth ? { truth: { ...now.truth, past: Boolean(prep.view.oldFriend) } } : {}) };
-    if (lineFault(own.vi, rules)) {
+    let fault = lineFault(own.vi, rules);
+    // somebody called out keeps what is new in their answer instead of falling back to a grunt
+    if (called && (fault === 'echo' || fault === 'repeat')) {
+      const rest = unworn(own.vi, rules);
+      if (rest.split(/\s+/).length >= 3 && !lineFault(rest, rules)) {
+        own = { ...own, vi: rest };
+        fault = null;
+      }
+    }
+    if (fault) {
+      dropped.on?.(prep.view.self.name, fault, own.vi);
       // a second call only for words somebody is waiting for; whoever was called out says the ready-made one
       if (what !== 'owed') {
         if (!called) return;
@@ -888,7 +918,7 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
         return canned('smalltalk');
     }
   });
-  if (line) await send(room, job.botId, line, `${RETHINK_LINE}said`, { when: 'revote' });
+  if (line) await send(room, job.botId, line, `${RETHINK_LINE}said${checked.line ? '' : '_can'}`, { when: 'revote' });
 }
 
 export async function runTableJob(room: BotRoom, job: TableJob): Promise<void> {
