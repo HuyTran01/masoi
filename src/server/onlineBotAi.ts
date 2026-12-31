@@ -392,8 +392,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     const rank = what === 'think' && m.round > 3 ? 'rethink' : what;
     const base = ballots + answers + mornings;
     // today's mornings are what is being asked for: only the days above come first
-    const held = rank === 'owed' ? ballots : rank === 'think' ? ballots + answers : rank === 'rethink' ? base : rank === 'chatter' ? base + rethinks : base + rethinks + talk;
-    return held + AFTER_KEPT;
+    // (the calls after the match are kept by the claim itself)
+    return rank === 'owed' ? ballots : rank === 'think' ? ballots + answers : rank === 'rethink' ? base : rank === 'chatter' ? base + rethinks : base + rethinks + talk;
   }
 
   /** The room as one job of one match and day sees it. */
