@@ -45,6 +45,8 @@ interface Kind {
   /** How long the day is watched, and when the person types, if they do. */
   ms: number;
   typedAt?: number;
+  /** What the model writes when asked for the old story. */
+  says?: string;
   /** Other bots pick the old story up. */
   echo?: boolean;
   /** No model: ready lines only. */
@@ -88,7 +90,7 @@ async function dayOne(store: PastMatch[], kind: Kind): Promise<{ lines: Array<{ 
       const roll = rng();
       // the old match told in the words that read as a charge today, and picked up by the next speaker
       const echo = kind.echo && messages.some((m) => m.senderId !== 'me' && recallsPast(m.text));
-      const text = !view.oldFriend
+      const text = view.oldFriend && kind.says ? kind.says : !view.oldFriend
         ? echo ? `ừ ván trước Cyan làm Sói ngọt xớt ${messages.length}` : `ủa ai nói gì đi chứ ${messages.length}`
         : roll < 0.1 ? 'hôm nay yên quá ha' : `ván bữa hổm Cyan làm Sói mà cả làng tin sái cổ, phục ghê ${messages.length}`;
       // a fifth of the calls fail, and one may take longer than the line can wait
@@ -289,6 +291,17 @@ test('the vote question says an old story is no reason to vote', () => {
   assert.match(user, /ngọt xớt[»"]* \(chuyện ván trước, không phải lý do vote\)/);
   assert.doesNotMatch(user, /(?:nghi Thảo My nha|bị treo oan)[»"]* \(chuyện/);
 });
+
+test('a model line that tacks a charge onto the old story gives way to the ready one', () =>
+  withModel(async () => {
+    const realRandom = Math.random;
+    for (let pair = 0; pair < 5; pair++) {
+      const store: PastMatch[] = [{ id: `m${pair}`, day: '2026-12-31', role: 'villager', won: true, bots: NAMES.slice(0, 6).map((name) => ({ name, role: 'villager' as const, code: 'player_lynched_me' as const })) }];
+      const { lines } = await dayOne(store, { size: 8, held: false, claim: false, ms: 20_000, says: 'ván trước Cyan vote treo tui á, giờ tui nghi Cyan' });
+      assert.doesNotMatch(lines[0].text, /nghi/);
+    }
+    Math.random = realRandom;
+  }));
 
 test('the model line stands only when it tells what happened', () => {
   const told: Record<(typeof MEMORY_CODES)[number], string> = {

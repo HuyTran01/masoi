@@ -227,8 +227,8 @@ function oldFriendLine(v: BotAiView, vi: boolean): string {
   const what = MEMORY_TEXT[f.code][vi ? 0 : 1].replace('{p}', who);
   const must = MEMORY_MUST[f.code][vi ? 0 : 1].replace('{p}', who);
   return vi
-    ? `Chuyện cũ (một ván hôm trước, đã xong, ai cũng biết): ${what}; hôm đó bạn là ${role(f.role)}, ${who} là ${role(f.playerRole)}. Câu này của bạn kể đúng chuyện đó cho ${who}, gọi tên ${who}, mở bằng kiểu nhớ miệng (\"ván bữa hổm...\"): ${must}. Đúng một câu trọn ý, được cà khịa nhẹ; không nói chung chung (\"chơi ghê\"), không thêm vế nào khác, không đọc ngày tháng. Chuyện cũ không phải bằng chứng: đừng vì nó mà nghi hay rủ vote ai.`
-    : `An old match (another day, over, public): ${what}; you were the ${role(f.role)}, ${who} the ${role(f.playerRole)}. This line tells ${who} exactly that, by name, starting like a memory (\"last game...\"): ${must}. One whole sentence, a light tease is fine; nothing vague, no extra clause, no dates. It proves nothing about today: never suspect or push a vote over it.`;
+    ? `Chuyện cũ (${f.recent ? 'ván vừa xong cách đây chưa lâu' : 'một ván hôm trước, đã xong'}, ai cũng biết): ${what}; ${f.recent ? 'ván đó' : 'hôm đó'} bạn là ${role(f.role)}, ${who} là ${role(f.playerRole)}. Câu này của bạn kể đúng chuyện đó cho ${who}, gọi tên ${who}, mở bằng kiểu nhớ miệng (${f.recent ? '"ván nãy..." hay "ván vừa rồi...", vì mới xong, đừng nói "hôm trước" hay "bữa hổm"' : '"ván bữa hổm..."'}): ${must}. Đúng một câu trọn ý, được cà khịa nhẹ; không nói chung chung (\"chơi ghê\"), không thêm vế nào khác, không đọc ngày tháng. Chuyện cũ không phải bằng chứng: đừng vì nó mà nghi hay rủ vote ai.`
+    : `An old match (${f.recent ? 'the one that just ended' : 'another day, over'}, public): ${what}; you were the ${role(f.role)}, ${who} the ${role(f.playerRole)}. This line tells ${who} exactly that, by name, starting like a memory (\"last game...\"): ${must}. One whole sentence, a light tease is fine; nothing vague, no extra clause, no dates. It proves nothing about today: never suspect or push a vote over it.`;
 }
 
 /** What to do with what a person typed, by its kind. */
@@ -343,6 +343,10 @@ export function buildAfterPrompt(v: BotAiView): BotAiPrompt {
   // every card is up: naming the pack gives nothing away, and a bot that is not told makes one up
   const mates = Object.keys(a.roles).filter((id) => id !== me && ROLES[a.roles[id]]?.faction === 'werewolf');
   const pack = mates.length ? (vi ? `Đồng bọn Sói của bạn: ${mates.map(nm).join(', ')}, ngoài ra không còn ai.` : `Your fellow Werewolves: ${mates.map(nm).join(', ')}, and nobody else.`) : vi ? 'Bạn là Sói duy nhất ván này, không có đồng bọn.' : 'You were the only Werewolf: you had no pack.';
+  const since = h.t === 'wolf_won' || h.t === 'wolf_caught' ? h.since : undefined;
+  const knew = since
+    ? vi ? `Bạn vốn là Bán Sói, chơi phe Dân, tới đêm ${since} bị cắn mới hóa Sói; trước đó bạn không biết đồng bọn.` : `You were the Cursed, playing with the village until the bite on night ${since} turned you; before that you knew no pack.`
+    : vi ? 'Bạn biết từ đầu nên không có gì bất ngờ.' : 'You knew all along, so nothing surprises you.';
   const fact =
     h.t === 'hanged_wrong'
       ? vi
@@ -354,10 +358,10 @@ export function buildAfterPrompt(v: BotAiView): BotAiPrompt {
         ? vi ? `Bạn đã tin ${nm(h.who)}, giờ lật bài ra ${nm(h.who)} là Sói.` : `You trusted ${nm(h.who)}, and the cards show ${nm(h.who)} was a Werewolf.`
         : h.t === 'wolf_won'
           ? vi
-            ? `Bạn là Sói và phe Sói vừa thắng: cả làng bị bạn lừa. ${pack} Bạn biết từ đầu nên không có gì bất ngờ: khoe hoặc chọc đứa bị lừa, đừng tỏ ra ngạc nhiên hay tiếc.`
-            : `You were a Werewolf and the pack just won: you fooled the village. ${pack} You knew all along, so nothing surprises you: brag or tease the fooled, never act surprised or sorry.`
+            ? `Bạn là Sói và phe Sói vừa thắng: cả làng bị bạn lừa. ${pack} ${knew} Khoe hoặc chọc đứa bị lừa, đừng tỏ ra ngạc nhiên hay tiếc.`
+            : `You were a Werewolf and the pack just won: you fooled the village. ${pack} ${knew} Brag or tease the fooled, never act surprised or sorry.`
           : h.t === 'wolf_caught'
-            ? vi ? `Bạn là Sói và phe bạn vừa thua.${h.day ? ` Làng treo đúng bạn ${day(h.day)}.` : ''} ${pack}` : `You were a Werewolf and your side just lost.${h.day ? ` The village hanged you on ${day(h.day)}.` : ''} ${pack}`
+            ? vi ? `Bạn là Sói và phe bạn vừa thua.${h.day ? ` Làng treo đúng bạn ${day(h.day)}.` : ''} ${pack}${since ? ` ${knew}` : ''}` : `You were a Werewolf and your side just lost.${h.day ? ` The village hanged you on ${day(h.day)}.` : ''} ${pack}${since ? ` ${knew}` : ''}`
             : h.t === 'dogged'
               ? vi ? `${day(h.day)} bạn vote treo ${nm(h.who)}. Giờ lật bài: ${nm(h.who)} là ${roleOf(h.who)}.` : `On ${day(h.day)} you voted to hang ${nm(h.who)}. The cards show ${nm(h.who)} was the ${roleOf(h.who)}.`
               : vi ? `${day(h.day)} bạn vote đúng, ${nm(h.who)} bị treo và đúng là Sói.` : `On ${day(h.day)} you voted right: ${nm(h.who)} hanged and was a Werewolf.`;
@@ -374,6 +378,7 @@ export function buildAfterPrompt(v: BotAiView): BotAiPrompt {
     ...(a.ballots?.length
       ? [`${vi ? 'Bảng phiếu ngày cuối (nói ai vote ai thì đúng như đây)' : 'The last ballots (if you say who voted whom, say it as it is)'}: ${a.ballots.filter((b) => b[0] === a.ballots![a.ballots!.length - 1][0]).map(([, x, y]) => `${nm(x)}→${y === ABSTAIN ? (vi ? 'trắng' : 'blank') : nm(y)}`).join(', ')}.`]
       : []),
+    ...(v.redo ? [vi ? `Câu "${v.redo}" sai so với bài đã lật ở trên, viết lại cho đúng.` : `"${v.redo}" is not what the cards show: write it again, truthfully.`] : []),
     ...(talkSoFar.length ? [`${vi ? 'Vừa nhắn' : 'Just typed'}: ${talkSoFar.map((c) => `${c.from}: "${c.text}"`).join(' | ')}`] : []),
     `${vi ? 'Việc' : 'Task'} [AFTER]: ${task} ${vi ? 'Trả' : 'Reply'} {${jsonSay(both, vi)}}`,
   ].join('\n');
