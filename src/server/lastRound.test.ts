@@ -697,6 +697,20 @@ test('a short insult is in no bot\'s mouth, marked or bare, dotted or spaced; or
     assert.equal(lineFault(line, rules), null, line);
 });
 
+test('another seat\'s name that holds the speaker\'s word is not the speaker naming itself', () => {
+  const names = ['Gia Bảo', 'Bảo Trâm', 'Phương Thảo', 'Thảo Vy', 'Thảo My', 'Khánh Linh', 'Linh Chi'];
+  const by = (self: string, short: string) => ({ recent: [], self: short, spoke: [], truth: { names, self, voted: [], dead: [], claimed: [], first: false } });
+  for (const [self, short, line] of [
+    ['Gia Bảo', 'Bảo', 'nghi Bảo Trâm nha'], ['Gia Bảo', 'Bảo', 'bảo trâm im quá'], ['Gia Bảo', 'Bảo', 'BẢO TRÂM đâu rồi'], ['Gia Bảo', 'Bảo', 'vote bảo tram đi'],
+    ['Phương Thảo', 'Thảo', 'thảo vy với Thảo My cãi hoài'], ['Khánh Linh', 'Linh', 'linh chi nói gì đi'],
+  ])
+    assert.equal(lineFault(line, by(self, short)), null, `${self}: ${line}`);
+  for (const [self, short, line] of [
+    ['Gia Bảo', 'Bảo', 'Bảo nghi ai cũng được'], ['Gia Bảo', 'Bảo', 'Gia Bảo đây nè'], ['Gia Bảo', 'Bảo', 'Bảo Trâm với Bảo nha'], ['Khánh Linh', 'Linh', 'Linh Chi hỏi Linh đó'],
+  ])
+    assert.equal(lineFault(line, by(self, short)), 'self', `${self}: ${line}`);
+});
+
 test('the shout with a ballot and the line after the match are held to the same words; a point put another way is not', () => {
   const theirs = ['tui bay ngu nhu cho het a', 'bốn người vote mà không ai chỉ được lỗi thì hùa thiệt'];
   const rules = { recent: [], self: 'Cyan', spoke: [], theirs };

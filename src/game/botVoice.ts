@@ -482,6 +482,21 @@ export const readsOut = (line: string, theirs: string[]): boolean => {
   return false;
 };
 
+/**
+ * A speaker naming itself. "Bảo Trâm" is not Gia Bảo doing that: another seat's full name that holds the speaker's
+ * word is taken out first, marked or bare, in either case.
+ */
+export function namesItself(line: string, r: Pick<LineRules, 'self' | 'truth'>): boolean {
+  let rest = line.normalize('NFC');
+  for (const name of r.truth?.names ?? []) {
+    if (name === r.truth!.self || !name.includes(' ') || !hasName(name, r.self)) continue;
+    const key = flat(name.normalize('NFC'));
+    // taking the marks off keeps every letter where it was
+    for (let i = flat(rest).indexOf(key); i >= 0; i = flat(rest).indexOf(key)) rest = `${rest.slice(0, i)} ${rest.slice(i + key.length)}`;
+  }
+  return hasName(rest, r.self);
+}
+
 export function lineFault(line: string, r: LineRules): LineFault | null {
   if (r.anhs && anhAlone(r.anhs).test(line)) return 'who';
   if (r.looks && looksIn(line).some((k) => r.looks!.includes(k))) return 'repeat';
@@ -490,7 +505,7 @@ export function lineFault(line: string, r: LineRules): LineFault | null {
   if (r.xung && wrongSelf(line, r.xung)) return 'self';
   if (VULGAR.test(line) || insults(line)) return 'vulgar';
   if (BOILERPLATE.test(line)) return 'boilerplate';
-  if (hasName(line, r.self)) return 'self';
+  if (namesItself(line, r)) return 'self';
   if (SILENCE.test(line)) {
     if (r.noSilence) return 'silence';
     if (NEVER_SPOKE.test(line) && r.spoke.some((n) => hasName(line, n) || hasName(line, n.split(' ').pop()!))) return 'silence';
