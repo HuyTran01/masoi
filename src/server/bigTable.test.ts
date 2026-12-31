@@ -3,7 +3,8 @@ import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { askers, ballotAsks, dayLimit, headBallot, leftOut, nightAsker, nightBot, type Room } from '../game/bigTable.ts';
 import { newTable } from '../game/botTable.ts';
-import { emptyMinds } from '../game/botMind.ts';
+import { addThought, emptyMinds, type BotThought } from '../game/botMind.ts';
+import { readFileSync } from 'node:fs';
 import { createSoloTable } from '../game/soloTable.ts';
 import { runTableJob, type BotRoom, type LiveTable } from '../game/botRun.ts';
 import { refreshSoloAi } from '../game/soloAi.ts';
@@ -85,6 +86,42 @@ test('on a big table a Wolf gets its first two private thoughts above idle talk,
   };
   assert.deepEqual(await wanted(20), ['rethink', 'rethink', 'aside']);
   assert.deepEqual(await wanted(12), ['aside', 'aside', 'aside']);
+});
+
+test('a full thought list of a long match keeps every seat and every day', () => {
+  // vn20d, a real ten-day match of twenty: [seat, day, when, bytes of think, said, thinkEn, saidEn, has aboutId]
+  const rows = JSON.parse(readFileSync(new URL('./fixtures-vn20d-thoughts.json', import.meta.url), 'utf8')) as Array<[number, number, string, number, number, number, number, number]>;
+  const text = (bytes: number) => 'ệ'.repeat(Math.floor(bytes / 3)) + 'a'.repeat(bytes % 3);
+  const minds = emptyMinds();
+  for (const [seat, day, w, think, said, thinkEn, saidEn, about] of rows) {
+    const when = ({ n: 'night', d: 'dawn', v: 'vote', r: 'revote' } as const)[w as 'n' | 'd' | 'v' | 'r'];
+    addThought(minds, { playerId: `bot_${seat}`, day, when, think: text(think), ...(said ? { said: text(said) } : {}), ...(thinkEn ? { thinkEn: text(thinkEn) } : {}), ...(saidEn ? { saidEn: text(saidEn) } : {}), ...(about ? { aboutId: 'bot_0' } : {}) });
+  }
+  assert.ok(new TextEncoder().encode(JSON.stringify(minds.thoughts)).length <= 36_000);
+  const thought = minds.thoughts.filter((t) => t.think);
+  assert.equal(new Set(thought.map((t) => t.playerId)).size, new Set(rows.filter((r) => r[3]).map((r) => r[0])).size);
+  assert.deepEqual([...new Set(thought.map((t) => t.day))].sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  const on = (day: number) => thought.filter((t) => t.day === day).length;
+  assert.ok(on(1) >= 12 && on(2) >= 14, `day 1: ${on(1)}, day 2: ${on(2)}`);
+});
+
+test('the thought list drops what tells least first', () => {
+  const minds = emptyMinds();
+  const add = (playerId: string, day: number, when: BotThought['when'], think: string, said?: string) => addThought(minds, { playerId, day, when, think, said });
+  const long = 'x'.repeat(120);
+  add('a', 1, 'revote', `moved ${long}`);
+  add('a', 1, 'revote', `moved again ${long}`);
+  add('b', 1, 'dawn', '', undefined); // nothing at all: not even filed
+  add('b', 1, 'vote', ''); // the day's last ballot stays
+  add('c', 1, 'dawn', `early ${long}`);
+  add('c', 1, 'vote', `at the vote ${long}`);
+  add('d', 1, 'night', `only ${long}`);
+  let n = 0;
+  const full = () => minds.thoughts.some((t) => t.playerId === 'c' && t.think.startsWith('early'));
+  while (full() && n < 500) add(`f${n++}`, 2, 'vote', long);
+  assert.ok(!minds.thoughts.some((t) => t.think.startsWith('moved x')), 'the superseded move went before');
+  for (const [id, start] of [['a', 'moved again'], ['c', 'at the vote'], ['d', 'only']]) assert.ok(minds.thoughts.some((t) => t.playerId === id && t.think.startsWith(start)), `${id} ${start}`);
+  assert.ok(minds.thoughts.some((t) => t.playerId === 'b'), 'the last ballot stays');
 });
 
 test('the cap is handed out by day and rank', () => {
@@ -302,7 +339,7 @@ test('twenty seats in Solo: a ten-day match stays under its two caps, night move
       table.tick();
       if (round < 9) players[20 - round].isAlive = false;
     }
-    assert.ok(calls + 4 * 10 + 3 <= 300 + 160, `${calls} calls outside the nights`);
+    assert.ok(calls + 4 * 10 + 3 <= 360 + 160, `${calls} calls outside the nights`);
     assert.ok(ballotsByDay.every((n) => n <= 10) && ballotsByDay[0] >= 8 && ballotsByDay[4] >= 8, ballotsByDay.join());
   } finally {
     mock.timers.reset();

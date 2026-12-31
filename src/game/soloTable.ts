@@ -49,7 +49,7 @@ export interface SoloHost {
 }
 
 /** Calls a Solo match on a big table gives its own talk: ballots, night moves and what the bots say unasked. */
-const SOLO_CAP = 300;
+const SOLO_CAP = 360;
 /** And what it gives the person for what they are waiting for: a purse of its own, so neither can empty the other. */
 const PERSON_CAP = 160;
 const isDay = (p: Phase) => p === 'day_discussion' || p === 'day_voting';

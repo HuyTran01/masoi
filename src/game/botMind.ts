@@ -297,13 +297,37 @@ export const oneLine = (s: unknown, max = THINK_MAX): string =>
 
 const bytes = (v: unknown): number => new TextEncoder().encode(JSON.stringify(v)).length;
 
+/** Which entry goes next when the list is full. The screen should keep every seat and every day of a long match. */
+function spare(list: BotThought[]): number {
+  const key = (t: BotThought) => `${t.playerId}:${t.day}`;
+  // 1. a moved ballot that was moved again
+  const again = list.findIndex((t, k) => t.when === 'revote' && list.some((u, j) => j > k && u.when === 'revote' && key(u) === key(t)));
+  if (again >= 0) return again;
+  // never the last ballot of a day, or the screen would show one the bot had left
+  const ballot = new Map<string, number>();
+  list.forEach((t, k) => isBallot(t) && ballot.set(key(t), k));
+  // 2. nothing thought and nothing said
+  const bare = list.findIndex((t, k) => !t.think && !t.said && ballot.get(key(t)) !== k);
+  if (bare >= 0) return bare;
+  // 3. a seat's second thought of a day; the one kept is the thought at the vote, else the day's first
+  const kept = new Map<string, number>();
+  list.forEach((t, k) => t.think && (isBallot(t) || !kept.has(key(t))) && kept.set(key(t), k));
+  const second = list.findIndex((t, k) => t.think && kept.get(key(t)) !== k && ballot.get(key(t)) !== k);
+  if (second >= 0) return second;
+  // 4. a line with nothing thought under it: the table has read it in the chat already
+  const line = list.findIndex((t, k) => !t.think && ballot.get(key(t)) !== k);
+  if (line >= 0) return line;
+  // 5. the oldest, but never the only thought a seat has left
+  const thoughts = new Map<string, number>();
+  for (const t of list) if (t.think) thoughts.set(t.playerId, (thoughts.get(t.playerId) ?? 0) + 1);
+  return list.findIndex((t) => !t.think || thoughts.get(t.playerId)! > 1);
+}
+
 function fit(store: BotMinds): void {
   let size = bytes(store.thoughts);
   while (size > THOUGHT_BYTES && store.thoughts.length > 1) {
-    // second thoughts go first, the oldest of them: what a bot thought at dawn and at its vote tells the story
-    // never the last ballot of a day, or the screen would show one the bot had left
-    let i = store.thoughts.findIndex((t, k) => t.when === 'revote' && store.thoughts.some((u, j) => j > k && u.when === 'revote' && u.playerId === t.playerId && u.day === t.day));
-    if (i < 0) i = 0;
+    const i = spare(store.thoughts);
+    if (i < 0) return;
     size -= bytes(store.thoughts[i]) + 1;
     store.thoughts.splice(i, 1);
   }
