@@ -136,8 +136,7 @@ test('Solo night: the cover stays up under the pause sheet', async ({ page }) =>
   await expect(page.getByTestId('night-blindfold-overlay')).toBeVisible();
 });
 
-test('Solo day: Back closes chat, then the notebook, never the match', async ({ page }) => {
-  await startSolo(page);
+const toDay = async (page: Page) => {
   await expect
     .poll(async () => {
       if (await page.getByTestId('day-discussion-console').isVisible()) return true;
@@ -151,6 +150,30 @@ test('Solo day: Back closes chat, then the notebook, never the match', async ({ 
       return false;
     }, { timeout: 60_000, intervals: [500] })
     .toBe(true);
+};
+
+// a sideways phone has the chat's X right over the menu button: the second tap of a double tap must not reach it
+test('Solo day: a double tap on the chat X does not raise the pause sheet', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await startSolo(page);
+  await toDay(page);
+  await page.getByRole('button', { name: 'Chat Làng & Hồn Ma' }).click();
+  await page.waitForTimeout(600); // the drawer has slid in: its X is where it stays
+  const x = (await page.getByTestId('chat-drawer').locator('header button').last().boundingBox())!;
+  await page.touchscreen.tap(x.x + x.width / 2, x.y + x.height / 2);
+  await page.waitForTimeout(200);
+  await page.touchscreen.tap(x.x + x.width / 2, x.y + x.height / 2);
+  await page.waitForTimeout(400);
+  await expect(page.getByTestId('chat-drawer')).toHaveCount(0);
+  await expect(page.getByTestId('pause-modal')).toHaveCount(0);
+  // a tap meant for the menu still opens it
+  await page.touchscreen.tap(x.x + x.width / 2, x.y + x.height / 2);
+  await expect(page.getByTestId('pause-modal')).toBeVisible();
+});
+
+test('Solo day: Back closes chat, then the notebook, never the match', async ({ page }) => {
+  await startSolo(page);
+  await toDay(page);
   for (const button of [page.getByRole('button', { name: 'Chat Làng & Hồn Ma' }), page.getByTestId('hud-role-list-btn')]) {
     await button.click();
     await expect(page.getByRole('dialog')).toBeVisible();
