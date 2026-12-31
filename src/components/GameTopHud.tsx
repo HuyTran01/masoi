@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { IdCard, Menu, Users, WifiOff } from 'lucide-react';
 import { MoonDial } from './ui/MoonDial';
 import { IconButton } from './ui/Button';
+import { justShutByTap } from './ui/Sheet';
 import type { Countdown } from './ui/countdown';
 import { Language, Phase } from '../types/game';
 import { UI_TEXT } from '../utils/i18n';
@@ -117,7 +118,7 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
   );
 
   const pause = (
-    <IconButton label={live ? t.settings : t.pauseGame} data-testid="hud-pause-btn" onClick={onPause} className={wide ? '!w-12 !h-12 !p-0' : square}>
+    <IconButton label={live ? t.settings : t.pauseGame} data-testid="hud-pause-btn" onClick={() => justShutByTap() || onPause()} className={wide ? '!w-12 !h-12 !p-0' : square}>
       <Menu className="w-6 h-6" strokeWidth={2.5} aria-hidden />
     </IconButton>
   );

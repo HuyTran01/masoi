@@ -22,6 +22,11 @@ export interface SheetProps {
   'data-testid'?: string;
 }
 
+// A sideways phone (and a desktop) has a drawer's X right over the HUD's menu button: the second tap of a double tap
+// lands there.
+let shutAt = -Infinity;
+export const justShutByTap = (): boolean => performance.now() - shutAt < 500;
+
 /** Slide-out without asking every opener to delay its unmount: leave an inert copy behind and animate that. */
 function useLeaveAnimation(rootRef: React.RefObject<HTMLDivElement | null>) {
   useLayoutEffect(() => {
@@ -124,7 +129,7 @@ export function Sheet({ title, closeLabel, onClose, children, footer, modal = tr
           <h2 id={titleId} className="flex-1 min-w-0 text-name text-accent [@media(max-height:320px)]:text-lead">
             {title}
           </h2>
-          <IconButton label={closeLabel} onClick={onClose}>
+          <IconButton label={closeLabel} onClick={() => ((shutAt = performance.now()), onClose())}>
             <X className="w-5 h-5" aria-hidden />
           </IconButton>
         </header>
