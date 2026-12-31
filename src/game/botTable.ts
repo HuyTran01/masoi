@@ -304,7 +304,7 @@ const waits = (t: TableState, j: TableJob, now: number) => (humanAnswer(j) ? tal
 
 /** A bot holds one talk job at a time; a newer reason to speak replaces the older one. */
 /** What a waiting line is worth: a newer one of less worth does not push it out. */
-const worth = (w?: Why): number => (w?.t === 'answer' && w.human ? 3 : w?.t === 'accused' || w?.t === 'defend' ? 2 : w?.t === 'claim' || w?.t === 'rally' || w?.t === 'hit' ? 1 : 0);
+const worth = (w?: Why): number => (w?.t === 'answer' && w.human ? 3 : w?.t === 'accused' || w?.t === 'defend' ? 2 : w?.t === 'claim' || w?.t === 'rally' || w?.t === 'hit' || (w?.t === 'answer' && w.asked) ? 1 : 0);
 
 function queue(t: TableState, job: TableJob): void {
   // a scripted claim has a place of its own: merged with anything else, the Seer never spoke
@@ -692,7 +692,9 @@ function follow(t: TableState, ctx: TableCtx, from: Seat, line: TableLine, named
   // two people do not go at each other for more than four lines
   const tail = th.by.slice(-4);
   const worn = (id: string) => tail.length === 4 && tail.every((x) => x === from.id || x === id);
-  const called = named.filter((s) => s.bot && s.alive && !worn(s.id));
+  // the same reading a person's line gets: whom it is put to, not whom it only talks about
+  const put = askedBots(line.text, ctx.seats, from).filter((a) => !worn(a.seat.id));
+  const called = put.length ? put.map((a) => a.seat) : named.filter((s) => s.bot && s.alive && !worn(s.id));
   let next: Seat | undefined = called[0];
   // "m nghi t là sao?": nobody is named, but it is put to the one just answered
   if (!next && !named.length && /^bot_(answer|reply)/.test(line.id) && asks(line.text) && /(?<![\p{L}])(?:m|mày|ông|bà|bạn|cậu)(?![\p{L}])/iu.test(line.text))
@@ -710,7 +712,8 @@ function follow(t: TableState, ctx: TableCtx, from: Seat, line: TableLine, named
     next = weighted(rest, (x) => weight(t, ctx, x) * view(x.id), ctx.rng)!;
     if (!next) return;
   }
-  queue(t, { at: ctx.now + pause(ctx, 900 + ctx.rng() * 2100), botId: next.id, kind: 'talk', why: { t: 'answer', from: from.name, text: line.text, toMe } });
+  const part = put.find((a) => a.seat.id === next!.id)?.part;
+  queue(t, { at: ctx.now + pause(ctx, 900 + ctx.rng() * 2100), botId: next.id, kind: 'talk', why: { t: 'answer', from: from.name, text: line.text, toMe, ...(part ? { asked: true, ...(part !== line.text.trim() ? { part } : {}) } : {}) } });
   t.nextTalk = Math.max(t.nextTalk, ctx.now + 9000);
 }
 
