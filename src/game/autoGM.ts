@@ -1,5 +1,5 @@
 import { aboutOnly, parseClaim } from './claims.ts';
-import { pastTalk } from './oldFriends.ts';
+import { presentChat } from './oldFriends.ts';
 import { NAME_LINES, NARRATION, survivorsLine } from './narration';
 import {
   HunterShotRecord,
@@ -900,13 +900,12 @@ export function extractChatVoteSignals(
   const silentAccusePattern = /(im lặng|ít nói|không nói|silent|quiet|n'a rien dit|callado|黙って)/i;
 
   // what happened in an earlier match says nothing about this one
-  const old = pastTalk(messages);
+  const today = presentChat(messages);
   for (const msg of scopedMessages) {
     // The wolf pack channel is secret: scripted bots must never read it (no accusing the speaker).
     if (!msg || msg.isSystem || msg.isGhost || msg.isWolf || !msg.senderId || msg.senderId === 'sys') continue;
     speakers.add(msg.senderId);
-    if (old.has(msg)) continue;
-    const text = (msg.text || '').trim();
+    const text = (today.get(msg) || '').trim();
     const isSilentAccuse = silentAccusePattern.test(text);
     const questionOnly = /[?？]$/.test(text) && !explicitAccusePattern.test(text);
     // "X không phải sói" contains the accuse keyword "sói" but is a defense, so strip negations first.
@@ -951,8 +950,8 @@ export function extractChatVoteSignals(
   // The claim counts for the rest of the match; only accusations are scoped to today.
   const claimed = new Set<string>();
   const said = messages.flatMap((m) => {
-    if (!m || m.isSystem || m.isGhost || m.isWolf || old.has(m) || !alivePlayers.some((p) => p.id === m.senderId)) return [];
-    const c = parseClaim(m.text || '', m.senderId!, players, claimed.has(m.senderId!) ? 'seer' : undefined);
+    if (!m || m.isSystem || m.isGhost || m.isWolf || !alivePlayers.some((p) => p.id === m.senderId)) return [];
+    const c = parseClaim(today.get(m) || '', m.senderId!, players, claimed.has(m.senderId!) ? 'seer' : undefined);
     if (c.role === 'seer') claimed.add(m.senderId!);
     // the claim itself, then what the claimer says about wolves later
     return c.role === 'seer' || (c.wolves.length && claimed.has(m.senderId!)) ? [{ by: m.senderId!, wolves: c.wolves.filter((id) => alivePlayers.some((p) => p.id === id)) }] : [];

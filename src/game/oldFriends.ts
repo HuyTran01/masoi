@@ -124,7 +124,7 @@ const READY: Record<MemoryCode, Array<[string, string]>> = {
   ],
   i_lynched_player: [
     ['ván trước {me} vote treo {p}, ván này đừng thù nha =))', 'I voted you out last game, {p}, no hard feelings =))'],
-    ['{p} ơi, bữa hổm {me} tiễn {p} đi, hông giận chứ', '{p}, I sent you off last time, we good?'],
+    ['{p} ơi, bữa hổm {me} tiễn {p} đi, hông buồn chứ', '{p}, I sent you off last time, we good?'],
   ],
   player_won_as_wolf: [
     ['ván trước {p} làm Sói mà cả làng tin sái cổ, phục thiệt =))', 'last game you were the Wolf and we all bought it, {p} =))'],
@@ -147,40 +147,101 @@ export function memoryLine(m: Pick<PastMemory, 'code'>, me: string, player: stri
 }
 
 // "ván trước" can only be another match; "hôm bữa" may also be an earlier day of this one
-const OTHER_MATCH = 'ván (?:trước|rồi|bữa(?! nay)|hổm|hôm(?! nay)|cũ)|(?:last|previous) (?:game|match)';
-const OTHER_DAY = 'bữa (?:hổm|trước|nọ)|hổm|hôm trước|hôm bữa|lần trước|kỳ trước|last time';
-const bare = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
+const OTHER_MATCH = 'ván (?:trước|bữa(?! nay)|hổm|hôm(?! nay)|cũ)|(?:last|previous) (?:game|match)';
+const OTHER_DAY = 'bữa (?:hổm|trước|nọ)|hổm|hôm trước|hôm bữa|last time(?! i )';
+// typed without tones, only what the ready lines say: "hom" is "hôm" far more often than "hổm", "van cu" is "vẫn cứ"
+const TONELESS = 'van truoc|bua hom(?! (?:nay|qua|kia))';
+// "ván rồi" is last match where it opens a clause: "gần cuối ván rồi" is this one
+const OPENS_WITH = '(?<=(?:^|[,.;:!?…\\n])\\s*(?:(?:ừ|ờ|à|ủa) )?)ván rồi';
 const finds = (words: string) => {
-  const typed = new RegExp(`(?<![\\p{L}])(?:${words.normalize('NFC')})(?![\\p{L}])`, 'iu');
-  const toneless = new RegExp(`(?<![\\p{L}])(?:${bare(words)})(?![\\p{L}])`, 'iu');
-  return (text: string) => {
-    const line = text.normalize('NFC');
-    // only a line typed without any tone is matched without them
-    return typed.test(line) || (bare(line) === line && toneless.test(line));
-  };
+  const pattern = new RegExp(`(?:(?<![\\p{L}])(?:${words})|${OPENS_WITH})(?![\\p{L}])`, 'iu');
+  return (text: string) => pattern.test(text.normalize('NFC'));
 };
-const namesOtherMatch = finds(OTHER_MATCH);
+const namesOtherMatch = finds(`${OTHER_MATCH}|${TONELESS}`);
 const namesOtherDay = finds(OTHER_DAY);
+
+const word = (words: string) => `(?<![\\p{L}])(?:${words})(?![\\p{L}])`;
+const literal = (s: string) => s.normalize('NFC').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Whether a line tells the very thing a memory holds, so that the person can tell it was remembered: it points back,
+ * names them, and says what happened (for the two ballots, who voted whom). Anything vaguer gives way to the ready line.
+ * `me` is how this bot calls itself.
+ */
+export function tellsStory(text: string, code: MemoryCode, player: string, me: string): boolean {
+  const line = text.normalize('NFC');
+  const has = (pattern: string) => new RegExp(pattern, 'iu').test(line);
+  if (!recallsPast(line) || !has(word(literal(player)))) return false;
+  const them = word(`${literal(player)}|ông|bà|bạn|cậu|mày|m|you|your`);
+  const self = word(`${literal(me)}|tui|t|tao|mình|tớ|me|i`);
+  const out = word('vote(?:d)?(?: treo)?|treo|tiễn|sent');
+  const lost = word('thua|lost|loss|lose');
+  switch (code) {
+    case 'player_lynched_me':
+      return has(`${them}.*${out}\\s+${self}`) || has(`bị ${them}.*${out}`);
+    case 'i_lynched_player':
+      return has(`${self}.*${out}\\s+${them}`);
+    case 'player_won_as_wolf':
+      return has(word('sói|wolf')) && has(word('lừa|tin|diễn|thắng|fooled|bought|won|act'));
+    case 'won_together':
+      return has(word('thắng|won|win')) && !has(lost);
+    case 'lost_together':
+      return has(lost);
+  }
+}
 
 /** Whether a line really points back to an earlier match ("hôm qua" is yesterday of this one, so it does not count). */
 export const recallsPast = (text: string): boolean => namesOtherMatch(text) || namesOtherDay(text);
 
-/**
- * A line about an earlier match holds nothing against anybody today and stands by nobody. `firstDay`: nothing in this
- * match is older than today, so "hôm bữa" can only mean another one.
- * ponytail: the whole line is read as old talk, a charge tacked on after it included.
- */
-export const aboutPastMatch = (text: string, firstDay: boolean): boolean => (firstDay ? recallsPast(text) : namesOtherMatch(text));
+const pastIn = (text: string, firstDay: boolean): boolean => (firstDay ? recallsPast(text) : namesOtherMatch(text));
+// "gian y như ván trước" only compares: the phrase goes, the charge stays
+const COMPARED = /(?<![\p{L}])(?:(?:y|cũng) )?(?:như|giống|y chang|y hệt|nhu|giong|like|same as) (?:(?:hồi|đợt) )?(?:(?:ván|van) (?:trước|rồi|bữa|hổm|hôm(?! nay)|truoc|roi|bua)|bữa (?:hổm|trước)|hôm (?:trước|bữa)|lần trước|last (?:game|match|time))(?![\p{L}])/giu;
+// where a line turns to today
+const TODAY = '(?:ván này|van nay|giờ|gio|nên|nen|(?<!(?:ván|van|hôm|hom|bữa|bua|ngày|ngay|tối|toi|sáng|sang|đêm|dem) )nay|this (?:game|match|time)|now)(?![\\p{L}])';
+const CLAUSES = new RegExp(`(?<=[,.;:!?…\\n])\\s*|(?<![\\p{L}])(?=${TODAY})`, 'iu');
+const TURNS = new RegExp(`^${TODAY}`, 'iu');
+/** "ván trước á," names the time and nothing else: the clause after it tells that story. */
+const TIME_ONLY = /^(?:ừ|ờ|à|ủa|hồi|trong|ở|in|remember)?\s*(?:(?:ván|van) (?:trước|rồi|bữa|hổm|hôm|cũ|truoc)|bữa (?:hổm|trước|nọ)|bua hom|hôm (?:trước|bữa)|(?:last|previous) (?:game|match|time))\s*(?:á|a|ấy|đó|thì|nha|ha|hả)?\s*[,.;:!?…]*$/iu;
 
-/** The lines of a match's chat that are old talk, told apart by the game master's later-day announcements. */
-export function pastTalk<T extends { text?: string; isSystem?: boolean }>(chat: readonly T[]): Set<T> {
-  let firstDay = true;
-  const old = new Set<T>();
+/**
+ * What a line says about this match: every clause about an earlier one taken out. A line with none is as typed.
+ * ponytail: a clause that goes on with the old story without naming the time ("ván trước nó là sói, t nghi nó luôn")
+ * is read as today's.
+ */
+export function presentPart(text: string, firstDay: boolean): string {
+  if (!pastIn(text, firstDay)) return text;
+  let story = false;
+  return text
+    .normalize('NFC')
+    .replace(COMPARED, '')
+    .split(CLAUSES)
+    .filter((clause) => {
+      const told = pastIn(clause, firstDay) || (story && !TURNS.test(clause));
+      story = TIME_ONLY.test(clause.trim());
+      return clause.trim() && !told;
+    })
+    .join(' ')
+    .trim();
+}
+
+// words that charge, defend or claim
+const A_CASE = /nghi|sói|soi|treo|vote|chốt|chot|gian|đáng ngờ|dang ngo|tin|bênh|dân|oan|tiên tri|im lặng|ít nói|sus|wolf|lynch|suspect|trust|innocent|seer|quiet|silent/iu;
+/** A line that is only about an earlier match: nothing left in it charges, defends or claims anything today. */
+export const oldTalkOnly = (text: string, firstDay: boolean): boolean => pastIn(text, firstDay) && !A_CASE.test(presentPart(text, firstDay));
+
+/** How each line of a match's chat reads today, the day told apart by the game master's later announcements. */
+export function presentChat<T extends { id?: string; text?: string; isSystem?: boolean }>(chat: readonly T[]): Map<T, string> {
+  let dawns = 0;
+  let later = false;
+  const read = new Map<T, string>();
   for (const m of chat) {
-    if (m?.isSystem) firstDay &&= !/(?:ngày|đêm|day|night) (?:[2-9]|\d\d)/i.test(m.text ?? '');
-    else if (m && aboutPastMatch(m.text ?? '', firstDay)) old.add(m);
+    if (!m) continue;
+    if (m.isSystem) {
+      if (m.id?.startsWith('sys_dawn_')) dawns++;
+      later ||= /(?:ngày|đêm|day|night) (?:[2-9]|\d\d)/i.test(m.text ?? '');
+    } else read.set(m, presentPart(m.text ?? '', !later && dawns < 2));
   }
-  return old;
+  return read;
 }
 
 export function loadOldFriends(): PastMatch[] {

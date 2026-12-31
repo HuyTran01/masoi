@@ -1,7 +1,7 @@
 // Day-time prompts: one person's chat in their own words, written from their own head (botMind.ts).
 // The role rules live in botAi.ts: by the time a view gets here, a line the village reads carries no wolf knowledge.
 import { ROLES } from './roles.ts';
-import { aboutPastMatch } from './oldFriends.ts';
+import { oldTalkOnly } from './oldFriends.ts';
 import { personaOf, type Persona } from './botPersona.ts';
 import { shortNames } from './botVoice.ts';
 import { ABSTAIN, JOKE_RE, goalFor, habitLine, type BotAiPrompt, type BotAiView } from './botAi.ts';
@@ -168,7 +168,7 @@ function secret(v: BotAiView, vi: boolean): string[] {
 }
 
 /** Said next to a line about an earlier match, so no ballot is built on it. */
-const oldNote = (v: BotAiView, vi: boolean, text: string): string => (aboutPastMatch(text, v.round === 1) ? (vi ? ' (chuyện ván trước, không phải lý do vote)' : ' (about an earlier match, no reason to vote)') : '');
+const oldNote = (v: BotAiView, vi: boolean, text: string): string => (oldTalkOnly(text, v.round === 1) ? (vi ? ' (chuyện ván trước, không phải lý do vote)' : ' (about an earlier match, no reason to vote)') : '');
 
 function talk(v: BotAiView, vi: boolean): string[] {
   const lines = v.chat.filter((c) => !c.sys);
@@ -206,9 +206,17 @@ const jsonSay = (both: boolean, vi: boolean) => (both ? '"vi":"<câu tiếng Vi�
 const MEMORY_TEXT = {
   player_lynched_me: ['{p} đã vote treo bạn', '{p} voted to hang you'],
   i_lynched_player: ['bạn đã vote treo {p}', 'you voted to hang {p}'],
-  player_won_as_wolf: ['{p} làm Sói, lừa cả làng mà thắng', '{p} was a Werewolf, fooled everybody and won'],
-  won_together: ['bạn với {p} cùng phe và thắng', 'you and {p} were on one side and won'],
-  lost_together: ['bạn với {p} cùng phe và thua', 'you and {p} were on one side and lost'],
+  player_won_as_wolf: ['{p} làm Sói, lừa được cả làng và thắng', '{p} was a Werewolf, fooled the whole village and won'],
+  won_together: ['bạn với {p} cùng một phe và phe đó thắng', 'you and {p} were on the same side and it won'],
+  lost_together: ['bạn với {p} cùng một phe và phe đó thua', 'you and {p} were on the same side and it lost'],
+} as const;
+// the words the telling has to carry, or it does not read as remembering
+const MEMORY_MUST = {
+  player_lynched_me: ['nói rõ {p} vote treo bạn', 'say that {p} voted you out'],
+  i_lynched_player: ['nói rõ bạn vote treo {p}', 'say that you voted {p} out'],
+  player_won_as_wolf: ['nói rõ {p} làm Sói và lừa được cả làng', 'say that {p} was the Wolf and fooled everybody'],
+  won_together: ['nói rõ hai người cùng phe và thắng', 'say that the two of you won on the same side'],
+  lost_together: ['nói rõ hai người cùng phe và thua', 'say that the two of you lost on the same side'],
 } as const;
 
 /** An earlier match, told from codes: banter for a line of its own, never a case against anybody. */
@@ -217,9 +225,10 @@ function oldFriendLine(v: BotAiView, vi: boolean): string {
   const who = nameOf(v)(f.player);
   const role = (r: RoleId) => ROLES[r].name[vi ? 'vi' : 'en'];
   const what = MEMORY_TEXT[f.code][vi ? 0 : 1].replace('{p}', who);
+  const must = MEMORY_MUST[f.code][vi ? 0 : 1].replace('{p}', who);
   return vi
-    ? `Chuyện cũ (một ván hôm trước, đã xong, ai cũng biết): ${what}; hôm đó bạn là ${role(f.role)}, ${who} là ${role(f.playerRole)}. Lần này nhắc hay cà khịa ${who} chuyện đó trong câu của bạn, một lần thôi. Nói như nhớ miệng ("ván bữa hổm..."), không đọc ngày tháng. Chuyện cũ không phải bằng chứng: đừng vì nó mà nghi hay rủ vote ai.`
-    : `An old match (another day, over, public): ${what}; you were the ${role(f.role)}, ${who} the ${role(f.playerRole)}. Bring it up or tease ${who} about it in this line, once. It proves nothing about today: never suspect or push a vote over it.`;
+    ? `Chuyện cũ (một ván hôm trước, đã xong, ai cũng biết): ${what}; hôm đó bạn là ${role(f.role)}, ${who} là ${role(f.playerRole)}. Câu này của bạn kể đúng chuyện đó cho ${who}, gọi tên ${who}, mở bằng kiểu nhớ miệng (\"ván bữa hổm...\"): ${must}. Đúng một câu trọn ý, được cà khịa nhẹ; không nói chung chung (\"chơi ghê\"), không thêm vế nào khác, không đọc ngày tháng. Chuyện cũ không phải bằng chứng: đừng vì nó mà nghi hay rủ vote ai.`
+    : `An old match (another day, over, public): ${what}; you were the ${role(f.role)}, ${who} the ${role(f.playerRole)}. This line tells ${who} exactly that, by name, starting like a memory (\"last game...\"): ${must}. One whole sentence, a light tease is fine; nothing vague, no extra clause, no dates. It proves nothing about today: never suspect or push a vote over it.`;
 }
 
 /** What to do with what a person typed, by its kind. */

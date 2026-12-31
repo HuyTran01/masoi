@@ -3,7 +3,7 @@
 // the subject part of the time.
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { matchMemory, memoryLine, MEMORY_CODES, pickOldFriends, recallsPast, rememberMatch, type PastMatch } from '../game/oldFriends.ts';
+import { matchMemory, memoryLine, MEMORY_CODES, pickOldFriends, presentPart, recallsPast, tellsStory, rememberMatch, type PastMatch } from '../game/oldFriends.ts';
 import { createSoloTable } from '../game/soloTable.ts';
 import { refreshSoloAi } from '../game/soloAi.ts';
 import { didPlayerWin } from '../game/rules.ts';
@@ -90,7 +90,7 @@ async function dayOne(store: PastMatch[], kind: Kind): Promise<{ lines: Array<{ 
       const echo = kind.echo && messages.some((m) => m.senderId !== 'me' && recallsPast(m.text));
       const text = !view.oldFriend
         ? echo ? `ừ ván trước Cyan làm Sói ngọt xớt ${messages.length}` : `ủa ai nói gì đi chứ ${messages.length}`
-        : roll < 0.1 ? 'hôm nay yên quá ha' : `ván bữa hổm Cyan làm Sói mà cả làng tin, t còn nghi Cyan tới giờ ${messages.length}`;
+        : roll < 0.1 ? 'hôm nay yên quá ha' : `ván bữa hổm Cyan làm Sói mà cả làng tin sái cổ, phục ghê ${messages.length}`;
       // a fifth of the calls fail, and one may take longer than the line can wait
       return new Promise((r) => setTimeout(() => r(roll > 0.8 ? null : view.kind === 'chat' ? { kind: 'chat', vi: text } : null), 800 + rng() * 11_000));
     },
@@ -206,9 +206,19 @@ const OLD_TALK = [
   'ờ đúng, bữa hổm Cyan diễn sói ghê',
   'hôm bữa Cyan là sói chứ đâu, nghi lắm',
   'van truoc Cyan lam soi dinh that',
-  'last game Cyan was the wolf, I voted Cyan lol',
+  'last game Cyan was the wolf and I voted Cyan lol',
   'ván trước t làm Tiên Tri soi Cyan là sói đó nhớ hông',
+  'ừ ván trước Cyan làm sói lừa cả làng',
+  'van truoc Cyan lam soi ne',
+  'last game Cyan was a wolf',
+  // the time said on its own, the story after the comma
+  'last game, Cyan was the wolf',
+  'ván trước á, Cyan là sói chứ đâu',
+  'ván trước t là tiên tri',
 ];
+const toneless = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
+// the ready lines as somebody retypes them, without tones
+OLD_TALK.push(...MEMORY_CODES.flatMap((code) => [0, 0.99].map((r) => toneless(memoryLine({ code }, 'tui', 'Cyan', () => r).vi))));
 
 test('a line about an earlier match reads like small talk: same suspects, same ballots on the person, no claim', () => {
   const players = seats(8);
@@ -230,7 +240,7 @@ test('a line about an earlier match reads like small talk: same suspects, same b
   const quiet = [read('để coi đã'), ballots('để coi đã')];
   for (const line of OLD_TALK) {
     assert.deepEqual([read(line), ballots(line)], quiet, line);
-    assert.equal(parseClaim(line, 'bot_1', players).role, undefined, line);
+    assert.equal(parseClaim(presentPart(line, true), 'bot_1', players).role, undefined, line);
     assert.deepEqual(roleClaims(players, [dawn(1), { senderId: 'bot_1', text: line }]), [], line);
   }
   // talk about this match is read as before, a day of it that is over included
@@ -239,11 +249,66 @@ test('a line about an earlier match reads like small talk: same suspects, same b
   assert.deepEqual(later.suspects.bot_1, ['me']);
 });
 
+test('what a line says about this match still counts, whatever it says about the last one', () => {
+  const players = seats(8).map((p, i) => (i === 1 ? { ...p, name: 'Minh Khôi' } : p));
+  const read = (text: string) => readOf([dawn(1), { id: 'a', senderId: 'bot_2', senderName: 'b', text, timestamp: 1 }], players);
+  for (const line of [
+    'Khôi là sói đó, ván trước nó cũng vậy',
+    'ván trước khác, ván này Khôi là sói',
+    'ván trước Khôi hiền, ván này nghi Khôi quá',
+    'Khôi gian y như ván trước',
+    'vote Khôi đi, ván trước bị nó lừa rồi',
+    'ván trước á, giờ nghi Khôi',
+    'van truoc bi lua nen van nay vote Khôi',
+    ...['Khôi là sói đó, ván trước nó cũng vậy', 'ván trước khác, ván này Khôi là sói', 'ván trước Khôi hiền, ván này nghi Khôi quá', 'Khôi gian y như ván trước', 'vote Khôi đi, ván trước bị nó lừa rồi'].map(toneless),
+  ])
+    assert.deepEqual(read(line).suspects.bot_2, ['bot_1'], line);
+  const opened = 'ván trước bị lừa nên ván này t khai luôn: t tiên tri, Khôi sói';
+  for (const line of [opened, toneless(opened), 't tiên tri, soi Khôi ra sói, ván trước t bị treo oan']) {
+    assert.deepEqual(read(line).claims!.map((c) => [c.by, c.wolves]).at(0), ['bot_2', ['bot_1']], line);
+    assert.deepEqual(roleClaims(players, [dawn(1), { senderId: 'bot_2', text: line }]).map((c) => [c.role, c.wolves]), [['seer', ['bot_1']]], line);
+  }
+});
+
+test('words that only look like an earlier match leave the line as typed, on day 1 and after', () => {
+  for (const line of [
+    // without tones "hôm" reads as "hổm" and "vẫn cứ" as "ván cũ"
+    'hom qua t soi Cyan ra soi, t la tien tri', 'hom nay treo Cyan di', 'Cyan la soi, hom qua no vote t', 'Cyan van cu im, nghi lam', 'toi hom qua t soi Cyan la soi',
+    // "ván rồi" here is how far into this one we are
+    'gần cuối ván rồi, treo Cyan đi', 'sắp thua ván rồi mà còn bênh, Cyan là sói', 'hết nửa ván rồi, t là tiên tri, soi Cyan ra sói',
+    // earlier today
+    'lần trước t hỏi Cyan né rồi, nghi Cyan', 'last time I checked, I am the seer and Cyan is a werewolf',
+    'nghi Cyan quá, treo đi', 't là tiên tri, soi Cyan ra sói',
+  ])
+    assert.deepEqual([presentPart(line, true), presentPart(line, false)], [line, line]);
+});
+
 test('the vote question says an old story is no reason to vote', () => {
-  const view = sanitizeBotAiView({ kind: 'vote', lang: 'vi', round: 1, self: { id: 'bot_1', name: 'Đức Huy', roleId: 'villager' }, players: seats(8).map((p) => ({ id: p.id, name: p.name, alive: true })), chat: [{ from: 'Thảo My', text: 'ván trước Cyan làm Sói ngọt xớt' }, { from: 'Cyan', text: 'nghi Thảo My nha' }] })!;
+  const view = sanitizeBotAiView({ kind: 'vote', lang: 'vi', round: 1, self: { id: 'bot_1', name: 'Đức Huy', roleId: 'villager' }, players: seats(8).map((p) => ({ id: p.id, name: p.name, alive: true })), chat: [{ from: 'Thảo My', text: 'ván trước Cyan làm Sói ngọt xớt' }, { from: 'Cyan', text: 'nghi Thảo My nha' }, { from: 'Bảo Châu', text: 't tiên tri, soi Huy ra sói, ván trước t bị treo oan' }] })!;
   const { user } = buildBotAiPrompt(view);
   assert.match(user, /ngọt xớt[»"]* \(chuyện ván trước, không phải lý do vote\)/);
-  assert.doesNotMatch(user, /nghi Thảo My nha[»"]* \(chuyện/);
+  assert.doesNotMatch(user, /(?:nghi Thảo My nha|bị treo oan)[»"]* \(chuyện/);
+});
+
+test('the model line stands only when it tells what happened', () => {
+  const told: Record<(typeof MEMORY_CODES)[number], string> = {
+    player_lynched_me: 'ván bữa hổm Cyan vote treo tui đó nha, nhớ hông',
+    i_lynched_player: 'ván trước tui vote treo Cyan, đừng giận tui nha',
+    player_won_as_wolf: 'ván trước Cyan làm Sói mà lừa cả làng, ghê thiệt',
+    won_together: 'ván bữa hổm tui với Cyan cùng phe thắng đó',
+    lost_together: 'ván trước tui với Cyan thua chung, nay gỡ nha',
+  };
+  // heard from the real model
+  assert.ok(tellsStory('ván bữa hổm mày vote treo tao đó Cyan nha, nhớ hông', 'player_lynched_me', 'Cyan', 't'));
+  for (const code of MEMORY_CODES) {
+    for (const r of [0, 0.99]) {
+      const ready = memoryLine({ code }, 'tui', 'Cyan', () => r);
+      assert.ok(tellsStory(ready.vi, code, 'Cyan', 'tui') && tellsStory(ready.en, code, 'Cyan', 'tui'), `${ready.vi} / ${ready.en}`);
+    }
+    // each story told passes for its own kind and no other
+    for (const other of MEMORY_CODES) assert.equal(tellsStory(told[other], code, 'Cyan', 'tui'), code === other, `${code}: ${told[other]}`);
+    for (const vague of ['ván bữa hổm ông Cyan cũng chơi dai ghê, mà giờ coi lại đi ông', 'ván trước vui ghê á Cyan', 'tui với Cyan thắng đó']) assert.equal(tellsStory(vague, code, 'Cyan', 'tui'), false, `${code}: ${vague}`);
+  }
 });
 
 test('every memory has its ready lines, and they read as a memory', () => {

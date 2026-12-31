@@ -2,7 +2,7 @@
 // happened and hands back the jobs that are due (botRun.ts carries them out). Its state is plain data kept with the
 // match, so a room that slept picks up where it was.
 import { ASK_WHOM, shortNames } from './botVoice.ts';
-import { aboutPastMatch } from './oldFriends.ts';
+import { oldTalkOnly, presentPart } from './oldFriends.ts';
 import { namedSeats } from './autoGM.ts';
 import { claimHead, mindOf, type BotMinds, type Claim } from './botMind.ts';
 import { callsForBot, HOLD_MS } from './chatChannels.ts';
@@ -404,16 +404,19 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
   t.lineAt = Math.max(t.lineAt, line.at);
   t.spoke[from.id] = line.at;
   const named = namedIn(line.text, ctx.seats).filter((s) => s.id !== from.id);
-  // an old match is no charge, no defence, no claim and no argument about today's ballot; it is still answered
-  const old = aboutPastMatch(line.text, t.day === 1);
+  // an old match is no charge, no defence, no claim and no argument about today's ballot; it is still answered.
+  // What else the line says counts as ever.
+  const now = presentPart(line.text, t.day === 1);
+  const old = oldTalkOnly(line.text, t.day === 1);
+  const meant = namedIn(now, ctx.seats).filter((s) => s.id !== from.id);
   t.acts = t.acts.filter((a) => !GESTURES.some((g) => a.endsWith(g) && line.text.toLowerCase().includes(g)));
-  if (!old && ACCUSES.test(line.text)) {
-    for (const s of named) t.argued.push({ day: t.day, by: from.id, at: s.id });
+  if (!old && ACCUSES.test(now)) {
+    for (const s of meant) t.argued.push({ day: t.day, by: from.id, at: s.id });
     t.argued = t.argued.slice(-30);
   }
-  if (!old && (!ACCUSES.test(line.text) || DEFENDS.test(line.text))) for (const s of named) t.backed = [...(t.backed ?? []), { day: t.day, by: from.id, at: s.id }].slice(-30);
+  if (!old && (!ACCUSES.test(now) || DEFENDS.test(now))) for (const s of meant) t.backed = [...(t.backed ?? []), { day: t.day, by: from.id, at: s.id }].slice(-30);
   const human = !from.bot;
-  const news = !old && !line.id.startsWith(RETHINK_LINE) && claimed(t, ctx, from, line);
+  const news = !old && !line.id.startsWith(RETHINK_LINE) && claimed(t, ctx, from, { ...line, text: now });
   const words = line.text.trim().split(/\s+/).length;
 
   // Voting: whoever is voting the speaker weighs what they said, a person's words or a bot's.
@@ -423,15 +426,15 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
     const bots = ctx.seats.filter((s) => s.bot && s.alive && s.id !== from.id && voting(s.id));
     const voters = bots.filter((s) => voting(s.id) === from.id);
     // "vote Huy đi" / "bỏ trắng đi": whoever is half-hearted may come along
-    const wish = packVoteWish([line.text], ctx.seats.map((s) => ({ id: s.id, name: s.name, isAlive: s.alive }))).target;
+    const wish = packVoteWish([now], ctx.seats.map((s) => ({ id: s.id, name: s.name, isAlive: s.alive }))).target;
     if (wish && wish !== from.id) t.shout[wish] = (t.shout[wish] ?? 0) + 1;
     // "t bỏ Trang" at a table with a Trang is about her, not about skipping (the same for a Skip)
-    const said = ctx.seats.reduce((s, p) => (/(^|\s)(trang|skip)$/i.test(p.name) ? s.replace(new RegExp(`${p.name.split(' ').pop()}(?![\\p{L}])`, 'giu'), ' ') : s), line.text);
+    const said = ctx.seats.reduce((s, p) => (/(^|\s)(trang|skip)$/i.test(p.name) ? s.replace(new RegExp(`${p.name.split(' ').pop()}(?![\\p{L}])`, 'giu'), ' ') : s), now);
     const rally = wish || SKIP_RALLY.test(said) ? bots.filter((s) => !voters.includes(s) && s.id !== wish && voting(s.id) !== (wish ?? ABSTAIN) && (mindOf(ctx.minds, s.id).vote?.sure ?? 2) <= 2).slice(0, 2) : [];
     const rested = voters.filter((s) => line.at - (t.spoke[s.id] ?? -Infinity) > LEAD_REST_MS);
     const lead = human ? (rested.find((s) => named.includes(s)) ?? [...rested].sort((a, b) => (t.rethought[a.id] ?? 0) - (t.rethought[b.id] ?? 0) || ctx.rng() - 0.5)[0]) : undefined;
     for (const s of [...voters, ...rally]) {
-      (t.pend[s.id] ??= []).push({ from: from.name, text: line.text });
+      (t.pend[s.id] ??= []).push({ from: from.name, text: now });
       t.pend[s.id] = t.pend[s.id].slice(-6);
       rethinkSoon(t, ctx, s.id, s === lead, human);
     }
