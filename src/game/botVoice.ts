@@ -61,7 +61,11 @@ export function parroting(line: string, before: string[], names: string[]): bool
   const carried = bones(line);
   if (carried.length < 4) return false;
   const mine = [...pairs(carried)];
+  // the same question put to another person, or about another one, is another question
+  const named = (s: string) => names.filter((n) => hasName(s, n) || hasName(s, n.split(' ').pop()!));
+  const asked = /\?\s*$/.test(line) ? named(line) : [];
   return before.some((b) => {
+    if (asked.some((n) => !named(b).includes(n))) return false;
     const theirs = pairs(bones(b));
     return mine.filter((p) => theirs.has(p)).length * 2 >= mine.length;
   });

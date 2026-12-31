@@ -40,11 +40,16 @@ test('a short yes, and a claimed Seer telling its check again, are left alone', 
   const yes = await turn({ who: 'Đức Huy', asker: 'Linh', asked: 'ông vote Kiệt đó hả', write: ['ừ t vote Kiệt đó'] });
   assert.equal(yes.asked.length, 1);
   assert.match(yes.line, /Kiệt/);
+  const asked: Array<[string, string]> = [['Đức Huy', 'Linh, hôm qua sao bà vote Trâm vậy?'], ['Linh', 'chịu']];
+  const other = await turn({ who: 'Đức Huy', asker: 'Linh', asked: 'chịu', chat: [...asked, ['Vy', 'ờ'], ['Trâm', 'ờ']], write: ['Vy, hôm qua sao bà vote Linh vậy?'] });
+  assert.equal(other.asked.length, 1, 'another person, another ballot: not the same question');
   const table = newTable();
   table.claims.push({ by: 'p0', role: 'seer', wolves: ['p2'], goods: [], day: 2, replies: [] });
   const check = 'tui tiên tri, đêm qua soi Kiệt ra sói đó';
   const again = await turn({ who: 'Đức Huy', asker: 'Linh', asked: 'ai soi gì đâu', chat: [['Đức Huy', check], ['Kiệt', 'xạo'], ['Linh', 'ai soi gì đâu']], write: ['t tiên tri mà, đêm qua soi Kiệt ra sói đó'], table });
   assert.equal(again.asked.length, 1, again.asked[0].redo);
+  const bare = await turn({ who: 'Đức Huy', asker: 'Linh', asked: 'ai soi gì đâu', chat: [['Đức Huy', check], ['Linh', 'ai soi gì đâu']], write: ['tui soi Kiệt ra sói đó, đêm qua luôn'], table });
+  assert.equal(bare.asked.length, 1, bare.asked[0].redo);
 });
 
 test('two bots asked at once: the words are compared again as the line goes out', async () => {

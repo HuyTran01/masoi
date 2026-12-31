@@ -880,7 +880,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   const apes = (vi: string, rules: LineRules, own: boolean) =>
     Boolean(
       room.live((s) => {
-        if (s.table.claims.some((c) => c.by === job.botId && c.role === 'seer') && parseClaim(vi, job.botId, s.seats).role === 'seer') return false;
+        if (s.table.claims.some((c) => c.by === job.botId && c.role === 'seer') && /(?<!\p{L})(?:soi|tiên tri|seer|checked)(?!\p{L})/iu.test(vi)) return false;
         const said = s.chat.filter((c) => s.seats.some((p) => p.id === c.senderId));
         const others = said.filter((c) => c.senderId !== job.botId).slice(-8);
         const mine = own ? said.filter((c) => c.senderId === job.botId) : [];
