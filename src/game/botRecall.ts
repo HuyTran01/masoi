@@ -79,6 +79,9 @@ function lie(clause: string, before: string, r: Recall): boolean {
     const by = whom(moved[1], moved.index);
     if (by && !r.moved.has(by)) return true;
   }
+  // "em rút vì …" told as something done, by one whose ballot never moved; said while moving it, it is left alone
+  const pulled = new RegExp(`${L}(?:${SELF}|em)\\s+(?:(?:đã|mới|vừa|có)\\s+)?(?:rút(?: phiếu)?|đổi phiếu)\\s+(?:vì|tại|do)${R}`, 'u').exec(low);
+  if (pulled && !r.moved.has(r.self) && !UNSAID.test(low.slice(0, pulled.index)) && /(?<![\p{L}])(?:đã|mới|vừa|hồi nãy|lúc nãy|chớ|chứ)(?![\p{L}])/u.test(low)) return true;
   // "ngày 5 vote Đăng": nobody at all voted Đăng that day
   const dated = new RegExp(`${L}(?:ngày|day) (\\d+)\\s+(?:(?:${names}|${SELF}|${HE})\\s+)?(?:vote|voted|bầu)\\s+(${names})${R}`, 'u').exec(low);
   if (dated && !UNSAID.test(low.slice(0, dated.index)) && r.closed.includes(Number(dated[1])) && !r.ballots.some((b) => b[1] === r.who.get(dated[2]) && b[2] === Number(dated[1]))) return true;
@@ -108,9 +111,13 @@ function lie(clause: string, before: string, r: Recall): boolean {
   const mine = r.said.filter(([a]) => a === r.self).map(([, t]) => bare(t));
   const theirs = (them: string) => r.said.filter(([a]) => a === them).map(([, t]) => bare(t));
   // the words in order, at most two others between
-  const holds = (q: string) => {
-    const re = new RegExp(`(?<![^ ])${q.split(' ').map(escapeRe).join('(?: [^ ]+){0,2}? ')}(?![^ ])`, 'u');
-    return (t: string) => re.test(t);
+  // (walked by hand: as a pattern, one word typed over and over backtracked for seconds)
+  const holds = (q: string) => (t: string) => {
+    const [first, ...rest] = q.split(' ');
+    const w = t.split(' ');
+    let at = new Set(w.flatMap((x, i) => (x === first ? [i] : [])));
+    for (const x of rest) at = new Set([...at].flatMap((i) => [i + 1, i + 2, i + 3]).filter((i) => w[i] === x));
+    return at.size > 0;
   };
   const only = (words: string, them?: string) => {
     const q = bare(words);
@@ -133,7 +140,8 @@ function lie(clause: string, before: string, r: Recall): boolean {
   return false;
 }
 
-const CLAUSES = /(?<=[.!?…;,])\s+|\s+(?=(?:mà|nhưng|but|vì|tại|do)(?![\p{L}]))/u;
+// ("rút vì" is one thing said, so no cut there)
+const CLAUSES = /(?<=[.!?…;,])\s+|\s+(?=(?:mà|nhưng|but)(?![\p{L}]))|(?<!rút|phiếu)\s+(?=(?:vì|tại|do)(?![\p{L}]))/u;
 
 /** The line says something that did not happen. */
 export function misremembers(text: string, r: Recall): boolean {
