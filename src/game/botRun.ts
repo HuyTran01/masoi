@@ -1018,13 +1018,15 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
         if (!redone) d = await askSoon(room, { ...prep.view, redo: own.vi, ...(aping ? { aped: true } : {}) }, what, owed);
         own = spoken(d);
         // bots among themselves can simply keep quiet
-        if (own && !owed && parrot(own.vi)) return;
+        if (own && what !== 'owed' && parrot(own.vi)) return;
         // (the same point once more is not judged here: said as written it still beats a ready-made line)
         const again = own && lineFault(own.vi, rules);
         if (own && ((readOut && copies(sansResult(own.vi, rules), readOut)) || aped(sansProof(own.vi, rules)) || nameOnly(own.vi))) own = null;
         // a second draft that only sounds like something already said still beats a ready-made line, as written.
         // Anything else wrong with it, or one of its own lines over again, and it goes.
         else if (own && again && !((again === 'echo' || again === 'repeat') && !lineFault(own.vi, { ...rules, recent: [], said: undefined, looks: undefined }))) own = null;
+        // chatter nobody waits for is dropped; a bot the table is on still says something
+        if (!own && what !== 'owed' && !called) return;
         // nothing usable: a short word instead (whom it looked at has its own true answer, below)
         if (!own && !(askedLook && room.live((s) => bookOf(s, job.botId)))) {
           const short = ruleLine(why, prep.ready.persona, () => room.rng()) ?? room.live(shortLine);
@@ -1034,7 +1036,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
         }
       }
     }
-    if (own && !owed) {
+    if (own && what !== 'owed') {
       const seen = new Set(room.live((s) => s.chat.map((c) => c.id)) ?? []);
       beaten = (s, vi) => parroting(sansProof(vi, rules), s.chat.filter((c) => !seen.has(c.id) && c.senderId !== job.botId).map((c) => c.text), s.seats.map((p) => plainName(p.name)));
     }
