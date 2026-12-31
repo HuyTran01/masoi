@@ -603,8 +603,8 @@ function reaction(t: TableState, ctx: TableCtx, from: Seat, line: TableLine): st
   }
   const q = t.quiz?.[from.id];
   if (!q) return;
-  // a question of their own, put to somebody else, is not their answer
-  if (ASKS_THEM.test(line.text) && askedSeats(line.text, ctx.seats.filter((s) => s.id !== from.id && s.id !== q.by)).length) return;
+  // a question of their own, put to anybody (the asker too), is not their answer: it gets the ordinary reply
+  if (ASKS_THEM.test(line.text) && askedSeats(line.text, ctx.seats.filter((s) => s.id !== from.id)).length) return;
   delete t.quiz![from.id];
   const asker = ctx.seats.find((s) => s.id === q.by && s.bot && s.alive);
   // drawn whatever the answer is worth

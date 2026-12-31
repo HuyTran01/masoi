@@ -90,6 +90,9 @@ test('a name said in passing, or somebody asking a third one, is not the answer 
   r.say('Đức Huy', 'Vy sao im vậy');
   assert.equal(r.say('Thảo Vy', 'Kiệt nghi ai vậy').back, undefined);
   assert.ok(r.t.quiz?.[id('Thảo Vy')], 'still unanswered');
+  // nor is asking the asker something (thuong-8, day 1: "vay khoi thay ai roi ke t nghe" was judged as her answer)
+  assert.equal(r.say('Thảo Vy', 'vay huy thay ai roi ke t nghe').back, undefined);
+  assert.ok(r.t.quiz?.[id('Thảo Vy')]);
 });
 
 test('a person asked twice today is not asked for more, and silence is not held against them', () => {
