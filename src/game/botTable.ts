@@ -137,6 +137,8 @@ export interface TableState {
   /** When a ballot last moved with its line, and how many lines have granted the point today. */
   movedAt?: number;
   conceded?: number;
+  /** Closing lines asked for so far: the next one is said another way. */
+  ends?: number;
   /** When the last bot let go of its ballot: the next waits a few seconds. */
   pulledAt?: number;
   /** A Wolf's lines whose private side was asked for, today. */

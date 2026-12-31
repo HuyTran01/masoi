@@ -205,8 +205,11 @@ export function falseAccount(line: string, truth: NonNullable<LineRules['truth']
   if (truth.book && offBook(line, truth.self, listed, truth.book.map((b) => ({ id: b.name, wolf: b.wolf })))) return true;
   // and nobody calls a pile-on they are not part of
   if (truth.mine) {
-    const call = new RegExp(`(?:dồn|chốt)\\s+(?:(?:hết|vô|vào)\\s+)*(${any})(?![\\p{L}\\p{N}])`, 'u').exec(low);
-    if (call && who.get(call[1]) !== truth.mine) return true;
+    // (\"ông Kiệt đòi chốt Cyan\" is Kiệt's call: a seat named or addressed before the verb in that clause)
+    const another = new RegExp(`(?<![\\p{L}])(?:(?:${any})(?![\\p{L}\\p{N}])|(?:ông|bà|anh|chị|bạn|mày|m) (?:ấy |đó )?(?:đòi|bảo|cứ|hô|kêu|rủ|giục|muốn|toàn|hùa))`, 'u');
+    for (const call of low.matchAll(new RegExp(`(?:dồn|chốt)\\s+(?:(?:hết|vô|vào)\\s+)*(${any})(?![\\p{L}\\p{N}])`, 'gu'))) {
+      if (who.get(call[1]) !== truth.mine && !another.test(low.slice(0, call.index).split(/[,.;!?…]/u).pop()!)) return true;
+    }
   }
   // still on somebody: no "bỏ Linh" and no "chưa nghĩ ra ai"
   if (truth.mine) {
@@ -456,6 +459,40 @@ export function againstBallot(line: string, held: 'keeps' | 'left' | 'moved', to
   return said(low, LETS_OFF) || /(?<![\p{L}])(?:không|k|ko|hông) (?:có )?(?:vote|bầu|treo) (?:m|mày|ông|bà|bạn|cậu|anh|chị|em)(?![\p{L}])|có (?:vote|bầu|treo) [^.!?]{0,12}đâu/u.test(low);
 }
 
+// still not sold on somebody ("chưa dám tin", "thiệt hay diễn", "sói nào mà chẳng vậy")
+const DOUBTS = /(?<![\p{L}])(?:chưa(?: dám| hẳn)? (?:tin|chắc|yên tâm)|(?:vẫn|còn) (?:nghi|chưa (?:tin|chắc|yên tâm)|lăn tăn|để ý|thấy (?:lạ|sao sao|cấn|gian))|sói nào|diễn|thiệt hay|thật hay|ai (?:mà )?(?:chả|chẳng|cũng) (?:nói|chối|kêu) (?:được|vậy)|(?:muốn|bắt) [^,.?!]{0,16}tin thì|đừng vội (?:xin|đòi)|(?:thấy|nghe)(?: cũng)?(?: hơi)? (?:lạ|kỳ|kì|chướng|gian|sus|đáng ngờ)|kỳ kỳ|chướng tai|(?:đỡ|che|bao che) (?:dùm|giùm|cho)|don'?t (?:trust|believe)|not (?:convinced|sure)|still (?:suspect|doubt))(?![\p{L}])/iu;
+const PRAISE = /(?<![\p{L}])(?:ổn hơn|(?:nói|nghe)(?: cũng)? (?:ổn|hợp lý|có lý|thuyết phục|tin được)|sounds (?:right|convincing))(?![\p{L}])/iu;
+const LET_GO = '(?:(?:bỏ|thôi|hết|không|hông|ko|k) nghi|tha(?: cho)?)(?: (?:ông|bà|bạn|anh|chị|em))?';
+const namesIn = (text: string, forms: string[]) => forms.some((n) => new RegExp(`(?<![\\p{L}])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'iu').test(text));
+
+/**
+ * A ballot that has left a seat, said aloud: whoever reads only this line must take it that the doubt is over. `left`
+ * and `to` are the ways each is called (`to` empty: the ballot is blank now), `others` everybody else.
+ */
+export function offCourse(line: string, left: string[], to: string[], others: string[]): boolean {
+  const low = line.normalize('NFC');
+  // the new seat has to be named, and not spoken well of
+  if (to.length && (!namesIn(low, to) || low.split(/[,.?!…]+/).some((c) => namesIn(c, to) && PRAISE.test(c)))) return true;
+  if (!left.length) return false;
+  // \"t bỏ nghi Kiệt\" when it is Cyan that was let off
+  if (others.some((n) => new RegExp(`(?<![\\p{L}])${LET_GO} ${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'iu').test(low))) return true;
+  return low.split(/(?<=[.?!…])\s+/).some((sentence) => {
+    const asks = /[?？]/.test(sentence);
+    // blank: all of it is about the one let off unless it names somebody else
+    if (!to.length) return (namesIn(sentence, left) || !namesIn(sentence, others)) && (asks || DOUBTS.test(sentence));
+    if (asks && namesIn(sentence, left) && !namesIn(sentence, to)) return true;
+    // \"đáng nghi hơn Cyan\" still has Cyan under suspicion
+    if (left.some((n) => new RegExp(`(?<![\\p{L}])hơn (?:(?:ông|bà|bạn) )?${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'iu').test(sentence))) return true;
+    // moved: a clause is about the last seat named up to it
+    let about = false;
+    return sentence.split(/[,…]+/).some((clause) => {
+      if (namesIn(clause, to) || namesIn(clause, others)) about = false;
+      if (namesIn(clause, left)) about = true;
+      return about && DOUBTS.test(clause);
+    });
+  });
+}
+
 /** A line that calls for a blank ballot ("đừng bỏ trắng" does not). */
 export const saysBlank = (line: string): boolean => said(line.normalize('NFC').toLowerCase(), /(?:để|bỏ|vote|bầu) (?:phiếu )?trắng|phiếu trắng|\bskip\b|abstain/giu);
 
@@ -504,12 +541,22 @@ const LINK = /^(?:nên|mà|nhưng|vì|thì|còn|so|but)(?![\p{L}])[\s,]*/iu;
 /** A concession ("nói cũng có lý"): what somebody torn says, so a doubt may carry it, once a vote. */
 export const CONCEDE = /c(?:ó|o) l(?:ý|í)(?!\s+do)|(?:chút|phần) đúng|h(?:ợ|o)p l(?:ý|í)|fair point|makes sense|have a point/giu;
 
+// a call or a will to hang opens its clause, follows the speaker's own word, or is pushed with đi/luôn/nha/lẹ
+const CALL_BEFORE = /(?:^|[,.;!?…=()\[\]:])\s*$|(?<![\p{L}])(?:t|tui|tao|mình|em|tớ|tôi|thì|nên|mà|và|vậy|thế|thôi|giờ|cứ|vẫn|cũng|chắc|phải|hãy|dồn|chốt|quyết|mn|mọi người|cả làng|cả bàn|ừ|ờ|ok|i|we|just|let'?s)\s+$/iu;
+const CALL_AFTER = /^(?:\s+\p{L}+)?\s+(?:đi|luôn|nha|lẹ|now|today)(?![\p{L}])/iu;
 /** A line that still hangs the one just let off ("thôi chỉ Cyan", "chốt Cyan đi"); "không vote Cyan", "rút vote Cyan" do not. */
 export const stillOn = (line: string, names: string[]): boolean => {
   const who = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
   const re = new RegExp(`(?<![\\p{L}])(?:chốt|treo|chỉ|vote|bầu|ghim|hang|lynch|bỏ (?:phiếu|vote) cho)(?:\\s+(?:luôn|cho|thằng|con|ông|bà|anh|chị|bạn|b|bác|cậu))?\\s+(?:${who})(?![\\p{L}])(?!\\s+(?:đâu|làm gì|nhầm|oan|(?:là|thì)(?:\\s+(?:đúng|sẽ|cũng|là|bị))*\\s+(?:mất|phí|lỗ|uổng|thiệt)))`, 'giu');
   const low = line.normalize('NFC');
-  return [...low.matchAll(re)].some((m) => !NOT_BEFORE.test(low.slice(0, m.index)) && !/(?:rút|bỏ|nãy|đang|lỡ|đã)(?:\s+[\p{L}]+)?\s*$/iu.test(low.slice(0, m.index)));
+  // said to be let off somewhere in the line, it is not being hanged elsewhere in it
+  const off = new RegExp(`(?<!(?:chưa|không|đừng)(?: thể)? )(?<![\\p{L}])(?:(?:bỏ|thôi|hết|không|hông|ko|k)(?: còn)? nghi|tha(?: cho)?|rút phiếu khỏi)(?: (?:ông|bà|bạn|anh|chị|em))? (?:${who})(?![\\p{L}])`, 'iu');
+  if (off.test(low)) return false;
+  return [...low.matchAll(re)].some((m) => {
+    const before = low.slice(0, m.index);
+    if (NOT_BEFORE.test(before) || /(?:rút|bỏ|nãy|đang|lỡ|đã)(?:\s+[\p{L}]+)?\s*$/iu.test(before)) return false;
+    return CALL_BEFORE.test(before) || CALL_AFTER.test(low.slice(m.index + m[0].length));
+  });
 };
 
 /** Without diacritics: people type "tui bay ngu nhu cho" and a model reading it back adds them. */
@@ -527,6 +574,16 @@ export const readsOut = (line: string, theirs: string[]): boolean => {
 
 /** Given names that are everyday words too ("sao anh bảo em", "miền nam"): only written as a name do they count. */
 const WORD_TOO = /^(?:bảo|anh|nam|duy|kim|minh|đăng|my)$/iu;
+
+/** \"vote t\" from a seat no ballot is on: the words are somebody else's, read back as its own. */
+function votedSelf(line: string, xung: string, truth: LineRules['truth']): boolean {
+  if (truth?.mine === undefined || !truth.now || truth.now.some(([, on]) => on === truth.self)) return false;
+  return line.normalize('NFC').split(/(?<=[,.;!?…])/u).some((clause) => {
+    const m = new RegExp(`(?<![\\p{L}])(?:vote|treo|nghi|dí) ${xung}(?![\\p{L}\\p{N}])`, 'iu').exec(clause);
+    // nobody does (\"không ai vote t\"), or it is being asked
+    return Boolean(m) && !/(?<![\p{L}])(?:không|k|ko|chẳng|chả|ai|đâu)(?![\p{L}])/iu.test(clause.slice(0, m!.index)) && !/(?:\?|(?<![\p{L}])(?:hả|à)[\s,.!]*)$/iu.test(clause);
+  });
+}
 
 /**
  * A speaker naming itself. "Bảo Trâm" is not Gia Bảo doing that: another seat's full name that holds the speaker's
@@ -552,6 +609,7 @@ export function lineFault(line: string, r: LineRules): LineFault | null {
   if (r.noPush?.length && ASKS_THEM.test(line) && askedSeats(line, r.noPush.map((name) => ({ name }))).length) return 'demand';
   if (r.noAsk && ASK_WHOM.test(line) && (r.noAsk.toOne || r.noAsk.names.some((n) => line.toLowerCase().includes(n.toLowerCase())))) return 'demand';
   if (r.xung && wrongSelf(line, r.xung)) return 'self';
+  if (r.xung && votedSelf(line, r.xung, r.truth)) return 'self';
   if (VULGAR.test(line) || insults(line)) return 'vulgar';
   if (BOILERPLATE.test(line)) return 'boilerplate';
   if (namesItself(line, r)) return 'self';

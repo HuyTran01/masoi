@@ -6,7 +6,7 @@ import { ABSTAIN, hasSecret, mentionsName, namesDead, packVoteWish, plainName, r
 import { doomedMate, addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, pinDays, sway, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
 import { ROLES } from './roles.ts';
 import { personaOf, pushedOf, type Persona, type Pushed, honorific } from './botPersona.ts';
-import { isGrunt, isProof, sansProof, sansResult, offBook, ASK_WHOM, againstBallot, saysBlank, stillOn, asksBack, CONCEDE, type LineRules, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, inFull, mostly, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent, ownPronouns, restates, ballotLie, toSelf } from './botVoice.ts';
+import { isGrunt, isProof, sansProof, sansResult, offBook, ASK_WHOM, againstBallot, saysBlank, stillOn, asksBack, CONCEDE, type LineRules, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, inFull, mostly, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent, ownPronouns, restates, ballotLie, toSelf, offCourse } from './botVoice.ts';
 import { aboutNight, drawIntent, NIGHT_KINDS, NIGHT_LINES } from './botIntent.ts';
 import { namedSeats } from './autoGM.ts';
 import { ruleAsked } from './botRules.ts';
@@ -1053,10 +1053,19 @@ export function closingFault(vi: string, raw: string, c: Closing): string | null
           : // the line may not say the opposite of what the ballot does
             (c.cur || c.moved) && againstBallot(vi, !c.moved ? 'keeps' : c.target === ABSTAIN ? 'left' : 'moved', c.moved ? c.to : '')
             ? 'ballot'
-            : c.moved && !fitsBallot(vi, c.target, c.seats, [c.from, c.cur], c.cur, c.en)
+            : c.moved && (!fitsBallot(vi, c.target, c.seats, [c.from, c.cur], c.cur, c.en) || driftsOff(vi, c.target, c.cur, c.seats, c.en))
               ? 'ballot'
               : null)
   );
+}
+
+function driftsOff(line: string, target: string, left: string, seats: Array<{ id: string; name: string }>, en?: boolean): boolean {
+  const names = seats.map((p) => plainName(p.name));
+  const short = shortNames(names, en);
+  const forms = (name: string) => [name, short.get(name)].filter((x): x is string => Boolean(x));
+  const to = target === ABSTAIN ? '' : plainName(seats.find((p) => p.id === target)?.name ?? '');
+  // (the new seat is also taken by its given name alone: "vote Anh" for Đức Anh)
+  return offCourse(line, left ? forms(left) : [], to ? [...forms(to), to.split(' ').pop()!] : [], names.filter((n) => n !== left && n !== to).flatMap(forms));
 }
 
 function fitsBallot(line: string, target: string, seats: Array<{ id: string; name: string }>, from: string[], left = '', en?: boolean): boolean {
@@ -1322,12 +1331,16 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     const told = pushing ? toldBefore(s.table, job.botId, pushing, !PRESSES.test(last.text)) : [];
     if (act === 'why' && told.length) act = 'keep';
     const full = (id: string) => plainName(s.seats.find((p) => p.id === id)?.name ?? '');
+    // what made it let go: a call to hang somebody else (taken or not), a call to skip, or the one it pointed at
+    const called = wish && wish !== ABSTAIN && wish !== current && wish !== job.botId ? wish : undefined;
+    const end: SayTask['end'] = moved ? { how: called ? (target === called ? 'follow' : 'own') : wish === ABSTAIN || skip ? 'skip' : 'self', ...(called ? { z: full(called) } : {}), way: (s.table.ends = (s.table.ends ?? 0) + 1) } : undefined;
     const say: SayTask | undefined = act && {
       act,
       from: last.from,
       y: d?.y ?? '',
       cur: current === ABSTAIN ? '' : full(current),
       ...(act === 'move' ? { to: full(target) } : {}),
+      ...(end ? { end } : {}),
       ...((act === 'move' ? reason : vote.why) ? { why: act === 'move' ? reason : vote.why } : {}),
       // the first time somebody presses, the reason is said again even if the table has heard it
       ...(vote.told && !(pushing && !told.length) ? { told: true } : {}),
@@ -1412,7 +1425,7 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
         const kept = rest.split(/\s+/).length >= 3 && !copies(rest, texts) && !bareStock(rest, names) ? rest : vi;
         const fine =
           !lineFault(kept, { ...rules, recent: [], said: undefined, looks: undefined }) &&
-          !(moved && (againstBallot(kept, plan.target === ABSTAIN ? 'left' : 'moved', nameIn(s, plan.target)) || !fitsBallot(kept, plan.target, s.seats.map((p) => ({ id: p.id, name: p.name })), [last.from, plan.say.cur], plan.say.cur, s.en)));
+          !(moved && (againstBallot(kept, plan.target === ABSTAIN ? 'left' : 'moved', nameIn(s, plan.target)) || !fitsBallot(kept, plan.target, s.seats.map((p) => ({ id: p.id, name: p.name })), [last.from, plan.say.cur], plan.say.cur, s.en) || driftsOff(kept, plan.target, plan.say.cur, s.seats, s.en)));
         if (fine && !stale(kept, plan.told)) rough = { ...raw, vi: kept };
       }
       return { r, line: fault ? undefined : { ...raw, vi }, fault, loose, rough };

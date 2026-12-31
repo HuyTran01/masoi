@@ -5,7 +5,7 @@ import { oldTalkOnly } from './oldFriends.ts';
 import { ruleAsked } from './botRules.ts';
 import { personaOf, type Persona, type Pushed } from './botPersona.ts';
 import { shortNames } from './botVoice.ts';
-import { ABSTAIN, JOKE_RE, goalFor, habitLine, mentionsName, plainName, type Again, type BotAiPrompt, type BotAiView } from './botAi.ts';
+import { ABSTAIN, JOKE_RE, goalFor, habitLine, mentionsName, plainName, type Again, type BotAiPrompt, type BotAiView, type SayTask } from './botAi.ts';
 import type { RoleId } from '../types/game.ts';
 
 /** Seats in an order of this bot's own: no seat (the person at the table least of all) is always first. */
@@ -499,6 +499,25 @@ function pressed(vi: boolean, a: Again): string {
   return start + (vi ? ` Đừng giải thích thêm: ${how}.` : ` Explain nothing more: ${how}.`);
 }
 
+/** How many ways there are to let a seat off; the code deals them in turn so two in a row never match. */
+export const END_WAYS = 6;
+type End = NonNullable<SayTask['end']>;
+/** What made it stop pointing there. Not going along with a call reads the same whatever the role. */
+function ending(vi: boolean, e: End, from: string, cur: string): string {
+  if (e.how === 'follow') return vi ? `${from} rủ cả bàn dồn ${e.z}, bạn theo.` : `${from} called everybody onto ${e.z}, and you go along.`;
+  if (e.how === 'own') return vi ? `${from} rủ cả bàn dồn ${e.z}. Bạn không theo, nhưng cũng thôi nghi ${cur}.` : `${from} called everybody onto ${e.z}. You do not go along, but you have stopped suspecting ${cur} too.`;
+  if (e.how === 'skip') return vi ? `${from} bảo để trắng, và bạn cũng thôi nghi ${cur}.` : `${from} said to leave it blank, and you have stopped suspecting ${cur}.`;
+  return vi ? `Ý đó của ${from} làm bạn đổi ý.` : `That point of ${from}'s changed your mind.`;
+}
+/** `to`: the seat now pointed at, if any: a question only ever goes to it, never back to the one just let off. */
+function manner(vi: boolean, way: number, to: string, cur: string): string {
+  return (
+    vi
+      ? ['Hôm nay bỏ qua, và cho biết mai bạn còn để ý điều gì.', 'Tự nhận lúc nãy mình hấp tấp.', to ? `Quay sang ${to} hỏi một câu ngắn.` : 'Cho cả bàn biết phiếu của bạn giờ để trống.', `Bực hay cười chính mình, không phải ${cur}, tùy tính.`, `Nói với cả bàn chứ không nói với ${cur}.`, 'Cộc lốc, vài chữ là xong.']
+      : ['Let today go, and say what you will still be watching tomorrow.', 'Own up that you jumped too fast.', to ? `Turn to ${to} with one short question.` : 'Let the table know your ballot is blank now.', `Be annoyed with yourself or laugh at yourself, not at ${cur}, as you would.`, `Speak to the whole table, not to ${cur}.`, 'Blunt, a few words and done.']
+  )[way % END_WAYS];
+}
+
 export function buildSayPrompt(v: BotAiView): BotAiPrompt {
   const vi = v.lang !== 'en';
   const both = v.lang === 'both';
@@ -514,11 +533,18 @@ export function buildSayPrompt(v: BotAiView): BotAiPrompt {
   const spread = [...`${v.self.id}:${v.round}`].reduce((n, c) => n + c.charCodeAt(0), 0) % 3 !== 0;
   const open = !spread ? '' : vi ? ' Đừng mở đầu bằng \"thôi\".' : ' Do not open with \"ok\" or \"alright\".';
   // "bỏ phiếu cho X" is voting X: the model wrote it while letting X off
-  const off = vi ? ' Khi tha thì viết "rút phiếu", "tha", "thôi không nghi"; đừng viết "bỏ phiếu cho".' : '';
+  const off = vi ? ` Đừng viết "bỏ phiếu cho ${cur}".` : '';
+  // no words to copy: the model is told where things stand and which way to say it
+  const e: End = s.end ?? { how: 'self', way: 0 };
+  const where = (points: string) => `${heard} ${ending(vi, e, s.from, cur)} ${points} ${manner(vi, e.way, s.to ?? '', cur)}`;
+  // what the reader has to take away, whatever the words
+  const gone = vi ? ` Ai chỉ đọc đúng câu của bạn cũng phải hiểu là bạn đã thôi hẳn, không còn nghi ${cur}: không hỏi vặn ${cur}, không chê hay bắt bẻ điều ${cur} nói, không nghi thêm ${cur}. Chỉ khen ý đó thì chưa đủ. Người được thôi nghi là ${cur}, không phải ai khác.` : ` Somebody reading only your line must see that you have stopped suspecting ${cur} altogether: put no question to ${cur}, find no fault with what ${cur} said, add no doubt. Praising the point alone is not enough.`;
+  const onto = vi ? ` Nói về ${s.to} như người bạn đang nghi, đừng khen. Chuyện ${cur} xong rồi: đừng so ${s.to} với ${cur}, đừng chê cách ${cur} nói hay xin.` : ` Speak of ${s.to} as somebody you suspect, with no praise. ${cur} is done with: do not compare the two, or fault how ${cur} spoke or pleaded.`;
+  const yours = vi ? ' Nói bằng lời của bạn, đừng đọc lại câu của họ.' : ' Use your own words, never read theirs back.';
   const task = vi
     ? {
-        drop: `${heard} Nghe xong bạn không nghi ${cur} nữa: rút phiếu khỏi ${cur}, giờ để trắng. Nhắn một câu cho thấy bạn tha ${cur}, có nhắc tới ý đó.${off}${stock}${open}`,
-        move: !s.cur ? `${heard} Bạn đang để trắng, nghe xong bạn quyết nhắm ${s.to}${s.why ? ` (vì ${s.why})` : ''}. Nhắn một câu nói rõ giờ bạn chỉ ${s.to}.${stock}` : `${heard} Nghe xong bạn không nghi ${cur} nữa: rút phiếu khỏi ${cur}, giờ vote ${s.to}${s.why ? ` (vì ${s.why})` : ''}. Nhắn một câu có nhắc tới ý đó và tên ${s.to}.${off}${stock}${open}`,
+        drop: `${where(`${cur} không còn là người bạn chỉ, và bạn chưa chỉ ai khác.`)}${gone}${off}${yours}${open}`,
+        move: !s.cur ? `${heard} Bạn đang để trắng, nghe xong bạn quyết nhắm ${s.to}${s.why ? ` (vì ${s.why})` : ''}. Nhắn một câu nói rõ giờ bạn chỉ ${s.to}.${stock}` : `${where(`${cur} không còn là người bạn chỉ, giờ bạn chỉ ${s.to}${s.why ? ` (vì ${s.why})` : ''}.`)} Trong câu có tên ${s.to}.${gone}${onto}${off}${yours}${open}`,
         keep: `${heard} Bạn vẫn chỉ ${cur}. Đáp thẳng vào ý đó.${stock}${s.again ? pressed(true, s.again) : s.told ? ' Lý do của bạn nói rồi, đừng đọc lại: hỏi ngược một câu (ví dụ thế nghi ai).' : s.why ? ` Lý do trong đầu: ${s.why}.` : ''}`,
         why: `${s.from} hỏi sao bạn chỉ ${cur}. Trả lời đúng lý do trong đầu: «${s.why || 'vote bừa'}».${same}`,
         snap: `${s.from} vừa chửi hoặc cà khịa bạn. Đáp một câu bực hoặc chọc lại, đừng nhắc chuyện treo ai.`,
@@ -526,8 +552,8 @@ export function buildSayPrompt(v: BotAiView): BotAiPrompt {
         torn: `${heard} Câu đó trúng chỗ bạn chưa chắc, nhưng phiếu vẫn ở ${cur}. Nhắn một câu để lộ là đang phân vân về đúng ý vừa nghe, theo tính bạn: đứa nóng thì gắt lên vì phân vân, đứa nhát thì xót, đứa lì thì bực vì bị nói trúng, đứa hay đùa thì cười trừ.${stock} Không tha, không rút phiếu.`,
       }[s.act]
     : {
-        drop: `${heard} You no longer suspect ${cur}: you pull your vote off ${cur}, and it is blank now. One line that shows you let ${cur} off and touches that point.${stock}${open}`,
-        move: !s.cur ? `${heard} You were pointing at nobody; now you point at ${s.to}${s.why ? ` (because ${s.why})` : ''}. One line that says so and lets nobody off.${stock}` : `${heard} You no longer suspect ${cur}: you pull your vote off ${cur} and now vote ${s.to}${s.why ? ` (because ${s.why})` : ''}. One line touching that point and naming ${s.to}.${stock}${open}`,
+        drop: `${where(`${cur} is not who you point at any more, and you point at nobody else yet.`)}${gone}${yours}${open}`,
+        move: !s.cur ? `${heard} You were pointing at nobody; now you point at ${s.to}${s.why ? ` (because ${s.why})` : ''}. One line that says so and lets nobody off.${stock}` : `${where(`${cur} is not who you point at any more; now it is ${s.to}${s.why ? ` (because ${s.why})` : ''}.`)} The line names ${s.to}.${gone}${onto}${yours}${open}`,
         keep: `${heard} You stay on ${cur}. Answer that very point.${stock}${s.again ? pressed(false, s.again) : s.told ? ' You have given your reason already: do not repeat it, ask something back.' : s.why ? ` Your reason: ${s.why}.` : ''}`,
         why: `${s.from} asks why you point at ${cur}. Answer with the reason in your head: «${s.why || 'a blind pick'}».${same}`,
         snap: `${s.from} just insulted or jabbed you. One annoyed or teasing line back, nothing about hanging anybody.`,
