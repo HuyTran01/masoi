@@ -185,6 +185,9 @@ export function tableReload(t: TableState): void {
   t.busy = {};
   t.owed = {};
   delete t.musing;
+  // a claim still being written is written again
+  delete t.claiming;
+  delete t.cornered;
 }
 
 export interface Seat {

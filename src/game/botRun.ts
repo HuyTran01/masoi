@@ -1154,6 +1154,9 @@ const HERD_FOLLOW = 0.6;
 
 /** The last call, or a solid reason heard mid-vote: close ranks on one of the names in front, or not. No model call. */
 /** The claim in the bot's own voice; a canned one of the same voice when the model gives nothing usable. */
+/** The longest a claim from the gallows waits for its words, and the time it leaves on the clock. */
+const CLAIM_WAIT_MS = 6000;
+const CLAIM_ROOM_MS = 10_000;
 /**
  * A Seer's claim in the bot's own words, a ready line if they will not do. `target`: the Wolf it names. `plea`: the
  * book told from the gallows, during the vote, where the line has to land before the ballots close.
@@ -1166,8 +1169,9 @@ async function claimLine(room: BotRoom, job: TableJob, prep: { view: BotAiView; 
   if (looks?.length) prep.view.looks = looks;
   room.live((s) => void (s.table.claiming = { ...s.table.claiming, [job.botId]: s.day }));
   const left = (plea && room.live((s) => (s.endsAt ? s.endsAt - room.now() : undefined))) || Infinity;
-  // no time to wait for a slow model at the end of a vote: the ready line goes up instead
-  const d = left < 7000 ? null : await (Number.isFinite(left) ? Promise.race([askSoon(room, prep.view, 'owed'), room.sleep(left - 4500).then(() => null)]) : askSoon(room, prep.view, 'owed'));
+  // the village needs time to think again: a slow model is not waited for, the ready line goes up instead
+  const wait = Math.min(CLAIM_WAIT_MS, left - CLAIM_ROOM_MS);
+  const d = !Number.isFinite(left) ? await askSoon(room, prep.view, 'owed') : wait < 1500 ? null : await Promise.race([askSoon(room, prep.view, 'owed'), room.sleep(wait).then(() => null)]);
   let line = d?.kind === 'chat' ? said(d) : null;
   const book = room.live((s) => (plea ?? bookOf(s, job.botId, target))?.map((x) => ({ name: plainName(s.seats.find((p) => p.id === x.id)?.name ?? ''), wolf: x.wolf })));
   // it has to name the one it caught, or with nobody caught say what it is and whom it looked at
