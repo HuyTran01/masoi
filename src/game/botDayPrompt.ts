@@ -348,7 +348,7 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
     const why = vi ? ' Nếu bị hỏi sao vote/sao nghi: nói đúng lý do trong đầu bạn (đổi lời được, không đổi ý, không chế lý do khác); không có thì nhận là vote bừa. Chuyện ngoài game thì cười một tiếng, chọc một câu hay ừ cho qua; đừng chúc mừng, động viên như trợ lý rồi lái về ván.' : ' If asked why you vote or suspect: give exactly the reason in your head, or admit it is a blind pick. Off-topic chat gets a laugh, a tease or an "ok", never a polite assistant reply that steers back to the game.';
     // a line with more than one thing in it: which of them is this bot's
     const mine = r.part ? (vi ? ` Cả câu có nhiều ý; ý hỏi bạn là: \"${r.part}\". Trả lời đúng ý đó.` : ` The line holds more than one thing; yours is: \"${r.part}\". Answer that one.`) : '';
-    const tail = r.again ? pressed(vi, r.again) : why;
+    const tail = r.again ? pressed(vi, r.again, true) : why;
     task = ask + mine + (joke ? (vi ? ' Họ xin chuyện cười: kể một chuyện cực ngắn có đáp án.' : ' They want a joke: tell one very short one with a punchline.') : tail);
   } else {
     const what = v.intent ? (vi ? v.intent.vi : v.intent.en) : vi ? 'Nói một điều về ván này.' : 'Say one thing about this match.';
@@ -393,11 +393,11 @@ export function buildAfterPrompt(v: BotAiView): BotAiPrompt {
   const me = v.self.id;
   const h = a.hook;
   // every card is up: naming the pack gives nothing away, and a bot that is not told makes one up
-  const mates = Object.keys(a.roles).filter((id) => id !== me && ROLES[a.roles[id]]?.faction === 'werewolf');
+  const mates = Object.keys(a.roles).filter((id) => id !== me && a.roles[id] !== 'traitor' && ROLES[a.roles[id]]?.faction === 'werewolf');
   const pack = mates.length ? (vi ? `Đồng bọn Sói của bạn: ${mates.map(nm).join(', ')}, ngoài ra không còn ai.` : `Your fellow Werewolves: ${mates.map(nm).join(', ')}, and nobody else.`) : vi ? 'Bạn là Sói duy nhất ván này, không có đồng bọn.' : 'You were the only Werewolf: you had no pack.';
   const since = h.t === 'wolf_won' || h.t === 'wolf_caught' ? h.since : undefined;
   const knew = since
-    ? vi ? `Bạn vốn là Bán Sói, chơi phe Dân, rồi bị cắn mới hóa Sói; trước đó bạn không biết đồng bọn.` : `You were the Cursed, playing with the village until a bite turned you; before that you knew no pack.`
+    ? vi ? `Bạn vốn chơi phe Dân, giữa ván mới hóa Sói; trước đó bạn không biết đồng bọn.` : `You started on the village side and turned Werewolf mid-match; before that you knew no pack.`
     : vi ? 'Bạn biết từ đầu nên không có gì bất ngờ.' : 'You knew all along, so nothing surprises you.';
   const f = h.t === 'wolf_won' ? h.feat : undefined;
   const feat = !f
@@ -549,9 +549,11 @@ const PUSHED_HOW: Record<Pushed, [string, string]> = {
   askBack: ['hỏi vặn lại họ', 'turn the question back on them'],
 };
 /** Asked the same thing again: the first time something new or an honest shrug, after that no more explaining. */
-function pressed(vi: boolean, a: Again): string {
+function pressed(vi: boolean, a: Again, table = false): string {
   const said = a.said.map((x) => `\"${x}\"`).join(', ');
   const start = vi ? ` Họ hỏi gặng lại. Bạn đã đáp họ: ${said}. Không nói lại ý đó bằng lời nào nữa.` : ` They are pushing again. You already told them: ${said}. Do not say that point again in any words.`;
+  // a new point is asked for only where the deaths and ballots are in front of the model: elsewhere it makes one up
+  if (a.n === 1 && !table) return start + (vi ? ' Nhận thẳng là mình đoán đại, hoặc hỏi ngược lại họ một câu.' : ' Own up that it is just a guess, or ask them something back.');
   if (a.n === 1) return start + (vi ? ' Đưa ra một ý MỚI có thật trong ván; không có thì nhận thẳng là mình đoán đại.' : ' Give one NEW point that really happened this match, or own up that it is just a guess.');
   const how = PUSHED_HOW[a.how][vi ? 0 : 1];
   return start + (vi ? ` Đừng giải thích thêm: ${how}.` : ` Explain nothing more: ${how}.`);
@@ -571,8 +573,8 @@ function ending(vi: boolean, e: End, from: string, cur: string): string {
 function manner(vi: boolean, way: number, to: string, cur: string): string {
   return (
     vi
-      ? ['Hôm nay bỏ qua, và cho biết mai bạn còn để ý điều gì.', 'Tự nhận lúc nãy mình hấp tấp.', to ? `Quay sang ${to} hỏi một câu ngắn.` : 'Cho cả bàn biết phiếu của bạn giờ để trống.', `Bực hay cười chính mình, không phải ${cur}, tùy tính.`, `Nói với cả bàn chứ không nói với ${cur}.`, 'Cộc lốc, vài chữ là xong.']
-      : ['Let today go, and say what you will still be watching tomorrow.', 'Own up that you jumped too fast.', to ? `Turn to ${to} with one short question.` : 'Let the table know your ballot is blank now.', `Be annoyed with yourself or laugh at yourself, not at ${cur}, as you would.`, `Speak to the whole table, not to ${cur}.`, 'Blunt, a few words and done.']
+      ? ['Hôm nay bỏ qua, chuyện mai để mai tính.', 'Tự nhận lúc nãy mình hấp tấp.', to ? `Quay sang ${to} hỏi một câu ngắn.` : 'Cho cả bàn biết phiếu của bạn giờ để trống.', `Bực hay cười chính mình, không phải ${cur}, tùy tính.`, `Nói với cả bàn chứ không nói với ${cur}.`, 'Cộc lốc, vài chữ là xong.']
+      : ['Let today go: tomorrow can wait until tomorrow.', 'Own up that you jumped too fast.', to ? `Turn to ${to} with one short question.` : 'Let the table know your ballot is blank now.', `Be annoyed with yourself or laugh at yourself, not at ${cur}, as you would.`, `Speak to the whole table, not to ${cur}.`, 'Blunt, a few words and done.']
   )[way % END_WAYS];
 }
 

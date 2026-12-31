@@ -2,7 +2,7 @@
 // Pure and shared by Solo (App) and Online (server). Every byte here is secret until game_over: it holds what the
 // Seer saw, what the wolves did and what each bot really thinks.
 import { HUNCHES } from './botVoice.ts';
-import type { TableState } from './botTable.ts';
+import type { TableState, Why } from './botTable.ts';
 import type { PastMemory } from './oldFriends.ts';
 import type { Phase, RoleId } from '../types/game.ts';
 
@@ -234,6 +234,8 @@ export interface BotMinds {
   thoughts: BotThought[];
   /** Who is about to talk or think again (botTable.ts). */
   table?: TableState;
+  /** Solo only: what is still to be put on the table and when (soloTable.ts), so a reload loses none of it. */
+  due?: Array<{ round: number; botId: string; why: Why; at: number }>;
   /** Solo only: what some bots may tease the player about from earlier matches, and who already has (oldFriends.ts). */
   friends?: PastMemory[];
   mentioned?: string[];

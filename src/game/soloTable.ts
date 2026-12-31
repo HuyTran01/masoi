@@ -271,8 +271,14 @@ export function createSoloTable(h: SoloHost) {
     return Boolean(last && Date.now() - last.at < ANSWER_WAIT_MS && !s.chat.some((c) => c.at > last.at && s.seats.some((p) => p.id === c.senderId && p.bot)));
   };
 
-  /** Asked for before the day is on screen (a claim at dawn): put on the list at the first look. */
-  let waiting: Array<{ matchId: number; round: number; botId: string; why: Why; at: number }> = [];
+  /**
+   * Asked for before the day is on screen (a claim at dawn): put on the list at the first look. The list is kept with
+   * the match, and a claim stays on it until it has been heard: a reload loses neither the schedule nor a line that
+   * was still being written.
+   */
+  const due = () => (h.minds().due ??= []);
+  /** Already on the table of this tab (empty again after a reload, so an unheard claim is asked for once more). */
+  const handed = new WeakSet<object>();
 
   /**
    * What the rule-based script wants said at dawn or on the gallows: only who claims what. None of its sentences is
@@ -289,7 +295,7 @@ export function createSoloTable(h: SoloHost) {
       const wolf = b.claimedRole === 'seer' && (b.checkResult ?? checks.find(([id]) => id === target)?.[1]) === 'wolf';
       const name = plainName(h.players().find((p) => p.id === target)?.name ?? '');
       const why: Why = { t: 'seed', claim: b.claimedRole, vi: wolf ? `Tôi là Tiên Tri, ${name} là Ma Sói` : '', ...(b.claimedRole === 'seer' && !wolf && target ? { about: target } : {}) };
-      waiting.push({ matchId: h.matchId(), round: h.round(), botId: b.speakerId, why, at: Date.now() + b.delayMs + spread });
+      due().push({ round: h.round(), botId: b.speakerId, why, at: Date.now() + b.delayMs + spread });
     }
   };
 
@@ -334,9 +340,10 @@ export function createSoloTable(h: SoloHost) {
       rng: Math.random,
     });
     // a claim joins the table only when its time comes: a seat holding one must not sit out the small talk before it
-    const early = (w: (typeof waiting)[number]) => w.why.t === 'seed' && w.at > now;
-    for (const w of waiting) if (w.matchId === h.matchId() && w.round === h.round() && !early(w)) tableAsk(s.table, w.botId, w.why, w.at);
-    waiting = waiting.filter((w) => w.matchId === h.matchId() && (w.round > h.round() || (w.round === h.round() && early(w))));
+    const early = (w: { why: Why; at: number }) => w.why.t === 'seed' && w.at > now;
+    const unheard = ({ botId, why }: { botId: string; why: Why }) => why.t === 'seed' && Boolean(why.claim) && !s.table.claims.some((c) => c.by === botId && c.role === why.claim);
+    for (const w of due()) if (w.round === s.day && !early(w) && !handed.has(w)) handed.add(w), tableAsk(s.table, w.botId, w.why, w.at);
+    s.minds.due = due().filter((w) => w.round > s.day || (w.round === s.day && (early(w) || unheard(w))));
     const r = room(h.matchId(), h.round());
     for (const job of tableDue(s.table, now)) void runTableJob(r, job);
   };
@@ -382,7 +389,7 @@ export function createSoloTable(h: SoloHost) {
     after,
     seeds,
     ask(botId: string, why: Why, delayMs: number): void {
-      waiting.push({ matchId: h.matchId(), round: h.round(), botId, why, at: Date.now() + delayMs });
+      due().push({ round: h.round(), botId, why, at: Date.now() + delayMs });
     },
     /** Somebody still has an argument to weigh or a person to answer. */
     pending: (): boolean => Boolean(h.minds().table && tablePending(h.minds().table!)),

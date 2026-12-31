@@ -185,7 +185,7 @@ test('a Cursed turned in the night is not told it knew its pack from the start',
   assert.equal(hooks.find((p) => p.botId === 'p2'), undefined, 'nothing true to crow about: it keeps quiet');
   const view = (hook: object) => ({ kind: 'chat', lang: 'vi', round: 3, self: { id: 'p2', name: NAMES[2], roleId: 'werewolf' }, players: SEATS.slice(0, 3).map((s) => ({ id: s.id, name: s.name, alive: true })), chat: [], after: { hook, winner: 'werewolves', roles: Object.fromEntries(roles.map((r, i) => [`p${i}`, r])) } }) as unknown as BotAiView;
   const turned = buildAfterPrompt(view({ t: 'wolf_won', since: 2 })).user;
-  assert.match(turned, /rồi bị cắn mới hóa Sói/);
+  assert.match(turned, /giữa ván mới hóa Sói/);
   assert.doesNotMatch(turned, /biết từ đầu/);
   assert.match(buildAfterPrompt(view({ t: 'wolf_won' })).user, /biết từ đầu/);
 });
@@ -323,4 +323,42 @@ test('after the match, second reading: a Wolf is not sorry for an act, "hoài" i
     assert.match(out[0], /(?<!\p{L})mình(?!\p{L})/iu, out[0]);
     assert.doesNotMatch(out[0], /(?<!\p{L})t(?!\p{L})/iu);
   }
+});
+
+test('a Wolf made in mid-match brags of nothing it did as a villager', () => {
+  const roles = ['werewolf', 'villager', 'werewolf', 'villager', 'villager'] as const;
+  const players = roles.map((roleId, i) => ({ id: `p${i}`, roleId, isBot: true }));
+  // p2 (bitten, or heir to the Wolf it copied) helped hang the villager p3 on day 1, while it was still village side
+  const day1 = { k: 'day' as const, r: 1, roles: [], ev: [{ t: 'lynch' as const, to: 3 }], votes: [[2, 3], [0, 3], [1, 3]] as Array<[number, number]> };
+  for (const change of [{ t: 'bite' as const, to: 2, out: 'turn' as const }, { t: 'heir' as const, by: 2, role: 'werewolf' as const, from: 0 }]) {
+    const story = { v: 1 as const, ch: [day1, { k: 'night' as const, r: 2, roles: [], ev: [change] }] };
+    for (const at of [0.1, 0.9]) assert.equal(pickReactors({ players, story: story as never, winner: 'werewolves', trusts: {} }, () => at).find((p) => p.botId === 'p2'), undefined, change.t);
+    // (only two or three speak: the seats that do not matter here are people)
+    const few = players.map((p) => ({ ...p, isBot: p.id === 'p2' }));
+    assert.deepEqual(pickReactors({ players: few, story: story as never, winner: 'villagers', trusts: {} })[0]?.hook, { t: 'wolf_caught', day: 0, since: 2 }, change.t);
+  }
+  // taken over by day, the change counts from the next one
+  const byDay = { v: 1 as const, ch: [{ ...day1, ev: [...day1.ev, { t: 'heir' as const, by: 2, role: 'werewolf' as const }] }] };
+  assert.equal(pickReactors({ players, story: byDay as never, winner: 'werewolves', trusts: {} }, () => 0.1).find((p) => p.botId === 'p2'), undefined);
+});
+
+test('the Traitor is called no Wolf after the match, by itself or by anybody', () => {
+  const roles = ['werewolf', 'villager', 'traitor', 'villager', 'villager'] as const;
+  const players = roles.map((roleId, i) => ({ id: `p${i}`, roleId, isBot: i > 0 }));
+  const story = { v: 1, ch: [{ k: 'day', r: 1, roles: [], ev: [{ t: 'lynch', to: 2 }], votes: [[1, 2], [3, 2], [4, 2]] }] } as never;
+  for (const winner of ['werewolves', 'villagers']) {
+    for (const at of [0.1, 0.9]) {
+      const picks = pickReactors({ players, story, winner, trusts: { p3: ['p2'] } }, () => at);
+      assert.equal(picks.find((p) => p.botId === 'p2'), undefined, 'it is silent: it has no Wolf story to tell');
+      assert.ok(picks.every((p) => !['trusted_wolf', 'found_out', 'caught_wolf'].includes(p.hook.t) || ('who' in p.hook && p.hook.who === 'p0')), JSON.stringify(picks));
+    }
+  }
+  const seats = SEATS.slice(0, 5).map((s) => ({ id: s.id, name: s.name, alive: true }));
+  const view = { kind: 'chat', lang: 'vi', round: 2, self: { id: 'p1', name: seats[1].name, roleId: 'villager' }, players: seats, chat: [],
+    after: { hook: { t: 'found_out', who: 'p0' }, winner: 'werewolves', roles: Object.fromEntries(seats.map((s, i) => [s.id, roles[i]])) } } as unknown as BotAiView;
+  const who = seats[2].name;
+  assert.equal(afterFault(`${who} đâu phải sói`, view), false);
+  const wolfView = { ...view, self: { ...view.self, id: 'p0' }, after: { ...view.after!, hook: { t: 'wolf_won' as const } } };
+  assert.doesNotMatch(buildAfterPrompt(wolfView).user, new RegExp(`Đồng bọn Sói của bạn: «${who}`));
+  assert.match(buildAfterPrompt(wolfView).user, /Bạn là Sói duy nhất/);
 });

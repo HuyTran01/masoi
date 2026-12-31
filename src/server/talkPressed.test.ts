@@ -71,3 +71,12 @@ test('another person asking is a first ask', async () => {
   const other = await turn({ who: 'Đức Huy', asker: 'Tũn', asked: 'sao m nghi Vy v', write: [WHY], table, people: ['Tèo', 'Tũn'] });
   assert.equal(other.asked[0].replyTo?.again, undefined);
 });
+
+test('a closing line is told nothing the filter then refuses, and no new point where no board is shown', () => {
+  const players = ['Vy', 'Cyan', 'Bảo'].map((name, i) => ({ id: `p${i}`, name, alive: true }));
+  const task = (lang: 'vi' | 'en', say: object) =>
+    buildBotAiPrompt({ kind: 'chat', lang, round: 2, self: { id: 'p0', name: 'Vy', roleId: 'villager' }, players, chat: [], say } as never).user.split('\n').find((l) => l.includes('[SAY]'))!;
+  // "còn để ý ai" reads as still suspecting: the line that said it was thrown away
+  for (const lang of ['vi', 'en'] as const) assert.doesNotMatch(task(lang, { act: 'drop', from: 'Cyan', y: 'x', cur: 'Bảo', end: { how: 'self', way: 0 } }), /còn để ý|still be watching/);
+  for (const lang of ['vi', 'en'] as const) assert.doesNotMatch(task(lang, { act: 'keep', from: 'Cyan', y: 'x', cur: 'Bảo', again: { n: 1, how: 'huff', said: ['im re'] } }), /ý MỚI|NEW point/);
+});
