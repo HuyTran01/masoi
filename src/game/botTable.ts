@@ -250,17 +250,19 @@ function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: 
   );
 }
 
-function rethinkSoon(t: TableState, ctx: TableCtx, botId: string, lead: boolean): void {
+function rethinkSoon(t: TableState, ctx: TableCtx, botId: string, lead: boolean, human: boolean): void {
   const gap = lead ? LEAD_GAP_MS : RETHINK_GAP_MS;
   // a short vote leaves no time for a long think
   const short = Boolean(ctx.endsAt) && ctx.endsAt - ctx.now < 30_000;
-  const wait = pause(ctx, lead || short ? 900 + ctx.rng() * 700 : 2500 + ctx.rng() * 5000);
+  const wait = pause(ctx, short ? 2500 + ctx.rng() * 1500 : lead ? 900 + ctx.rng() * 700 : 2500 + ctx.rng() * 5000);
   let at = Math.max(ctx.now + wait, (t.rethought[botId] ?? -Infinity) + gap);
   // every argument is weighed before the vote closes
   if (ctx.endsAt) at = Math.max(ctx.now + pause(ctx, 800), Math.min(at, ctx.endsAt - (lead ? 4000 : 6000)));
   const job = t.jobs.find((j) => j.botId === botId && j.kind === 'rethink');
   if (job) {
     job.at = Math.min(job.at, at);
+    // one already due would answer a person in the same breath: it takes its few seconds like any other
+    if (short && human) job.at = Math.max(job.at, ctx.now + wait);
     job.lead ||= lead;
   } else t.jobs.push({ at, botId, kind: 'rethink', ...(lead ? { lead } : {}) });
 }
@@ -359,7 +361,7 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
     for (const s of [...voters, ...rally]) {
       (t.pend[s.id] ??= []).push({ from: from.name, text: line.text });
       t.pend[s.id] = t.pend[s.id].slice(-6);
-      rethinkSoon(t, ctx, s.id, s === lead);
+      rethinkSoon(t, ctx, s.id, s === lead, human);
     }
     if (human) {
       // whoever answers for the vote has answered; a second voice only now and then
