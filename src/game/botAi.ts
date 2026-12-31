@@ -33,6 +33,8 @@ export interface BotAiView {
   self: { id: string; name: string; roleId: RoleId };
   /** `nu`: a woman of the cast, so a Vietnamese prompt can say so. */
   players: Array<{ id: string; name: string; alive: boolean; nu?: boolean }>;
+  /** Words of its own it has used enough this match: left out of how it is described. */
+  worn?: string[];
   /** Living wolf pack (incl. self) when the bot is a wolf: lets one call decide for the whole pack. */
   pack?: string[];
   /** A Cursed bitten last night: already a Wolf, but has not yet woken with the pack, so it knows no teammates until next night. */
@@ -543,6 +545,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
     if (f) view.oldFriend = f;
   }
   if (r.seed) view.seed = clean(r.seed, 64) || undefined;
+  if (Array.isArray(r.worn)) view.worn = r.worn.slice(0, 12).map((h: unknown) => clean(h, 30)).filter(Boolean);
   if (kind !== 'night' && (r.myVote === null || r.myVote === ABSTAIN || ids.has(String(r.myVote)))) view.myVote = r.myVote === undefined ? undefined : r.myVote;
   if (r.facts && typeof r.facts === 'object') {
     const f = r.facts as Record<string, any>;

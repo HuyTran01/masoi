@@ -2,7 +2,7 @@
 import { escapeRe } from './escapeRe.ts';
 import { askedSeats, ASKS_THEM } from './botAsked.ts';
 import { parseClaim, saysItChecked } from './claims.ts';
-import { PERSONAS, personaOf, type Persona } from './botPersona.ts';
+import { usesHabit, PERSONAS, personaOf, type Persona } from './botPersona.ts';
 
 // ---------- checks on a line the model wrote ----------
 
@@ -334,17 +334,25 @@ export function wornOut(line: string, said: string[]): boolean {
 }
 
 /** Verbal habits: one person may use one in a third of their lines at most, and not right after somebody else did. */
-const TICS: RegExp[] = [/=+\)+/u, ...['hoài', 'ủa', 'ơ', 'ê', 'nha', 'á', 'h+m+', 'ờ', 'haha', 'huhu', 'trời', 'khoan', 'ghê', 'luôn'].map((w) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${w})(?![\\p{L}\\p{N}])`, 'iu'))];
+const TICS: RegExp[] = [/=+\)+/u, ...['hoài', 'ủa', 'ơ', 'ê', 'nha', 'á', 'h+m+', 'ờ', 'haha', 'huhu', 'trời', 'khoan', 'ghê', 'luôn', 'lol', 'ngl', 'tbh', 'bro'].map((w) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${w})(?![\\p{L}\\p{N}])`, 'iu'))];
 
 export function trimTics(line: string, own: string[], last: string): string {
   let s = line;
   for (const tic of TICS) {
-    if (!tic.test(s) || !(tic.test(last) || own.slice(-2).some((l) => tic.test(l)))) continue;
+    const used = own.filter((l) => tic.test(l)).length;
+    if (!tic.test(s) || !(tic.test(last) || tic.test(own[own.length - 1] ?? '') || used >= Math.max(1, Math.floor((own.length + 1) / 3)))) continue;
     const cut = s.replace(tic, ' ').replace(/\s+([,.!?…])/g, '$1').replace(/^[\s,.…]+|[\s,]+$/g, '').replace(/([,.…])(?:\s*[,.…])+/g, '$1').replace(/\s+/g, ' ');
     // a line that was only the habit stays as it is
     if (words(cut).length) s = cut;
   }
   return s;
+}
+
+/** A worn habit goes with its clause, when the line has something else to say: cut out of one, it leaves half a sentence. */
+export function dropHabits(line: string, worn: string[]): string {
+  const clauses = line.split(/(?<=[,.?!…])\s+/);
+  const kept = clauses.filter((c) => !worn.some((h) => usesHabit(c, h)));
+  return kept.length && kept.length < clauses.length && words(kept.join(' ')).length >= 2 ? kept.join(' ').replace(/[,\s]+$/, '') : line;
 }
 
 const hasName = (line: string, name: string): boolean => {

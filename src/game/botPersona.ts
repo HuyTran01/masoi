@@ -91,6 +91,31 @@ export function pushedOf(name: string): Pushed {
   return kinds.find((k) => PUSHED[k]!.includes(plain)) ?? kinds[hashOf(plain) % kinds.length];
 }
 
+/** The words a character is described as typing ("vẫn thế", "lol"): a model repeats them for as long as it reads them. */
+export const habitsOf = (p: Persona): string[] => [p.noi, p.en].flatMap((text) => [...text.matchAll(/"([^"]+)"/g)].map((m) => m[1].toLowerCase()));
+
+/** Whether a line uses a habit, as a word or phrase of its own. */
+export const usesHabit = (line: string, habit: string): boolean =>
+  new RegExp(`(?<![\\p{L}\\p{N}])${habit.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(line);
+
+/** Habits this player is done with: said twice this match, or in its last line. */
+export const wornHabits = (p: Persona, own: string[]): string[] =>
+  habitsOf(p).filter((h) => own.filter((l) => usesHabit(l, h)).length >= 2 || usesHabit(own[own.length - 1] ?? '', h));
+
+/** The character without its worn habits. Never "do not say X": a model told that says X. */
+export function withoutHabits(p: Persona, worn: string[]): Persona {
+  if (!worn.length) return p;
+  const strip = (text: string) =>
+    worn
+      .reduce((s, h) => s.replace(new RegExp(`"${h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`, 'giu'), ''), text)
+      .replace(/(,\s*)+(?=,|;|$)/g, '')
+      .replace(/(?:, )?(?:hay|types:)\s*(?=,|;|$)/g, '')
+      .replace(/(hay|types:)\s*,\s*/g, '$1 ')
+      .replace(/[,;]\s*$/, '')
+      .trim();
+  return { ...p, noi: strip(p.noi), en: strip(p.en), mau: p.mau.filter((m) => !worn.some((h) => usesHabit(m, h))) };
+}
+
 const hashOf = (s: string): number => {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
