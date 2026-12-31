@@ -333,6 +333,15 @@ withClock('Online, AI off: a Seer that caught nobody still claims from the gallo
   assert.deepEqual(t.m().botMinds!.table!.claims.map((c) => [c.by, c.role, c.wolves, c.goods]), [[seer, 'seer', [], checked]]);
 });
 
+withClock('Online: a claim from the gallows does not wait long for a slow model', async () => {
+  const t = day((v) => (v.event?.t === 'mustClaim' ? new Promise(() => {}) : null));
+  const seer = t.id['Bảo Trâm'];
+  Object.assign(t.m(), { botSeerId: seer, checkedIdsByBotSeer: [t.id['Lan Anh']], knownWolfIdsByBotSeer: [] });
+  await cornered(t, 'Bảo Trâm');
+  await t.wait(2_000);
+  assert.ok(t.chat().some((c) => c.senderId === seer && c.id.startsWith('bot_claim_can') && /tiên tri/i.test(c.text)), 'the ready line is up in under ten seconds');
+});
+
 withClock('Online: a Wolf on the gallows now and then claims the Seer the same way', async () => {
   for (const [draw, claims] of [[0.05, 1], [0.95, 0]] as const) {
     const t = day(() => null, false);
