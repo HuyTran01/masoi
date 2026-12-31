@@ -5,7 +5,7 @@ import { ROLES } from './roles.ts';
 import { oldTalkOnly } from './oldFriends.ts';
 import { ruleAsked } from './botRules.ts';
 import { withoutHabits, personaOf, type Persona, type Pushed } from './botPersona.ts';
-import { shortNames } from './botVoice.ts';
+import { gutOnly, shortNames } from './botVoice.ts';
 import { ABSTAIN, JOKE_RE, goalFor, habitLine, mentionsName, plainName, type Again, type BotAiPrompt, type BotAiView, type SayTask } from './botAi.ts';
 import type { RoleId } from '../types/game.ts';
 
@@ -130,18 +130,42 @@ function table(v: BotAiView, vi: boolean): string[] {
   return out;
 }
 
+/** Somebody this head holds nothing against but a feeling, from day 2 on. */
+function onlyGut(v: BotAiView): string | undefined {
+  if (v.round < 2) return;
+  const names = v.players.map((p) => p.name);
+  const held = [...(v.mind?.suspects ?? []), ...(v.mind?.hunches ?? [])];
+  return held.find((x) => v.players.some((p) => p.id === x.id && p.alive) && gutOnly(x.why, names))?.id;
+}
+
+/** What the morning says about them: two ballots of theirs the whole table saw. */
+function fromGut(v: BotAiView, vi: boolean): string {
+  const id = onlyGut(v);
+  if (!id) return '';
+  const nm = nameOf(v);
+  const cast = (v.facts?.rounds ?? [])
+    .flatMap((r) => r.votes.filter((x) => x.voter === id && x.target !== ABSTAIN).map((x) => `${vi ? 'ngày' : 'day'} ${r.round} ${vi ? 'bỏ cho' : 'voted'} ${x.target === v.self.id ? (vi ? 'bạn' : 'you') : nm(x.target)}${r.lynched === x.target ? (vi ? ' (bị treo)' : ' (hanged)') : ''}`))
+    .slice(-2);
+  return vi
+    ? ` Bạn nghi ${nm(id)} mới chỉ vì linh cảm hôm trước${cast.length ? `; nay đã biết ${nm(id)} ${cast.join(', ')}` : ''}. Giữ thì dẫn một chuyện thật ở trên, không thì bỏ hoặc nghi người khác; muốn vote bừa vẫn được.`
+    : ` You doubted ${nm(id)} on a hunch only${cast.length ? `; now ${nm(id)} is known to have ${cast.join(', ')}` : ''}. Keep it only with something that really happened above, or drop it or doubt somebody else; a blind vote is still fine.`;
+}
+
 /** The bot's own head. Never its honest private line: a Wolf speaks from the act, not the truth behind it. */
 function head(v: BotAiView, vi: boolean): string[] {
   const nm = nameOf(v);
   const m = v.mind ?? { suspects: [], hunches: [], trusts: [], memo: [], vote: null, mood: undefined, plan: undefined };
   const out: string[] = [];
+  // a feeling dealt on day 1 ends with day 1: shown again as a reason, the model copied it for days
+  const names = v.players.map((p) => p.name);
+  const real = (why: string) => (v.round > 1 && gutOnly(why, names) ? '' : why);
   const live = (id: string) => v.players.some((p) => p.id === id && p.alive);
   // how sure in words: given a number the model says it out loud ("chắc 2/5")
   const how = (n: number) => (vi ? (n >= 5 ? 'chắc chắn' : n >= 4 ? 'nghi nặng' : n >= 3 ? 'khá nghi' : 'ngờ ngợ') : n >= 5 ? 'certain' : n >= 4 ? 'strongly' : n >= 3 ? 'fairly' : 'a little');
-  const sus = m.suspects.filter((s) => live(s.id)).map((s) => `${nm(s.id)} (${how(s.level)}: ${s.why})`);
+  const sus = m.suspects.filter((s) => live(s.id)).map((s) => `${nm(s.id)} (${how(s.level)}${real(s.why) ? `: ${s.why}` : ''})`);
   if (sus.length) out.push(`${vi ? 'Đang nghi' : 'Suspects'}: ${sus.join('; ')}.`);
   else {
-    const h = m.hunches.filter((x) => live(x.id)).map((x) => `${nm(x.id)} (${x.why})`);
+    const h = m.hunches.filter((x) => live(x.id)).map((x) => `${nm(x.id)}${real(x.why) ? ` (${x.why})` : ''}`);
     if (h.length) out.push(`${vi ? 'Chưa có gì, chỉ linh cảm' : 'Nothing solid, only a feeling about'}: ${h.join('; ')}.`);
   }
   const trusts = m.trusts.filter(live);
@@ -149,7 +173,7 @@ function head(v: BotAiView, vi: boolean): string[] {
   const myVote = v.myVote !== undefined ? v.myVote : undefined;
   if (myVote !== undefined) {
     const t = myVote === null ? null : myVote === ABSTAIN ? (vi ? 'trắng' : 'nobody (skip)') : nm(myVote);
-    const why = m.vote && m.vote.target === myVote ? m.vote.why : '';
+    const why = m.vote && m.vote.target === myVote ? real(m.vote.why) : '';
     out.push(
       t === null
         ? vi ? 'Bạn chưa bỏ phiếu.' : 'You have not voted yet.'
@@ -160,7 +184,7 @@ function head(v: BotAiView, vi: boolean): string[] {
   }
   if (m.mood) out.push(`${vi ? 'Tâm trạng' : 'Mood'}: ${m.mood}.`);
   if (m.plan) out.push(`${vi ? 'Định' : 'Plan'}: ${m.plan}.`);
-  if (m.memo.length) out.push(`${vi ? 'Bạn nhớ' : 'You remember'}: ${m.memo.join('; ')}.`);
+  if (m.memo.length) out.push(`${vi ? 'Bạn nhớ' : 'You remember'}: ${m.memo.map((x) => x.replace(/\s*\(([^()]*)\)/g, (all, why) => (real(why) ? all : ''))).join('; ')}.`);
   return out.length ? [vi ? 'Trong đầu bạn:' : 'In your head:', ...out] : out;
 }
 
@@ -511,8 +535,8 @@ export function buildThinkPrompt(v: BotAiView): BotAiPrompt {
     : '{"nghi":[{"ai":"<name>","muc":1-5,"vi":"<short reason, your words>"}],"tin":["<name>"],"vote":{"ai":"<name|skip_vote>","vi":"<reason>","chac":1-5},"dinh":"<plan>","tam":"<mood>","nho":"<one thing to remember>","think":"<one private sentence>"}';
   const day1 = v.round === 1 ? (vi ? ' Ngày đầu chưa có gì: nghi theo linh cảm cũng được, muốn bỏ trắng cũng được.' : ' Day one has nothing solid: a gut feeling is fine, so is skipping.') : '';
   const task = vi
-    ? `Sáng rồi, nghĩ thầm (không ai thấy). ${act} Nghi tối đa 3, tin tối đa 2, chọn trong: ${names}. Ai ít nói không tự nhiên thành đáng nghi.${day1} Trả ${shape}`
-    : `It is morning, think to yourself (nobody sees). ${act} Up to 3 suspects and 2 trusts among: ${names}. Being quiet does not make someone a suspect.${day1} Reply ${shape}`;
+    ? `Sáng rồi, nghĩ thầm (không ai thấy). ${act} Nghi tối đa 3, tin tối đa 2, chọn trong: ${names}. Ai ít nói không tự nhiên thành đáng nghi.${day1}${fromGut(v, true)} Trả ${shape}`
+    : `It is morning, think to yourself (nobody sees). ${act} Up to 3 suspects and 2 trusts among: ${names}. Being quiet does not make someone a suspect.${day1}${fromGut(v, false)} Reply ${shape}`;
   const user = [who(v, p, vi), ...table(v, vi), ...secret(v, vi), ...head(v, vi), ...talk(v, vi), `${vi ? 'Việc' : 'Task'} [THINK]: ${v.aside ? asideTask(v, vi) : english(v, task)}`].join('\n');
   // at full effort it sometimes spent every token thinking and answered nothing (4 of 128 turns)
   return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: v.aside ? 150 : v.lang === 'both' ? 380 : 320, temperature: 0.9, quick: 'low' };
@@ -530,7 +554,8 @@ export function buildVotePrompt(v: BotAiView, cands: string[]): BotAiPrompt {
   const task = vi
     ? `Đến lúc bỏ phiếu treo cổ. Chuyện đã xảy ra chỉ tin phần ghi ở trên (ai chết, phiếu, lời khai), lời người khác kể có thể sai. Chọn ${names} hoặc \"${skip}\" theo cái đầu của bạn, đừng hùa theo số đông nếu bạn nghi người khác. \"vi\" là lý do thật trong đầu, nói kiểu của bạn (vote bừa thì ghi vậy). Trả {\"ai\":\"<tên|${skip}>\",\"vi\":\"<lý do ≤12 chữ>\",\"chac\":1-5,\"think\":\"<một câu nghĩ thầm>\"${both ? ',\"think_en\":\"<the same in casual English>\"' : ''}}`
     : `Time to vote. Trust only what the game shows above about deaths, votes and claims; what others say may be wrong. Pick ${names} or \"${skip}\" from your own head; do not just follow the crowd. \"vi\" is your real reason in your own words (a blind pick is fine). Reply {\"ai\":\"<name|${skip}>\",\"vi\":\"<reason, 12 words max>\",\"chac\":1-5,\"think\":\"<one private sentence>\"}`;
-  const user = [who(v, p, vi), ...table(v, vi), ...secret(v, vi), ...head(v, vi), ...talk(v, vi), `${vi ? 'Việc' : 'Task'} [VOTE]: ${task}`].join('\n');
+  const gut = onlyGut(v) ? (vi ? ' Không có chuyện gì thật thì ghi \"đoán đại\", đừng chép câu linh cảm hôm trước.' : ' With nothing real, say it is a guess; do not repeat yesterday\'s hunch.') : '';
+  const user = [who(v, p, vi), ...table(v, vi), ...secret(v, vi), ...head(v, vi), ...talk(v, vi), `${vi ? 'Việc' : 'Task'} [VOTE]: ${task}${gut}`].join('\n');
   return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: both ? 170 : 120, temperature: 0.8 };
 }
 
