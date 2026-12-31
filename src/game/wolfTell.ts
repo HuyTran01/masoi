@@ -1,7 +1,7 @@
 // What is checked in code on a bot's village line, because the model is not trusted:
 //  - EVERY bot: a line in which the speaker gives itself away as a wolf is dropped (the caller's canned line stands in);
-//  - a Wolf-side bot: a packmate it AIMS at (hang, call a wolf, list) is replaced by somebody else, so it reads and
-//    arrives like any bot's line.
+//  - a Wolf-side bot: a line in which IT calls for a packmate's rope is written again, never edited. No name is ever
+//    swapped: a line about somebody that comes out about somebody else is something only a Wolf's line could do.
 
 const bare = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
 
@@ -112,30 +112,24 @@ function finder({ name, seat }: Mate, line: string): (s: string, put: (hit: stri
 
 /**
  * Hides everybody who is no packmate, by their name as written: a Villager "Lan Chi" beside a packmate "Lan Chi 2"
- * (numbered at the door), or the other way round, must not be rewritten. Longest names are claimed first.
+ * (numbered at the door), or the other way round, must not be taken for them. Longest names are claimed first.
  */
-function shield(line: string, mates: Mate[], others: string[]): [string, (s: string) => string] {
+function shield(line: string, mates: Mate[], others: string[]): string {
   // a line typed without accents writes everybody's name that way too
   const spelled = (n: string) => (bare(line) === line ? [n.trim(), bare(n.trim())] : [n.trim()]);
   const mine = new Set(mates.flatMap((m) => spelled(m.name)).map((n) => n.toLowerCase()));
   const names = [...mates.map((m) => m.name), ...others].flatMap(spelled).filter(Boolean).sort((a, b) => b.length - a.length);
-  const held: string[] = [];
-  const hidden = names.length
-    ? line.replace(wholeWords(names, 'giu'), (hit) =>
-        mine.has(hit.toLowerCase()) ? hit : String.fromCharCode(0xe000 + held.push(hit) - 1)
-      )
-    : line;
-  return [hidden, (s) => s.replace(/[\ue000-\uf8ff]/g, (c) => held[c.charCodeAt(0) - 0xe000] ?? c)];
+  return names.length ? line.replace(wholeWords(names, 'giu'), (hit) => (mine.has(hit.toLowerCase()) ? hit : '\ue000')) : line;
 }
 
-// A mention is `qqNqq` in the text these read; a list of them ("A và B") is aimed at or spared as one.
+// A mention is `qqNqq` in the text these read; a list of them ("A và B") is aimed at as one.
 const GROUP = /(?:qq\d+qq|zzx)(?: (?:(?:va|voi|and|cung|cc) ){0,2}(?:qq\d+qq|zzx))*/g;
-const WOLF_IS = /\b(?:soi|wolf|wolves|werewolf|werewolves|phan boi)(?: (?:chinh|dung|chac))? (?:la|is|are) $/;
-const IS_WOLF = /^ (?:(?:do|day|nay|chinh|dung|moi|cung|deu|chac|ro rang|thi|la|ma|con|mot|1|is|are|a|an|the|one of|both|definitely|must be) )*(?:soi|wolf|wolves|werewolf|werewolves|phan boi|traitor)\b/;
 const HANG = /\b(?:treo|vote|voting|bo phieu|bo cho|loai|lynch|hang|eliminate|kick|get rid of|chuyen sang|doi sang|switch(?:ing)? to)(?: (?:_|co|con|thang|ten|be|cai|cho|for|on|out|off))* $/;
 const SHOULD_HANG = /^ (?:nen|phai|dang|should|must|has to|needs to)(?: (?:bi|be))? (?:treo|loai|hang|hanged|lynched)\b/;
 /** Somebody else's vote, a question about it, or a plea against it: the name there stays. */
 const NOT_A_CALL = /(?:\b(?:sao|why|dung|khoan|khong nen|khong|chua|dont|don t|not|never)(?: \S+){0,4}|\b(?:zzx|qq\d+qq)(?: (?:cung|da|moi|vua|lai))?|\b(?:da|vua|bi)) $/;
+/** The listener's own vote ("mày vote An"); with "đi" after it, it is an order and a call like any other. */
+const YOU = /\b(?:ong|ba|may|m|cau|you|u)(?: (?:cung|da|moi|vua|lai))? $/;
 /** "Ai cũng treo An à?" asks, it does not call for it. */
 const ASKING = /^ (?:a|ha|sao)\b/;
 /** Somebody else is saying, wanting or thinking it ("Bình bảo …", "Chi wants …", "theo Bình thì …"). */
@@ -150,86 +144,48 @@ const DOUBTED = /\b(?:khong|chang|cha|chua|dont|don t|not|never)(?: \S+){0,2} (?
 const HEDGES = /\b(?:cc|va|voi|cung|and|do|day|nhe|di|luon|ha|nha|chac|la|theo|minh|toi|tui|nghi|i|think|maybe|probably|its|it|is|s)\b/g;
 /** Questions that a bare name answers by accusing: who is a wolf, in the pack, suspicious, or to be hanged. */
 const WHO = /\b(?:soi|wolf|wolves|dong bon|dong doi|bay|pack|teammates?|allies|nghi|ngo|suspect|sus|treo|vote|bo phieu|hang|lynch)\b/;
-/** In the spoken reason for a changed vote, suspicion is an accusation too. */
-const SUSPECT_IS = /^ (?:(?:hoi|qua|that|kha|is|so|very) )*(?:dang ngo|kha nghi|dang nghi|sus|suspicious|noi doi|lying)\b/;
-
 export interface Aim {
   /** Everybody who is not a packmate: "Bình vote Vy" reports Bình's vote. */
   others: string[];
   /** What is being answered. */
   asked?: string;
-  /** The words are the reason for a vote. */
-  vote?: boolean;
 }
 
 /**
- * A Wolf-side bot's line(s) with a packmate it AIMS at (calls a wolf, wants hanged, lists as an answer) replaced by
- * one of `standIns`. Their words, their ballot and a mild remark stay, so the chat history stays true. The lines
- * given together are the same sentence in two languages: a packmate renamed in one is renamed in the other.
+ * Whether the speaker itself calls for a packmate's rope or says its ballot goes there: a ballot that never follows.
+ * Their words, their ballot, a doubt, a question or a mild remark about a packmate are anybody's to say.
  */
-export function steerOffMates(lines: Array<string | null>, mates: Mate[], standIns: string[], aim: Aim = { others: [] }): Array<string | null> {
-  const listed = aim.vote || WHO.test(plainWords(aim.asked ?? ''));
-
-  const read = (line: string) => {
-    const [hidden, restore] = shield(line, mates, aim.others);
-    const finders = mates.map((m) => finder(m, line));
-    const hits: Array<{ mate: number; was: string; aimed: boolean; told?: boolean }> = [];
-    const marked = finders.reduce((s, f, mate) => f(s, (was) => `qq${hits.push({ mate, was, aimed: false }) - 1}qq`), hidden);
-    // Unaccented, "đúng" (right) would read as "đừng" (don't): take it out first, and spell "chờ" (wait) apart from "cho".
-    const t = (s: string) =>
-      plainWords(
-        s
-          .normalize('NFC')
-          .replace(/[\ue000-\uf8ff]/g, ' zzx ')
-          .replace(/,/g, ' cc ') // a comma ends somebody else's words
-          .replace(/(?<!\p{L})(?:đúng|dung(?= (?:day|do|roi)(?!\p{L})))(?!\p{L})/giu, ' ')
-          .replace(/(?<!\p{L})chờ(?!\p{L})/giu, ' khoan ')
-      );
-    const list = listed && !t(marked).replace(/qq\d+qq|zzx/g, ' ').replace(HEDGES, ' ').trim();
-    for (const sentence of marked.split(/[.;!?…:]+(?=\s|$)/)) {
-      const text = t(sentence);
-      for (const g of text.matchAll(GROUP)) {
-        const before = text.slice(0, g.index);
-        const after = text.slice(g.index + g[0].length);
-        const near = before.split(/(?<= )(?:cc|nhung|ma|but) /).pop()!;
-        const call = HANG.exec(near);
-        const report = HEARSAY.exec(near);
-        const since = report && near.slice(report.index + report[0].length);
-        const turned = report !== null && !report[0].startsWith('theo ') && call !== null && TURNED.test(near.slice(report.index + report[0].length, call.index));
-        const told = (since !== null && !MY_TURN.test(since) && !turned) || DOUBTED.test(near);
-        const aimed =
-          list ||
-          WOLF_IS.test(before) ||
-          IS_WOLF.test(after) ||
-          SHOULD_HANG.test(after) ||
-          (call !== null && !NOT_A_CALL.test(near.slice(0, call.index)) && !ASKING.test(after)) ||
-          (Boolean(aim.vote) && SUSPECT_IS.test(after));
-        if (aimed) for (const m of g[0].matchAll(/qq(\d+)qq/g)) hits[Number(m[1])][told ? 'told' : 'aimed'] = true;
-      }
-    }
-    return { marked, hits, restore };
-  };
-
-  const all = lines.map((l) => (l === null ? null : read(l)));
-  const aimsAt = (r: (typeof all)[number], mate: number) => Boolean(r?.hits.some((h) => h.mate === mate && h.aimed));
-  // hearsay in either language keeps the name in both: better than a history that says what nobody said
-  const spared = new Set(all.flatMap((r) => r?.hits.filter((h) => h.told && !aimsAt(r, h.mate)).map((h) => h.mate) ?? []));
-  const targets = [...new Set(all.flatMap((r) => r?.hits.filter((h) => h.aimed && !spared.has(h.mate)).map((h) => h.mate) ?? []))].sort();
-  const free = standIns.filter((n) => !lines.some((l) => l?.includes(n)));
-  const standIn = (mate: number): string | undefined => free[targets.indexOf(mate)] ?? standIns[0];
-
-  return all.map(
-    (r) =>
-      r &&
-      r.restore(
-        r.marked.replace(/qq(\d+)qq/g, (_, i) => {
-          const hit = r.hits[Number(i)];
-          // aimed at in the other language only: every mention of them changes here
-          const change = targets.includes(hit.mate) && (hit.aimed || !aimsAt(r, hit.mate));
-          return change ? (standIn(hit.mate) ?? hit.was) : hit.was;
-        })
-      )
-  );
+export function callsMate(line: string, mates: Mate[], aim: Aim = { others: [] }): boolean {
+  const hits: string[] = [];
+  const marked = mates.map((m) => finder(m, line)).reduce((s, f) => f(s, (was) => `qq${hits.push(was) - 1}qq`), shield(line, mates, aim.others));
+  // Unaccented, "đúng" (right) would read as "đừng" (don't): take it out first, and spell "chờ" (wait) apart from "cho".
+  const t = (s: string) =>
+    plainWords(
+      s
+        .normalize('NFC')
+        .replace(/\ue000/g, ' zzx ')
+        .replace(/,/g, ' cc ') // a comma ends somebody else's words
+        .replace(/(?<!\p{L})(?:đúng|dung(?= (?:day|do|roi)(?!\p{L})))(?!\p{L})/giu, ' ')
+        .replace(/(?<!\p{L})chờ(?!\p{L})/giu, ' khoan ')
+        .replace(/(?<!\p{L})bạn(?!\p{L})/giu, ' may ') // marked "bạn" (you) would be blanked as "bàn"
+    );
+  // nothing but names, in answer to who goes
+  const list = WHO.test(plainWords(aim.asked ?? '')) && !t(marked).replace(/qq\d+qq|zzx/g, ' ').replace(HEDGES, ' ').trim();
+  return marked.split(/[.;!?…:]+(?=\s|$)/).some((sentence) => {
+    const text = t(sentence);
+    return [...text.matchAll(GROUP)].some((g) => {
+      if (!g[0].includes('qq')) return false;
+      const before = text.slice(0, g.index);
+      const after = text.slice(g.index + g[0].length);
+      const near = before.split(/(?<= )(?:cc|nhung|ma|but) /).pop()!;
+      const call = HANG.exec(near);
+      const report = HEARSAY.exec(near);
+      const since = report && near.slice(report.index + report[0].length);
+      const turned = report !== null && !report[0].startsWith('theo ') && call !== null && TURNED.test(near.slice(report.index + report[0].length, call.index));
+      if ((since !== null && !MY_TURN.test(since) && !turned) || DOUBTED.test(near)) return false;
+      return list || SHOULD_HANG.test(after) || (call !== null && !NOT_A_CALL.test(near.slice(0, call.index)) && !ASKING.test(after) && !(YOU.test(near.slice(0, call.index)) && !/^ di\b/.test(after)));
+    });
+  });
 }
 
 /** "I am the Witch" when no Witch is at this table: a bluff that only shows the speaker is bluffing. */

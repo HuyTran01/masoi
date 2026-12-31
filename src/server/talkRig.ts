@@ -2,7 +2,7 @@
 import { newTable, saysOf } from '../game/botTable.ts';
 import { runTableJob, type BotRoom, type LiveTable } from '../game/botRun.ts';
 import { emptyMinds } from '../game/botMind.ts';
-import type { BotAiView } from '../game/botAi.ts';
+import { parseBotAiDecision, type BotAiView } from '../game/botAi.ts';
 
 export interface Turn {
   who: string;
@@ -14,6 +14,8 @@ export interface Turn {
   people?: string[];
   table?: ReturnType<typeof newTable>;
   role?: 'villager' | 'werewolf';
+  /** The speaker's packmates: what the model writes then goes through the real reading of it. */
+  pack?: string[];
   /** Ballots in, voter then target. */
   votes?: Array<[string, string]>;
 }
@@ -21,7 +23,7 @@ export interface Turn {
 /** The line posted ('' when none) and the views the model was asked with. */
 export async function turn(t: Turn) {
   const chat = t.chat ?? [[t.asker, t.asked]];
-  const names = [...new Set([t.who, t.asker, ...chat.map((x) => x[0]), ...(t.votes ?? []).flat()])];
+  const names = [...new Set([t.who, t.asker, ...chat.map((x) => x[0]), ...(t.votes ?? []).flat(), ...(t.pack ?? [])])];
   const id = (name: string) => `p${names.indexOf(name)}`;
   const posted: string[] = [];
   const asked: BotAiView[] = [];
@@ -29,12 +31,15 @@ export async function turn(t: Turn) {
     matchKey: 'm', day: 2, phase: 'day_discussion', endsAt: 0, dayStartedAt: 0, minds: emptyMinds(), table: t.table ?? newTable(),
     seats: names.map((name) => ({ id: id(name), name, alive: true, bot: !(t.people ?? ['Tèo']).includes(name) })),
     votes: (t.votes ?? []).map(([a, b]) => ({ voterId: id(a), targetId: id(b) })), chat: chat.map(([who, text], i) => ({ id: `bot_answer_${i}`, senderId: id(who), text, at: 50_000 + i })),
-    view: () => ({ kind: 'chat', lang: 'vi', round: 2, self: { id: id(t.who), name: t.who, roleId: t.role ?? 'villager' }, players: names.map((name, i) => ({ id: `p${i}`, name, alive: true })), chat: [] }),
+    view: () => ({ kind: 'chat', lang: 'vi', round: 2, self: { id: id(t.who), name: t.who, roleId: t.role ?? 'villager' }, ...(t.pack ? { pack: [t.who, ...t.pack].map(id) } : {}), players: names.map((name, i) => ({ id: `p${i}`, name, alive: true })), chat: [] }),
     checks: () => undefined, lean: () => undefined, post: (_id, line) => posted.push(line.vi), vote: () => true,
   };
   const room: BotRoom = {
     live: (fn) => fn(live), keep: (fn) => fn(live.minds),
-    ask: async (v) => ({ kind: 'chat', vi: t.write[Math.min(asked.push(v), t.write.length) - 1] }),
+    ask: async (v) => {
+      const say = t.write[Math.min(asked.push(v), t.write.length) - 1];
+      return t.pack ? parseBotAiDecision(v, JSON.stringify({ say })) : { kind: 'chat', vi: say };
+    },
     typing: () => {}, sleep: () => Promise.resolve(), pace: () => 0, now: () => 100_000, rng: () => 0.4, late: () => {},
   };
   const human = (t.people ?? ['Tèo']).includes(t.asker);
