@@ -507,12 +507,18 @@ export function buildVotePrompt(v: BotAiView, cands: string[]): BotAiPrompt {
   const both = v.lang === 'both';
   const p = personaOf(v.self.name.replace(/[«»]/g, ''));
   const nm = nameOf(v);
-  const names = seatOrder(v).filter((x) => cands.includes(x.id)).map((x) => nm(x.id)).join(', ');
+  // their answer sits right beside their name, or it drowns in the chat above
+  const said = (id: string) => {
+    const q = v.plea?.find((x) => x.id === id)?.text.replace(/"/g, "'");
+    return q ? (vi ? ` (vừa cãi: "${q}")` : ` (just answered back: "${q}")`) : '';
+  };
+  const names = seatOrder(v).filter((x) => cands.includes(x.id)).map((x) => nm(x.id) + said(x.id)).join(', ');
+  const heard = v.plea?.some((x) => cands.includes(x.id)) ? (vi ? ' Định chọn người vừa cãi thì lý do phải trả lời được câu đó, đừng làm như chưa nghe.' : ' If you pick somebody who just answered back, your reason has to answer that line, not ignore it.') : '';
   // a word nobody can be called: a player named "Trang" is not a blank ballot
   const skip = vi ? 'bo_phieu_trang' : 'skip_vote';
   const task = vi
-    ? `Đến lúc bỏ phiếu treo cổ. Chuyện đã xảy ra chỉ tin phần ghi ở trên (ai chết, phiếu, lời khai), lời người khác kể có thể sai. Chọn ${names} hoặc \"${skip}\" theo cái đầu của bạn, đừng hùa theo số đông nếu bạn nghi người khác. \"vi\" là lý do thật trong đầu, nói kiểu của bạn (vote bừa thì ghi vậy). Trả {\"ai\":\"<tên|${skip}>\",\"vi\":\"<lý do ≤12 chữ>\",\"chac\":1-5,\"think\":\"<một câu nghĩ thầm>\"${both ? ',\"think_en\":\"<the same in casual English>\"' : ''}}`
-    : `Time to vote. Trust only what the game shows above about deaths, votes and claims; what others say may be wrong. Pick ${names} or \"${skip}\" from your own head; do not just follow the crowd. \"vi\" is your real reason in your own words (a blind pick is fine). Reply {\"ai\":\"<name|${skip}>\",\"vi\":\"<reason, 12 words max>\",\"chac\":1-5,\"think\":\"<one private sentence>\"}`;
+    ? `Đến lúc bỏ phiếu treo cổ. Chuyện đã xảy ra chỉ tin phần ghi ở trên (ai chết, phiếu, lời khai), lời người khác kể có thể sai. Chọn ${names} hoặc \"${skip}\" theo cái đầu của bạn, đừng hùa theo số đông nếu bạn nghi người khác.${heard} \"vi\" là lý do thật trong đầu, nói kiểu của bạn (vote bừa thì ghi vậy). Trả {\"ai\":\"<tên|${skip}>\",\"vi\":\"<lý do ≤12 chữ>\",\"chac\":1-5,\"think\":\"<một câu nghĩ thầm>\"${both ? ',\"think_en\":\"<the same in casual English>\"' : ''}}`
+    : `Time to vote. Trust only what the game shows above about deaths, votes and claims; what others say may be wrong. Pick ${names} or \"${skip}\" from your own head; do not just follow the crowd.${heard} \"vi\" is your real reason in your own words (a blind pick is fine). Reply {\"ai\":\"<name|${skip}>\",\"vi\":\"<reason, 12 words max>\",\"chac\":1-5,\"think\":\"<one private sentence>\"}`;
   const user = [who(v, p, vi), ...table(v, vi), ...secret(v, vi), ...head(v, vi), ...talk(v, vi), `${vi ? 'Việc' : 'Task'} [VOTE]: ${task}`].join('\n');
   return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: both ? 170 : 120, temperature: 0.8 };
 }

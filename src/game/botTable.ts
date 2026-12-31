@@ -95,6 +95,8 @@ export interface TableState {
   spoke: Record<string, number>;
   rethought: Record<string, number>;
   pend: Record<string, NonNullable<TableJob['args']>>;
+  /** The last line a person typed today while bots' ballots were on them. */
+  plea?: Record<string, string>;
   dayAt: number;
   lineAt: number;
   /** Bots whose morning thought is still out: they start nothing of their own, but a person is still answered. */
@@ -716,6 +718,7 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
     // whoever is asked by name answers, not another voter in their place
     const asked = human ? askedBots(line.text, ctx.seats, from).map((a) => a.seat) : [];
     const lead = !human ? undefined : asked.length ? rested.find((s) => asked.includes(s)) : (rested.find((s) => named.includes(s)) ?? [...rested].sort((a, b) => (t.rethought[a.id] ?? 0) - (t.rethought[b.id] ?? 0) || ctx.rng() - 0.5)[0]);
+    if (human && voters.length) (t.plea ??= {})[from.id] = now;
     for (const s of [...voters, ...rally]) {
       (t.pend[s.id] ??= []).push({ from: from.name, text: now, ...(wish || SKIP_RALLY.test(said) ? { rally: true } : {}) });
       t.pend[s.id] = t.pend[s.id].slice(-6);
