@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ghostBob, stepGhostFreeFlight } from '../../../game/fpvCamera';
 import { broadcastLocalPose } from './poseBroadcast';
+import { RealtimeRoomManager } from '../../../server/realtimeRooms';
 
 /** A dead player's ghost, stepped at 60 fps by the real flight code, with the clock the throttle reads. */
 function ghost() {
@@ -46,4 +47,15 @@ test('the bob stays on screen: a slow hover of a quarter of a metre, different f
   const swing = Array.from({ length: 100 }, (_, i) => ghostBob(i / 20, 0));
   assert.ok(Math.max(...swing) > 0.23 && Math.min(...swing) < -0.23);
   assert.notEqual(ghostBob(1, 0), ghostBob(1, 1.15));
+});
+
+test('the room passes on that a ghost sent no bob, and adds nothing for an older client', () => {
+  const g = ghost();
+  g.frames(1, 0);
+  assert.equal((g.sent[0] as { noBob?: boolean }).noBob, true);
+  const rooms = new RealtimeRoomManager();
+  rooms.createOrJoinRoom('WOLF-2002', { id: 'u1', name: 'An', avatar: '🐺', elo: 1600 });
+  const relay = (p: object) => (rooms.updatePlayerPose('WOLF-2002', 'u1', p) as { pose: { noBob?: boolean } }).pose.noBob;
+  assert.equal(relay(g.sent[0]), true);
+  assert.equal(relay({ ...g.sent[0], noBob: undefined }), undefined);
 });

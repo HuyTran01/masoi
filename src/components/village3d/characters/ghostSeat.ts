@@ -135,8 +135,9 @@ export function updateGhostSeat(
     }
 
     seat.ghostGroup.position.copy(seat.ghostPos);
-    // another player's ghost arrives without its bob (poseBroadcast): added here, not into ghostPos the smoother reads
-    if (!(isMe && isUserGhost) && remotePose?.isGhost) seat.ghostGroup.position.y += ghostBob(elapsedTotal, i * 1.15);
+    // another player's ghost sent without its bob (poseBroadcast): added here, not into ghostPos the smoother reads.
+    // An older client still sends the bob inside y, and a second one on top would double the swing.
+    if (!(isMe && isUserGhost) && remotePose?.isGhost && remotePose.noBob) seat.ghostGroup.position.y += ghostBob(elapsedTotal, i * 1.15);
     seat.ghostGroup.rotation.y = seat.ghostFacingYaw;
 
     // Update Fresnel Ghost Shader animation (no ground halo beneath ghosts)

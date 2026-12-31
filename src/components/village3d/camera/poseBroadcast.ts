@@ -49,6 +49,7 @@ export function broadcastLocalPose({ st, activeDeathCinematic, activeBiomeKey }:
       crouchBlend: Math.round(seat.crouchBlend * 100) / 100,
       jumpOffset: Math.round(seat.yOffset * 100) / 100,
       isGhost: localIsGhost,
+      noBob: localIsGhost,
     };
 
     const prevPose = st.lastSentPose;
