@@ -222,11 +222,13 @@ export function projectLabels(
   // offset from the CSS default: centred on the plate, sitting on its top edge
   const move = (bubble: HTMLElement, plate: Rect, r: Rect) =>
     (bubble.style.transform = `translate(${Math.round(r.x - (plate.x + plate.w / 2 - r.w / 2))}px, ${Math.round(r.y - (plate.y - r.h))}px)`);
-  // Lines first, so other bubbles move round them: a line or its "typing" dots cover no face, body, name or button,
-  // or it is not drawn and the mark in its owner's plate says who is talking. Dots go first (small, and they say who is
-  // typing), then the newest sentence.
+  // Lines first, so other bubbles move round them: a line or its "typing" dots cover no face, name or button, or it is
+  // not drawn and the mark in its owner's plate says who is talking. They keep off bodies and the lantern string too,
+  // except that a sentence with no clean spot lies over those before it is cut. Dots go first (small, and they say who
+  // is typing), then the newest sentence.
   // ponytail: not `keepClear`: plates stand there all match, a line passes over the lantern cord for a few seconds
   const clear: Rect[] = [...hudRects(cW, cH, st.phase), ...lanterns, ...faces, ...bodies, ...res.placed];
+  const scenery = new Set<Rect>([...lanterns, ...bodies]);
   const talking = res.placed.flatMap((p) => {
     const el = shown.get(p.id)!;
     const bubble = el.querySelector<HTMLElement>('[data-bubble][data-talk]');
@@ -238,13 +240,45 @@ export function projectLabels(
   for (const { p, bubble, dots } of talking) {
     let r: ReturnType<typeof placeTalk> = null;
     if (!only || dots || bubble === only.bubble) {
-      // three rows so the point of a sentence is read; two when three have nowhere to go
       const said = bubble.querySelector<HTMLElement>('[data-said]');
-      for (const rows of said ? ['3', '2'] : ['']) {
-        if (said) said.style.webkitLineClamp = rows;
-        r = placeTalk(p, { w: bubble.offsetWidth, h: bubble.offsetHeight }, { w: cW, h: cH }, clear);
-        if (r) break;
+      // [rows, widest, type]: the whole sentence first, a long one wide so that it stays low; then in smaller type,
+      // for a sideways phone whose top buttons leave little room
+      const long = (said?.textContent?.length ?? 0) > 60;
+      const widths = long ? ['19rem', '15rem', '24rem', '14rem', '12rem', '', '30rem'] : ['', '15rem', '19rem'];
+      const whole: Array<[string, string, string]> = said
+        ? [...widths.map((w): [string, string, string] => ['unset', w, '']), ...(long ? ['19rem', '17rem', '15rem', '14rem', '30rem'] : []).map((w): [string, string, string] => ['unset', w, '11px'])]
+        : [['', '', '']];
+      // every whole shape on a clean spot, then over a body; cut to three or two rows only when neither holds it
+      const tries: Array<[[string, string, string], boolean]> = [
+        ...whole.map((s): [[string, string, string], boolean] => [s, false]),
+        ...(said ? [...whole.map((s): [[string, string, string], boolean] => [s, true]), [['3', '', ''], false] as [[string, string, string], boolean], [['2', '', ''], false] as [[string, string, string], boolean]] : []),
+      ];
+      // the try that fitted last pass goes first, so a bubble does not change shape while the camera drifts. The list is
+      // walked from the top again four times a second, and when that try stops fitting; a line with no spot at all
+      // waits for the next walk (each try is a forced layout)
+      const last = Number(bubble.dataset.shape ?? -1);
+      const now = performance.now();
+      const again = now - Number(bubble.dataset.sought ?? -Infinity) >= 250;
+      if (again) bubble.dataset.sought = String(now);
+      const order = again ? [...(last >= 0 && last < whole.length ? [last] : []), ...tries.keys()] : last >= 0 ? [last, ...tries.keys()] : [];
+      for (const i of order) {
+        const [[rows, width, type], overBodies] = tries[i];
+        if (said) {
+          // with reduced motion every element has a 0.01 ms transition: a size read right after a change is the old one
+          said.style.transitionProperty = said.parentElement!.style.transitionProperty = 'none';
+          said.style.webkitLineClamp = rows;
+          said.parentElement!.style.maxWidth = width;
+          said.style.fontSize = type;
+          said.style.lineHeight = type && '1.25';
+        }
+        // second round: the scenery (bodies, the lantern string) gives way; faces, names, buttons and lines never do
+        r = placeTalk(p, { w: bubble.offsetWidth, h: bubble.offsetHeight }, { w: cW, h: cH }, overBodies ? clear.filter((o) => !scenery.has(o)) : clear);
+        if (r) {
+          bubble.dataset.shape = String(i);
+          break;
+        }
       }
+      if (!r) delete bubble.dataset.shape;
     }
     bubble.style.visibility = r ? '' : 'hidden';
     if (!r) continue;

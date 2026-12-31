@@ -235,10 +235,13 @@ const LINES = {
 
 async function talkAround(page: Page, tag: string) {
   const bots = await page.locator('[data-testid="player-nameplate"][data-player-id^="bot_"][data-alive="true"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-player-id')!));
+  let cuts = 0;
+  let drawn = 0;
   for (const [w, h] of SIZES) {
     await page.setViewportSize({ width: w, height: h });
     await page.waitForTimeout(1600);
     const tally: Record<string, [number, number]> = {};
+    let cut = 0;
     for (const [kind, line] of Object.entries(LINES)) {
       for (const id of bots) {
         const plate = page.locator(`[data-testid="player-nameplate"][data-player-id="${id}"]`);
@@ -269,7 +272,11 @@ async function talkAround(page: Page, tag: string) {
         t[1]++;
         if (!shown) continue;
         t[0]++;
-        const talk = (s: string) => /character-(speech|typing)-bubble/.test(s);
+        // the longest line a bubble can hold is read to its end, not cut with "…". Some far seats sit under the top
+        // buttons with no such spot (more at vote and at 667x375): counted, and held to a third of a phase below.
+        if (kind === 'longest' && !(await bubble.locator('[data-said]').evaluate((e) => e.scrollHeight <= e.clientHeight + 2))) cut++;
+        // a sentence with no clean spot may lie over a body rather than be cut: never over a face, name, button or line
+        const talk = (s: string) => /character-(speech|typing)-bubble/.test(s) && !/character-speech-bubble over body /.test(s);
         const measure = async () => {
           const found = await overlaps(page);
           return { pairs: found.pairs.filter(talk), covered: found.covered.filter(talk) };
@@ -285,8 +292,11 @@ async function talkAround(page: Page, tag: string) {
       // let the last line go before the next round
       await page.waitForTimeout(300);
     }
-    console.log('TALK', tag, `${w}x${h}`, Object.entries(tally).map(([k, [a, n]]) => `${k} ${a}/${n}`).join(', '));
+    console.log('TALK', tag, `${w}x${h}`, Object.entries(tally).map(([k, [a, n]]) => `${k} ${a}/${n}`).join(', '), `| longest cut ${cut}`);
+    cuts += cut;
+    drawn += tally.longest?.[0] ?? 0;
   }
+  expect.soft(cuts, `${tag}: longest lines cut, of ${drawn} drawn`).toBeLessThanOrEqual(Math.floor(drawn / 3));
   await page.setViewportSize({ width: 390, height: 844 });
 }
 
