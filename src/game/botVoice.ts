@@ -105,6 +105,65 @@ export type LineFault = 'boilerplate' | 'vulgar' | 'echo' | 'self' | 'silence' |
 const BEGGING = /(?:treo|vote|soi)\s+(?:t|tui|tôi|mình|tao|em)(?![\p{L}\p{N}])|(?:t|tui|mình|tao|em)\s+(?:cũng |thật sự )?đáng nghi|(?:vote|hang|lynch) me\b|i(?:'| a)m (?:so )?sus/iu;
 const ME = '(?:t|tui|tôi|mình|tao|em|me)';
 
+const MINE = '(?:t|tui|tôi|mình|tao|tớ|em|i)';
+const EARLIER_DAY = /(?<![\p{L}])(?:hôm (?:qua|trước|bữa|nọ)|bữa (?:qua|trước)|ngày \d+|đêm \d+|(?:lúc|hồi|hôm|khi) (?:đó|ấy)|yesterday|last (?:day|round)|day \d+)(?![\p{L}])/u;
+const esc = (s: string) => s.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Every way a player is typed, longest first, and whom each means. */
+function namesAs(names: string[]): { who: Map<string, string>; any: string } {
+  const who = new Map<string, string>();
+  for (const [full, s] of shortNames(names)) for (const n of [full, s]) who.set(n.toLowerCase(), full);
+  return { who, any: [...who.keys()].sort((a, b) => b.length - a.length).map(esc).join('|') };
+}
+
+/**
+ * A line that says something else about the speaker's own ballot than the board does: not voted while holding one,
+ * voted while holding none, or somebody else than the one it is on. `held`: the name it is on, null for a blank
+ * ballot, undefined when none is in.
+ */
+export function ballotLie(line: string, held: string | null | undefined, names: string[], voting: boolean): boolean {
+  const { who, any } = namesAs(names);
+  // a sentence about an earlier day speaks of that day's ballot
+  const low = line.normalize('NFC').toLowerCase().split(/[.!?…]+/u).filter((x) => !EARLIER_DAY.test(x)).join('. ');
+  const soft = '(?:\\s+(?:ai|gì|đâu|hôm nay|hết|cả|mà|nha|nghen|á|à|nhé|hen|luôn|yet|anyone|today))*(?:(?<=ai|đâu|nha|á)\\s+(?:ông|bà|bạn|m|mày|mn' + (any ? `|${any}` : '') + '))?';
+  const lead = `^\\s*(?:(?:ừ|ờ|à|ơ|ủa|dạ|thì|mà|chứ|còn|vote thì|nói thật|thật ra|nah|well|um)\\s+)*(?:${MINE}\\s+)?(?:(?:vẫn|cũng|thì|còn|đã|have)\\s+)?`;
+  const not = new RegExp(`${lead}(chưa|chả|chẳng|không|k|ko|hông|hong|khỏi|haven'?t|have not|not)\\s+(?:có\\s+)?(?:vote|voted|voting|bầu|bỏ phiếu)${soft}\\s*$`, 'u');
+  for (const clause of low.split(/[,.;!?…]+/u)) {
+    const m = not.exec(clause);
+    if (!m) continue;
+    // \"not yet\" is true with no ballot in; \"not going to\" is true only of a blank one, and only while ballots are open
+    if (/^(?:chưa|haven|have not)/.test(m[1])) {
+      if (held !== undefined) return true;
+    } else if (voting && held !== null) return true;
+  }
+  if (!any) return false;
+  const said = new RegExp(`(?<![\\p{L}])${MINE}\\s+((?:(?:đang|đã|mới|vừa|vẫn|cũng|chốt|giờ)\\s+)*)(?:vote|voted|voting|bầu|bỏ phiếu cho)(?:\\s+(?:for|cho))?\\s+(?:(?:ông|bà|anh|chị|bạn|b|thằng|con)\\s+)?(${any})(?![\\p{L}\\p{N}])([^,.;!?]*)`, 'gu');
+  for (const m of low.matchAll(said)) {
+    if (/(?<![\p{L}])(?:không|k|ko|chưa|đừng|nếu|lỡ|sẽ|định|tính|chắc|if|will)(?![\p{L}])/u.test(low.slice(0, m.index).split(/[,.;!?]/).pop()!)) continue;
+    if (/^\s*(?:đi|coi|thử|không|ko|hả|à)(?![\p{L}])/u.test(m[3])) continue;
+    const done = /(?<![\p{L}])(?:rồi|already)(?![\p{L}])/u.test(m[3]) || /đã|mới|vừa|đang/u.test(m[1]);
+    // \"t vote Khôi nha\" before the ballot is in says what is about to happen
+    if (held === undefined ? done : held !== who.get(m[2])) return true;
+  }
+  return false;
+}
+
+/** \"hôm qua t có vote Vy đâu\" from somebody the table saw vote Vy. */
+export function deniesBallot(line: string, self: string, voted: Array<[string, string]>, names: string[]): boolean {
+  const { who, any } = namesAs(names);
+  if (!any) return false;
+  const low = line.normalize('NFC').toLowerCase();
+  const re = new RegExp(`(?<![\\p{L}])(?:${MINE}\\s+)?(?:(?:hôm|bữa) (?:qua|trước|bữa|nọ)\\s+|ngày \\d+\\s+)?(có|hề|đâu có|đâu hề|không hề|không|k|ko|hông|chưa hề|chưa từng|chưa bao giờ|chưa|chả|chẳng)\\s+(?:vote|bầu|treo|bỏ phiếu cho)\\s+(?:(?:ông|bà|anh|chị|bạn|b|thằng|con)\\s+)?(${any})(?![\\p{L}\\p{N}])([^,.;!?]*)`, 'gu');
+  for (const m of low.matchAll(re)) {
+    const tail = /(?<![\p{L}])đâu(?![\p{L}])/u.test(m[3]);
+    // \"không vote Vy nữa\" pulls a ballot; \"ai có vote Vy đâu\", \"ông có vote Vy đâu\" speak of somebody else
+    if (/(?<![\p{L}])nữa(?![\p{L}])/u.test(m[3]) || /(?<![\p{L}])(?:ai|ông|bà|bạn|m|mày|nó|ổng|bả)\s+$/u.test(low.slice(0, m.index))) continue;
+    const no = !/^(?:có|hề)$/.test(m[1]) || tail;
+    const past = EARLIER_DAY.test(low) || (/^(?:có|hề|đâu có|đâu hề)$/.test(m[1]) && tail);
+    if (no && past && voted.some(([a, b]) => a === self && b === who.get(m[2]))) return true;
+  }
+  return false;
+}
+
 /**
  * A line saying somebody voted somebody who never did, or that somebody claimed Seer who never claimed: one bot would
  * take it from another as fact and vote on it.
@@ -157,7 +216,7 @@ export function falseAccount(line: string, truth: NonNullable<LineRules['truth']
     const on = (a: string) => truth.now!.find(([x]) => x === a)?.[1] ?? '';
     if (after && them && them !== truth.self && !/(?<![\p{L}])(?:không|k|ko|chẳng|chả|đâu)\s+(?:\p{L}+\s+)?$/u.test(low.slice(0, after.index)) && on(them) !== on(truth.self)) return true;
   }
-  return accountFaults(low, truth, who, any) || falseSeerClaim(low, truth, who, any);
+  return deniesBallot(line, truth.self, truth.voted, truth.names) || accountFaults(low, truth, who, any) || falseSeerClaim(low, truth, who, any);
 }
 
 /** Words between who did it and what they did: none of them is a "not". */

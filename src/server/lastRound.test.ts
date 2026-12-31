@@ -9,7 +9,7 @@ import { emptyMinds } from '../game/botMind.ts';
 import { createSoloTable } from '../game/soloTable.ts';
 import { refreshSoloAi } from '../game/soloAi.ts';
 import type { ChatMessage, Player } from '../types/game.ts';
-import { againstBallot, falseAccount, HUNCHES, lineFault, looksIn, parrots, saysBlank, scriptedLine, stillOn, trimTics, unworn } from '../game/botVoice.ts';
+import { againstBallot, ballotLie, deniesBallot, falseAccount, HUNCHES, lineFault, looksIn, parrots, saysBlank, scriptedLine, stillOn, trimTics, unworn } from '../game/botVoice.ts';
 import { closingFault, type Closing } from '../game/botRun.ts';
 import { drawHunches } from '../game/botMind.ts';
 import { ABSTAIN, namesDead } from '../game/botAi.ts';
@@ -574,4 +574,53 @@ test('words put in a mouth do not get out with a ballot either', async () => {
       assert.deepEqual(chat.filter((c) => c.senderId !== 'u_t' && !c.isSystem && c.text.toLowerCase().includes(bit)).map((c) => `${c.id.slice(0, 14)}: ${c.text}`), [], `seed ${seed}`);
     }
   }
+});
+
+const SIX = ['Trâm', 'Thảo Vy', 'Gia Bảo', 'Minh Khôi', 'Tuấn Kiệt', 'Cyan'];
+
+test('a line about one\'s own ballot is held against the board', () => {
+  const lie = (line: string, held: string | null | undefined, voting = true) => ballotLie(line, held, SIX, voting);
+  // the three real ones: the ballot landed between the question and the line
+  assert.equal(lie('Mình chưa vote ai đâu ông. Ông định vote ai?', 'Thảo Vy'), true);
+  assert.equal(lie('chưa vote, đang coi thêm. nghi ông Khôi hơi hơi', 'Minh Khôi'), true);
+  assert.equal(lie('hông vote hôm nay. ngày 1 là Bảo á, ổng nhìn ngơ quá', undefined), true, 'the day named in the next sentence excuses nothing');
+  assert.equal(lie('ngày 1 t vote Bảo đó', 'Minh Khôi'), false);
+  assert.equal(lie('hông vote hôm nay, ổng nhìn ngơ quá', undefined), true);
+  assert.equal(lie('vote thì chưa vote ai', 'Gia Bảo'), true);
+  assert.equal(lie('t vote Khôi rồi nha', undefined), true);
+  assert.equal(lie('tui đang vote Khôi mà', 'Thảo Vy'), true);
+  assert.equal(lie('t vote Khôi rồi', null), true);
+  assert.equal(lie("i haven't voted yet", 'Cyan'), true);
+  // true lines
+  for (const [line, held] of [
+    ['ai chưa vote thì dồn vô Cyan đi', 'Cyan'], ['mình không vote ông nữa đâu', null], ['Khôi chưa vote kìa', 'Cyan'], ['sao ông chưa vote', 'Cyan'],
+    ['chưa vote, đang coi thêm', undefined], ['không vote ai hết', null], ['t vote Khôi nha', undefined], ['t vote Khôi đó', 'Minh Khôi'],
+    ['t không vote Khôi đâu', 'Thảo Vy'], ['nếu t vote Khôi thì sao', 'Thảo Vy'], ['hôm qua t vote Khôi rồi', 'Thảo Vy'], ['vote Khôi đi mọi người', 'Thảo Vy'], ['mình vote Khôi vì lúc đó ổng bị dồn', 'Thảo Vy'],
+  ] as const) assert.equal(lie(line, held), false, `${line} (${held})`);
+  // outside the vote, "not voting" is only a word
+  assert.equal(lie('hôm nay không vote', undefined, false), false);
+});
+
+test('a ballot the table saw cannot be denied', () => {
+  const voted: Array<[string, string]> = [['Trâm', 'Thảo Vy'], ['Trâm', 'Gia Bảo']];
+  const denies = (line: string) => deniesBallot(line, 'Trâm', voted, SIX);
+  for (const line of ['ủa mình hôm qua có vote Vy đâu, mình vote ông Bảo mà', 't đâu có vote Vy đâu', 'hôm qua t không vote bà Vy', 'mình có vote Vy đâu'])
+    assert.equal(denies(line), true, line);
+  for (const line of ['hôm qua t vote Vy đó', 't không vote Vy nữa', 't không vote Vy đâu', 'hôm qua t có vote Khôi đâu', 'ông có vote Vy đâu', 'ai có vote Vy đâu', 't có vote Vy'])
+    assert.equal(denies(line), false, line);
+  assert.equal(falseAccount('ủa mình hôm qua có vote Vy đâu', { names: SIX, self: 'Trâm', voted, claimed: [] }), true);
+});
+
+test('what is posted says what the board says: the ballot landed while the line was being typed', async () => {
+  let checked = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    const { chat, events, first } = await pleadAtVote(seed, false, true, { line: 'chưa vote ai đâu, để coi', kind: 'hoi', say: () => 'sao vote t' });
+    void events;
+    void first;
+    for (const c of chat.filter((x) => x.senderId !== 'u_t' && !x.isSystem)) {
+      assert.doesNotMatch(c.text, /chưa vote ai/, `seed ${seed}: ${c.text}`);
+      checked++;
+    }
+  }
+  assert.ok(checked > 0);
 });

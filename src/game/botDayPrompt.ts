@@ -103,6 +103,9 @@ function table(v: BotAiView, vi: boolean): string[] {
   const at = ring.findIndex((p) => p.id === v.self.id);
   if (at >= 0 && ring.length > 3) out.push(`${vi ? 'Ngồi cạnh bạn' : 'Sitting beside you'}: ${nm(ring[(at + 1) % ring.length].id)}, ${nm(ring[(at + ring.length - 1) % ring.length].id)}.`);
   if (v.acts?.length) out.push(`${vi ? 'Ở sân vừa thấy' : 'Seen in the yard'}: ${v.acts.join('; ')}.`);
+  // its own ballots, day by day: "hôm qua" and "ngày 1" were mixed up and a ballot the table saw was denied
+  const cast = (v.facts?.rounds ?? []).flatMap((r) => r.votes.filter((x) => x.voter === v.self.id).map((x) => `${vi ? 'ngày' : 'day'} ${r.round} → ${x.target === ABSTAIN ? (vi ? 'trắng' : 'blank') : nm(x.target)}`));
+  if (cast.length) out.push(`${vi ? 'Phiếu chính bạn đã bỏ (cả bàn thấy, đừng chối)' : 'Your own ballots (the table saw them, do not deny them)'}: ${cast.join('; ')}.`);
   if (v.history?.length) out.push(`${vi ? 'Mấy ngày trước' : 'Earlier days'}:\n${v.history.join('\n')}`);
   if (v.pinned?.length) out.push(...claimLines(v, vi));
   else if (f?.claims?.length) {
