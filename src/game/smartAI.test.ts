@@ -1077,20 +1077,32 @@ test('on the first morning the village does not lean on the Tanner more than cha
   assert.ok(hits / asked <= 0.08, `${((100 * hits) / asked).toFixed(1)}% of village bots lean on the Tanner`);
 });
 
-test('scripted talk moves suspicion only with a claim the table hears, whatever anybody secretly is', () => {
+test('a scripted claim counts for nothing until it is said, and then only against whom it names', () => {
   const rng = makeSeededRng(3);
+  let heard = 0;
   for (const storyline of ['jester_mindgame', 'wolf_civil_war', 'twin_seers', 'classic_deduction'] as const) {
     for (let g = 0; g < 60; g++) {
       const players = deal(rng);
       const brain = createAIMatchBrain(players, storyline, 'p0', rng);
-      brain.voteHistory = [];
-      const before = { ...brain.publicSuspicion };
+      const seer = players.find((p) => p.roleId === 'seer')!;
+      const looked = players.find((p) => p !== seer && p.id !== 'p0' && (p.roleId === 'werewolf') === (g % 2 === 0))!;
+      recordBotSeerInspection(brain, seer.id, looked.id, looked.roleId === 'werewolf');
+      const before = structuredClone({ susp: brain.publicSuspicion, spoken: brain.spokenCounts });
       const beats = generateScheduledDiscussionBeats(brain, { players, round: 3, lang: 'vi', killedNames: [], killedIds: [], rng });
-      const claimed = new Set(beats.filter((b) => b.claimedRole).map((b) => b.targetId));
-      const moved = Object.keys(brain.publicSuspicion).filter((id) => brain.publicSuspicion[id] !== before[id] && !claimed.has(id));
-      assert.deepEqual(moved.map((id) => `${players.find((p) => p.id === id)!.roleId}`), [], `${storyline} ${g}`);
+      assert.deepEqual({ susp: brain.publicSuspicion, spoken: brain.spokenCounts }, before, `${storyline} ${g}: nothing has been said yet`);
+      for (const b of beats.filter((x) => x.claimedRole)) {
+        hearClaim(brain, b.speakerId, b.claimedRole!);
+        hearClaim(brain, b.speakerId, b.claimedRole!); // said twice over, counted once
+        assert.ok(brain.spokenCounts[b.speakerId] >= 1);
+        if (!b.checkResult) continue;
+        heard++;
+        assert.equal(Math.sign(brain.publicSuspicion[b.targetId!] - before.susp[b.targetId!]) || Math.sign(brain.publicSuspicion[b.targetId!]), b.checkResult === 'wolf' ? 1 : -1, `${storyline} ${g}`);
+      }
+      const named = new Set(beats.filter((x) => x.claimedRole).map((x) => x.targetId));
+      assert.deepEqual(Object.keys(brain.publicSuspicion).filter((id) => brain.publicSuspicion[id] !== before.susp[id] && !named.has(id)), []);
     }
   }
+  assert.ok(heard > 100, `${heard} claims heard`);
 });
 
 test('neither a defence on the gallows nor an accusation counts extra against the Tanner', () => {

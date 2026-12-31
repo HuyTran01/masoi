@@ -180,7 +180,7 @@ export function createSoloTable(h: SoloHost) {
     dressView(view, s, botId);
     const names = s.seats.map((p) => plainName(p.name));
     const full = s.seats.find((p) => p.id === about)?.name;
-    const who = full && (shortNames(names).get(full) ?? full);
+    const who = full && (shortNames(names, h.lang() === 'en').get(full) ?? full);
     const label = ROLES[role].name;
     delete view.replyTo;
     delete view.defend;
@@ -198,7 +198,7 @@ export function createSoloTable(h: SoloHost) {
     if (!t) return;
     const persona = personaIn(t, botId);
     const line = own
-      ? { vi: styleLine(casualNames(own.vi!, names), persona, names), en: own.en }
+      ? { vi: styleLine(casualNames(own.vi!, names, undefined, h.lang() === 'en'), persona, names), en: own.en }
       : scriptedLine(who ? 'goodClaim' : 'roleClaim', { persona, name: who ?? label.vi });
     const en = who ? line.en : line.en?.replace(label.vi, label.en);
     const ms = typingMs(line.vi!, persona);
@@ -231,8 +231,8 @@ export function createSoloTable(h: SoloHost) {
       if (!t) return;
       const names = t.seats.map((p) => plainName(p.name));
       const persona = personaIn(t, botId);
-      const them = shortNames(names).get(plainName(person.name)) ?? plainName(person.name);
-      const said = d?.kind === 'chat' && d.vi ? casualNames(d.vi, names) : '';
+      const them = shortNames(names, h.lang() === 'en').get(plainName(person.name)) ?? plainName(person.name);
+      const said = d?.kind === 'chat' && d.vi ? casualNames(d.vi, names, undefined, h.lang() === 'en') : '';
       // the model's line stands only if it tells this very story: a vague one does not read as remembering
       const raw = said && tellsStory(said, memory.code, them, persona.xung) && oldTalkOnly(said, true) && !parseClaim(said, botId, t.seats).role ? { vi: said, en: d!.kind === 'chat' ? d!.en : undefined } : memoryLine(memory, persona.xung, them, Math.random);
       const vi = styleLine(raw.vi!, persona, names);

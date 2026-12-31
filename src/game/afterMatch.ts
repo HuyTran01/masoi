@@ -193,7 +193,7 @@ export async function runAfterTalk(room: AfterRoom, picks: ReadonlyArray<{ botId
     const names = view.players.map((p) => p.name);
     const style = (x: BotAiDecision | null) => {
       const vi = x?.kind === 'chat' ? x.vi ?? x.en : undefined;
-      return x?.kind === 'chat' && vi ? { vi: styleLine(casualNames(vi, names, honorific), persona, names), en: styleLine(casualNames(x.en ?? vi, names), persona, names) } : null;
+      return x?.kind === 'chat' && vi ? { vi: styleLine(casualNames(vi, names, honorific, view.lang === 'en'), persona, names), en: styleLine(casualNames(x.en ?? vi, names, undefined, true), persona, names) } : null;
     };
     let line = style(d);
     // against the cards: written again once, and if it is still not so, silence
