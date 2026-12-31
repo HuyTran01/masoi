@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { createRealtimeCore } from './realtimeCore.ts';
 import { MemoryStateStore } from './stateStore.ts';
 import { DEFAULT_AI_SETTINGS } from './aiService.ts';
-import { buildBotAiPrompt, parseBotAiDecision, type BotAiView } from '../game/botAi.ts';
+import { buildBotAiPrompt, IN_ENGLISH, parseBotAiDecision, type BotAiView } from '../game/botAi.ts';
+import { PERSONAS } from '../game/botPersona.ts';
 import { emptyMinds } from '../game/botMind.ts';
 import { recordVote } from '../game/botRun.ts';
 import { createSoloTable } from '../game/soloTable.ts';
@@ -229,3 +230,41 @@ for (const ai of [true, false])
     assert.ok(posted > 20 && thoughts > 20, `only ${posted} lines, ${thoughts} thoughts`);
     assert.deepEqual([...new Set(bad)].slice(0, 5), []);
   });
+
+test('every question built for an English table says to write English; other tables are left as they were', () => {
+  const players = [{ id: 'a', name: 'Đức Huy', alive: true }, { id: 'b', name: 'Thảo My', alive: true }, { id: 'c', name: 'Bảo Châu', alive: false }];
+  const base = { round: 2, self: { id: 'a', name: 'Đức Huy', roleId: 'werewolf' as const }, players, chat: [] };
+  const views: Array<Partial<BotAiView>> = [
+    { kind: 'chat' },
+    { kind: 'chat', after: { hook: 'x', winner: 'village', roles: { a: 'werewolf', b: 'villager', c: 'villager' }, ballots: [] } as never },
+    { kind: 'chat', ghostChannel: true, self: { id: 'c', name: 'Bảo Châu', roleId: 'villager' } },
+    { kind: 'chat', wolfChannel: true },
+    { kind: 'chat', say: { line: 'x', to: 'b', heard: 'y' } as never },
+    { kind: 'think' },
+    { kind: 'vote' },
+    { kind: 'vote', hear: [{ id: 'b', why: 'x' }], revote: { current: 'b' } as never },
+    { kind: 'night', step: 'werewolf' },
+  ];
+  for (const v of views) {
+    const system = (lang: 'vi' | 'en' | 'both') => buildBotAiPrompt({ ...base, ...v, lang } as BotAiView).system;
+    assert.ok(system('en').endsWith(IN_ENGLISH), JSON.stringify(v));
+    for (const lang of ['vi', 'both'] as const) assert.ok(!system(lang).includes(IN_ENGLISH), `${lang} ${JSON.stringify(v)}`);
+  }
+  // no two of the cast type alike
+  const voices = Object.values(PERSONAS).map((x) => /types: (.*)$/.exec(x.en)?.[1]);
+  assert.ok(voices.every(Boolean));
+  assert.equal(new Set(voices).size, voices.length);
+});
+
+test('at an English table a line the model still wrote in Vietnamese is dropped, names and all else kept', () => {
+  const players = [{ id: 'a', name: 'Đức Huy', alive: true }, { id: 'b', name: 'Tuấn Kiệt', alive: true }, { id: 'c', name: 'Cyan', alive: true }];
+  const view = (kind: 'chat' | 'vote', lang: 'en' | 'vi') => ({ kind, lang, round: 1, self: { id: 'a', name: 'Đức Huy', roleId: 'villager' as const }, players, chat: [] }) as BotAiView;
+  const said = (say: string, lang: 'en' | 'vi' = 'en') => (parseBotAiDecision(view('chat', lang), JSON.stringify({ say })) as { en?: string; vi?: string } | null)?.[lang];
+  assert.equal(said('ohhh kiệt is so innocent it is kinda suspicious'), 'ohhh kiệt is so innocent it is kinda suspicious');
+  assert.equal(said('Huy, why Tuấn Kiệt?'), 'Huy, why Tuấn Kiệt?');
+  for (const line of ['kiệt, mình hơi nghi kiệt. quá sạch, nghe sao sao', "but 'linh tính' with nothing else still feels lazy"]) assert.equal(said(line), undefined, line);
+  assert.equal(said('mình hơi nghi Kiệt', 'vi'), 'mình hơi nghi Kiệt');
+  const vote = parseBotAiDecision(view('vote', 'en'), JSON.stringify({ ai: 'Tuấn Kiệt', vi: 'im quá nên nghi' })) as { target?: string; why?: string };
+  assert.equal(vote.target, 'b');
+  assert.doesNotMatch(vote.why ?? '', /im quá/);
+});
