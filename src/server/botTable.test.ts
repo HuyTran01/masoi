@@ -848,8 +848,9 @@ test('two claimed Seers, one bitten that night: the other is all but surely lyin
     claimHead(mind, 'p4', g.claims(), { living: ['p1', 'p2', 'p3', 'p4'], deaths, stubborn: false, name: (id) => g.seats.find((p) => p.id === id)!.name });
     return mind.suspects.find((x) => x.id === 'p3');
   };
-  assert.equal(read([]), undefined, 'nothing is proven yet');
-  assert.deepEqual(read([{ id: 'p0', how: 'night', round: 2 }]), { id: 'p3', level: 4, why: 'Tùng khai tiên tri xong bị cắn, Gia Bảo cũng nhận thì chắc là xạo' });
+  // nothing is proven yet: a head may side against him, never near-surely
+  assert.ok((read([])?.level ?? 0) <= 3, String(read([])?.level));
+  assert.deepEqual(read([{ id: 'p0', how: 'night', round: 2 }]), { id: 'p3', level: 4, why: 'Tùng khai tiên tri xong bị cắn, Gia Bảo cũng nhận thì chắc là xạo', claim: true });
 });
 
 test('who a line goes at and who it stands by: typed without tones, a check that hit, an English report', () => {

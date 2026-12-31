@@ -10,23 +10,26 @@ export interface SeerClaim {
 export const FOLLOW_CLAIM = 0.4;
 /** Online: how often a villager with no claim to follow joins the leading vote. */
 export const FOLLOW_WAGON = 0.5;
-const NAMED_DOUBT = 0.8;
+const NAMED_DOUBT = 0.35;
+/** Between two claims, how often somebody believes neither. */
+const NEITHER = 0.1;
 
 /**
- * The claimer one villager sides with, and everybody that claimer accuses. Public reasons only: speaking first counts a
- * little, claiming after somebody had already named you a Wolf counts against you. Answering a claimer by naming him
+ * The claimer one villager sides with, everybody that claimer accuses and the claimers it takes for liars. Public reasons
+ * only: speaking first counts a little, claiming after somebody had already named you a Wolf counts a little against you. Answering a claimer by naming him
  * does not (that is what a real Seer does with a liar). A weighted draw: every bot has its own opinion.
  */
-export function believedClaim(said: SeerClaim[], rng: () => number = Math.random): (SeerClaim & { contested: boolean }) | null {
+export function believedClaim(said: SeerClaim[], rng: () => number = Math.random): (SeerClaim & { contested: boolean; liars?: string[] }) | null {
   const claimers = [...new Set(said.map((s) => s.by))];
   const weights = claimers.map((by, i) => {
     const named = said.slice(0, said.findIndex((s) => s.by === by)).some((s) => s.wolves.includes(by));
     return 1 + (i === 0 ? 0.15 : 0) - (named ? NAMED_DOUBT : 0);
   });
-  let roll = rng() * weights.reduce((a, b) => a + b, 0);
-  const by = claimers.find((_, i) => (roll -= weights[i]) < 0) ?? claimers[0];
+  const contested = claimers.length > 1;
+  let roll = (rng() * weights.reduce((a, b) => a + b, 0)) / (contested ? 1 - NEITHER : 1);
+  const by = claimers.find((_, i) => (roll -= weights[i]) < 0) ?? (contested ? undefined : claimers[0]);
   if (!by) return null;
-  return { by, wolves: said.flatMap((s) => (s.by === by ? s.wolves : [])), contested: claimers.length > 1 };
+  return { by, wolves: said.flatMap((s) => (s.by === by ? s.wolves : [])), contested, ...(contested ? { liars: claimers.filter((c) => c !== by) } : {}) };
 }
 
 /**
