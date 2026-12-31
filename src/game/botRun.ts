@@ -47,7 +47,8 @@ export interface BotRoom {
   /** Runs fn on the live match; undefined when the match or the day the job was made for is over. */
   live<T>(fn: (s: LiveTable) => T): T | undefined;
   /** null: AI off, over its limit, failed or nothing usable. `what` = what may be given up first near a limit. */
-  ask(view: BotAiView, what: AskFor): Promise<BotAiDecision | null>;
+  /** `person`: a person is waiting for these words. */
+  ask(view: BotAiView, what: AskFor, person?: boolean): Promise<BotAiDecision | null>;
   /** AI is on but this kind of asking has used up its share of the match's calls. */
   dry?(what: AskFor): boolean;
   typing(e: BotTyping): void;
@@ -76,13 +77,16 @@ export function aboutIn(text: string, seats: Array<{ id: string; name: string; b
 
 /** How many of a Wolf's lines a day get their private side asked for. */
 const ASIDES_PER_DAY = 3;
+/** On a big table, the private thoughts a Wolf's card gets before small talk takes what is left of the calls. */
+const WOLF_FIRST_THOUGHTS = 2;
 
 /**
  * A Wolf's table talk is written as a villager's, so nothing of the truth is in it. What it really had in mind is
  * asked apart, with its own eyes, and only filed for the result screen. Nobody waits for it: no line is slower for it.
  */
-async function aside(room: BotRoom, view: BotAiView, entry: BotThought, seats: Array<{ id: string; name: string; bot: boolean }>): Promise<void> {
-  const d = await askSoon(room, view, 'aside');
+async function aside(room: BotRoom, view: BotAiView, entry: BotThought, seats: Array<{ id: string; name: string; bot: boolean }>, first: boolean): Promise<void> {
+  // the lowest rank is what a busy table never has a call left for: an empty card gets its first thoughts above idle talk
+  const d = await askSoon(room, view, first ? 'rethink' : 'aside');
   const head = d?.kind === 'think' ? d.head : undefined;
   if (!head?.think) return;
   room.keep((minds) => {
@@ -245,8 +249,8 @@ export function recordVote(store: BotMinds, botId: string, day: number, target: 
   addThought(store, { playerId: botId, day, when: 'vote', think, thinkEn: o.think ? o.thinkEn : undefined, ...(target === ABSTAIN ? {} : { aboutId: target }) });
 }
 
-const askSoon = (room: BotRoom, view: BotAiView, what: AskFor): Promise<BotAiDecision | null> =>
-  Promise.race([room.ask(view, what).catch(() => null), room.sleep(ASK_DEADLINE_MS).then(() => null)]);
+const askSoon = (room: BotRoom, view: BotAiView, what: AskFor, person?: boolean): Promise<BotAiDecision | null> =>
+  Promise.race([room.ask(view, what, person).catch(() => null), room.sleep(ASK_DEADLINE_MS).then(() => null)]);
 
 /** A one-language answer (an English Solo table) reads the same from both fields. */
 const said = (o: { vi?: string; en?: string } | undefined): BotSay | undefined => {
@@ -418,7 +422,7 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
     if (!wait) break;
     await room.sleep(wait);
   }
-  let ask: { view: BotAiView; entry: BotThought; seats: LiveTable['seats'] } | undefined;
+  let ask: { view: BotAiView; entry: BotThought; seats: LiveTable['seats']; first: boolean } | undefined;
   const posted = Boolean(
     room.live((s) => {
       if (!s.seats.some((p) => p.id === botId && p.alive && p.bot)) return false;
@@ -444,13 +448,14 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
           table[botId] = (table[botId] ?? 0) + 1;
           dressView(view, s, botId);
           view.aside = view.lang === 'en' ? (plan.line.en ?? plan.line.vi) : plan.line.vi;
-          ask = { view, entry, seats: s.seats };
+          const thought = s.minds.thoughts.filter((t) => t.playerId === botId && t.think).length;
+          ask = { view, entry, seats: s.seats, first: isBigTable(s.seats.length) && wolfSide(view) && thought < WOLF_FIRST_THOUGHTS };
         }
       }
       return true;
     })
   );
-  if (ask) void aside(room, ask.view, ask.entry, ask.seats);
+  if (ask) void aside(room, ask.view, ask.entry, ask.seats, ask.first);
   return posted;
 }
 
@@ -604,7 +609,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
       return;
     } else free = true;
   }
-  let d = free ? null : await askSoon(room, prep.view, budget);
+  let d = free ? null : await askSoon(room, prep.view, budget, owed);
   const spoken = (x: BotAiDecision | null) => (x?.kind === 'chat' && said(x) ? { ...said(x)!, vi: ownSelf(said(x)!.vi, prep.ready.persona.xung), act: x.act } : null);
   let own = spoken(d);
   const night = prep.view.facts?.deaths.find((x) => x.how === 'night' && x.round === prep.view.round)?.id;
@@ -644,7 +649,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
         if (!called) return;
         own = null;
       } else {
-        d = await askSoon(room, { ...prep.view, redo: own.vi }, what);
+        d = await askSoon(room, { ...prep.view, redo: own.vi }, what, owed);
         own = spoken(d);
         const again = own && lineFault(own.vi, rules);
         if (own && readOut && copies(own.vi, readOut)) own = null;

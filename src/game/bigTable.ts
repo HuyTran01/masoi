@@ -6,6 +6,11 @@ import type { TableState } from './botTable.ts';
 import type { AskFor } from './botRun.ts';
 
 export const isBigTable = (seats: number): boolean => seats > 12;
+/**
+ * Whom a night step shared by several bots asks. On a big table the turn goes round the pack, so every Wolf leaves a
+ * thought for the result screen; the answer still moves the whole pack, so nobody outside sees who was asked.
+ */
+export const nightAsker = <T>(actors: T[], round: number, seats: number): T | undefined => actors[isBigTable(seats) ? (round - 1) % actors.length : 0];
 /** Bots a day that get a ballot from the model, and as many a morning thought. */
 export const ASKERS = 10;
 /** About what one day of a big table costs: night moves, ballots, a dozen lines. */
