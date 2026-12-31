@@ -254,6 +254,8 @@ function clampSuspicion(val: number): number {
   return Math.max(-100, Math.min(100, Math.round(val)));
 }
 
+// Only for what the whole table saw (a claim said out loud, an accusation, the public record), by an amount no hidden
+// role changes: scripted lines that carry no claim are never shown, and working out a ballot writes nothing.
 export function adjustPublicSuspicion(brain: AIMatchBrain, playerId: string, delta: number): void {
   const prev = brain.publicSuspicion[playerId] ?? 0;
   brain.publicSuspicion[playerId] = clampSuspicion(prev + delta);
@@ -289,7 +291,13 @@ function pickTop<T>(items: T[], score: (item: T) => number, rng: () => number): 
 
 /** A scripted line carrying a claim has just appeared in the chat. */
 export function hearClaim(brain: AIMatchBrain, speakerId: string, claimedRole: RoleId): void {
-  for (const c of brain.publicClaims) if (c.speakerId === speakerId && c.claimedRole === claimedRole) delete c.unheard;
+  for (const c of brain.publicClaims) {
+    if (c.speakerId !== speakerId || c.claimedRole !== claimedRole || !c.unheard) continue;
+    delete c.unheard;
+    brain.spokenCounts[speakerId] = (brain.spokenCounts[speakerId] ?? 0) + 1;
+    // only now has the table something to hold against (or for) whom it names
+    if (c.targetId && c.checkResult) adjustPublicSuspicion(brain, c.targetId, c.checkResult === 'wolf' ? CLAIM_SUSPICION : -28);
+  }
 }
 
 function addPublicClaim(brain: AIMatchBrain, claim: PublicRoleClaim): void {
@@ -1184,12 +1192,8 @@ export function computeSmartBotVotes(
       return { voterId: bot.id, targetId: pick ? pick.id : pool[0].id };
     }
 
-    // 4. Tanner (Neutral baiter: votes contrarian/shady to nudge self suspicion into 40..70)
+    // 4. Tanner (Neutral baiter: votes contrarian/shady to look suspicious)
     if (bot.roleId === 'tanner') {
-      const currentSusp = brain.publicSuspicion[bot.id] ?? 0;
-      if (currentSusp < 45) {
-        adjustPublicSuspicion(brain, bot.id, 8);
-      }
       const scored = pool.map((p) => {
         let score = 10;
         const susp = brain.publicSuspicion[p.id] ?? 0;
@@ -1456,7 +1460,6 @@ export function generateScheduledDiscussionBeats(
   ) => {
     const uniqueText = claimUniqueRoundLine(brain, round, [text], rng);
     usedSpeakers.add(speaker.id);
-    brain.spokenCounts[speaker.id] = (brain.spokenCounts[speaker.id] ?? 0) + 1;
     recordPublicChatMessage(brain, {
       senderId: speaker.id,
       senderName: speaker.name,
@@ -1568,7 +1571,6 @@ export function generateScheduledDiscussionBeats(
     if (frameTarget) {
       brain.wolfBluffPlan.hasClaimed = true;
       brain.wolfBluffPlan.targetVillagerId = frameTarget.id;
-      adjustPublicSuspicion(brain, frameTarget.id, CLAIM_SUSPICION);
       pushBeat(
         reservedBluffWolf,
         tr(lang, {
@@ -1597,7 +1599,6 @@ export function generateScheduledDiscussionBeats(
       const target = alive.find((p) => p.id === livingWolfCheck[0])!;
       realSeerClaimedId = botSeer.id;
       realSeerAccusedId = target.id;
-      adjustPublicSuspicion(brain, target.id, CLAIM_SUSPICION);
       const text = tr(lang, {
         vi: `Tôi nói luôn: tôi là Tiên Tri thật! Đêm qua tôi đã soi ${target.name} và kết quả là MA SÓI — đề nghị cả làng treo cổ ${target.name} ngay hôm nay!`,
         en: `Stepping forward now: I am the real Seer! I inspected ${target.name} and saw WEREWOLF — we must vote ${target.name} out today!`,
@@ -1612,7 +1613,6 @@ export function generateScheduledDiscussionBeats(
       const shouldHardClaim = brain.activeStoryline === 'twin_seers' || round >= 2;
       if (shouldHardClaim) {
         realSeerClaimedId = botSeer.id;
-        adjustPublicSuspicion(brain, target.id, -28);
         const text = tr(lang, {
           vi: `Tôi nhận vai Tiên Tri để dẫn bàn: tôi đã soi ${target.name} thuộc phe Dân Làng (người tốt). Nếu có ai khác nhận Tiên Tri thì chắc chắn là Sói giả!`,
           en: `Claiming Seer to anchor town: I checked ${target.name} as GOOD (Villager side). Anyone counter-claiming Seer is a lying Wolf!`,
@@ -1658,7 +1658,6 @@ export function generateScheduledDiscussionBeats(
     if (frameTarget) {
       brain.wolfBluffPlan.hasClaimed = true;
       brain.wolfBluffPlan.targetVillagerId = frameTarget.id;
-      adjustPublicSuspicion(brain, frameTarget.id, CLAIM_SUSPICION);
       const text = realSeerClaimedId
         ? tr(lang, {
           vi: `Khoan đã! Đừng tin lời giả mạo — TÔI mới là Tiên Tri thật! Đêm qua tôi soi chính ${frameTarget.name} ra MA SÓI, họ đang cố đóng kịch để lừa cả làng!`,
@@ -1682,7 +1681,6 @@ export function generateScheduledDiscussionBeats(
       const claimedSeerObj = alive.find((p) => p.id === realSeerClaimedId);
       const accusedObj = alive.find((p) => p.id === realSeerAccusedId);
       if (claimedSeerObj && accusedObj) {
-        adjustPublicSuspicion(brain, claimedSeerObj.id, 15);
         const text = tr(lang, {
           vi: `Mọi người khoan vội tin ${claimedSeerObj.name}! Lên nhận Tiên Tri vội như vậy rất dễ là Sói giả để đổ oan cho ${accusedObj.name} đấy!`,
           en: `Hold on — don’t blindly trust ${claimedSeerObj.name}! Rushing a Seer claim to frame ${accusedObj.name} screams Wolf bait!`,
@@ -1697,7 +1695,6 @@ export function generateScheduledDiscussionBeats(
       const pup = livingBotWolves.find((w) => w.roleId === 'wolf_pup');
       const alpha = livingBotWolves.find((w) => w.id !== pup?.id && !usedSpeakers.has(w.id));
       if (pup && alpha) {
-        adjustPublicSuspicion(brain, pup.id, 20);
         const text = tr(lang, {
           vi: `Nói thật lòng, tôi thấy biểu hiện của ${pup.name} vòng này cực kỳ bất ổn — nếu cả làng nghi thì tôi cũng sẵn sàng vote ${pup.name}!`,
           en: `Honestly, ${pup.name}’s reads feel super sketchy this round — if town wants to test ${pup.name}, I’m willing to vote them!`,
@@ -1765,7 +1762,6 @@ export function generateScheduledDiscussionBeats(
             en: `Day 1 clues are still fresh — ${target.name}, who’s giving you the strangest read around the fire?`,
           });
         } else {
-          adjustPublicSuspicion(brain, target.id, 12);
           crossText = trulyQuiet.includes(target)
             ? tr(lang, {
               vi: `Từ đầu đến giờ ${target.name} chưa lên tiếng phân tích gì — sự im lặng đó khiến tôi bắt đầu nghi ngờ.`,
@@ -1791,9 +1787,6 @@ export function generateScheduledDiscussionBeats(
     (b) => b.roleId === 'tanner' && !usedSpeakers.has(b.id)
   );
   if (botTanner && (brain.activeStoryline === 'jester_mindgame' || rng() < 0.75)) {
-    // Nudge Tanner suspicion into the 40..70 bait sweet spot
-    const cur = brain.publicSuspicion[botTanner.id] ?? 0;
-    if (cur < 55) adjustPublicSuspicion(brain, botTanner.id, 22);
     const tannerText = tr(lang, pickFrom([
       {
         vi: 'Ơ hay, sao tự dưng mấy ánh mắt cứ liếc sang tôi thế? Tôi chẳng biết đêm qua có chuyện gì đâu, ai thích thì cứ thử vote tôi đi!',
@@ -1916,7 +1909,6 @@ export function generateGallowsDefenseBeat(
   let claimedRole: RoleId | undefined;
 
   if (leader.roleId === 'tanner') {
-    adjustPublicSuspicion(brain, leader.id, 14);
     text = tr(lang, {
       vi: 'Được thôi, cứ dồn phiếu treo cổ tôi đi! Các người sai lầm rồi, nhưng tôi chẳng thèm van xin đâu!',
       en: 'Fine, go ahead and hang me! You’re all making a huge mistake, and I’m not begging!',
@@ -2000,7 +1992,6 @@ export function generateGallowsDefenseBeat(
       round,
     });
   }
-  brain.spokenCounts[leader.id] = (brain.spokenCounts[leader.id] ?? 0) + 1;
 
   return {
     delayMs: 2500,
@@ -2305,7 +2296,6 @@ export function generateHumanChatResponses(
   ) => {
     const text = claimUniqueRoundLine(brain, round, candidates, rng);
     used.add(bot.id);
-    brain.spokenCounts[bot.id] = (brain.spokenCounts[bot.id] ?? 0) + 1;
     recordPublicChatMessage(brain, {
       senderId: bot.id,
       senderName: bot.name,
@@ -2644,7 +2634,6 @@ export function generateHumanChatResponses(
     if (primaryMentioned.isBot && !used.has(primaryMentioned.id)) {
       let candidates: string[] = [];
       if (primaryMentioned.roleId === 'tanner') {
-        adjustPublicSuspicion(brain, primaryMentioned.id, 10);
         candidates = [
           tr(lang, {
             vi: 'Ồ, nghi tôi nhanh thế? Nếu bạn tự tin vậy thì cứ bỏ phiếu treo cổ tôi đi, xem ai mới hối hận!',

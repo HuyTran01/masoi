@@ -42,6 +42,8 @@ export interface BotVoteReason {
   sure: number;
   /** Lines already heard (the same words again move nobody). */
   lines?: string[];
+  /** Who has already pushed it which way this vote ("name:xin"). */
+  pushed?: string[];
   /** How far arguments and pleas have shaken it (0-1), and how firm it happens to be: it goes when doubt passes that. */
   doubt?: number;
   hold?: number;
@@ -54,6 +56,9 @@ export interface Claim {
   by: string;
   role: RoleId;
   day: number;
+  /** The last later day the claimer spoke to it again, and the later days of checks reported after `day`. */
+  said?: number;
+  on?: Record<string, number>;
   /** A claimed Seer's checks. */
   wolves: string[];
   goods: string[];
@@ -65,7 +70,7 @@ type Death = { id: string; round: number; how?: string };
 
 /** A claimed Seer bitten the very night after speaking: as good as proven. */
 export const claimProven = (c: Claim, deaths: Death[]): boolean =>
-  c.role === 'seer' && deaths.some((d) => d.id === c.by && d.how === 'night' && d.round === c.day + 1);
+  c.role === 'seer' && deaths.some((d) => d.id === c.by && d.how === 'night' && d.round === (c.said ?? c.day) + 1);
 
 /** The one unanswered Seer claim this head believes about `target`: a ballot resting on it needs far more than a plea. */
 export function nailedBy(claims: Claim[], mind: Pick<BotMind, 'suspects' | 'trusts'>, botId: string, target: string): Claim | undefined {
@@ -96,14 +101,19 @@ const QUICK_SWAY = {
  * reason (unset: it hit nobody's in particular).
  * ponytail: the rates are fitted to the target table (31/12); tune here and measure with cham/ep.sh.
  */
-export function sway(vote: BotVoteReason, texts: string[], kind: string | undefined, lay: keyof typeof SWAY.ly, rng: () => number, hit?: boolean, quick?: boolean): boolean {
+export function sway(vote: BotVoteReason, texts: string[], kind: string | undefined, lay: keyof typeof SWAY.ly, rng: () => number, hit?: boolean, quick?: boolean, from?: string): boolean {
   const said = (s: string) => s.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const fresh = [...new Set(texts.map(said))].filter((x) => x && !vote.lines?.includes(x));
+  const before = new Set((vote.lines ?? []).flatMap((x) => x.split(' ')));
   vote.lines = [...(vote.lines ?? []), ...fresh].slice(-20);
   if (!fresh.length || (kind !== 'ly' && kind !== 'xin')) return false;
+  // pleading again, or saying the same case again, wears thinner; a reason not heard yet counts in full
+  const push = from === undefined ? undefined : `${from}:${kind}`;
+  const worn = push !== undefined && vote.pushed?.includes(push) && !(kind === 'ly' && fresh.some((x) => x.split(' ').filter((w) => !before.has(w)).length * 2 > x.split(' ').length));
+  if (push !== undefined) vote.pushed = [...new Set([...(vote.pushed ?? []), push])];
   const firm = vote.sure >= 4 ? 0.4 : vote.sure === 3 ? 0.7 : 1;
   const aimed = hit === undefined ? 1 : hit ? 1.2 : 0.85;
-  vote.doubt = 1 - (1 - (vote.doubt ?? 0)) * (1 - Math.min(0.95, (quick ? QUICK_SWAY : SWAY)[kind][lay] * firm * aimed));
+  vote.doubt = 1 - (1 - (vote.doubt ?? 0)) * (1 - Math.min(0.95, (quick ? QUICK_SWAY : SWAY)[kind][lay] * firm * aimed) * (worn ? 0.5 : 1));
   vote.hold ??= rng();
   return vote.doubt > vote.hold;
 }
@@ -182,6 +192,11 @@ export function claimHead(
       else bump(x, o.seed !== undefined && holdsOut(mind, `hold:${o.seed}:${botId}:${x}`, x, c.by, o.stubborn) ? 2 : contested || o.stubborn ? 3 : 4, o.en ? `${o.name(c.by)} claims Seer and named them` : `${o.name(c.by)} nhận tiên tri chỉ mặt`);
     }
   }
+  // one of two claimed Seers bitten for it: whoever else claimed is almost surely lying
+  const real = seers.find((c) => claimProven(c, o.deaths));
+  if (real)
+    for (const c of seers)
+      if (c !== real) bump(c.by, 4, o.en ? `${o.name(real.by)} claimed Seer and got bitten, so ${o.name(c.by)} is surely lying` : `${o.name(real.by)} khai tiên tri xong bị cắn, ${o.name(c.by)} cũng nhận thì chắc là xạo`);
 }
 
 export interface BotMind {
@@ -284,18 +299,22 @@ function fit(store: BotMinds): void {
   let size = bytes(store.thoughts);
   while (size > THOUGHT_BYTES && store.thoughts.length > 1) {
     // second thoughts go first, the oldest of them: what a bot thought at dawn and at its vote tells the story
-    let i = store.thoughts.findIndex((t) => t.when === 'revote');
+    // never the last ballot of a day, or the screen would show one the bot had left
+    let i = store.thoughts.findIndex((t, k) => t.when === 'revote' && store.thoughts.some((u, j) => j > k && u.when === 'revote' && u.playerId === t.playerId && u.day === t.day));
     if (i < 0) i = 0;
     size -= bytes(store.thoughts[i]) + 1;
     store.thoughts.splice(i, 1);
   }
 }
 
+/** A ballot is filed even with nothing thought or said: the result screen must show where it ended up. */
+const isBallot = (t: Pick<BotThought, 'when'>): boolean => t.when === 'vote' || t.when === 'revote';
+
 /** Files one entry. `think` is left empty where the bot had no thought of its own: nothing is made up for it. */
 export function addThought(store: BotMinds, t: Omit<BotThought, 'at'>): BotThought | undefined {
   const { thinkEn, saidEn, said, ...rest } = t;
   const think = oneLine(t.think);
-  if (!think && !said) return undefined;
+  if (!think && !said && !isBallot(t)) return undefined;
   const entry: BotThought = { ...rest, think, ...(said ? { said: oneLine(said) } : {}), ...(think && thinkEn ? { thinkEn: oneLine(thinkEn) } : {}), ...(said && saidEn ? { saidEn: oneLine(saidEn) } : {}), at: ++store.seq };
   store.thoughts.push(entry);
   fit(store);
@@ -374,12 +393,21 @@ export function drawHunches(store: BotMinds, bots: string[], seats: string[], rn
     const i = deck.findIndex((id) => id !== self && !taken.includes(id));
     return i < 0 ? undefined : deck.splice(i, 1)[0];
   };
+  const held = new Set(Object.values(store.minds).flatMap((m) => m.hunches.map((h) => h.why)));
+  // one draw as before; a reason somebody already holds moves along to the next free one
+  const reason = (): string => {
+    const at = Math.floor(rng() * HUNCHES.length) % HUNCHES.length;
+    let why = '';
+    for (let i = 0; i < HUNCHES.length && (!why || held.has(why)); i++) why = HUNCHES[(at + i) % HUNCHES.length][en ? 1 : 0];
+    held.add(why);
+    return why;
+  };
   for (const bot of shuffled(bots)) {
     const mind = mindOf(store, bot);
     if (mind.hunches.length) continue;
     for (let n = rng() < 0.4 ? 2 : 1; n > 0; n--) {
       const id = draw(bot, mind.hunches.map((h) => h.id));
-      if (id) mind.hunches.push({ id, why: HUNCHES[Math.floor(rng() * HUNCHES.length) % HUNCHES.length][en ? 1 : 0] });
+      if (id) mind.hunches.push({ id, why: reason() });
     }
   }
 }

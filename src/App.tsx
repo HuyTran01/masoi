@@ -34,7 +34,7 @@ import { emptyStory, type MatchStory, recordDay, recordNight } from './game/matc
 import { emptyMinds, nightThought, thoughtsForResult, type BotMinds } from './game/botMind';
 import { loadOldFriends, matchMemory, pickOldFriends, saveOldFriends } from './game/oldFriends';
 import { useTypingFeed } from './utils/botTyping';
-import { recordVote, shoutsVote } from './game/botRun';
+import { ballotWords, recordVote, shoutsVote } from './game/botRun';
 import { createSoloTable } from './game/soloTable';
 import { nightAsker } from './game/bigTable';
 import { doomedMate } from './game/botMind';
@@ -199,7 +199,7 @@ import { buildNightMemory, packFor, inferAct, plainName, planBotVoteSlots, CHOT_
 import { matchNote } from './utils/serverText';
 import { GHOST_REPLIERS, isTalk, canSeeGhostChat, canSeeWolfChat, replyMayUseAi, scriptedAfterMatchReply, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, tabAtPhaseChange, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, joinChat, writeDraft, carryDraft, type ChatChannel, type ChatDrafts, lastPackLine } from './game/chatChannels';
 import { createReplyLane, REPLY_QUIET_MS, type ReplyLane } from './game/replyLane';
-import { isPackRole, namedPrey, soloSpeakers, tabSpeakers } from './game/chatChannels';
+import { isPackRole, packBiteWish, soloSpeakers, tabSpeakers } from './game/chatChannels';
 import { aiPackBites, askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
 import { MENU_TEXT } from './utils/i18nMenu';
@@ -4160,9 +4160,9 @@ export default function App() {
     const msgs = messagesRef.current;
     let from = msgs.length;
     while (from > 0 && !/^(lynch|tie)_/.test(msgs[from - 1].id)) from--;
-    const said = msgs.slice(from).filter((m) => m.isWolf && m.senderId === me.id).reverse();
-    const wish = said.map((m) => namedPrey(m.text, players)).find(Boolean);
-    return fillPackBites(players, me.id, { wolfTargetId: primary, secondWolfTargetId: second }, { frenzy: wolfPupFrenzy, wishId: wish?.id, claimerIds: extractChatVoteSignals(msgs, players).seerClaims?.map((c) => c.by), claims: aiBrainRef.current?.publicClaims });
+    const said = msgs.slice(from).filter((m) => m.isWolf && m.senderId === me.id);
+    const wish = packBiteWish(said.map((m) => m.text), players);
+    return fillPackBites(players, me.id, { wolfTargetId: primary, secondWolfTargetId: second }, { frenzy: wolfPupFrenzy, wishId: wish.target, spare: wish.spare, claimerIds: extractChatVoteSignals(msgs, players).seerClaims?.map((c) => c.by), claims: aiBrainRef.current?.publicClaims });
   };
 
   // Resolve Night Actions -> Transition to Day with Authentic Real-Life GM Morning Briefing
@@ -4906,7 +4906,7 @@ export default function App() {
         botVoteSlotsRef.current.pending.delete(botId);
         const names = (id: string) => plainName(playersRef.current.find((p) => p.id === id)?.name ?? '?');
         const secret = (playersRef.current.find((p) => p.id === botId)?.roleId ?? 'villager') !== 'villager';
-        recordVote(botMindsRef.current, botId, round, targetId, d?.kind === 'vote' && d.target === targetId ? { why: d.why, sure: d.sure, think: d.think, thinkEn: d.thinkEn, secret, names, en: aiCtxRef.current.lang === 'en' } : { secret, names, en: aiCtxRef.current.lang === 'en' });
+        recordVote(botMindsRef.current, botId, round, targetId, { ...ballotWords(d, targetId), secret, names, en: aiCtxRef.current.lang === 'en' });
         if (targetId !== CAMPFIRE_ABSTAIN_ID && shoutsVote(names(botId), Math.random)) soloTable.ask(botId, { t: 'voted', at: names(targetId), id: targetId }, 200);
         setVotes((prev) => [...prev.filter((v) => v.voterId !== botId), { voterId: botId, targetId }]);
         // Once about half of the table has voted, the bot leading the vote gets its scripted gallows defence (as before).

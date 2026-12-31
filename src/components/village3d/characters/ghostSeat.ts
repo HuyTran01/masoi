@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { computeBotGhostWanderStep, stepGhostFreeFlight } from '../../../game/fpvCamera';
+import { computeBotGhostWanderStep, ghostBob, stepGhostFreeFlight } from '../../../game/fpvCamera';
 import { resetRemotePoseSmootherState, stepRemotePoseSmoothing } from '../../../game/remotePoseSmoothing';
 import { sampleTerrainHeight } from '../buildAgrouEnvironment';
 import { getBiomeMaxWalkRadius } from '../vietnamMapsMath';
@@ -135,6 +135,9 @@ export function updateGhostSeat(
     }
 
     seat.ghostGroup.position.copy(seat.ghostPos);
+    // another player's ghost sent without its bob (poseBroadcast): added here, not into ghostPos the smoother reads.
+    // An older client still sends the bob inside y, and a second one on top would double the swing.
+    if (!(isMe && isUserGhost) && remotePose?.isGhost && remotePose.noBob) seat.ghostGroup.position.y += ghostBob(elapsedTotal, i * 1.15);
     seat.ghostGroup.rotation.y = seat.ghostFacingYaw;
 
     // Update Fresnel Ghost Shader animation (no ground halo beneath ghosts)
@@ -162,7 +165,7 @@ export function updateGhostSeat(
     seat.ghostRightArm.rotation.z = -0.24 - Math.cos(elapsedTotal * 2.2 + i) * 0.08;
 
     // Float the ghost nameplate cleanly above this player's personalized ghost!
-    seat.worldPos.set(seat.ghostPos.x, seat.ghostPos.y + 1.98, seat.ghostPos.z);
+    seat.worldPos.set(seat.ghostPos.x, seat.ghostGroup.position.y + 1.98, seat.ghostPos.z);
   } else {
     seat.ghostGroup.visible = false;
     if (!p.isAlive && !viewerCanSeeGhosts) {

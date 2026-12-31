@@ -168,3 +168,15 @@ test('claims: "I" with a toneless namesake seated, and words that only fold to "
   assert.equal(saysItChecked('Minh soi Kiệt ra sói', 'Cyan', table), false);
   assert.equal(saysItChecked('t soi Kiệt ra sói', 'Cyan', table), true);
 });
+
+test('tones on the names only: the rest is still read as typed without them', () => {
+  const seats = ['Tùng', 'Đức Anh', 'Lan Anh'].map((name, i) => ({ id: `p${i}`, name }));
+  for (const line of [
+    'tien tri day, soi Đức Anh ra soi, don Đức Anh di',
+    't la tien tri, soi Đức Anh ra ma soi',
+    't la tien tri, Đức Anh la soi',
+    't la tien tri, hom qua soi Đức Anh, Đức Anh soi nha',
+  ]) assert.deepEqual(parseClaim(line, 'p0', seats), { role: 'seer', wolves: ['p1'], goods: [] }, line);
+  // a line with tones outside the names keeps the toned reading: "soi" there is the looking
+  assert.deepEqual(parseClaim('t là tiên tri, đêm qua soi Đức Anh, ra dân', 'p0', seats).wolves, []);
+});

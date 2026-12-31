@@ -558,6 +558,8 @@ export function fillPackBites(
   options: {
     frenzy: boolean;
     wishId?: string | null;
+    /** Named in the pack channel tonight to be left alone. */
+    spare?: readonly string[];
     /** Seer claims read from the chat text. */
     claimerIds?: readonly string[];
     /** The bots' own public claims: their wording does not match the chat pattern. */
@@ -570,8 +572,9 @@ export function fillPackBites(
   let second = bites.secondWolfTargetId ?? null;
   if (wolves.some((w) => w.id === humanId) && wolves.length > 1) {
     const claimers = [...(options.claimerIds ?? []), ...(options.claims ?? []).filter((c) => c.claimedRole === 'seer' && !c.unheard).map((c) => c.speakerId)];
-    first ??= (options.wishId !== second ? options.wishId : null) || pickPackPrey(players, claimers, second, options.rng);
-    if (options.frenzy) second ??= pickPackPrey(players, claimers, first, options.rng);
+    const open = options.spare?.length ? players.filter((p) => !options.spare!.includes(p.id)) : players;
+    first ??= (options.wishId !== second ? options.wishId : null) || pickPackPrey(open, claimers, second, options.rng);
+    if (options.frenzy) second ??= pickPackPrey(open, claimers, first, options.rng);
   }
   return { wolfTargetId: first, secondWolfTargetId: second };
 }
@@ -791,7 +794,8 @@ const GAME_WORDS = /^(sói|soi|dân|dan)$/;
 
 /** "An", "My", "Vy" are also pieces of other words: written small they are a name only where a person is meant. */
 const BEFORE_NAME = /(?:(?<![\p{L}])(?:vote|treo|soi|nghi|tin|chọn|dồn|bỏ|ông|bà|anh|chị|bạn)\s+|@)$/u;
-const AFTER_NAME = /^(?:\s+(?:ơi|à|sao)(?![\p{L}])|\s*,)/u;
+// "vy soi do": a name right before the word for Wolf is a person too
+const AFTER_NAME = /^(?:\s+(?:ơi|à|sao|soi|sói)(?![\p{L}])|\s*,)/u;
 const NOT_A_NAME = /^\s+(?:toàn|ủi|tâm|ninh|nhàn|lành|vui|phận|sinh|bài)(?![\p{L}])/u;
 
 export function namedSeats(text: string, names: string[], given = true): { seats: number[]; rest: string } {

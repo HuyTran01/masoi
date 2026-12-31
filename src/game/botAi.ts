@@ -3,11 +3,11 @@
 // INVARIANT: a view never carries another player's role. The only roles in it are the bot's own and what
 // its own knowledge allows (wolf pack mates, its own seer results, its own lover).
 import { ROLES } from './roles.ts';
-import { aimedSeats, namedSeats } from './autoGM.ts';
+import { aimedSeats, mentionsPlayer, namedSeats } from './autoGM.ts';
 import { roleClaims } from './claims.ts';
 export { parseClaim, roleClaims } from './claims.ts';
 import { witchCanPoison } from './rules.ts';
-import { isSilenceTalk, HUNCHES, shortNames } from './botVoice.ts';
+import { flat, isSilenceTalk, HUNCHES, shortNames } from './botVoice.ts';
 import { claimsAbsentRole, givesSelfAway, steerOffMates } from './wolfTell.ts';
 import { personaOf, isWoman } from './botPersona.ts';
 import type { Says } from './botTable.ts';
@@ -81,7 +81,7 @@ export interface BotAiView {
   history?: string[];
   /** Chat only: a couple of things to talk about, to take or leave. */
   /** Role claims made out loud, pinned for the whole match (botTable.ts). */
-  pinned?: Array<{ by: string; role: RoleId; day: number; wolves: string[]; goods: string[]; replies: Array<{ id: string; text: string }>; dead?: string }>;
+  pinned?: Array<{ by: string; role: RoleId; day: number; said?: number; on?: Record<string, number>; wolves: string[]; goods: string[]; replies: Array<{ id: string; text: string }>; dead?: string }>;
   /** Why this line is wanted now: named by a claim, a claim to react to, or the last call before the vote closes. */
   event?: { t: 'accused' | 'claim' | 'rally' | 'mustClaim' | 'voted' | 'moved'; by: string; at: string };
   /** What an unprompted line is about: drawn by the code, only worded by the model. */
@@ -147,14 +147,14 @@ export type HeardKind = (typeof HEARD_KINDS)[number];
 
 /** What a bot has already decided about the line it is now to write. Names are plain names. */
 export const SAY_ACTS = ['drop', 'move', 'keep', 'why', 'snap', 'banter', 'torn'] as const;
-export type SayTask = { act: (typeof SAY_ACTS)[number]; from: string; y: string; cur: string; to?: string; why?: string; told?: boolean; torn?: boolean };
+export type SayTask = { act: (typeof SAY_ACTS)[number]; from: string; y: string; cur: string; to?: string; why?: string; told?: boolean; torn?: boolean; mixed?: boolean };
 
 export type BotAiDecision =
   | { kind: 'night'; step: BotAiStep; target?: string | null; second?: string | null; lovers?: [string, string]; heal?: string | null; poison?: string | null; think?: string; thinkEn?: string }
   /**
    * A first ballot carries its reason.
    */
-  | { kind: 'vote'; target: string; why?: string; sure?: number; think?: string; thinkEn?: string; }
+  | { kind: 'vote'; target: string; why?: string; sure?: number; think?: string; thinkEn?: string; moved?: boolean }
   /** What was just said, sorted: the code decides what to do about it. */
   | { kind: 'hear'; loai: HeardKind; trung: string[]; y: string }
   | { kind: 'think'; head: HeadIn }
@@ -240,6 +240,19 @@ export function replyFrom(from: string, text: string, botName: string, table?: s
 export function mentionsName(text: string, name: string, table: string[] = [name]): boolean {
   const me = plainName(name);
   return namedSeats(text, table).seats.some((i) => plainName(table[i]) === me);
+}
+
+const DEATH_WORD = /(?<![a-z])(?:chet|die|died|dead|gone|di roi|bi can|mat roi|bay mau)(?![a-z])/;
+
+/** Whether a line speaks of this player, dead this morning, by any name friends would use. */
+export function namesDead(text: string, name: string, table: string[], en?: boolean): boolean {
+  // "anh" in passing is a pronoun, even with one Anh at the table: only the name in full will do
+  if (/(?<!\p{L})(?:anh|em)$/iu.test(name)) return flat(text).includes(flat(name));
+  const short = shortNames(table, en);
+  const given = short.get(name) ?? name;
+  if (mentionsName(text, name, table) || mentionsName(text, given, table.map((n) => short.get(n) ?? n))) return true;
+  // "vy chet r": two letters are too little to go on, until the line also says somebody died
+  return given !== name && DEATH_WORD.test(flat(text)) && new RegExp(`(?<![a-z])${flat(given).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z])`).test(flat(text));
 }
 
 /** Knowledge shared by every builder: self, public player list, chat. Callers add the private fields. */
@@ -452,9 +465,10 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   const act = SAY_ACTS.find((a) => a === r.say?.act);
   if (kind === 'chat' && act) {
     const bit = (v: unknown, max: number) => clean(stripBotTag(String(v ?? '')), max);
-    view.say = { act, from: bit(r.say.from, 24), y: bit(r.say.y, 80), cur: bit(r.say.cur, 24), ...(r.say.to ? { to: bit(r.say.to, 24) } : {}), ...(r.say.why ? { why: bit(r.say.why, 100) } : {}), ...(r.say.told === true ? { told: true } : {}), ...(r.say.torn === true ? { torn: true } : {}) };
+    view.say = { act, from: bit(r.say.from, 24), y: bit(r.say.y, 80), cur: bit(r.say.cur, 24), ...(r.say.to ? { to: bit(r.say.to, 24) } : {}), ...(r.say.why ? { why: bit(r.say.why, 100) } : {}), ...(r.say.told === true ? { told: true } : {}), ...(r.say.torn === true ? { torn: true } : {}), ...(r.say.mixed === true ? { mixed: true } : {}) };
   }
   if (Array.isArray(r.pinned)) {
+    const dayNo = (v: unknown): number | undefined => (Number(v) >= 1 ? Math.min(99, Math.floor(Number(v))) : undefined);
     const known = (v: unknown): string[] => (Array.isArray(v) ? v.map(String).filter((x) => ids.has(x)).slice(0, 4) : []);
     view.pinned = r.pinned
       .filter((c: any) => ids.has(String(c?.by)) && Object.hasOwn(ROLES, c?.role))
@@ -462,7 +476,9 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
       .map((c: any) => ({
         by: String(c.by),
         role: c.role as RoleId,
-        day: Math.max(1, Math.min(99, Math.floor(Number(c.day) || 1))),
+        day: dayNo(c.day) ?? 1,
+        ...(dayNo(c.said) ? { said: dayNo(c.said) } : {}),
+        ...(c.on && typeof c.on === 'object' ? { on: Object.fromEntries(Object.entries(c.on).filter(([id, d]) => ids.has(id) && dayNo(d)).map(([id, d]) => [id, dayNo(d)!])) } : {}),
         wolves: known(c.wolves),
         goods: known(c.goods),
         replies: (Array.isArray(c.replies) ? c.replies : []).filter((x: any) => ids.has(String(x?.id))).slice(0, 2).map((x: any) => ({ id: String(x.id), text: clean(x.text, 100) })),
@@ -539,30 +555,123 @@ const HANG_RE = /(^|\s)(treo|vote|bỏ phiếu|bo phieu|dồn|don|chốt|chot|lo
 
 const WISH_VERBS = /(?<!\S)(?:tha|đừng|dung|chớ|không nên|khong nen|khoan|don'?t|do not|never|spare|treo|vote|bỏ phiếu|bo phieu|dồn|don|chốt|chot|loại|loai|bầu|bau|lynch|hang)(?!\S)/giu;
 
+/** What one kind of pack talk listens for. */
+export interface WishWords {
+  /** Every command word (global): the names a clause is about stand after the last of them. */
+  verbs: RegExp;
+  spare: RegExp;
+  aim: RegExp;
+  /** A clause that is nothing but a name written out ("Tú đi") aims too. */
+  bareName?: boolean;
+}
+
+const VOTE_WORDS: WishWords = { verbs: WISH_VERBS, spare: SPARE_RE, aim: HANG_RE };
+
+// "bảo" of "Bảo Vệ" and a pronoun in "anh em", "mấy chị" are not players
+const NOT_PEOPLE = /(?<!\p{L})(?:bảo vệ|bao ve|anh em|chị em|chi em|(?:mấy|may|các|cac) (?:anh|chị|chi)|(?:anh|chị|em) (?:ơi|oi))(?!\p{L})/giu;
+// "cắn anh Minh": the small word before a written name is not the player Anh
+const HONORIFIC = /(?<!\p{L})(?:anh|chị|em) (?=\p{Lu})/gu;
+// untoned "đừng" and "khỏi" are also the names Dung and Khôi: before a verb that still has an object, they are the words
+const UNTONED_NO = /(?<!\p{L})(?:dung|khoi)(?=\s+(?:can|cắn|giet|giết|thit|thịt|treo|vote|chot|dung|bite|kill)\s+(?!(?:di|đi|nha|nhe|nhé|luon|luôn|nao|nào|thoi|thôi|a)(?!\p{L}))\S)/giu;
+const PRONOUN = /(?<!\p{L})(?:nó|ổng|bả|hắn|đứa đó|no)(?!\p{L})/u;
+// what may stand beside a bare name, read without tones
+const BARE = /^(?:\s|[^\p{L}]|(?:di|nha|nhe|nao|thoi|luon|a|u|ok|oke|ha|do|day|nghe|may|ong|ba|anh|em|chi|ban|tui|t|ae|oi|moi nguoi|ca nha|toi nay|dem nay|hom nay)(?![a-z]))*$/u;
+const toneless = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
+
+// "đừng tha X" is an order against X, the opposite of "tha X"; "chốt" is read by both the bite and the vote
+const NOT_SPARED = /(?<!\p{L})(?:(?:đừng|không|khong|ko|k|hông|hong|chẳng|chang|khỏi)\s+(?:(?:có|co|thể|the|nên|nen|được|duoc)\s+)?(?:tha|chừa)(?:\s+cho)?|(?:don'?t|do not|never)\s+spare)(?!\p{L})/giu;
+// "không cắn X thì cắn ai" asks for X
+const WHO_ELSE = /(?<!\p{L})(?:không|khong|ko|k)\s+(?=(cắn|can|giết|giet|thịt|thit|xử|treo|vote|chốt|chot)\s[^,.;!?]*(?:thì|thi)\s+\1\s+ai(?!\p{L}))/giu;
+// "chừa ai ra chứ Vy phải cắn": whoever one might spare, that names nobody
+const ANYBODY = /(?<!\p{L})(?:tha|chừa|né|trừ)\s+ai(?:\s+(?:ra|cũng được|thì tha))?(?!\p{L})/giu;
+const SWITCH = /(?<!\p{L})(?:(?:chuyển|chuyen|đổi|doi)\s+(?:qua|sang)|switch\s+to)(?!\p{L})/giu;
+const LEAVE_ALONE = /(?<!\p{L})leave\s+([^,.;!?]{1,30}?)\s+alone(?!\p{L})/giu;
+
+/** Turns of phrase that say the opposite of their words, or aim without a verb, put into the reader's words. */
+function plainOrders(line: string, names: string[]): string {
+  const forms = names.flatMap((n) => {
+    const full = plainName(n).normalize('NFC');
+    return [full, full.split(' ').pop()!];
+  });
+  const said = new Set([...forms, ...forms.map(toneless)].map((x) => x.toLowerCase()));
+  let text = line.normalize('NFC');
+  // typed without tones "dung tha" is "đừng tha", unless somebody at the table is called Dung
+  for (const [bare, name] of [['dung', 'dung'], ['khoi', 'khoi']]) {
+    if (!forms.some((x) => toneless(x.toLowerCase()) === name)) text = text.replace(new RegExp(`(?<!\\p{L})${bare}\\s+(?:(?:co|có)\\s+)?tha(?:\\s+cho)?(?!\\p{L})`, 'giu'), 'chốt');
+  }
+  text = text.replace(NOT_SPARED, 'chốt').replace(WHO_ELSE, '').replace(ANYBODY, '').replace(SWITCH, 'chốt').replace(LEAVE_ALONE, 'spare $1');
+  // "not Huy" leaves Huy out; "why not bite Huy" does not
+  return text.replace(/(?<!why )(?<!\p{L})not\s+(\p{L}+(?:\s+\p{L}+)?)/giu, (all, after: string) => {
+    const words = after.toLowerCase().split(/\s+/);
+    return said.has(words[0]) || said.has(words.join(' ')) ? `spare ${after}` : all;
+  });
+}
+
+/** One order to a clause: cut at punctuation, after "… nha|đi" before a new command, and at a second command. */
+function wishClauses(line: string, names: string[], w: WishWords): string[] {
+  const text = plainOrders(line, names).replace(NOT_PEOPLE, ' ').replace(HONORIFIC, '').replace(UNTONED_NO, 'dont');
+  return text.split(/[,.;!?\n]| (?:mà|nhưng|but) /i).flatMap((clause) => {
+    // names are blanked in `rest` at the same positions, so one called "Dung" cuts nothing
+    const { rest } = namedSeats(clause, names);
+    const typed = clause.toLowerCase(); // the gap between two commands is read with the names still in it
+    const runs: Array<[number, number]> = [];
+    for (const m of rest.matchAll(w.verbs)) {
+      const last = runs[runs.length - 1];
+      if (last && /^\s*(?:(?:có|co|nên|nen)\s*)?$/.test(typed.slice(last[1], m.index))) last[1] = m.index + m[0].length;
+      else runs.push([m.index, m.index + m[0].length]);
+    }
+    const cuts = [0, ...runs.slice(1).map((r) => r[0]), clause.length];
+    return cuts.slice(1).map((end, i) => clause.slice(cuts[i], end));
+  });
+}
+
+/** Where a player's name, or its last word, first stands in a clause. */
+function namedAt(clause: string, name: string): number {
+  const text = ` ${toneless(clause.toLowerCase())} `;
+  const full = toneless(plainName(name).toLowerCase());
+  const at = [full, full.split(' ').pop()!].map((x) => text.search(new RegExp(`(?<![a-z0-9])${x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`))).filter((n) => n >= 0);
+  return at.length ? Math.min(...at) : Infinity;
+}
+
+/** Who pack talk aims at and who it spares, latest word winning. `isAlive` false = may not be picked. */
+export function readWish(lines: string[], players: Array<{ id: string; name: string; isAlive: boolean }>, w: WishWords): PackWish {
+  let target: string | null = null;
+  const spare = new Set<string>();
+  const names = players.map((p) => p.name);
+  let talkedOf: string | undefined; // "Khôi tiên tri đó, thịt nó đi"
+  const aimAt = (id: string) => {
+    target = id;
+    spare.delete(id);
+  };
+  for (const line of lines) {
+    for (const clause of wishClauses(line, names, w)) {
+      const seats = [...clause.matchAll(/(?:số|ghế|seat|number|#)\s*(\d{1,2})(?!\d)/gi)].map((m) => Number(m[1]));
+      const said = aimedSeats(clause, names, w.verbs);
+      const named = players
+        .filter((p, i) => p.isAlive && (seats.includes(i + 1) || said.seats.includes(i)))
+        .sort((a, b) => namedAt(clause, a.name) - namedAt(clause, b.name) || 0);
+      // the verb is read off what is left, so a player called "Dung" is not read as "đừng"
+      if (!named.length) {
+        if (talkedOf && w.bareName && w.aim.test(said.rest) && !w.spare.test(said.rest) && PRONOUN.test(said.rest)) aimAt(talkedOf);
+        continue;
+      }
+      talkedOf = named[0].id;
+      if (w.spare.test(said.rest)) {
+        for (const p of named) spare.add(p.id);
+        if (target && spare.has(target)) target = null;
+      } else if (w.aim.test(said.rest)) aimAt(named[0].id);
+      else if (w.bareName && BARE.test(toneless(said.rest)) && mentionsPlayer(clause, plainName(named[0].name).normalize('NFC'))) aimAt(named[0].id);
+    }
+  }
+  return { target, spare: [...spare] };
+}
+
 /**
  * Who the human wolves asked to hang and to leave alone, latest word winning. A name or a seat number counts.
  * ponytail: a verb and a name per clause; anything subtler is the LLM's job (it reads the same lines).
  */
 export function packVoteWish(lines: string[], players: Array<{ id: string; name: string; isAlive: boolean }>): PackWish {
-  let target: string | null = null;
-  const spare = new Set<string>();
-  for (const line of lines) {
-    for (const clause of line.split(/[,.;!?]| (?:mà|nhưng|but) /i)) {
-      const seats = [...clause.matchAll(/(?:số|ghế|seat|number|#)\s*(\d{1,2})(?!\d)/gi)].map((m) => Number(m[1]));
-      const said = aimedSeats(clause, players.map((p) => p.name), WISH_VERBS);
-      const named = players.filter((p, i) => p.isAlive && (seats.includes(i + 1) || said.seats.includes(i)));
-      if (!named.length) continue;
-      // the verb is read off what is left, so a player called "Dung" is not read as "đừng"
-      if (SPARE_RE.test(said.rest)) {
-        for (const p of named) spare.add(p.id);
-        if (target && spare.has(target)) target = null;
-      } else if (HANG_RE.test(said.rest)) {
-        target = named[0].id;
-        spare.delete(target);
-      }
-    }
-  }
-  return { target, spare: [...spare] };
+  return readWish(lines, players, VOTE_WORDS);
 }
 
 const FOLLOW: Record<Temper, number> = { easy: 0.9, normal: 0.75, stubborn: 0.3 };
@@ -1092,7 +1201,9 @@ function seeded(key: string, n: number): number {
 /** The reason this head holds against somebody; an everyday feeling when it holds none. */
 export function reasonFor(view: BotAiView, id: string): string {
   const held = view.mind?.suspects.find((x) => x.id === id)?.why ?? view.mind?.hunches.find((x) => x.id === id)?.why;
-  return held || HUNCHES[seeded(`${view.self.id}:${view.round}:${id}`, HUNCHES.length)][view.lang === 'en' ? 1 : 0];
+  // no two seats reach for the same words: seven apart each, the list being thirty long
+  const seat = Math.max(0, view.players.findIndex((p) => p.id === view.self.id));
+  return held || HUNCHES[(seat * 7 + seeded(`${view.round}:${id}`, HUNCHES.length)) % HUNCHES.length][view.lang === 'en' ? 1 : 0];
 }
 
 /** People this seat's ballot and suspicions never land on: the untouchable, and whom it checked and found good. */
@@ -1241,7 +1352,9 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
     const caught = view.seen?.filter((x) => x.wolf && alive.has(x.id) && !off.includes(x.id)).map((x) => x.id) ?? [];
     // asked as a villager it may fall on a packmate or its love: it moves at once, standing still would mark it
     const to = caught.length && !caught.includes(picked) ? caught[0] : off.includes(picked) ? offLimits(view) : picked;
-    const reason = to === picked ? why(o.vi) : reasonFor(view, to);
+    // a ballot moved off the seat the model named takes none of what it said or felt about that seat
+    if (to !== picked) return { kind: 'vote', target: to, moved: true };
+    const reason = why(o.vi);
     return { kind: 'vote', target: to, ...(reason ? { why: reason } : {}), ...(o.chac === undefined ? {} : { sure: sure(o.chac) }), ...(think ? { think } : {}), ...(thinkEn ? { thinkEn } : {}) };
   }
 

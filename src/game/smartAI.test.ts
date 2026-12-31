@@ -1034,3 +1034,87 @@ test('a given name read like "I" files no claim for the person', () => {
   assert.deepEqual(claimsAfter('ê Minh tiên tri mà sao im'), []);
   assert.deepEqual(claimsAfter('mình là tiên tri nha'), ['seer']);
 });
+
+// Public suspicion is what the whole table goes by: only what the table saw may move it, by an amount no hidden role
+// changes. A Tanner that the script itself made suspicious was leaned on by the whole village before anybody spoke.
+const BIG_TABLE: RoleId[] = ['villager', 'werewolf', 'werewolf', 'werewolf', 'wolf_pup', 'seer', 'bodyguard', 'tanner', 'witch', 'hunter', 'elder', 'cupid', 'traitor', 'villager', 'villager', 'villager', 'villager', 'villager', 'villager', 'villager'];
+const deal = (rng: () => number) => {
+  const kit = [...BIG_TABLE];
+  for (let i = kit.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [kit[i], kit[j]] = [kit[j], kit[i]];
+  }
+  return makeRoster(kit.map((role, i): [string, string, RoleId] => [`p${i}`, `Người ${i}`, role])).map((p, i) => ({ ...p, isBot: i > 0, seatIndex: i }));
+};
+
+test('working out the bots\' ballots writes nothing into the shared memory', () => {
+  const rng = makeSeededRng(7);
+  for (let g = 0; g < 20; g++) {
+    const players = deal(rng);
+    const brain = createAIMatchBrain(players, 'random_dramatic', 'p0', rng);
+    const before = structuredClone(brain);
+    for (let i = 0; i < 10; i++) computeSmartBotDayVotes(players, [], null, null, brain, { currentVotes: [], mayorId: null, round: 1 });
+    assert.deepEqual(brain, before);
+  }
+});
+
+test('on the first morning the village does not lean on the Tanner more than chance', () => {
+  const rng = makeSeededRng(11);
+  let hits = 0;
+  let asked = 0;
+  for (let g = 0; g < 300; g++) {
+    const players = deal(rng);
+    const brain = createAIMatchBrain(players, 'random_dramatic', 'p0', rng);
+    const tanner = players.find((p) => p.roleId === 'tanner')!;
+    for (const bot of players.filter((p) => p.isBot)) {
+      // as the client asks each bot's lean at dawn: one call per bot, on the same memory
+      const lean = computeSmartBotDayVotes(players, [], null, null, brain, { currentVotes: [], mayorId: null, round: 1 }).find((v) => v.voterId === bot.id)?.targetId;
+      if (['werewolf', 'wolf_pup', 'tanner'].includes(bot.roleId)) continue;
+      asked++;
+      hits += Number(lean === tanner.id);
+    }
+  }
+  assert.ok(hits / asked <= 0.08, `${((100 * hits) / asked).toFixed(1)}% of village bots lean on the Tanner`);
+});
+
+test('a scripted claim counts for nothing until it is said, and then only against whom it names', () => {
+  const rng = makeSeededRng(3);
+  let heard = 0;
+  for (const storyline of ['jester_mindgame', 'wolf_civil_war', 'twin_seers', 'classic_deduction'] as const) {
+    for (let g = 0; g < 60; g++) {
+      const players = deal(rng);
+      const brain = createAIMatchBrain(players, storyline, 'p0', rng);
+      const seer = players.find((p) => p.roleId === 'seer')!;
+      const looked = players.find((p) => p !== seer && p.id !== 'p0' && (p.roleId === 'werewolf') === (g % 2 === 0))!;
+      recordBotSeerInspection(brain, seer.id, looked.id, looked.roleId === 'werewolf');
+      const before = structuredClone({ susp: brain.publicSuspicion, spoken: brain.spokenCounts });
+      const beats = generateScheduledDiscussionBeats(brain, { players, round: 3, lang: 'vi', killedNames: [], killedIds: [], rng });
+      assert.deepEqual({ susp: brain.publicSuspicion, spoken: brain.spokenCounts }, before, `${storyline} ${g}: nothing has been said yet`);
+      for (const b of beats.filter((x) => x.claimedRole)) {
+        hearClaim(brain, b.speakerId, b.claimedRole!);
+        hearClaim(brain, b.speakerId, b.claimedRole!); // said twice over, counted once
+        assert.ok(brain.spokenCounts[b.speakerId] >= 1);
+        if (!b.checkResult) continue;
+        heard++;
+        assert.equal(Math.sign(brain.publicSuspicion[b.targetId!] - before.susp[b.targetId!]) || Math.sign(brain.publicSuspicion[b.targetId!]), b.checkResult === 'wolf' ? 1 : -1, `${storyline} ${g}`);
+      }
+      const named = new Set(beats.filter((x) => x.claimedRole).map((x) => x.targetId));
+      assert.deepEqual(Object.keys(brain.publicSuspicion).filter((id) => brain.publicSuspicion[id] !== before.susp[id] && !named.has(id)), []);
+    }
+  }
+  assert.ok(heard > 100, `${heard} claims heard`);
+});
+
+test('neither a defence on the gallows nor an accusation counts extra against the Tanner', () => {
+  const players = makeRoster([['u1', 'Bạn', 'villager'], ['b1', 'Khôi', 'tanner'], ['b2', 'Trâm', 'villager'], ['b3', 'Kiệt', 'werewolf']]);
+  const accused = (id: string, name: string) => {
+    const brain = createAIMatchBrain(players, 'classic_deduction', 'u1', makeSeededRng(1));
+    generateHumanChatResponses(brain, `tui nghi ${name} là sói`, players, 1, 'vi', makeSeededRng(1));
+    return brain.publicSuspicion[id];
+  };
+  assert.equal(accused('b1', 'Khôi'), accused('b2', 'Trâm'));
+  const brain = createAIMatchBrain(players, 'classic_deduction', 'u1', makeSeededRng(1));
+  const votes = [{ voterId: 'u1', targetId: 'b1' }, { voterId: 'b2', targetId: 'b1' }];
+  generateGallowsDefenseBeat(brain, { players, votes, mayorId: null, round: 1, lang: 'vi', rng: makeSeededRng(1) });
+  assert.equal(brain.publicSuspicion.b1, 0);
+});

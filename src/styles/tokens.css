@@ -68,7 +68,9 @@
 
   @keyframes peek {
     0% { opacity: 0; transform: scale(.2); }
-    6% { opacity: 1; transform: scale(1.06); }
+    /* the pop bounces inward: past full size it would leave its card and lie on the next one */
+    6% { opacity: 1; transform: none; }
+    7.5% { opacity: 1; transform: scale(.94); }
     9%, 93% { opacity: 1; transform: none; }
     100% { opacity: 0; transform: scale(.2); }
   }

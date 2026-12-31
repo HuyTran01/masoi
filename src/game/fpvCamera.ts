@@ -1019,6 +1019,9 @@ export interface GhostFreeFlightResult {
   reachedDashTarget: boolean;
 }
 
+/** The spectral hover of a ghost. It is never sent: each screen adds its own, or a ghost at rest would send forever. */
+export const ghostBob = (elapsedSec: number, phase: number) => Math.sin(elapsedSec * 2.8 + phase) * 0.24;
+
 /**
  * Pure free-flight kinematics for a player's Ghost Soul.
  * Guarantees the ghost moves smoothly across the map and STAYS wherever the player stops
@@ -1143,7 +1146,7 @@ export function stepGhostFreeFlight(params: {
     minHoverAboveGround,
     Math.min(maxHoverAboveGround, hoverHeight + verticalInput * climbSpeed * clampedDt)
   );
-  const spectralBob = Math.sin(elapsedSec * 2.8 + seatPhaseOffset) * 0.24;
+  const spectralBob = ghostBob(elapsedSec, seatPhaseOffset);
   const nextY = groundY + nextHoverHeight + spectralBob;
 
   return {

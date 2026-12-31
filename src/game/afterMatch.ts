@@ -4,7 +4,7 @@ import { ABSTAIN, plainName, type BotAiDecision, type BotAiView } from './botAi.
 import { personaOf, honorific } from './botPersona.ts';
 import type { MatchStory } from './matchStory.ts';
 import { ROLES } from './roles.ts';
-import { casualNames, falseAccount, shortNames, styleLine, typingMs } from './botVoice.ts';
+import { casualNames, falseAccount, readsOut, shortNames, styleLine, typingMs } from './botVoice.ts';
 import type { Player, RoleId } from '../types/game.ts';
 
 export type AfterHook =
@@ -78,7 +78,9 @@ export function afterFault(line: string, view: Pick<BotAiView, 'self' | 'players
   // the side that lost does not crow
   const won = a.winner === 'werewolves' ? wolf(mine) : a.winner === 'villagers' ? !wolf(mine) && mine !== 'tanner' : undefined;
   const crow = GLOATS.exec(low);
-  return won === false && Boolean(crow) && !NOT_REALLY.test(low.slice(0, crow!.index));
+  // naming the winners before it is a loser's "well played", not crowing: "làng thắng rồi nè"
+  const theirs = a.winner === 'werewolves' ? 'sói|wolves|werewolves' : 'dân|làng|villagers|village';
+  return won === false && Boolean(crow) && !NOT_REALLY.test(low.slice(0, crow!.index)) && !new RegExp(bounded(theirs), 'u').test(low.slice(0, crow!.index));
 }
 
 /** Two or three bots with something of their own to say, the most telling first. */
@@ -168,6 +170,8 @@ export interface AfterRoom {
   sleep(ms: number): Promise<void>;
   now(): number;
   rng(): number;
+  /** Everything the people at the table have typed. */
+  theirs?(): string[];
 }
 
 /** When each of the lines is due after the verdict: inside 3 to 15 seconds. */
@@ -207,6 +211,9 @@ export async function runAfterTalk(room: AfterRoom, picks: ReadonlyArray<{ botId
     const name = (id: string) => plainName(view.players.find((p) => p.id === id)?.name ?? '');
     const truth = { names: view.players.map((p) => plainName(p.name)), self: name(botId), claimed: view.players.map((p) => plainName(p.name)), seer: true, past: false, mine: name(view.after?.ballots?.filter((b) => b[1] === botId).pop()?.[2] ?? ''), voted: (view.after?.ballots ?? []).map(([, a, b]) => [name(a), name(b)] as [string, string]), to: said.length ? [name(picks[i - 1].botId)] : [] };
     if (view.after?.ballots && falseAccount(line.vi, truth)) continue;
+    // nobody's mouth is borrowed after the match either
+    const typed = room.theirs?.() ?? [];
+    if (readsOut(line.vi, typed) || readsOut(line.en, typed)) continue;
     said.push(line.vi);
     const typing = typingMs(line.vi, persona);
     const early = start + DUE[Math.min(i, DUE.length - 1)] + room.rng() * 1000 - typing - room.now();

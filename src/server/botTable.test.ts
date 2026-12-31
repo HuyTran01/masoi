@@ -4,15 +4,15 @@ import assert from 'node:assert/strict';
 import { RealtimeRoomManager, type RealtimeChatMessage } from './realtimeRooms.ts';
 import { createOnlineBotAi, buildOnlineBotView } from './onlineBotAi.ts';
 import { startPast } from './testGate.ts';
-import { buildBotAiPrompt, ABSTAIN, type BotAiView } from '../game/botAi.ts';
+import { buildBotAiPrompt, sanitizeBotAiView, ABSTAIN, type BotAiView } from '../game/botAi.ts';
 import { mindOf, onSoloTyping, type BotMinds } from '../game/botMind.ts';
 import { lineFault, scriptedLine } from '../game/botVoice.ts';
 import { personaOf } from '../game/botPersona.ts';
 import { personaIn } from '../game/botRun.ts';
 import { parseClaim } from '../game/claims.ts';
-import { newTable, tableAsk, tableDone, tableDue, tableNextAt, tableSync, type TableCtx } from '../game/botTable.ts';
+import { newTable, stances, tableAsk, tableDone, tableDue, tableNextAt, tableSync, type TableCtx } from '../game/botTable.ts';
 import { emptyMinds } from '../game/botMind.ts';
-import { nailedBy, sway } from '../game/botMind.ts';
+import { claimHead, claimProven, nailedBy, sway } from '../game/botMind.ts';
 import { createSoloTable } from '../game/soloTable.ts';
 import { createAIMatchBrain } from '../game/smartAI.ts';
 import type { ChatMessage, Player, RoleId } from '../types/game.ts';
@@ -694,7 +694,7 @@ test('a quiet table never wakes more than 120 times a minute, spent or not', () 
 let seedAt = 7;
 const seededRng = () => (seedAt = (seedAt * 48271) % 2147483647) / 2147483647;
 
-const morning = async (dead: number[]) => {
+const morning = async (dead: number[], o: { cut?: number } = {}) => {
   const players = CAST.slice(0, 7).map(([name, roleId], i) => ({ id: `p${i}`, name, roleId, isAlive: !dead.includes(i), isBot: i > 0, avatar: '' })) as Player[];
   const brain = createAIMatchBrain(players, 'classic_deduction', 'p0', () => 0.5);
   brain.dawnDeathHistory = [{ round: 2, victimIds: dead.map((i) => `p${i}`) }] as never;
@@ -702,6 +702,13 @@ const morning = async (dead: number[]) => {
   const minds: BotMinds = { seq: 0, minds: {}, thoughts: [] };
   const dayAt = Date.now();
   let said = 0;
+  // the person's line lands while a bot is typing, the first `cut` times before anybody has named the dead
+  let cut = o.cut ?? 0;
+  const off = onSoloTyping(() => {
+    if (cut <= 0 || messages.some((m) => m.senderId !== 'p0' && m.text.includes(players[dead[0]].name))) return;
+    cut--;
+    messages.push({ id: `h${cut}_${Date.now()}`, senderId: 'p0', senderName: players[0].name, text: 'mạng lag ghê', timestamp: Date.now() });
+  });
   const table = createSoloTable({
     matchId: () => 1,
     round: () => 2,
@@ -729,7 +736,8 @@ const morning = async (dead: number[]) => {
     await flush();
     mock.timers.tick(500);
   }
-  return { players, lines: messages.map((m) => m.text) };
+  off();
+  return { players, lines: messages.map((m) => m.text), messages };
 };
 
 withClock('the first thing the table says on a morning with a death is about the dead, by name', async () => {
@@ -743,7 +751,93 @@ withClock('the first thing the table says on a morning with a death is about the
   }
 });
 
+withClock('a word on a death cut off by a person typing is said later, not lost', async () => {
+  // refused twice, it used to use up both night turns and never come back
+  for (let seed = 1; seed <= 8; seed++) {
+    let x = seed * 7919 + 1;
+    const real = Math.random;
+    Math.random = () => (x = (x * 48271) % 2147483647) / 2147483647;
+    try {
+      const { players, messages } = await morning([3], { cut: 12 });
+      const bots = messages.filter((m) => m.senderId !== 'p0');
+      assert.ok(bots.some((m) => m.text.includes(players[3].name)), `seed ${seed}: ` + bots.map((m) => `${m.id.slice(0, 16)}: ${m.text}`).join(' | '));
+    } finally {
+      Math.random = real;
+    }
+  }
+});
+
 withClock('a quiet morning opens however the table likes', async () => {
   const { lines } = await morning([]);
   assert.ok(lines[0] && !/(đi rồi à|chết rồi|cắn)/.test(lines[0]), lines[0]);
+});
+
+// claims over several days: what was said when, and what a bite proves about it
+function claimTable() {
+  const names = ['Tùng', 'Thảo Vy', 'Tuấn Kiệt', 'Gia Bảo', 'Lan Anh'];
+  const seats = names.map((name, i) => ({ id: `p${i}`, name, alive: true, bot: i > 0 }));
+  const t = newTable();
+  const minds = emptyMinds();
+  const chat: TableCtx['chat'] = [];
+  let at = 1_000_000;
+  let n = 0;
+  const sync = (day: number) => tableSync(t, { now: at, matchKey: 'm', day, phase: 'day_discussion', endsAt: at + 90_000, seats, chat, dayStartedAt: at - 1000, votes: [], minds, rng: () => 0.5 });
+  sync(1);
+  return {
+    claims: () => t.claims,
+    say(day: number, who: number, text: string) {
+      sync(day);
+      at += 1000;
+      chat.push({ id: `h${n++}`, senderId: `p${who}`, text, at });
+      sync(day);
+    },
+    seats,
+  };
+}
+
+test('a Seer who reports again and is bitten that night is proven, and each check stands under its own day', () => {
+  const g = claimTable();
+  g.say(1, 0, 't là tiên tri, đêm qua soi Vy ra sói');
+  g.say(2, 0, 'đêm qua t soi Kiệt ra dân nha');
+  const [c] = g.claims();
+  assert.deepEqual([c.day, c.said, c.on], [1, 2, { p2: 2 }]);
+  const bitten = [{ id: 'p0', how: 'night', round: 3 }];
+  assert.ok(claimProven(c, bitten));
+  assert.ok(!claimProven(c, [{ id: 'p0', how: 'night', round: 5 }]), 'bitten long after speaking proves nothing');
+  const view = { kind: 'chat', lang: 'vi', round: 3, seed: '1', self: { id: 'p4', name: 'Lan Anh', roleId: 'villager' }, players: g.seats.map((p) => ({ id: p.id, name: p.name, alive: p.id !== 'p0' })), chat: [], pinned: [{ ...c, dead: 'bị cắn chết ngay đêm đó' }] } as unknown as BotAiView;
+  const line = buildBotAiPrompt(view).user.split('\n').find((l) => l.startsWith('- Ngày 1:'))!;
+  assert.match(line, /^- Ngày 1: «Tùng» nhận là Tiên Tri, bảo soi ra «(Thảo )?Vy» là SÓI\. Ngày 2 «Tùng» báo thêm, bảo «(Tuấn )?Kiệt» là dân\./);
+  // Solo sends the view over the wire: the days must survive it
+  const again = buildBotAiPrompt(sanitizeBotAiView(JSON.parse(JSON.stringify(view)))!).user.split('\n').find((l) => l.startsWith('- Ngày 1:'));
+  assert.equal(again, line);
+});
+
+test('two claimed Seers, one bitten that night: the other is all but surely lying', () => {
+  const g = claimTable();
+  g.say(1, 3, 't là tiên tri, soi Kiệt ra sói');
+  g.say(1, 0, 't mới là tiên tri, t soi Vy ra sói');
+  const head = () => ({ day: 2, suspects: [], trusts: [], vote: null, memo: [], hunches: [] }) as Parameters<typeof claimHead>[0];
+  const read = (deaths: Array<{ id: string; round: number; how: string }>) => {
+    const mind = head();
+    claimHead(mind, 'p4', g.claims(), { living: ['p1', 'p2', 'p3', 'p4'], deaths, stubborn: false, name: (id) => g.seats.find((p) => p.id === id)!.name });
+    return mind.suspects.find((x) => x.id === 'p3');
+  };
+  assert.equal(read([]), undefined, 'nothing is proven yet');
+  assert.deepEqual(read([{ id: 'p0', how: 'night', round: 2 }]), { id: 'p3', level: 4, why: 'Tùng khai tiên tri xong bị cắn, Gia Bảo cũng nhận thì chắc là xạo' });
+});
+
+test('who a line goes at and who it stands by: typed without tones, a check that hit, an English report', () => {
+  const seats = ['Sún', 'Bống', 'Gia Bảo', 'Bảo Trâm', 'Thảo Vy', 'Minh Khôi', 'Tuấn Kiệt'].map((name, i) => ({ id: `p${i}`, name, bot: true, alive: true }));
+  for (const [line, against, backed] of [
+    ['soi khoi ra dan nha, vy soi do', 'Thảo Vy', 'Minh Khôi'],
+    ['ê Bống t tin ông, ông soi Trâm trúng mà', '', 'Bống'],
+    ['i checked Khôi, he is a villager. Vy is the wolf', 'Thảo Vy', 'Minh Khôi'],
+    ['kiet la soi', 'Tuấn Kiệt', ''],
+    ['soi Kiệt đi', '', ''],
+    ['Kiệt không phải dân đâu', '', ''],
+    ["Khôi isn't a villager", '', ''],
+  ]) {
+    const s = stances(line, seats);
+    assert.deepEqual([s.against.map((x) => x.name).join(), s.backed.map((x) => x.name).join()], [against, backed], line);
+  }
 });

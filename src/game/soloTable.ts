@@ -358,6 +358,7 @@ export function createSoloTable(h: SoloHost) {
           return view;
         },
         name: (id) => plainName(bot(id)?.name ?? ''),
+        theirs: () => h.messages().filter((m) => !m.isSystem && !bot(m.senderId)?.isBot).map((m) => m.text),
         ask: (view) => h.ask(view),
         typing: (playerId, ms) => emitSoloTyping({ playerId, channel: 'main', ms }),
         post: (botId, line) => h.post({ id: `bot_after_${matchId}_${botId}`, senderId: botId, senderName: bot(botId)!.name, text: h.lang() === 'en' ? line.en : line.vi, timestamp: Date.now() }),

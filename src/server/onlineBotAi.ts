@@ -9,7 +9,7 @@ import { ROLES } from '../game/roles.ts';
 import { buildBaseView, buildPublicFacts, followsPack, hideNewWolves, inferAct, mentionsName, packFor, packVoteWish, plainName, replyFrom, toGhostTalk, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
 import { emptyMinds, mindOf, nightThought, type BotTyping } from '../game/botMind.ts';
 import { matchBallots, pickReactors, runAfterTalk } from '../game/afterMatch.ts';
-import { blindBallot, dressView, lateLine, recordVote, runTableJob, shoutsVote, type AskFor, type BotRoom, type LiveTable } from '../game/botRun.ts';
+import { ballotWords, blindBallot, dressView, lateLine, recordVote, runTableJob, shoutsVote, type AskFor, type BotRoom, type LiveTable } from '../game/botRun.ts';
 import { CAMPFIRE_ABSTAIN_ID } from '../game/agrouMechanics.ts';
 import { newTable, tableAsk, tableDue, tableNextAt, tableNote, tablePending, tableSync, type TableJob } from '../game/botTable.ts';
 import { personaOf } from '../game/botPersona.ts';
@@ -297,7 +297,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           if (m.dayVotes.some((v) => v.voterId === botId && v.targetId) || !applyBotAiVote(m, bridge, expect, botId, to)) return false;
           const name = (id: string) => plainName(m.players.find((p) => p.id === id)?.name ?? '?');
           const secret = bot?.roleId !== 'villager';
-          recordVote((m.botMinds ??= emptyMinds()), botId, m.round, to, { ...(to === d.target ? { why: d.why, sure: d.sure, think: d.think, thinkEn: d.thinkEn } : {}), secret, names: name, en: oneLang(r) === 'en' });
+          recordVote((m.botMinds ??= emptyMinds()), botId, m.round, to, { ...ballotWords(d, to), secret, names: name, en: oneLang(r) === 'en' });
           const table = m.botMinds?.table;
           if (table && to !== CAMPFIRE_ABSTAIN_ID && shoutsVote(name(botId), () => rooms.rng())) tableAsk(table, botId, { t: 'voted', at: name(to), id: to }, Date.now());
           return true;
@@ -506,6 +506,10 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
             return view;
           }),
         name: (id) => plainName(rooms.getMatchState(code)?.players.find((p) => p.id === id)?.name ?? ''),
+        theirs: () => {
+          const bots = new Set(rooms.getMatchState(code)?.players.filter((p) => p.isBot).map((p) => p.id));
+          return (rooms.getRoom(code)?.chatMessages ?? []).filter((c) => !c.isSystem && !bots.has(c.senderId)).map((c) => c.text);
+        },
         ask: (view) => (ai.peek('online') === true && ai.chatAllowed?.(budgetOf(code, matchId), 0, 0.98) !== false ? decide(code, view, matchId) : Promise.resolve(null)),
         typing: (playerId, ms) => o.onChange(code, { typing: { playerId, channel: 'main', ms } }),
         post: (botId, line) => {
