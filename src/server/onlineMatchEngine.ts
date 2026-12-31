@@ -1,3 +1,4 @@
+import { doomedMate } from '../game/botMind.ts';
 import { hideNewWolves } from '../game/botAi.ts';
 import { buildNightMemory, packBallot, packVoteWish, planBotVoteSlots, type PackWish } from '../game/botAi.ts';
 import type {
@@ -1912,6 +1913,10 @@ export function packWishToday(match: OnlineMatchState, chat: RealtimeChatMessage
 /** A bot's scripted ballot; a wolf bot takes the pack's wish into account. */
 export function packPick(match: OnlineMatchState, bot: Player, pick: string, wish: PackWish): string {
   if (!isInPack(match, bot)) return pick;
+  // what the pack's person asked for comes first; else a packmate going down anyway may get this vote too
+  const alive = match.players.filter((p) => p.isAlive);
+  const bus = !wish.target && doomedMate({ me: bot.id, round: match.round, pack: alive.filter((p) => isInPack(match, p)).map((p) => p.id), lover: bot.loverId, votes: match.dayVotes, mayorId: match.mayorId, living: alive.length });
+  if (bus && !wish.spare.includes(bus)) return bus;
   return packBallot(bot.id, match.round, pick, wish, match.players.filter((p) => p.isAlive && !isInPack(match, p)).map((p) => p.id), match.dayVotes);
 }
 

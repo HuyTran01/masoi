@@ -824,6 +824,14 @@ export function namedSeats(text: string, names: string[], given = true): { seats
   };
   const full = names.map((n) => n.replace(/\s*\(bot\)\s*$/i, '').trim().normalize('NFC').toLowerCase());
   claim(full.flatMap((n, i): Array<[string, number]> => (n ? [[n, i]] : [])));
+  // "TrầnVăn Huy" is also written "Trần Văn Huy" and, the way friends say it, "Văn Huy"
+  claim(
+    names.flatMap((n, i): Array<[string, number]> => {
+      const spaced = n.replace(/\s*\(bot\)\s*$/i, '').trim().normalize('NFC').replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2');
+      const parts = spaced.toLowerCase().split(' ');
+      return spaced.toLowerCase() !== full[i] && parts.length > 2 ? [[parts.join(' '), i], [parts.slice(-2).join(' '), i]] : [];
+    })
+  );
   if (given) {
     claim(
       full.flatMap((n, i): Array<[string, number]> => {

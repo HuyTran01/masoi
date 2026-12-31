@@ -118,7 +118,7 @@ export function noteCursedBites(before: Player[], after: Player[], round: number
 
 /** The view of exactly one bot: own role + what that role may know. Never another player's role. */
 export function buildSoloView(kind: BotAiView['kind'], i: SoloViewInput, step?: BotAiStep): BotAiView {
-  const view = buildBaseView(kind, i.lang, i.round, i.bot, i.players, toViewChat(i.messages), i.mayorId);
+  const view = buildBaseView(kind, i.lang, i.round, i.bot, i.players, toViewChat(i.messages, i.lang), i.mayorId);
   if (step) view.step = step;
   // names are drawn anew each match: enough to give each bot its own seat order
   view.seed = i.players.map((p) => p.name).join('|').slice(0, 64);
@@ -153,9 +153,9 @@ export function buildSoloView(kind: BotAiView['kind'], i: SoloViewInput, step?: 
 
 /** A DEAD bot's view for the Ghost channel: all roles + the ghost chat, none of a living bot's private knowledge. */
 export function buildSoloGhostView(i: Pick<SoloViewInput, 'lang' | 'round' | 'bot' | 'players' | 'messages' | 'mayorId'>): BotAiView {
-  const view = buildBaseView('chat', i.lang, i.round, i.bot, i.players, toViewChat(i.messages), i.mayorId);
+  const view = buildBaseView('chat', i.lang, i.round, i.bot, i.players, toViewChat(i.messages, i.lang), i.mayorId);
   view.ghostChannel = true;
-  view.ghostTalk = toGhostTalk(i.messages);
+  view.ghostTalk = toGhostTalk(i.messages, i.lang);
   view.roles = Object.fromEntries(i.players.map((p) => [p.id, p.roleId]));
   return view;
 }

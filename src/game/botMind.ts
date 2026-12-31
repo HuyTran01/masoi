@@ -104,6 +104,42 @@ export function sway(vote: BotVoteReason, texts: string[], kind: string | undefi
   return vote.doubt > vote.hold;
 }
 
+/** A number under 100 that a seat keeps for one question: drawn without looking at any role. */
+const lot = (key: string): number => {
+  let h = 2166136261;
+  for (const c of key) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  return (h >>> 0) % 100;
+};
+
+/**
+ * A packmate the village is hanging with or without this wolf: it may then vote along and look like anybody. Certain
+ * means every ballot still out, this wolf's too, could go to any other pile (the blank included) and it would still
+ * lead. Not every time, and never its love.
+ */
+export function doomedMate(
+  o: { me: string; round: number; pack?: string[]; lover?: string | null; votes: Array<{ voterId: string; targetId: string }>; mayorId?: string | null; living: number }
+): string | undefined {
+  if (!o.pack) return;
+  const weight = (id: string) => (id === o.mayorId ? 2 : 1);
+  const cast = o.votes.filter((v) => v.voterId !== o.me && v.targetId);
+  const out = Math.max(0, o.living - 1 - cast.length);
+  const tally = new Map<string, number>();
+  for (const v of cast) tally.set(v.targetId, (tally.get(v.targetId) ?? 0) + weight(v.voterId));
+  return o.pack.find((x) => {
+    const n = tally.get(x) ?? 0;
+    return x !== o.me && x !== o.lover && n > out + weight(o.me) && [...tally].every(([t, m]) => t === x || n > m + out + weight(o.me)) && lot(`bus:${o.me}:${o.round}:${x}`) < 45;
+  });
+}
+
+/**
+ * Not everybody takes a lone claim's word: somebody who trusts the accused, doubts the claimer or is stubborn often
+ * will not vote them, and now and then anybody. Decided once a day per name, for every role alike.
+ */
+function holdsOut(mind: BotMind, key: string, x: string, claimer: string, stubborn: boolean): boolean {
+  const wary = stubborn || mind.trusts.includes(x) || mind.suspects.some((s) => s.id === claimer);
+  return ((mind.holds ??= {})[x] ??= lot(`${key}:${mind.day}`) < (wary ? 20 : 2));
+}
+
 /**
  * What the pinned claims do to one head, at once and by temperament. Safe to run again: it is run after every new claim
  * and after every new head, so a model that forgot the claim cannot lose it.
@@ -112,7 +148,7 @@ export function claimHead(
   mind: BotMind,
   botId: string,
   claims: Claim[],
-  o: { living: string[]; deaths: Death[]; stubborn: boolean; name(id: string): string }
+  o: { living: string[]; deaths: Death[]; stubborn: boolean; name(id: string): string; seed?: string; en?: boolean }
 ): void {
   const seers = claims.filter((c) => c.role === 'seer');
   const bump = (id: string, level: number, why: string) => {
@@ -130,15 +166,15 @@ export function claimHead(
     if (proven) c.goods.forEach(clear);
     for (const x of c.wolves) {
       if (botId === x) {
-        bump(c.by, 4, `${o.name(c.by)} chỉ mặt t bậy bạ`);
-        mind.mood = 'bị chỉ mặt, phải cãi';
-      } else if (botId === c.by) bump(x, 5, 't soi ra');
+        bump(c.by, 4, o.en ? `${o.name(c.by)} accused me out of nowhere` : `${o.name(c.by)} chỉ mặt t bậy bạ`);
+        mind.mood = o.en ? 'accused, has to fight back' : 'bị chỉ mặt, phải cãi';
+      } else if (botId === c.by) bump(x, 5, o.en ? 'I checked' : 't soi ra');
       else if (proven) {
         mind.trusts = mind.trusts.filter((t) => t !== x);
-        bump(x, 5, `${o.name(c.by)} soi ra nó rồi bị cắn luôn`);
-      } else if (mind.trusts.includes(x)) bump(c.by, 2, `tự nhiên chỉ ${o.name(x)}`);
+        bump(x, 5, o.en ? `${o.name(c.by)} checked them and was bitten for it` : `${o.name(c.by)} soi ra nó rồi bị cắn luôn`);
+      } else if (mind.trusts.includes(x)) bump(c.by, 2, o.en ? `suddenly went for ${o.name(x)}` : `tự nhiên chỉ ${o.name(x)}`);
       else if (mind.eased?.includes(x)) continue;
-      else bump(x, contested || o.stubborn ? 3 : 4, `${o.name(c.by)} nhận tiên tri chỉ mặt`);
+      else bump(x, o.seed !== undefined && holdsOut(mind, `hold:${o.seed}:${botId}:${x}`, x, c.by, o.stubborn) ? 2 : contested || o.stubborn ? 3 : 4, o.en ? `${o.name(c.by)} claims Seer and named them` : `${o.name(c.by)} nhận tiên tri chỉ mặt`);
     }
   }
 }
@@ -159,6 +195,8 @@ export interface BotMind {
   thinkEn?: string;
   /** Talked out of suspecting these: a claim alone does not put them back on top. */
   eased?: string[];
+  /** Names a claim pointed at, and whether this head refused to take its word. */
+  holds?: Record<string, boolean>;
   /** Names it was asked to vote and made up its mind about today: the last call does not ask again. */
   weighed?: string[];
 }
@@ -297,7 +335,7 @@ export function applyHead(mind: BotMind, day: number, head: HeadIn, living: stri
  * First impressions, drawn by the code: every seat gets about as many as any other, so nobody (the person at seat 1
  * included) is the natural first suspect.
  */
-export function drawHunches(store: BotMinds, bots: string[], seats: string[], rng: () => number = Math.random): void {
+export function drawHunches(store: BotMinds, bots: string[], seats: string[], rng: () => number = Math.random, en = false): void {
   const deck: string[] = [];
   const shuffled = <T,>(a: T[]): T[] => {
     const out = [...a];
@@ -317,7 +355,7 @@ export function drawHunches(store: BotMinds, bots: string[], seats: string[], rn
     if (mind.hunches.length) continue;
     for (let n = rng() < 0.4 ? 2 : 1; n > 0; n--) {
       const id = draw(bot, mind.hunches.map((h) => h.id));
-      if (id) mind.hunches.push({ id, why: HUNCHES[Math.floor(rng() * HUNCHES.length) % HUNCHES.length][0] });
+      if (id) mind.hunches.push({ id, why: HUNCHES[Math.floor(rng() * HUNCHES.length) % HUNCHES.length][en ? 1 : 0] });
     }
   }
 }
