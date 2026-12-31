@@ -637,8 +637,9 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     const rules = { ...now, noBegging: prep.ready.rules.noBegging, ...(now.noAsk ? { noAsk: { ...now.noAsk, toOne: owed } } : {}), ...(now.truth ? { truth: { ...now.truth, past: Boolean(prep.view.oldFriend), ...(why.t === 'answer' ? { to: [plainName(why.from)] } : {}) } } : {}) };
     // giving a person's own words back is how people answer: their question is no line to steer clear of. The whole
     // of it over again still is.
-    // (several lines typed in a row come as one, joined by " / ")
-    const typed = why.t === 'answer' && why.human ? why.text.split(' / ') : [];
+    // (several lines typed in a row come as one, joined by " / "; a player can type that too, so the whole is read
+    // as well as its pieces)
+    const typed = why.t === 'answer' && why.human ? [...new Set([why.text, ...why.text.split(' / ')])] : [];
     if (typed.length) {
       rules.recent = rules.recent.filter((x) => !typed.includes(x));
       rules.own = [...(rules.own ?? []), ...typed];
