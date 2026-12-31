@@ -1,5 +1,6 @@
 // "Người quen" (Solo only): what a bot may tease the player about next match. Kept on the player's device: the last
 // five matches, only what was public once they ended, as codes and bot names. Never a reason to vote.
+import { escapeRe } from './escapeRe.ts';
 import type { Player, RoleId } from '../types/game.ts';
 import { plainName } from './botAi.ts';
 import type { MatchStory } from './matchStory.ts';
@@ -162,7 +163,7 @@ const namesOtherMatch = finds(`${OTHER_MATCH}|${TONELESS}`);
 const namesOtherDay = finds(OTHER_DAY);
 
 const word = (words: string) => `(?<![\\p{L}])(?:${words})(?![\\p{L}])`;
-const literal = (s: string) => s.normalize('NFC').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const literal = (s: string) => escapeRe(s.normalize('NFC'));
 
 /**
  * Whether a line tells the very thing a memory holds, so that the person can tell it was remembered: it points back,

@@ -2,6 +2,7 @@
 // Pure and shared by the browser (Solo builds the view) and the server (builds prompt, validates output).
 // INVARIANT: a view never carries another player's role. The only roles in it are the bot's own and what
 // its own knowledge allows (wolf pack mates, its own seer results, its own lover).
+import { escapeRe } from './escapeRe.ts';
 import { ROLES } from './roles.ts';
 import { aimedSeats, mentionsPlayer, namedSeats } from './autoGM.ts';
 import { roleClaims } from './claims.ts';
@@ -289,7 +290,7 @@ export function namesDead(text: string, name: string, table: string[], en?: bool
   const given = short.get(name) ?? name;
   if (mentionsName(text, name, table) || mentionsName(text, given, table.map((n) => short.get(n) ?? n))) return true;
   // "vy chet r": two letters are too little to go on, until the line also says somebody died
-  return given !== name && DEATH_WORD.test(flat(text)) && new RegExp(`(?<![a-z])${flat(given).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z])`).test(flat(text));
+  return given !== name && DEATH_WORD.test(flat(text)) && new RegExp(`(?<![a-z])${escapeRe(flat(given))}(?![a-z])`).test(flat(text));
 }
 
 /** Knowledge shared by every builder: self, public player list, chat. Callers add the private fields. */
@@ -677,7 +678,7 @@ function wishClauses(line: string, names: string[], w: WishWords): string[] {
 function namedAt(clause: string, name: string): number {
   const text = ` ${toneless(clause.toLowerCase())} `;
   const full = toneless(plainName(name).toLowerCase());
-  const at = [full, full.split(' ').pop()!].map((x) => text.search(new RegExp(`(?<![a-z0-9])${x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`))).filter((n) => n >= 0);
+  const at = [full, full.split(' ').pop()!].map((x) => text.search(new RegExp(`(?<![a-z0-9])${escapeRe(x)}(?![a-z0-9])`))).filter((n) => n >= 0);
   return at.length ? Math.min(...at) : Infinity;
 }
 

@@ -1,5 +1,6 @@
 // Carries out one job of the table (botTable.ts): build this bot's view, ask the model, fall back to a line of its own,
 // type it, post it, change the vote. Solo and Online differ only in the two objects they hand in.
+import { escapeRe } from './escapeRe.ts';
 import { askedSeats } from './botAsked.ts';
 import { askers, isBigTable, leftOut } from './bigTable.ts';
 import { ABSTAIN, hasSecret, mentionsName, namesDead, packVoteWish, covered, saidWolves, plainName, reasonFor, type BotAct, type BotAiDecision, type BotAiView, type SayTask } from './botAi.ts';
@@ -804,7 +805,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
       const r = ready(s, job.botId, room.now());
       const own = d?.kind === 'chat' ? said(d) : undefined;
       // "bỏ Nam" reads as taking the vote off Nam
-      const names = r.names.flatMap((n) => [n, n.split(' ').pop()!]).join('|');
+      const names = r.names.flatMap((n) => [n, n.split(' ').pop()!]).map((n) => escapeRe(n)).join('|');
       // a line that has to tell of a move names where it went
       if (own && (!why.must || own.vi.includes(why.at.split(' ').pop()!)) && !lineFault(own.vi, r.rules) && !new RegExp(`(?<![\\p{L}])bỏ\\s+(?:${names})(?![\\p{L}])`, 'iu').test(own.vi)) return { text: own, head: 'shout' };
       const draw = (used: string[]) => scriptedLine(why.moved ? 'switch' : 'shout', { persona: r.persona, name: why.at, recent: r.rules.recent, rng: () => room.rng(), used, voting: true, day: s.day });

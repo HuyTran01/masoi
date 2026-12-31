@@ -1,3 +1,4 @@
+import { escapeRe } from '../game/escapeRe.ts';
 import type { Language } from '../types/game';
 
 /**
@@ -11,7 +12,7 @@ export function tagMe(text: string, myName: string | undefined, lang: Language, 
   const names = [...new Set([myName, ...everyone.flatMap((n) => [n, n.replace(/\s*\([^)]*\)$/, '')])])]
     .filter(Boolean)
     .sort((a, b) => b.length - a.length)
-    .map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    .map((n) => escapeRe(n));
   const whole = new RegExp(`(?<![\\p{L}\\p{N}])(?:${names.join('|')})(?![\\p{L}\\p{N}])`, 'gu');
   return text.replace(whole, (found) => (found === myName ? `${found} ${lang === 'vi' ? '(bạn)' : '(you)'}` : found));
 }

@@ -1,5 +1,6 @@
 // Day-time prompts: one person's chat in their own words, written from their own head (botMind.ts).
 // The role rules live in botAi.ts: by the time a view gets here, a line the village reads carries no wolf knowledge.
+import { escapeRe } from './escapeRe.ts';
 import { ROLES } from './roles.ts';
 import { oldTalkOnly } from './oldFriends.ts';
 import { ruleAsked } from './botRules.ts';
@@ -203,7 +204,7 @@ function facts(v: BotAiView, vi: boolean, task: string): string[] {
   const plain = (s: string) => s.replace(/[«»]/g, '');
   const short = shortNames(v.players.map((x) => x.name));
   const low = task.toLowerCase();
-  const about = v.players.filter((x) => x.id !== v.self.id && x.alive && [x.name, short.get(x.name) ?? x.name].some((n) => new RegExp(`(?<![\\p{L}])${plain(n).toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'u').test(low))).slice(0, 2);
+  const about = v.players.filter((x) => x.id !== v.self.id && x.alive && [x.name, short.get(x.name) ?? x.name].some((n) => new RegExp(`(?<![\\p{L}])${escapeRe(plain(n).toLowerCase())}(?![\\p{L}])`, 'u').test(low))).slice(0, 2);
   const names = (ids: string[]) => ids.map(nm).join(', ');
   const vote = (id: string) => {
     const t = v.votes?.find((x) => x.voter === id)?.target;

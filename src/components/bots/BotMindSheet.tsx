@@ -1,4 +1,5 @@
 // "Trong đầu họ": after the match, what each bot said beside what it really thought, night by day.
+import { escapeRe } from '../../game/escapeRe.ts';
 import React from 'react';
 import { ChevronLeft, ChevronRight, Moon, Skull, Sun } from 'lucide-react';
 import { ballot, chapterNote, chaptersOf, twoFaced, type MindTable } from '../../game/botStory';
@@ -33,7 +34,7 @@ export interface BotMindSheetProps {
 function withMe(text: string, name: string): React.ReactNode {
   const plain = plainName(name);
   if (!plain) return text;
-  const at = new RegExp(`(?<![\\p{L}\\p{M}])(${plain.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?![\\p{L}\\p{M}])`, 'giu');
+  const at = new RegExp(`(?<![\\p{L}\\p{M}])(${escapeRe(plain)})(?![\\p{L}\\p{M}])`, 'giu');
   return text.split(at).map((part, i) => (i % 2 ? <b key={i} className="text-hoe underline underline-offset-2">{part}</b> : part));
 }
 

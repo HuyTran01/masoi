@@ -1,6 +1,7 @@
 // The table's turn-taking, the same for Solo and Online: who speaks, when, and who thinks again. Pure: it takes what
 // happened and hands back the jobs that are due (botRun.ts carries them out). Its state is plain data kept with the
 // match, so a room that slept picks up where it was.
+import { escapeRe } from './escapeRe.ts';
 import { ASK_WHOM, shortNames } from './botVoice.ts';
 import { askedSeats, ASKS_THEM } from './botAsked.ts';
 import { ruleAsked } from './botRules.ts';
@@ -262,7 +263,7 @@ const THAT_ONE = new RegExp(w('bả|ổng|ông|bà|nó|m|mày|u|you'), 'iu');
  */
 export function stances(text: string, seats: Seat[]): { against: Seat[]; backed: Seat[] } {
   const short = shortNames(seats.map((s) => s.name));
-  const names = seats.flatMap((s) => [s.name, short.get(s.name)!]).map((n) => n.normalize('NFC').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const names = seats.flatMap((s) => [s.name, short.get(s.name)!]).map((n) => escapeRe(n.normalize('NFC')));
   // typed without tones "soi" is also the Seer's verb: in front of a name it is looking at somebody, not calling a wolf
   const bare = names.map((n) => n.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd'));
   const looks = new RegExp(`(?<!(?:ra|la|là)\\s)${w('soi')}(?=\\s+(?:(?:ra|thử|thu|được|duoc)\\s+)?${w([...names, ...bare].join('|'))})`, 'giu');
@@ -322,7 +323,7 @@ export const PRESSES = new RegExp(
 const EMPTY_WORDS = /(?<![\p{L}])(?:t|tao|tui|tớ|tôi|mình|em|m|mày|bạn|ông|bà|cậu|b|á|à|ạ|ơ|ủa|ê|hả|hở|hử|là|sao|gì|thế|vậy|v|z|cơ|chứ|đâu|nha|nhỉ|ta|what|huh|why|me|i|you|so)(?![\p{L}])/giu;
 /** A question with nothing of its own (\"t á?\", \"là sao?\") can only be about what was just said to it. */
 export const bareAsk = (text: string, name: string): boolean =>
-  asks(text) && !/\p{L}/u.test(name.split(' ').reduce((s, part) => s.replace(new RegExp(`(?<![\\p{L}])${part}(?![\\p{L}])`, 'giu'), ' '), text).replace(EMPTY_WORDS, ' '));
+  asks(text) && !/\p{L}/u.test(name.split(' ').reduce((s, part) => s.replace(new RegExp(`(?<![\\p{L}])${escapeRe(part)}(?![\\p{L}])`, 'giu'), ' '), text).replace(EMPTY_WORDS, ' '));
 
 const toldKey = (botId: string, from: string) => `${botId}<${from}`;
 /**
@@ -404,7 +405,7 @@ const ASKS_VOTERS = /(?:sao|vì sao|vi sao|tại sao|tai sao|why)[^?.!]{0,30}(?:
 
 /** The line starts by calling this seat, by its full name or the one friends use. */
 function opensWith(text: string, name: string, all: string[]): boolean {
-  const spoken = [name, shortNames(all).get(name) ?? name].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const spoken = [name, shortNames(all).get(name) ?? name].map((n) => escapeRe(n));
   return new RegExp(`^\\s*(?:(?:ê|ơ|này|alo) )?(?:(?:ông|bà|anh|chị|bạn) )?(?:${spoken.join('|')})(?![\\p{L}])(?:\\s+ơi|\\s*[,:]|\\s+(?:sao|vì))`, 'iu').test(text);
 }
 

@@ -1,6 +1,7 @@
 // Whom a person's line is put to, as against whom it only talks about. Pure text: it never sees a role.
 // ponytail: word lists over clauses, checked on the 137 lines real matches hold; a line it cannot read names nobody,
 // and the table then answers as before.
+import { escapeRe } from './escapeRe.ts';
 import { shortNames } from './botVoice.ts';
 
 export interface Asked<S> {
@@ -73,7 +74,7 @@ function mentions<S extends { name: string }>(typed: string, seats: S[]): Array<
   }
   const found: Array<Mention<S>> = [];
   for (const [form, who] of [...owners].sort((a, b) => b[0].length - a[0].length)) {
-    const esc = form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const esc = escapeRe(form);
     low = low.replace(new RegExp(`(?<![\\p{L}\\p{N}])${esc}(?![\\p{L}\\p{N}])`, 'gu'), (hit, at: number) => {
       // "anh" written small is the pronoun; a name two seats share names nobody
       if ((hit === 'anh' || hit === 'em') && typed[at] === hit[0]) return hit;

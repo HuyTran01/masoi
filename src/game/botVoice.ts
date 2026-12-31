@@ -1,4 +1,5 @@
 // How a bot's line may read: everyday, not a form letter, not an echo. Plus the lines used when the AI is off or late.
+import { escapeRe } from './escapeRe.ts';
 import { askedSeats, ASKS_THEM } from './botAsked.ts';
 import { parseClaim, saysItChecked } from './claims.ts';
 import { PERSONAS, personaOf, type Persona } from './botPersona.ts';
@@ -123,7 +124,7 @@ const ME = '(?:t|tui|tôi|mình|tao|em|me)';
 
 const MINE = '(?:t|tui|tôi|mình|tao|tớ|em|i)';
 const EARLIER_DAY = /(?<![\p{L}])(?:hôm (?:qua|trước|bữa|nọ)|bữa (?:qua|trước)|ngày \d+|đêm \d+|(?:lúc|hồi|hôm|khi) (?:đó|ấy)|yesterday|last (?:day|round)|day \d+)(?![\p{L}])/u;
-const esc = (s: string) => s.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const esc = (s: string) => escapeRe(s.toLowerCase());
 /** Every way a player is typed, longest first, and whom each means. */
 function namesAs(names: string[]): { who: Map<string, string>; any: string } {
   const who = new Map<string, string>();
@@ -193,7 +194,7 @@ export function offBook(line: string, self: string, seats: Array<{ id: string; n
  */
 export function falseAccount(line: string, truth: NonNullable<LineRules['truth']>): boolean {
   const short = shortNames(truth.names);
-  const esc = (s: string) => s.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const esc = (s: string) => escapeRe(s.toLowerCase());
   const who = new Map<string, string>();
   for (const [full, s] of short) for (const n of [full, s]) who.set(n.toLowerCase(), full);
   const any = [...who.keys()].sort((a, b) => b.length - a.length).map(esc).join('|');
@@ -347,7 +348,7 @@ export function trimTics(line: string, own: string[], last: string): string {
 }
 
 const hasName = (line: string, name: string): boolean => {
-  const n = name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const n = escapeRe(name.toLowerCase());
   return n.length > 0 && new RegExp(`(?<![\\p{L}\\p{N}])${n}(?![\\p{L}\\p{N}])`, 'u').test(line.toLowerCase());
 };
 
@@ -371,7 +372,7 @@ export const ownSelf = (line: string, xung: string): string => (wrongSelf(line, 
  */
 export function ownPronouns(line: string, me: { xung: string; goi: string }, names: string[]): string {
   const as = (was: string, word: string) => (was[0] === was[0].toUpperCase() ? word[0].toUpperCase() + word.slice(1) : word);
-  const somebody = names.map((n) => n.split(' ').pop()!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') || '(?!)';
+  const somebody = names.map((n) => escapeRe(n.split(' ').pop()!)).join('|') || '(?!)';
   // ("bà vote bà Trâm" is about another woman)
   const twice = new RegExp(`(?<![\\p{L}])(ông|bà|bạn|m|mày|anh|chị)( (?:nghi|vote|treo|dí|bênh|tin) )\\1(?![\\p{L}])(?! (?:${somebody})(?![\\p{L}]))`, 'giu');
   let s = line.normalize('NFC').replace(twice, (_, was: string, verb: string) => `${as(was, me.xung)}${verb}${was.toLowerCase()}`);
@@ -456,7 +457,7 @@ export function againstBallot(line: string, held: 'keeps' | 'left' | 'moved', to
   const low = line.normalize('NFC').toLowerCase();
   if (held === 'left') return said(low, HOLDS_ON);
   // moving onto somebody: whoever else it lets off is fine, the one it moves to is not
-  if (held === 'moved') return Boolean(to) && new RegExp(`(?<![\\p{L}])(?:tha|đừng treo|tin) (?:\\p{L}+ )?${to.toLowerCase()}(?![\\p{L}])`, 'u').test(low);
+  if (held === 'moved') return Boolean(to) && new RegExp(`(?<![\\p{L}])(?:tha|đừng treo|tin) (?:\\p{L}+ )?${escapeRe(to.toLowerCase())}(?![\\p{L}])`, 'u').test(low);
   return said(low, LETS_OFF) || /(?<![\p{L}])(?:không|k|ko|hông) (?:có )?(?:vote|bầu|treo) (?:m|mày|ông|bà|bạn|cậu|anh|chị|em)(?![\p{L}])|có (?:vote|bầu|treo) [^.!?]{0,12}đâu/u.test(low);
 }
 
@@ -464,7 +465,7 @@ export function againstBallot(line: string, held: 'keeps' | 'left' | 'moved', to
 const DOUBTS = /(?<![\p{L}])(?:chưa(?: dám| hẳn)? (?:tin|chắc|yên tâm)|(?:vẫn|còn) (?:nghi|chưa (?:tin|chắc|yên tâm)|lăn tăn|để ý|thấy (?:lạ|sao sao|cấn|gian))|sói nào|diễn|thiệt hay|thật hay|ai (?:mà )?(?:chả|chẳng|cũng) (?:nói|chối|kêu) (?:được|vậy)|(?:muốn|bắt) [^,.?!]{0,16}tin thì|đừng vội (?:xin|đòi)|(?:thấy|nghe)(?: cũng)?(?: hơi)? (?:lạ|kỳ|kì|chướng|gian|sus|đáng ngờ)|kỳ kỳ|chướng tai|(?:đỡ|che|bao che) (?:dùm|giùm|cho)|don'?t (?:trust|believe)|not (?:convinced|sure)|still (?:suspect|doubt))(?![\p{L}])/iu;
 const PRAISE = /(?<![\p{L}])(?:ổn hơn|(?:nói|nghe)(?: cũng)? (?:ổn|hợp lý|có lý|thuyết phục|tin được)|sounds (?:right|convincing))(?![\p{L}])/iu;
 const LET_GO = '(?:(?:bỏ|thôi|hết|không|hông|ko|k) nghi|tha(?: cho)?)(?: (?:ông|bà|bạn|anh|chị|em))?';
-const namesIn = (text: string, forms: string[]) => forms.some((n) => new RegExp(`(?<![\\p{L}])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'iu').test(text));
+const namesIn = (text: string, forms: string[]) => forms.some((n) => new RegExp(`(?<![\\p{L}])${escapeRe(n)}(?![\\p{L}])`, 'iu').test(text));
 
 /**
  * A ballot that has left a seat, said aloud: whoever reads only this line must take it that the doubt is over. `left`
@@ -476,14 +477,14 @@ export function offCourse(line: string, left: string[], to: string[], others: st
   if (to.length && (!namesIn(low, to) || low.split(/[,.?!…]+/).some((c) => namesIn(c, to) && PRAISE.test(c)))) return true;
   if (!left.length) return false;
   // \"t bỏ nghi Kiệt\" when it is Cyan that was let off
-  if (others.some((n) => new RegExp(`(?<![\\p{L}])${LET_GO} ${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'iu').test(low))) return true;
+  if (others.some((n) => new RegExp(`(?<![\\p{L}])${LET_GO} ${escapeRe(n)}(?![\\p{L}])`, 'iu').test(low))) return true;
   return low.split(/(?<=[.?!…])\s+/).some((sentence) => {
     const asks = /[?？]/.test(sentence);
     // blank: all of it is about the one let off unless it names somebody else
     if (!to.length) return (namesIn(sentence, left) || !namesIn(sentence, others)) && (asks || DOUBTS.test(sentence));
     if (asks && namesIn(sentence, left) && !namesIn(sentence, to)) return true;
     // \"đáng nghi hơn Cyan\" still has Cyan under suspicion
-    if (left.some((n) => new RegExp(`(?<![\\p{L}])hơn (?:(?:ông|bà|bạn) )?${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'iu').test(sentence))) return true;
+    if (left.some((n) => new RegExp(`(?<![\\p{L}])hơn (?:(?:ông|bà|bạn) )?${escapeRe(n)}(?![\\p{L}])`, 'iu').test(sentence))) return true;
     // moved: a clause is about the last seat named up to it
     let about = false;
     return sentence.split(/[,…]+/).some((clause) => {
@@ -547,7 +548,7 @@ const CALL_BEFORE = /(?:^|[,.;!?…=()\[\]:])\s*$|(?<![\p{L}])(?:t|tui|tao|mình
 const CALL_AFTER = /^(?:\s+\p{L}+)?\s+(?:đi|luôn|nha|lẹ|now|today)(?![\p{L}])/iu;
 /** A line that still hangs the one just let off ("thôi chỉ Cyan", "chốt Cyan đi"); "không vote Cyan", "rút vote Cyan" do not. */
 export const stillOn = (line: string, names: string[]): boolean => {
-  const who = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  const who = names.map((n) => escapeRe(n)).join('|');
   const re = new RegExp(`(?<![\\p{L}])(?:chốt|treo|chỉ|vote|bầu|ghim|hang|lynch|bỏ (?:phiếu|vote) cho)(?:\\s+(?:luôn|cho|thằng|con|ông|bà|anh|chị|bạn|b|bác|cậu))?\\s+(?:${who})(?![\\p{L}])(?!\\s+(?:đâu|làm gì|nhầm|oan|(?:là|thì)(?:\\s+(?:đúng|sẽ|cũng|là|bị))*\\s+(?:mất|phí|lỗ|uổng|thiệt)))`, 'giu');
   const low = line.normalize('NFC');
   // said to be let off somewhere in the line, it is not being hanged elsewhere in it
@@ -667,7 +668,7 @@ export function inFull(line: string, aimed: string, names: string[]): string {
   const kept: string[] = [];
   const held = [...names].sort((a, b) => b.length - a.length).reduce((t, n) => (n.includes(' ') ? t.split(n).join(`\u0001${kept.push(n) - 1}\u0001`) : t), line);
   return held
-    .replace(new RegExp(`(?<![\\p{L}\\p{N}\\u0001])${last.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}\\u0001])`, 'gu'), aimed)
+    .replace(new RegExp(`(?<![\\p{L}\\p{N}\\u0001])${escapeRe(last)}(?![\\p{L}\\p{N}\\u0001])`, 'gu'), aimed)
     .replace(/\u0001(\d+)\u0001/g, (_, i: string) => kept[Number(i)]);
 }
 
@@ -677,7 +678,7 @@ export function casualNames(line: string, names: string[], sex?: (name: string) 
   for (const [full, short] of shortNames(names, en)) {
     if (full !== short) s = s.split(full).join(short);
     // "t tin bảo nha": a name keeps its capital. A short one only where a person is meant: "ai bảo" is "who says".
-    const lower = (x: string) => x.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const lower = (x: string) => escapeRe(x.toLowerCase());
     if (full.includes(' ')) s = s.replace(new RegExp(`(?<![\\p{L}])${lower(full)}(?![\\p{L}])`, 'gu'), full);
     s = s.replace(new RegExp(`(?<=(?<![\\p{L}])(?:tin|vote|bầu|nghi|treo|chốt|bênh|tha|theo|ông|bà|anh|chị|thằng|nhỏ|con|của|với|cho) )${lower(short)}(?![\\p{L}])`, 'gu'), short);
   }
@@ -690,7 +691,7 @@ export function meant(line: string, person: string, names: string[]): string {
   if (!tail) return line;
   const last = tail.split(' ').pop()!;
   const before = [...names, tail].filter((n) => n.endsWith(` ${last}`)).map((n) => n.split(' ').slice(-2)[0]);
-  return line.replace(new RegExp(`(?<![\\p{L}]|(?:${before.join('|')}) )${last}(?![\\p{L}])`, 'gu'), tail);
+  return line.replace(new RegExp(`(?<![\\p{L}]|(?:${before.map((n) => escapeRe(n)).join('|')}) )${escapeRe(last)}(?![\\p{L}])`, 'gu'), tail);
 }
 
 /** "ông Trâm" for a woman, and "ông Anh" when only one player is an Anh. */
@@ -702,7 +703,7 @@ function rightHonorifics(line: string, names: string[], sex: (name: string) => '
     const word = sex(full);
     if (word)
       for (const n of new Set([full, short.get(full)!])) {
-        const before = `(?= ${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}]))`;
+        const before = `(?= ${escapeRe(n)}(?![\\p{L}]))`;
         s = s.replace(new RegExp(`(?<![\\p{L}])(ông|bà)${before}`, 'giu'), (was) => cased(was, word));
         // "anh Trâm" from somebody who calls everybody anh or chị
         // (\"ông anh\", \"bà chị\" are one way of talking to somebody and stay)
@@ -717,7 +718,7 @@ function rightHonorifics(line: string, names: string[], sex: (name: string) => '
 /** "ông Anh" as a name on its own: not "ông Anh Tuấn", not "ông anh". */
 const anhAlone = (names: string[]): RegExp => {
   const rest = names.filter((n) => n.startsWith('Anh ')).map((n) => n.slice(4));
-  return new RegExp(`(?<![\\p{L}])([Ôô]ng|[Bb]à) Anh(?![\\p{L}])${rest.length ? `(?! (?:${rest.join('|')}))` : ''}`, 'gu');
+  return new RegExp(`(?<![\\p{L}])([Ôô]ng|[Bb]à) Anh(?![\\p{L}])${rest.length ? `(?! (?:${rest.map((n) => escapeRe(n)).join('|')}))` : ''}`, 'gu');
 };
 
 /** Most people type without a capital or a full stop; the careful ones keep both. */

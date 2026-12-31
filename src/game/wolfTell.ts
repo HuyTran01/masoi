@@ -1,3 +1,4 @@
+import { escapeRe } from './escapeRe.ts';
 // What is checked in code on a bot's village line, because the model is not trusted:
 //  - EVERY bot: a line in which the speaker gives itself away as a wolf is dropped (the caller's canned line stands in);
 //  - a Wolf-side bot: a packmate it AIMS at (hang, call a wolf, list) is replaced by somebody else, so it reads and
@@ -31,9 +32,8 @@ function plainWords(s: string): string {
   );
 }
 
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const wholeWords = (forms: string[], flags: string) =>
-  new RegExp(`(?<![\\p{L}\\p{N}])(?:${forms.map(escape).join('|')})(?![\\p{L}\\p{N}])`, flags);
+  new RegExp(`(?<![\\p{L}\\p{N}])(?:${forms.map(escapeRe).join('|')})(?![\\p{L}\\p{N}])`, flags);
 
 const ME = '(?:minh|tui|toi|tao|to|em)';
 const FILL = '(?: (?:la|ke|chinh|day|thuoc|ve|phe|ben|con|ma|mot|1|cung|that|ra|thi|dang|lam|doi|luon))*';
@@ -235,7 +235,7 @@ export function steerOffMates(lines: Array<string | null>, mates: Mate[], standI
 /** "I am the Witch" when no Witch is at this table: a bluff that only shows the speaker is bluffing. */
 export function claimsAbsentRole(line: string, absent: string[]): boolean {
   if (!absent.length) return false;
-  const roles = absent.map((r) => escape(bare(flat(r)))).join('|');
+  const roles = absent.map((r) => escapeRe(bare(flat(r)))).join('|');
   const t = bare(flat(line));
   return (
     new RegExp(`\\b${ME}(?: (?:la|chinh|thuc|ra|thi|day|cung|chi))* (?:${roles})\\b`).test(t) ||

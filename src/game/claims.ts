@@ -1,5 +1,6 @@
 // What a village line claims: the speaker's own role, and whom a Seer says they checked. Reads how people really type
 // ("t là tt, Kiệt sói", "khoi la soi", "Kiệt ơi, t soi Khôi ra sói"): one clause at a time, one target per wolf word.
+import { escapeRe } from './escapeRe.ts';
 import { namedSeats } from './autoGM.ts';
 import { presentChat } from './oldFriends.ts';
 import type { RoleId } from '../types/game.ts';
@@ -11,7 +12,6 @@ export interface ClaimRead {
 }
 
 const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').replace(/’/g, "'");
-const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const WORD = (alt: string) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${alt})(?![\\p{L}\\p{N}])`, 'u');
 
 // ---------- "I am X" (read with tones removed and full names blanked) ----------
@@ -124,7 +124,7 @@ function reader(players: Array<{ id: string; name?: string }>) {
     return [];
   };
   const forms = names.flatMap((n) => [n, n.split(/\s+/).pop()!]).filter(Boolean);
-  const any = [...new Set([...forms, ...forms.map(fold)])].sort((a, b) => b.length - a.length).map(esc).join('|') || '(?!)';
+  const any = [...new Set([...forms, ...forms.map(fold)])].sort((a, b) => b.length - a.length).map(escapeRe).join('|') || '(?!)';
   return { names, seats, last, first, any };
 }
 

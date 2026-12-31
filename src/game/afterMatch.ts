@@ -1,5 +1,6 @@
 // After the match the table still talks: two or three bots react to the roles coming out, each to what happened to it.
 // The code picks who and hands over the fact as ids; the model only finds the words. Shared by Solo and Online.
+import { escapeRe } from './escapeRe.ts';
 import { ABSTAIN, plainName, type BotAiDecision, type BotAiView } from './botAi.ts';
 import { personaOf, honorific } from './botPersona.ts';
 import type { MatchStory } from './matchStory.ts';
@@ -79,7 +80,7 @@ export function afterFault(line: string, view: Pick<BotAiView, 'self' | 'players
   const who = new Map<string, string>();
   view.players.forEach((p, i) => [full[i], short.get(full[i])!].forEach((n) => who.set(n.normalize('NFC').toLowerCase(), p.id)));
   for (const self of ['t', 'tui', 'tao', 'mình', 'tớ', 'i', "i'm"]) who.set(self, me);
-  const names = [...who.keys()].sort((x, y) => y.length - x.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  const names = [...who.keys()].sort((x, y) => y.length - x.length).map((n) => escapeRe(n)).join('|');
   const low = line.normalize('NFC').toLowerCase();
   // "X là Sói", "tui đâu phải dân": every side tied to a name has to be the side on the card
   const tied = new RegExp(`(?<![\\p{L}])(${names})(?:'s)?\\s+((?:(?:đúng|thật|cũng|chính|lại|đâu|was|is)\\s+)*)((?:không|k|ko|chẳng|not)\\s+(?:phải\\s+)?|phải\\s+)?(?:(?:là|làm)\\s+)?(?:(?:một|a|the|con)\\s+)?(sói|ma sói|wolf|werewolf|dân|villager)(?![\\p{L}])`, 'gu');
@@ -180,7 +181,7 @@ export function strays(line: string, view: Pick<BotAiView, 'self' | 'players' | 
   let rest = line.normalize('NFC');
   const forms = view.players.flatMap((p, i) => [full[i], short.get(full[i])!].filter((n) => n !== 'Anh').map((n) => ({ n: n.normalize('NFC'), id: p.id }))).sort((a, b) => b.n.length - a.n.length || Number(own.has(b.id)) - Number(own.has(a.id)));
   return forms.some(({ n, id }) => {
-    const re = new RegExp(`(?<![\\p{L}])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'gu');
+    const re = new RegExp(`(?<![\\p{L}])${escapeRe(n)}(?![\\p{L}])`, 'gu');
     if (!re.test(rest)) return false;
     // "Khôi ơi" is who the line is said to, not what it is about
     const hailed = new RegExp(`${re.source}\\s+ơi(?![\\p{L}])`, 'u').test(rest);

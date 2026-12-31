@@ -1,3 +1,4 @@
+import { escapeRe } from './escapeRe.ts';
 import { aboutOnly, parseClaim } from './claims.ts';
 import { presentChat } from './oldFriends.ts';
 import { NAME_LINES, NARRATION, survivorsLine } from './narration';
@@ -778,7 +779,7 @@ export interface BotChatVoteSignals {
 
 /** Whole-word name match so short names ("An") do not hit inside other names ("Thanh"). */
 export function mentionsPlayer(text: string, name: string): boolean {
-  const esc = name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const esc = escapeRe(name.toLowerCase());
   return new RegExp(`(^|[^\\p{L}\\p{N}])${esc}($|[^\\p{L}\\p{N}])`, 'u').test(text.toLowerCase());
 }
 
@@ -811,7 +812,7 @@ export function namedSeats(text: string, names: string[], given = true): { seats
       }
     }
     for (const [form, who] of [...owners].sort((x, y) => y[0].length - x[0].length)) {
-      const esc = form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const esc = escapeRe(form);
       const found = new RegExp(`(?<![\\p{L}\\p{N}])${esc}(?![\\p{L}\\p{N}])`, 'gu');
       let hits = 0;
       rest = rest.replace(found, (hit: string, at: number) => {
