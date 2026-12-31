@@ -600,8 +600,8 @@ export function createAiService(o: {
       const cap: AiCap | null =
         cfg.chatReplyLimit > 0 && answered >= cfg.chatReplyLimit
           ? 'chat'
-          // `reserve`: calls kept back for the days still to come, never more than most of the share
-          : cfg.perMatchLimit > 0 && spent(key) >= Math.max(cfg.perMatchLimit * share - reserve, cfg.perMatchLimit * share * 0.4)
+          // `reserve`: calls kept back for what ranks above this one for the rest of the match
+          : cfg.perMatchLimit > 0 && spent(key) >= cfg.perMatchLimit * share - reserve
             ? 'share'
             : null;
       if (cap) noteCap('online', cap, 'chat');
