@@ -1,6 +1,7 @@
 // The table's turn-taking, the same for Solo and Online: who speaks, when, and who thinks again. Pure: it takes what
 // happened and hands back the jobs that are due (botRun.ts carries them out). Its state is plain data kept with the
 // match, so a room that slept picks up where it was.
+import { shortNames } from './botVoice.ts';
 import { namedSeats } from './autoGM.ts';
 import { claimHead, mindOf, type BotMinds, type Claim } from './botMind.ts';
 import { callsForBot, HOLD_MS } from './chatChannels.ts';
@@ -211,9 +212,18 @@ const humanAnswer = (j: TableJob) => j.kind === 'talk' && j.why?.t === 'answer' 
 /** \"sao vote t\", \"ai vote tui\": the one to answer is one that did. */
 const ASKS_VOTERS = /(?:sao|vì sao|vi sao|tại sao|tai sao|why)[^?.!]{0,30}(?:vote|phiếu|phieu|nghi|treo)|(?:ai|đứa nào|dua nao|who)[^?.!]{0,15}(?:vote|voted|phiếu|phieu)|(?:vote|bỏ phiếu|bo phieu) (?:t|tui|tôi|toi|mình|minh|tao|em|anh|me)\b/i;
 
+/** The line starts by calling this seat, by its full name or the one friends use. */
+function opensWith(text: string, name: string, all: string[]): boolean {
+  const spoken = [name, shortNames(all).get(name) ?? name].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return new RegExp(`^\\s*(?:(?:ê|ơ|này|alo) )?(?:(?:ông|bà|anh|chị|bạn) )?(?:${spoken.join('|')})(?![\\p{L}])(?:\\s+ơi|\\s*[,:]|\\s+(?:sao|vì))`, 'iu').test(text);
+}
+
 function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: number): void {
   let named = namedIn(text, ctx.seats).filter((s) => s.bot && s.alive && s.id !== from.id).slice(0, 3);
-  if (ASKS_VOTERS.test(text)) {
+  // "Gia Bảo ơi sao vote Đức Anh": the one spoken to answers, not the one spoken about
+  const to = named.find((s) => opensWith(text, s.name, ctx.seats.map((x) => x.name)));
+  if (to) named = [to];
+  if (!to && ASKS_VOTERS.test(text)) {
     const voters = ctx.seats.filter((s) => s.bot && s.alive && ctx.votes.some((v) => v.voterId === s.id && v.targetId === from.id));
     if (voters.length) {
       const asked = named.filter((s) => voters.includes(s));

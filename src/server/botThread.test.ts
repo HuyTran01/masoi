@@ -59,3 +59,20 @@ test('two bots never trade more than four lines in a row', () => {
     for (let i = 4; i < chat.length; i++) assert.ok(new Set(chat.slice(i - 4, i + 1).map((c) => c.senderId)).size > 2, `seed ${seed}: ${chat.map((c) => c.senderId).join(' ')}`);
   }
 });
+
+test('somebody asked by name mid-vote answers, though others are the ones voting the person asking', () => {
+  for (let seed = 1; seed <= 100; seed++) {
+    const rng = seeded(seed);
+    const t = newTable();
+    const chat: TableLine[] = [];
+    const votes = ['p2', 'p3'].map((voterId) => ({ voterId, targetId: 'p0' }));
+    let now = 100_000;
+    const ctx = (): TableCtx => ({ now, matchKey: 'm', day: 1, phase: 'day_voting', endsAt: now + 60_000, seats, chat, dayStartedAt: 0, votes, minds: emptyMinds(), rng });
+    tableSync(t, ctx());
+    t.jobs = [];
+    now += 1000;
+    chat.push({ id: 'h1', senderId: 'p0', text: 'Gia Bảo ơi sao vote Đức Anh', at: now });
+    tableSync(t, ctx());
+    assert.ok(t.jobs.some((j) => j.botId === 'p5' && j.why?.t === 'answer'), `seed ${seed}: ${t.jobs.map((j) => `${j.botId}:${j.kind}`).join(' ')}`);
+  }
+});
