@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { RealtimeRoomManager, type RealtimeChatMessage } from './realtimeRooms.ts';
 import { createOnlineBotAi, buildOnlineBotView } from './onlineBotAi.ts';
 import { startPast } from './testGate.ts';
-import { buildBotAiPrompt, type BotAiView } from '../game/botAi.ts';
-import { dressView, seerBook } from '../game/botRun.ts';
+import { buildBotAiPrompt, parseBotAiDecision, type BotAiView } from '../game/botAi.ts';
+import { dressView, recordVote, seerBook } from '../game/botRun.ts';
 import { ASKS_LOOK, newTable } from '../game/botTable.ts';
 import { emptyMinds } from '../game/botMind.ts';
 import { isGrunt, lineFault, POOLS, VOICES, unworn } from '../game/botVoice.ts';
@@ -325,4 +325,36 @@ test('a Seer may say its proof again, but not a person\'s words that only mentio
     const rules = { recent: [], self: 'Khôi', spoke: [], theirs: [`Minh Khôi nói theo t nè: ${text}`], truth: { names, self: 'Minh Khôi', voted: [], claimed: ['Minh Khôi'], seer: true, first: false, book: [{ name: 'Thảo Vy', wolf: true, night: 1 }] } };
     assert.notEqual(lineFault(text, rules), null, text);
   }
+});
+
+// A real Seer and a lying Wolf that have said the same thing must be equally sure of the seat they named: how sure comes
+// from the claim, never from the card. (Sure means level 5, which no plea moves.)
+for (const accused of ['Lan Anh', 'Đức Anh']) test(`the same claim leaves a real Seer and a lying Wolf equally sure of ${accused}`, () => {
+  const t = day();
+  // (Đức Anh is the liar's own packmate)
+  const x = t.id[accused];
+  const heads = ['Bảo Trâm', 'Minh Khôi'].map((name) => {
+    const bot = t.m().players.find((p) => p.id === t.id[name])!;
+    const view = buildOnlineBotView('chat', t.mgr.getRoom(t.code)!, t.m(), bot);
+    const minds = emptyMinds();
+    const claims = [{ by: bot.id, role: 'seer' as RoleId, day: 1, wolves: [x], goods: [], replies: [] }];
+    const s = { minds, table: { ...newTable(), claims }, matchKey: '7', day: 1, votes: [], seats: view.players.map((p) => ({ id: p.id, name: p.name, alive: true, bot: true })) };
+    dressView(view, s, bot.id);
+    recordVote(minds, bot.id, 1, x, { secret: true, names: () => accused, sure: 2 });
+    view.myVote = x;
+    const lines = buildBotAiPrompt(view).user.split('\n').filter((l) => /Đang nghi|Bạn đang vote/.test(l));
+    // a model that wanders to a blank ballot is brought back to the Wolf it named, and its own words may call it
+    const ballot = buildOnlineBotView('vote', t.mgr.getRoom(t.code)!, t.m(), bot);
+    dressView(ballot, s, bot.id);
+    assert.equal((parseBotAiDecision(ballot, '{"ai":"bo_phieu_trang","vi":"chua ro"}') as { target?: string }).target, x, name);
+    const said = parseBotAiDecision(view, JSON.stringify({ say: `${accused} là sói đó` })) as { vi?: string };
+    assert.ok(said.vi?.includes(accused), `${name}: ${JSON.stringify(said)}`);
+    // nothing tells it to spare the seat it named
+    assert.ok(!buildBotAiPrompt(view).user.split('\n').some((l) => /không bao giờ vote/.test(l) && l.includes(accused)), name);
+    return { suspect: minds.minds[bot.id].suspects.find((y) => y.id === x), sure: minds.minds[bot.id].vote!.sure, lines: lines.map((l) => l.split(';')[0].replace(/\.$/, '')) };
+  });
+  assert.deepEqual(heads[0], heads[1]);
+  assert.equal(heads[0].suspect?.level, 5);
+  assert.equal(heads[0].lines.length, 2);
+  assert.ok(heads[0].lines.every((l) => l.includes('chắc chắn')), heads[0].lines.join(' | '));
 });
