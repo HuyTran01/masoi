@@ -30,9 +30,15 @@ const run = async (ms: number) => {
 const withClock = (name: string, fn: () => Promise<void>) =>
   test(name, async () => {
     mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
+    // Node 22: reset() drops the pending timers but leaves each its place in the queue, so an older test's table that
+    // clears one later removes a timer of the test then running, and a bot never gets its turn. Clear them ourselves.
+    const made: Array<ReturnType<typeof setTimeout>> = [];
+    const set = globalThis.setTimeout;
+    globalThis.setTimeout = ((...a: Parameters<typeof set>) => (made.push(set(...a)), made[made.length - 1])) as typeof set;
     try {
       await fn();
     } finally {
+      made.forEach(clearTimeout);
       mock.timers.reset();
     }
   });
@@ -840,4 +846,14 @@ test('who a line goes at and who it stands by: typed without tones, a check that
     const s = stances(line, seats);
     assert.deepEqual([s.against.map((x) => x.name).join(), s.backed.map((x) => x.name).join()], [against, backed], line);
   }
+});
+
+let fromAnotherTest: ReturnType<typeof setTimeout>;
+withClock('a timer left pending by one test', async () => void (fromAnotherTest = setTimeout(() => {}, 1000)));
+withClock('... cannot cancel a timer of the next one', async () => {
+  let ran = false;
+  setTimeout(() => (ran = true), 100);
+  clearTimeout(fromAnotherTest);
+  mock.timers.tick(500);
+  assert.ok(ran, 'own timer ran');
 });
