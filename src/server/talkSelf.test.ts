@@ -3,7 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deniesSelf } from '../game/botRecall.ts';
-import { buildBotAiPrompt, sanitizeBotAiView } from '../game/botAi.ts';
+import { buildBaseView, buildBotAiPrompt, sanitizeBotAiView, toGhostTalk, toViewChat, toWolfTalk } from '../game/botAi.ts';
+import { misremembers, recallOf } from '../game/botRecall.ts';
+import { shortNames } from '../game/botVoice.ts';
 import { newTable } from '../game/botTable.ts';
 import { turn } from './talkRig.ts';
 
@@ -42,7 +44,7 @@ test('a true denial is left alone', () => {
 
 const view = (chat: Array<[string, string]>, extra: object = {}) => ({
   kind: 'chat', lang: 'vi', round: 2, self: { id: 'p0', name: 'Quốc Huy', roleId: 'villager' },
-  players: names.map((name, i) => ({ id: `p${i}`, name, alive: true })), chat: chat.map(([from, text]) => ({ from, text })), ...extra,
+  players: names.map((name, i) => ({ id: `p${i}`, name, alive: true })), chat: chat.map(([from, text]) => ({ from, text, by: `p${names.indexOf(from)}` })), ...extra,
 });
 const promptOf = (v: object) => buildBotAiPrompt(sanitizeBotAiView(v)!).user;
 
@@ -51,7 +53,7 @@ test('its own lines are its own in every chat list, the others by the names of t
   assert.match(user, /(^|\n)bạn: "ờ, tao vẫn thấy mày giả ngơ đó"/);
   assert.match(user, /«Kiệt»: "ghê v"/);
   assert.doesNotMatch(user, /«Quốc Huy»: "|«Tuấn Kiệt»: "/);
-  const wolf = promptOf(view([], { self: { id: 'p0', name: 'Quốc Huy', roleId: 'werewolf' }, pack: ['p0', 'p2'], wolfChannel: true, wolfTalk: [{ from: 'Quốc Huy', text: 'cắn Linh nha' }, { from: 'Tuấn Kiệt', text: 'ok' }] }));
+  const wolf = promptOf(view([], { self: { id: 'p0', name: 'Quốc Huy', roleId: 'werewolf' }, pack: ['p0', 'p2'], wolfChannel: true, wolfTalk: [{ from: 'Quốc Huy', text: 'cắn Linh nha', by: 'p0' }, { from: 'Tuấn Kiệt', text: 'ok', by: 'p2' }] }));
   assert.match(wolf, /bạn: "cắn Linh nha" \| «Kiệt»: "ok"/);
 });
 
@@ -86,4 +88,22 @@ test('a claimed Seer asked again does not read the same line out', async () => {
   assert.match(got.line, /Kiệt là sói/i, got.line);
   const user = promptOf(view([['Quốc Huy', check]], { replyTo: { from: 'Lan Anh', text: 'soi ai nói lại coi', toMe: true, bot: true }, pinned: [{ by: 'p0', role: 'seer', wolves: ['p2'], goods: [], day: 2, replies: [] }] }));
   assert.match(user, /cùng kết quả, chữ khác, ngắn hơn/);
+});
+
+test('a person who takes a bot\'s name puts no words in its mouth', () => {
+  const seats = ['Quốc Huy', 'Lan Anh', 'Quốc Huy'].map((name, i) => ({ id: `p${i}`, name, roleId: 'werewolf' as const, isAlive: true, isBot: i === 0 }));
+  const msg = (senderId: string, text: string, extra: object = {}) => ({ senderId, senderName: 'Quốc Huy', text, ...extra });
+  const bot = buildBaseView('chat', 'vi', 2, seats[0] as never, seats as never, toViewChat([msg('p0', 'chào mn nha'), msg('p2', 't nghi Lan Anh, chắc luôn')]));
+  bot.wolfTalk = toWolfTalk([msg('p2', 'cắn Lan Anh nha', { isWolf: true })]);
+  bot.replyTo = { from: 'Lan Anh', text: 'sao ông nghi tui', toMe: true, bot: true };
+  // Solo sends the view over the wire and Online hands it straight on: the same either way
+  for (const v of [bot, sanitizeBotAiView(JSON.parse(JSON.stringify(bot)))!]) {
+    const user = buildBotAiPrompt(v).user;
+    assert.match(user, /bạn: "chào mn nha"/);
+    assert.doesNotMatch(user, /bạn: "t nghi Lan Anh|đừng chối\): "t nghi/);
+  }
+  assert.doesNotMatch(buildBotAiPrompt({ ...bot, wolfChannel: true, pack: ['p0', 'p2'] }).user, /bạn: "cắn Lan Anh/);
+  assert.equal(toGhostTalk([msg('p2', 'hi', { isGhost: true })])[0].by, 'p2');
+  const rec = recallOf({ known: { names: seats.map((p) => [p.id, p.name]), rounds: [] } }, 'p0', 2, (n) => shortNames(n, false, true), { said: [{ senderId: 'p2', text: 't nghi Anh, lạ lắm' }] })!;
+  assert.equal(misremembers('t có nghi Anh đâu', rec), false);
 });

@@ -23,6 +23,8 @@ export interface Recall {
   tied: boolean;
   /** Village lines, oldest first. */
   said: Array<[string, string]>;
+  /** What this seat itself typed and has on the board, by seat: a name can be shared. */
+  mine: { said: string[]; voted: string[] };
 }
 
 const L = '(?<![\\p{L}\\p{N}])';
@@ -110,7 +112,7 @@ function lie(clause: string, before: string, r: Recall): boolean {
   if (!r.tied && /(?<![\p{L}])(?:(?:hòa|hoà)(?: phiếu)? (?:nữa|mãi|hoài|hoài luôn)|lại (?:hòa|hoà)|(?:tied|a tie) again)(?![\p{L}])/u.test(low)) return true;
 
   // words put in another mouth that only the speaker has typed, or its own words denied
-  const mine = r.said.filter(([a]) => a === r.self).map(([, t]) => bare(t));
+  const mine = r.mine.said.map(bare);
   const theirs = (them: string) => r.said.filter(([a]) => a === them).map(([, t]) => bare(t));
   // the words in order, at most two others between
   // (walked by hand: as a pattern, one word typed over and over backtracked for seconds)
@@ -135,8 +137,7 @@ function lie(clause: string, before: string, r: Recall): boolean {
   // four words or more, and not "nói y chang Linh", which compares and quotes nothing
   if (quote && !UNSAID.test(low.slice(0, quote.index)) && bare(quoted).split(' ').length >= 4 && !/^(?:y chang|giống|như|vậy|thế)(?![\p{L}])/u.test(quoted) && only(quoted, r.who.get(quote[1]))) return true;
   // its own words or today's ballot denied
-  const cast = r.ballots.filter(([a, , d]) => a === r.self && (d === r.day || !d)).map(([, b]) => b);
-  if (deniesSelf(low, { own: r.said.filter(([a]) => a === r.self).map(([, t]) => t), voted: cast, names: [...new Set(r.who.values())] })) return true;
+  if (deniesSelf(low, { own: r.mine.said, voted: r.mine.voted, names: [...new Set(r.who.values())] })) return true;
   return false;
 }
 
@@ -205,6 +206,10 @@ export function recallOf(
     claims: (o.claims ?? []).filter((c) => c.role === 'seer').map((c) => ({ by: name(c.by), about: [...c.wolves, ...c.goods].map(name) })),
     tied: o.known.rounds.some((r) => r.d < day && !r.out),
     said: (now.said ?? []).map((c) => [name(c.senderId), c.text]),
+    mine: {
+      said: (now.said ?? []).filter((c) => c.senderId === self).map((c) => c.text),
+      voted: (now.votes ?? []).filter((v) => v.voterId === self).map((v) => name(v.targetId)).filter(Boolean),
+    },
   };
 }
 

@@ -37,9 +37,6 @@ const nameOf = (v: BotAiView) => {
   };
 };
 
-/** The bot's own mark on a chat line. */
-const MINE = ['bạn', 'you'];
-
 /**
  * Every chat list as the reader knows it: its own lines marked as its own, the others under the very names of the living
  * list. Unmarked, a bot denied to the table the line it had just typed. The same for every seat: all of it is public.
@@ -47,9 +44,12 @@ const MINE = ['bạn', 'you'];
 export function asSaid(v: BotAiView): BotAiView {
   const nm = nameOf(v);
   const you = v.lang === 'en' || v.kind === 'night' ? 'you' : 'bạn';
-  const line = <T extends { from: string; sys?: boolean }>(c: T): T => {
-    const id = c.sys ? undefined : v.players.find((p) => p.name === c.from)?.id;
-    return id ? { ...c, from: id === v.self.id ? you : nm(id) } : c;
+  // whose line it is goes by the seat that sent it: a person can take a bot's name and must not speak as it
+  const line = <T extends { from: string; sys?: boolean; by?: string }>(c: T): T => {
+    if (c.sys) return c;
+    if (c.by === v.self.id) return { ...c, from: you };
+    const id = v.players.find((p) => (c.by ? p.id === c.by : p.name === c.from && p.id !== v.self.id))?.id;
+    return id ? { ...c, from: nm(id) } : c;
   };
   return { ...v, chat: v.chat.map(line), ...(v.wolfTalk ? { wolfTalk: v.wolfTalk.map(line) } : {}), ...(v.ghostTalk ? { ghostTalk: v.ghostTalk.map(line) } : {}), ...(v.args ? { args: v.args.map(line) } : {}) };
 }
@@ -57,7 +57,7 @@ export function asSaid(v: BotAiView): BotAiView {
 /** Said beside the question, like its ballots: what it typed that the question is about. */
 function myLine(v: BotAiView, vi: boolean): string {
   const r = v.replyTo;
-  const own = v.chat.filter((c) => !c.sys && MINE.includes(c.from)).map((c) => c.text).reverse();
+  const own = v.chat.filter((c) => !c.sys && c.by === v.self.id).map((c) => c.text).reverse();
   if (!r || !own.length) return '';
   if (v.pinned?.some((c) => c.by === v.self.id && c.role === 'seer')) {
     const told = own.find((x) => /(?<![\p{L}])(?:soi|tiên tri|seer|checked)(?![\p{L}])/iu.test(x));

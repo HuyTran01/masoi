@@ -52,7 +52,8 @@ export interface BotAiView {
   mayorId?: string | null;
   votes?: Array<{ voter: string; target: string }>;
   /** GM announcements (sys) and table talk, oldest first. */
-  chat: Array<{ from: string; text: string; sys?: boolean }>;
+  /** `by`: the sender's seat. A name can be taken by anybody, so only this says which lines are the bot's own. */
+  chat: Array<{ from: string; text: string; sys?: boolean; by?: string }>;
   /** Chat only: a human just addressed the table; the bot must answer THAT message (defend if accused, answer if asked). */
   /** `bot`: said by another bot inside a thread; `stance`: what this head makes of the subject. */
   replyTo?: { from: string; text: string; toMe: boolean; /** What of the line was put to this bot. */ part?: string; bot?: boolean; says?: Says; stance?: { as: 'join' | 'defend'; about: string }; again?: Again; /** What this bot had asked, when `text` is the answer to it. */ follow?: { q: string; last?: boolean } };
@@ -119,13 +120,13 @@ export interface BotAiView {
   /** While voting is open: THIS bot's own current vote (a player id, ABSTAIN, or null = not voted yet). It is on the public board; undefined = not voting. */
   myVote?: string | null;
   /** WOLF BOTS ONLY: the pack's secret night chat (never present for any other role). */
-  wolfTalk?: Array<{ from: string; text: string }>;
+  wolfTalk?: Array<{ from: string; text: string; by?: string }>;
   /** Chat only, wolf bots only: the bot answers inside the pack's night channel (not at the table). */
   wolfChannel?: boolean;
   /** Chat only, DEAD bots only: the bot answers inside the dead-only Ghost channel. Never set for a living bot. */
   ghostChannel?: boolean;
   /** Ghost view only: the Ghost channel's own chat (dead players' lines). */
-  ghostTalk?: Array<{ from: string; text: string }>;
+  ghostTalk?: Array<{ from: string; text: string; by?: string }>;
   /** Ghost view only: every player's role (the dead see all roles). */
   roles?: Record<string, RoleId>;
 }
@@ -248,31 +249,31 @@ export function toViewChat(
   ]);
   return pub
     .filter((m) => keep.has(m))
-    .map((m) => ({ from: m.isSystem ? 'GM' : plainName(m.senderName), text: clean(stripBotTag((lang === 'en' && m.textEn) || m.text), LINE_MAX), sys: m.isSystem || undefined }));
+    .map((m) => ({ from: m.isSystem ? 'GM' : plainName(m.senderName), text: clean(stripBotTag((lang === 'en' && m.textEn) || m.text), LINE_MAX), sys: m.isSystem || undefined, ...(m.isSystem ? {} : { by: m.senderId }) }));
 }
 
 /** The pack's secret night chat for a WOLF bot's view (callers must only use it when the bot is a wolf). */
 export function toWolfTalk(
-  msgs: Array<{ senderName: string; text: string; textEn?: string; isWolf?: boolean; isSystem?: boolean }>,
+  msgs: Array<{ senderId?: string; senderName: string; text: string; textEn?: string; isWolf?: boolean; isSystem?: boolean }>,
   lang?: string,
   max = 6
 ): NonNullable<BotAiView['wolfTalk']> {
   return msgs
     .filter((m) => m.isWolf && !m.isSystem && m.text)
     .slice(-max)
-    .map((m) => ({ from: plainName(m.senderName), text: clean(stripBotTag((lang === 'en' && m.textEn) || m.text), LINE_MAX) }));
+    .map((m) => ({ from: plainName(m.senderName), text: clean(stripBotTag((lang === 'en' && m.textEn) || m.text), LINE_MAX), by: m.senderId }));
 }
 
 /** The Ghost channel's chat for a DEAD bot's view (callers must only use it when the bot is dead). */
 export function toGhostTalk(
-  msgs: Array<{ senderName: string; text: string; textEn?: string; isGhost?: boolean; isWolf?: boolean; isSystem?: boolean }>,
+  msgs: Array<{ senderId?: string; senderName: string; text: string; textEn?: string; isGhost?: boolean; isWolf?: boolean; isSystem?: boolean }>,
   lang?: string,
   max = 6
 ): NonNullable<BotAiView['ghostTalk']> {
   return msgs
     .filter((m) => m.isGhost && !m.isWolf && !m.isSystem && m.text)
     .slice(-max)
-    .map((m) => ({ from: plainName(m.senderName.replace(/^👻\s*/, '')), text: clean(stripBotTag((lang === 'en' && m.textEn) || m.text), LINE_MAX) }));
+    .map((m) => ({ from: plainName(m.senderName.replace(/^👻\s*/, '')), text: clean(stripBotTag((lang === 'en' && m.textEn) || m.text), LINE_MAX), by: m.senderId }));
 }
 
 /** The last human message addressed to the table, for a chat reply view (strings are bounded by sanitize). */
@@ -382,11 +383,12 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   const selfId = String(r.self?.id ?? '');
   const roleId = String(r.self?.roleId ?? '') as RoleId;
   if (!ids.has(selfId) || !Object.hasOwn(ROLES, roleId)) return null;
+  const byOf = (c: any): { by?: string } => (ids.has(String(c?.by)) ? { by: String(c.by) } : {});
   const self = { id: selfId, name: players.find((p) => p.id === selfId)!.name, roleId };
   const after = kind === 'chat' ? cleanAfter(r.after, ids) : undefined;
   if (after) {
     // the match is over: nothing is secret, the dead talk too, and nothing but the chat goes with it
-    const chat = (Array.isArray(r.chat) ? r.chat.slice(-MAX_CHAT) : []).map((c: any) => ({ from: clean(c?.from, 24) || '?', text: clean(stripBotTag(String(c?.text ?? '')), 200), sys: Boolean(c?.sys) || undefined })).filter((c: { text: string }) => c.text);
+    const chat = (Array.isArray(r.chat) ? r.chat.slice(-MAX_CHAT) : []).map((c: any) => ({ from: clean(c?.from, 24) || '?', text: clean(stripBotTag(String(c?.text ?? '')), 200), sys: Boolean(c?.sys) || undefined, ...byOf(c) })).filter((c: { text: string }) => c.text);
     return { kind, lang, round, self, players, chat, after };
   }
   if (!players.find((p) => p.id === selfId)!.alive) {
@@ -394,9 +396,9 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
     if (kind !== 'chat' || r.ghostChannel !== true) return null;
     const roles: Record<string, RoleId> = {};
     for (const [id, rid] of Object.entries(r.roles && typeof r.roles === 'object' ? r.roles : {})) if (ids.has(id) && Object.hasOwn(ROLES, String(rid))) roles[id] = rid as RoleId;
-    const talk = (v: unknown) => (Array.isArray(v) ? v.slice(-6) : []).map((c: any) => ({ from: clean(stripBotTag(String(c?.from ?? '')), 24) || '?', text: clean(stripBotTag(String(c?.text ?? '')), 200) })).filter((c) => c.text);
+    const talk = (v: unknown) => (Array.isArray(v) ? v.slice(-6) : []).map((c: any) => ({ from: clean(stripBotTag(String(c?.from ?? '')), 24) || '?', text: clean(stripBotTag(String(c?.text ?? '')), 200), ...byOf(c) })).filter((c) => c.text);
     const gv: BotAiView = { kind, lang, round, self, players, chat: [], ghostChannel: true, ghostTalk: talk(r.ghostTalk), roles };
-    if (Array.isArray(r.chat)) gv.chat = r.chat.slice(-MAX_CHAT).map((c: any) => ({ from: clean(c?.from, 24) || '?', text: clean(stripBotTag(String(c?.text ?? '')), 200), sys: Boolean(c?.sys) || undefined })).filter((c: { text: string }) => c.text);
+    if (Array.isArray(r.chat)) gv.chat = r.chat.slice(-MAX_CHAT).map((c: any) => ({ from: clean(c?.from, 24) || '?', text: clean(stripBotTag(String(c?.text ?? '')), 200), sys: Boolean(c?.sys) || undefined, ...byOf(c) })).filter((c: { text: string }) => c.text);
     return gv;
   }
   const idList = (v: unknown): string[] =>
@@ -469,13 +471,14 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
       from: clean(c?.from, 24) || '?',
       text: clean(stripBotTag(String(c?.text ?? '')), 200),
       sys: Boolean(c?.sys) || undefined,
+      ...byOf(c),
     })).filter((c: { text: string; sys?: boolean }) => c.text && !(c.sys && PRIVATE_SYS.test(c.text)));
   }
   // Pack chat is wolf-only knowledge: ignored for every other role even if a client sends it.
   if (isWolfRole(roleId) && (kind !== 'chat' || r.wolfChannel === true) && Array.isArray(r.wolfTalk)) {
     const wt = r.wolfTalk
       .slice(-6)
-      .map((c: any) => ({ from: clean(stripBotTag(String(c?.from ?? '')), 24) || '?', text: clean(stripBotTag(String(c?.text ?? '')), 200) }))
+      .map((c: any) => ({ from: clean(stripBotTag(String(c?.from ?? '')), 24) || '?', text: clean(stripBotTag(String(c?.text ?? '')), 200), ...byOf(c) }))
       .filter((c: { text: string }) => c.text);
     if (wt.length) view.wolfTalk = wt;
   }
@@ -1069,7 +1072,7 @@ function quoted(v: BotAiView): BotAiView {
   const words = (s: string) => (unquote(s) ? `"${unquote(s)}"` : '');
   const why = <T extends { why: string }>(x: T): T => ({ ...x, why: words(x.why) });
   const m = v.mind;
-  const line = (c: { from: string; text: string }) => ({ from: named(c.from), text: unquote(c.text) });
+  const line = (c: { from: string; text: string; by?: string }) => ({ from: named(c.from), text: unquote(c.text), ...(c.by ? { by: c.by } : {}) });
   // Our own night notes carry names too.
   const mem = (s: string) => v.players.reduce((out, p) => (p.name ? out.split(p.name).join(named(p.name)) : out), s);
   return {
