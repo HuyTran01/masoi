@@ -162,7 +162,9 @@ export function parseClaim(text: string, senderId: string, players: Array<{ id: 
   const line = typed.toLowerCase();
   // the same line, for what the speaker says of themselves
   const mine = selfOnly(typed, senderId, players).toLowerCase();
-  const plain = fold(line) === line;
+  // names are often the one part typed with tones ("t la tien tri, soi Đức Anh ra soi"): they do not count
+  const around = line.replace(new RegExp(`(?<![\\p{L}\\p{N}])(?:${r.any})(?![\\p{L}\\p{N}])`, 'gu'), ' ');
+  const plain = fold(around) === around;
   const SENTENCE = /[^.!?;\n]+[.!?;]*/g;
   // "Cyan ơi" speaks to somebody, it is not about them (unless no other name is there)
   const vocative = new RegExp(`(?<![\\p{L}\\p{N}])(?:${r.any})\\s+(?:ơi|oi)(?![\\p{L}\\p{N}])`, 'gu');
