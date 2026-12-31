@@ -369,6 +369,11 @@ const RUSHED_MS = 3000;
 /** Between two lines on the table. */
 const LINE_GAP_MS = 2500;
 const OWED_LINE = /^bot_(reply|claim|seed|defend|accused|rv_said)/;
+/** A ready-made line that is no answer to a person is not said this soon after one of theirs: silence beats it. */
+const AFTER_PERSON_MS = 4000;
+const READY_MADE = /_can$|^bot_ack$/;
+/** Ready-made, but an answer to what was said, or game information. */
+const STILL_SAID = /^bot_(reply|claim|rv_said)/;
 
 async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, opts: { when: 'dawn' | 'vote' | 'revote' }): Promise<boolean> {
   const plan = room.live((s) => {
@@ -417,6 +422,7 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
       if (key && s.table.used?.includes(key)) return false;
       // two of its lines on top of each other read as a machine: a throwaway one gives way (not an answer or a claim)
       if (!OWED_LINE.test(idHead) && room.now() - (s.table.spoke[botId] ?? -Infinity) < RUSHED_MS) return false;
+      if (READY_MADE.test(idHead) && !STILL_SAID.test(idHead) && s.chat.some((c) => room.now() - c.at < AFTER_PERSON_MS && s.seats.some((p) => p.id === c.senderId && !p.bot))) return false;
       // somebody else typed the very same words while this one was typing
       if (s.chat.slice(-3).some((c) => c.text === plan.line.vi)) return false;
       // the count is the match's own: the same match gives the same ids
@@ -510,7 +516,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
       const about = why.human ? undefined : (namedSeats(why.text, s.seats.map((p) => p.name)).seats.map((i) => s.seats[i]).find((p) => p.id !== job.botId) ?? s.seats.find((p) => p.name === why.from && p.id !== job.botId));
       const mind = s.minds.minds[job.botId];
       const as = !about ? undefined : mind?.suspects.some((x) => x.id === about.id) ? ('join' as const) : mind?.trusts.includes(about.id) ? ('defend' as const) : undefined;
-      v.replyTo = { from: why.from, text: why.text, toMe: why.toMe, ...(why.says ? { says: why.says } : {}), ...(why.human ? {} : { bot: true }), ...(as ? { stance: { as, about: about!.id } } : {}) };
+      v.replyTo = { from: why.from, text: why.text, toMe: why.toMe, ...(why.part ? { part: why.part } : {}), ...(why.says ? { says: why.says } : {}), ...(why.human ? {} : { bot: true }), ...(as ? { stance: { as, about: about!.id } } : {}) };
     }
     else if (why.t === 'defend') v.defend = { votes: why.votes, by: why.by };
     else if (why.t === 'hit') v.hitBy = { from: why.from, prop: why.prop };
@@ -601,13 +607,15 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     const rules = { ...now, noBegging: prep.ready.rules.noBegging, ...(now.noAsk ? { noAsk: { ...now.noAsk, toOne: owed } } : {}), ...(now.truth ? { truth: { ...now.truth, past: Boolean(prep.view.oldFriend), ...(why.t === 'answer' ? { to: [plainName(why.from)] } : {}) } } : {}) };
     // giving a person's own words back is how people answer: their question is no line to steer clear of. The whole
     // of it over again still is.
-    if (why.t === 'answer' && why.human) {
-      rules.recent = rules.recent.filter((x) => x !== why.text);
-      rules.own = [...(rules.own ?? []), why.text];
+    // (several lines typed in a row come as one, joined by " / ")
+    const typed = why.t === 'answer' && why.human ? why.text.split(' / ') : [];
+    if (typed.length) {
+      rules.recent = rules.recent.filter((x) => !typed.includes(x));
+      rules.own = [...(rules.own ?? []), ...typed];
     }
     // most of the line being their words is reading it out, however the echo rule was eased
-    const readOut = why.t === 'answer' && why.human ? why.text : undefined;
-    let fault = readOut && copies(own.vi, [readOut]) ? 'echo' : lineFault(own.vi, rules);
+    const readOut = typed.length ? typed : undefined;
+    let fault = readOut && copies(own.vi, readOut) ? 'echo' : lineFault(own.vi, rules);
     // somebody called out keeps what is new in their answer instead of falling back to a grunt
     if (called && (fault === 'echo' || fault === 'repeat')) {
       const rest = unworn(own.vi, rules);
@@ -626,7 +634,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
         d = await askSoon(room, { ...prep.view, redo: own.vi }, what);
         own = spoken(d);
         const again = own && lineFault(own.vi, rules);
-        if (own && readOut && copies(own.vi, [readOut])) own = null;
+        if (own && readOut && copies(own.vi, readOut)) own = null;
         else if (own && again) {
           // a second draft that only sounds like something already said still beats a ready-made line: cut the worn
           // part if enough is left. Anything else wrong with it, or one of its own lines over again, and it goes.

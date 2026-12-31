@@ -49,7 +49,7 @@ export interface BotAiView {
   chat: Array<{ from: string; text: string; sys?: boolean }>;
   /** Chat only: a human just addressed the table; the bot must answer THAT message (defend if accused, answer if asked). */
   /** `bot`: said by another bot inside a thread; `stance`: what this head makes of the subject. */
-  replyTo?: { from: string; text: string; toMe: boolean; bot?: boolean; says?: Says; stance?: { as: 'join' | 'defend'; about: string } };
+  replyTo?: { from: string; text: string; toMe: boolean; /** What of the line was put to this bot. */ part?: string; bot?: boolean; says?: Says; stance?: { as: 'join' | 'defend'; about: string } };
   /** A player who said they are new to the game. */
   newbie?: string;
   /** Chat only: a player just threw a prop at this bot (react naturally to that prop). */
@@ -378,13 +378,16 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
       .map((v: any) => ({ voter: String(v.voter), target: String(v.target) }));
   }
   if (kind === 'chat' && r.replyTo && typeof r.replyTo === 'object') {
-    const text = clean(stripBotTag(String(r.replyTo.text ?? '')), 200);
+    // room for several lines typed in a row
+    const text = clean(stripBotTag(String(r.replyTo.text ?? '')), 500);
+    const part = clean(stripBotTag(String(r.replyTo.part ?? '')), 200);
     const stance = r.replyTo.stance;
     if (text)
       view.replyTo = {
         from: clean(stripBotTag(String(r.replyTo.from ?? '')), 24) || '?',
         text,
         toMe: Boolean(r.replyTo.toMe),
+        ...(part ? { part } : {}),
         ...(r.replyTo.bot === true ? { bot: true } : {}),
         ...(SAYS.includes(r.replyTo.says) ? { says: r.replyTo.says as Says } : {}),
         ...((stance?.as === 'join' || stance?.as === 'defend') && ids.has(String(stance.about)) ? { stance: { as: stance.as, about: String(stance.about) } } : {}),
@@ -774,7 +777,7 @@ function quoted(v: BotAiView): BotAiView {
     chat: v.chat.map((c) => (c.sys ? { ...c, text: unquote(c.text) } : line(c))),
     ...(v.wolfTalk ? { wolfTalk: v.wolfTalk.map(line) } : {}),
     ...(v.ghostTalk ? { ghostTalk: v.ghostTalk.map(line) } : {}),
-    ...(v.replyTo ? { replyTo: { ...v.replyTo, ...line(v.replyTo) } } : {}),
+    ...(v.replyTo ? { replyTo: { ...v.replyTo, ...line(v.replyTo), ...(v.replyTo.part ? { part: unquote(v.replyTo.part) } : {}) } } : {}),
     ...(v.hitBy ? { hitBy: { ...v.hitBy, from: named(v.hitBy.from) } } : {}),
     ...(v.args ? { args: v.args.map(line) } : {}),
     ...(v.hear ? { hear: v.hear.map(why) } : {}),

@@ -2,6 +2,7 @@
 // happened and hands back the jobs that are due (botRun.ts carries them out). Its state is plain data kept with the
 // match, so a room that slept picks up where it was.
 import { ASK_WHOM, shortNames } from './botVoice.ts';
+import { askedSeats } from './botAsked.ts';
 import { oldTalkOnly, presentPart } from './oldFriends.ts';
 import { namedSeats } from './autoGM.ts';
 import { claimHead, mindOf, type BotMinds, type Claim } from './botMind.ts';
@@ -14,7 +15,20 @@ import type { RoleId } from '../types/game.ts';
 export type Why =
   | { t: 'open' }
   | { t: 'chat' }
-  | { t: 'answer'; from: string; text: string; toMe: boolean; human?: boolean; says?: Says }
+  | {
+      t: 'answer';
+      from: string;
+      text: string;
+      toMe: boolean;
+      human?: boolean;
+      says?: Says;
+      /** The person's seat, and when this was first owed to them. */
+      pid?: string;
+      since?: number;
+      /** This bot was asked by name; `part` is what of the line was put to it, when the line says more than that. */
+      asked?: boolean;
+      part?: string;
+    }
   | { t: 'nudge' }
   | { t: 'defend'; by: string[]; votes: number }
   | { t: 'hit'; from: string; prop: 'tomato' | 'egg' | 'rose' | 'water' }
@@ -279,7 +293,9 @@ const worth = (w?: Why): number => (w?.t === 'answer' && w.human ? 3 : w?.t === 
 function queue(t: TableState, job: TableJob): void {
   // a scripted claim has a place of its own: merged with anything else, the Seer never spoke
   const seed = (j: TableJob) => j.why?.t === 'seed';
-  const i = t.jobs.findIndex((j) => j.botId === job.botId && j.kind === job.kind && seed(j) === seed(job));
+  // what two people are owed by the same bot stays two answers
+  const other = (j: TableJob) => humanAnswer(j) && humanAnswer(job) && owedTo(j).pid !== owedTo(job).pid;
+  const i = t.jobs.findIndex((j) => j.botId === job.botId && j.kind === job.kind && seed(j) === seed(job) && !other(j));
   if (i < 0 || seed(job)) return void t.jobs.push(job);
   const old = t.jobs[i];
   if (worth(job.why) < worth(old.why)) return;
@@ -327,11 +343,32 @@ function opensWith(text: string, name: string, all: string[]): boolean {
   return new RegExp(`^\\s*(?:(?:ê|ơ|này|alo) )?(?:(?:ông|bà|anh|chị|bạn) )?(?:${spoken.join('|')})(?![\\p{L}])(?:\\s+ơi|\\s*[,:]|\\s+(?:sao|vì))`, 'iu').test(text);
 }
 
+/** How many people can be owed an answer at once: a table full of people must not keep the bots talking non-stop. */
+const OWED_PEOPLE = 3;
+/** Lines of one burst the answer is written to, newest kept. */
+const BURST = 5;
+
+const owedTo = (j: TableJob) => j.why as Extract<Why, { t: 'answer' }>;
+
+/** The bots a person's line puts something to, by name, the one to speak first leading. */
+const askedBots = (text: string, seats: Seat[], from: Seat) => askedSeats(text, seats).filter((a) => a.seat.bot && a.seat.alive && a.seat.id !== from.id).slice(0, 3);
+
 function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: number): void {
-  let named = namedIn(text, ctx.seats).filter((s) => s.bot && s.alive && s.id !== from.id).slice(0, 3);
-  // "Gia Bảo ơi sao vote Đức Anh": the one spoken to answers, not the one spoken about
-  const to = named.find((s) => opensWith(text, s.name, ctx.seats.map((x) => x.name)));
-  if (to) named = [to];
+  // what they typed and nobody has started answering: still one answer, to all of it
+  const mine = t.jobs.filter((j) => humanAnswer(j) && owedTo(j).pid === from.id);
+  const before = mine.length ? owedTo(mine[0]) : undefined;
+  const all = before ? [...before.text.split(' / '), text].slice(-BURST).join(' / ') : text;
+  let asked = askedBots(text, ctx.seats, from).map((a) => ({ seat: a.seat, part: a.part }));
+  // a line that asks nobody does not take the question away from whoever an earlier one asked
+  if (!asked.length)
+    asked = mine.flatMap((j) => {
+      const seat = owedTo(j).asked ? ctx.seats.find((s) => s.id === j.botId && s.alive) : undefined;
+      return seat ? [{ seat, part: owedTo(j).part ?? owedTo(j).text }] : [];
+    });
+  let named = asked.length ? asked.map((a) => a.seat) : namedIn(text, ctx.seats).filter((s) => s.bot && s.alive && s.id !== from.id).slice(0, 3);
+  // "Khôi, t thấy m lạ": the one spoken to answers, not the one spoken about
+  const to = asked.length ? asked[0].seat : named.find((s) => opensWith(text, s.name, ctx.seats.map((x) => x.name)));
+  if (to && !asked.length) named = [to];
   if (!to && ASKS_VOTERS.test(text)) {
     const voters = ctx.seats.filter((s) => s.bot && s.alive && ctx.votes.some((v) => v.voterId === s.id && v.targetId === from.id));
     if (voters.length) {
@@ -347,6 +384,7 @@ function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: 
     if (t.taught) says = undefined;
     t.taught = true;
   }
+  if (!asked.length) says ??= before?.says;
   if (isNewToIt(text, another)) t.newbie = from.id;
   // a newcomer asking to be taught gets the lesson and somebody ribbing them; a hello gets one or two back
   if (says === 'learn') count = 2;
@@ -359,26 +397,43 @@ function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: 
   if (many) {
     t.crosstalk = ctx.now;
     count = 1;
-    if (held && t.jobs.some((j) => humanAnswer(j) && !j.held)) return;
+    if (held && t.jobs.some((j) => humanAnswer(j) && !j.held)) {
+      for (const j of mine) owedTo(j).text = all;
+      return;
+    }
   }
-  // one answer is owed per burst: the newest line wins over an answer not yet started
-  t.jobs = t.jobs.filter((j) => !humanAnswer(j));
+  // one answer is owed per burst, per person: their newest line wins over their own answer not yet started. What
+  // somebody else asked by name stays owed; their idle talk gives way.
+  t.jobs = t.jobs.filter((j) => !humanAnswer(j) || (owedTo(j).pid !== from.id && (owedTo(j).asked || !j.held)));
+  for (;;) {
+    const owed = t.jobs.filter(humanAnswer);
+    if (new Set(owed.map((j) => owedTo(j).pid)).size < OWED_PEOPLE) break;
+    const oldest = owed.sort((a, b) => Number(owedTo(a).asked ?? false) - Number(owedTo(b).asked ?? false) || (owedTo(a).since ?? 0) - (owedTo(b).since ?? 0))[0];
+    t.jobs = t.jobs.filter((j) => !humanAnswer(j) || owedTo(j).pid !== owedTo(oldest).pid);
+  }
   const picked = many ? named.slice(0, 1) : [...named];
-  let pool = ctx.seats.filter((s) => s.bot && s.alive && s.id !== from.id && !picked.includes(s));
-  while (picked.length < Math.max(count, named.length ? 0 : 1) && pool.length) {
+  // somebody already owing another person an answer is not drawn for this one too
+  let pool = ctx.seats.filter((s) => s.bot && s.alive && s.id !== from.id && !picked.includes(s) && !t.jobs.some((j) => humanAnswer(j) && j.botId === s.id));
+  // a line that asks somebody by name is theirs: nobody is drawn to chime in
+  while (!asked.length && picked.length < Math.max(count, named.length ? 0 : 1) && pool.length) {
     const s = weighted(pool, (x) => weight(t, ctx, x) * (busy(t, x.id, ctx.now) || ctx.now - (t.spoke[x.id] ?? -Infinity) < 12_000 ? 0.1 : 1), ctx.rng)!;
     picked.push(s);
     pool = pool.filter((x) => x !== s);
   }
-  picked.forEach((s, i) =>
+  picked.forEach((s, i) => {
+    const part = asked.find((a) => a.seat.id === s.id)?.part;
     queue(t, {
       at: ctx.now + (held ? HOLD_MS : pause(ctx, 900 + ctx.rng() * 800)) + pause(ctx, i * (1800 + ctx.rng() * 2000)),
       botId: s.id,
       kind: 'talk',
-      why: { t: 'answer', from: from.name, text, toMe: named.includes(s), human: true, ...(says ? { says: says === 'learn' && i > 0 ? ('tease' as const) : says } : {}) },
+      why: {
+        t: 'answer', from: from.name, text: all, toMe: named.includes(s), human: true, pid: from.id, since: before?.since ?? ctx.now,
+        ...(says ? { says: says === 'learn' && i > 0 ? ('tease' as const) : says } : {}),
+        ...(part ? { asked: true, ...(part !== all.trim() ? { part } : {}) } : {}),
+      },
       ...(held ? { held } : {}),
-    })
-  );
+    });
+  });
 }
 
 const ABOUT_GAME = new RegExp(w('sói|wolf|tiên tri|seer|bảo vệ|guard|phù thủy|witch|thợ săn|hunter|cupid|dân|villager|vai|role|vote|voting|phiếu|bầu|treo|chốt|nghi|sus|suspect|lynch|hang|cắn|bite|chết|die|died|dead|đêm|night|ngày|làng|village|ván|game|khai|claim|gian|tin|trắng|skip'), 'iu');
@@ -503,7 +558,9 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
     const said = ctx.seats.reduce((s, p) => (/(^|\s)(trang|skip)$/i.test(p.name) ? s.replace(new RegExp(`${p.name.split(' ').pop()}(?![\\p{L}])`, 'giu'), ' ') : s), now);
     const rally = wish || SKIP_RALLY.test(said) ? bots.filter((s) => !voters.includes(s) && s.id !== wish && voting(s.id) !== (wish ?? ABSTAIN) && (mindOf(ctx.minds, s.id).vote?.sure ?? 2) <= 2).slice(0, 2) : [];
     const rested = voters.filter((s) => line.at - (t.spoke[s.id] ?? -Infinity) > LEAD_REST_MS);
-    const lead = human ? (rested.find((s) => named.includes(s)) ?? [...rested].sort((a, b) => (t.rethought[a.id] ?? 0) - (t.rethought[b.id] ?? 0) || ctx.rng() - 0.5)[0]) : undefined;
+    // whoever is asked by name answers, not another voter in their place
+    const asked = human ? askedBots(line.text, ctx.seats, from).map((a) => a.seat) : [];
+    const lead = !human ? undefined : asked.length ? rested.find((s) => asked.includes(s)) : (rested.find((s) => named.includes(s)) ?? [...rested].sort((a, b) => (t.rethought[a.id] ?? 0) - (t.rethought[b.id] ?? 0) || ctx.rng() - 0.5)[0]);
     for (const s of [...voters, ...rally]) {
       (t.pend[s.id] ??= []).push({ from: from.name, text: now });
       t.pend[s.id] = t.pend[s.id].slice(-6);
@@ -511,8 +568,9 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
     }
     if (human) {
       // whoever answers for the vote has answered; a second voice only now and then
-      const calledOther = named.some((s) => s.bot && s.alive && !voters.includes(s));
-      if (!news && (!lead || calledOther || (!ASKS_VOTERS.test(line.text) && ctx.rng() < 0.3))) replies(t, ctx, from, line.text, 1);
+      const calledOther = (asked.length ? asked : named).some((s) => s.bot && s.alive && !voters.includes(s));
+      // a line read as news still put its question to somebody
+      if (news ? asked.length : !lead || calledOther || (!ASKS_VOTERS.test(line.text) && ctx.rng() < 0.3)) replies(t, ctx, from, line.text, 1);
       if (aside) t.thread = { by: [from.id], size: 1, at: line.at, off: true };
       return;
     }
@@ -521,6 +579,8 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
     // the claim is its own thread: the accused and two others already have their turn
     t.thread = { by: [from.id], size: 3, at: line.at };
     t.nextTalk = Math.max(t.nextTalk, ctx.now + 8000);
+    // (a line read as news still put its question to somebody)
+    if (human && askedBots(line.text, ctx.seats, from).length) replies(t, ctx, from, line.text, 1);
     return;
   }
 
@@ -760,12 +820,18 @@ const owes = (j: TableJob) => (j.kind === 'pile' && !j.again) || j.kind === 'ret
 const queued = (t: TableState, j: TableJob, now: number) =>
   humanAnswer(j) && !j.lead && Object.entries(t.owed).some(([id, k]) => k === 'talk' && talking(t, id, now));
 
+/** A seat asked by name answers before it says anything else: these are the seats with that answer due. */
+const answeringFirst = (t: TableState, now: number) => new Set(t.jobs.filter((j) => j.at <= now && humanAnswer(j) && owedTo(j).asked).map((j) => j.botId));
+const behind = (j: TableJob, first: Set<string>) => j.kind === 'talk' && !humanAnswer(j) && first.has(j.botId);
+
 /** The jobs whose time has come, each bot holding at most one. */
 export function tableDue(t: TableState, now: number): TableJob[] {
   const out: TableJob[] = [];
   t.jobs.sort((a, b) => a.at - b.at);
+  const first = answeringFirst(t, now);
   t.jobs = t.jobs.filter((j) => {
     if (j.at > now || waits(t, j, now)) return true;
+    if (behind(j, first)) return true;
     // one answer to a person at a time: what they type meanwhile joins the next one
     if (queued(t, j, now) && !out.some(humanAnswer)) return true;
     hold(t, j, now);
@@ -802,8 +868,9 @@ export function tableNextAt(t: TableState, now: number, endsAt = 0): number | nu
   if (speaks && !Object.keys({ ...t.busy, ...t.musing }).some((id) => busy(t, id, now))) at = Math.min(at, t.lineAt + SILENCE_MS + 1);
   // real work is woken for when it is due, however soon
   let due = Infinity;
+  const first = answeringFirst(t, now);
   for (const j of t.jobs) {
-    if (waits(t, j, now) || queued(t, j, now)) at = Math.min(at, now + 1000);
+    if (waits(t, j, now) || queued(t, j, now) || behind(j, first)) at = Math.min(at, now + 1000);
     else due = Math.min(due, j.at);
   }
   if (t.voting && !t.piled) {
