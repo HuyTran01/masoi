@@ -681,6 +681,21 @@ function holdClaims(s: Pick<LiveTable, 'minds' | 'table' | 'seats' | 'matchKey'>
   view.holdout = Object.keys(mind.holds ?? {}).filter((x) => mind.holds![x] && (mind.suspects.find((y) => y.id === x)?.level ?? 0) < 5);
 }
 
+/**
+ * With nothing to go on the scripted pick is a draw, one per bot, and draws bunch up on a seat. So it is drawn once per
+ * living seat and the one fewest others took this morning is kept. A pick with a reason comes out the same every time.
+ */
+function spreadLean(s: LiveTable, botId: string, living: string[]): string | undefined {
+  const taken = (id: string) => living.filter((b) => b !== botId && s.minds.minds[b]?.leant === `${s.day}:${id}`).length;
+  let best: string | undefined;
+  for (let i = 0; i < living.length; i++) {
+    const id = s.lean?.(botId);
+    if (id && living.includes(id) && (!best || taken(id) < taken(best))) best = id;
+  }
+  if (best) mindOf(s.minds, botId).leant = `${s.day}:${best}`;
+  return best;
+}
+
 async function think(room: BotRoom, job: TableJob): Promise<void> {
   let out = false;
   const view = room.live((s) => {
@@ -702,8 +717,8 @@ async function think(room: BotRoom, job: TableJob): Promise<void> {
     const living = s.seats.filter((p) => p.alive).map((p) => p.id);
     const secret = hasSecret(view);
     mind.think = mind.thinkEn = undefined; // yesterday's thought is not today's
-    const lean = s.lean?.(job.botId);
-    if (lean && living.includes(lean)) mind.hunches = [{ id: lean, why: HUNCHES[Math.floor(room.rng() * HUNCHES.length) % HUNCHES.length][s.en ? 1 : 0] }, ...mind.hunches.filter((h) => h.id !== lean)].slice(0, 2);
+    const lean = spreadLean(s, job.botId, living);
+    if (lean) mind.hunches = [{ id: lean, why: HUNCHES[Math.floor(room.rng() * HUNCHES.length) % HUNCHES.length][s.en ? 1 : 0] }, ...mind.hunches.filter((h) => h.id !== lean)].slice(0, 2);
     const script = scriptedHead(view, mind);
     // with a secret, the code's head is what the bot shows: only a model's own private words count as what it thinks
     if (secret) delete script.think;

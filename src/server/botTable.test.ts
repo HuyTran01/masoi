@@ -133,6 +133,25 @@ withClock('twenty seats on the usual cap of 120 calls: a person still gets an an
   assert.ok(answered.length >= 1, `no answer asked; calls kept back: ${[...new Set(kept)].join(', ')}`);
 });
 
+withClock('the morning of day 1: with nothing said, no seat is picked on by more than two bots', async () => {
+  const random = Math.random;
+  let seed = 7;
+  Math.random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  try {
+    for (let match = 0; match < 25; match++) {
+      const t = day(() => null, false);
+      t.mgr.botAi!.poke(t.code);
+      await run(20_000);
+      const heads = Object.values(t.id).filter((id) => id !== t.id.Cyan).map((id) => t.m().botMinds?.minds[id]?.hunches[0]?.id);
+      assert.ok(heads.every(Boolean), 'every bot has had its morning');
+      const on = Object.entries(t.id).map(([name, id]) => [name, heads.filter((x) => x === id).length] as const);
+      assert.ok(on.every(([, n]) => n <= 2), `match ${match}: ${on.filter(([, n]) => n > 2).join(' ')}`);
+    }
+  } finally {
+    Math.random = random;
+  }
+});
+
 const VILLAGE = ['Lan Anh', 'Hoàng Nam', 'Tuấn Kiệt', 'Gia Bảo', 'Thảo Vy', 'Quỳnh Anh'];
 const promptOf = (v: BotAiView) => buildBotAiPrompt(v).user;
 
