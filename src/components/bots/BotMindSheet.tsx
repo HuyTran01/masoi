@@ -1,7 +1,7 @@
 // "Trong đầu họ": after the match, what each bot said beside what it really thought, night by day.
 import React from 'react';
 import { ChevronLeft, ChevronRight, Moon, Skull, Sun } from 'lucide-react';
-import { ballot, chaptersOf, twoFaced, type MindTable } from '../../game/botStory';
+import { ballot, chapterNote, chaptersOf, twoFaced, type MindTable } from '../../game/botStory';
 import { plainName } from '../../game/botAi';
 import type { BotThought } from '../../game/botMind';
 import { ROLES } from '../../game/roles';
@@ -29,12 +29,6 @@ export interface BotMindSheetProps {
 }
 
 /** Who left the table in that night or day, so a thought reads against what it did. */
-function fallen(table: MindTable, k: 'night' | 'day', day: number): string[] {
-  const ev = table.story?.ch?.find((c) => c.k === k && c.r === day)?.ev ?? [];
-  const seats = ev.flatMap((e) => (e.t === 'poison' || e.t === 'shot' || e.t === 'grief' || e.t === 'lynch' || e.t === 'fell' || (e.t === 'bite' && e.out === 'dead') ? [e.to] : []));
-  return [...new Set(seats)].flatMap((s) => (table.players[s] ? [plainName(table.players[s].name)] : []));
-}
-
 /** My own name, gilded wherever a bot thought of me. */
 function withMe(text: string, name: string): React.ReactNode {
   const plain = plainName(name);
@@ -143,12 +137,13 @@ export function BotMindSheet({ table, order, lang, startId, startAt, onClose }: 
           }}
         >
           {chaptersOf(thoughts, id).map((ch) => {
-            const dead = fallen(table, ch.k, ch.day);
+            const { note, dead } = chapterNote(table, ch.k, ch.day, lang);
             return (
               <section key={`${ch.k}${ch.day}`} className="space-y-2">
-                <h3 className={`sticky -top-2 z-10 flex items-center gap-1.5 rounded-cut px-2 py-1 font-title text-body ${ch.k === 'night' ? 'bg-indigo-950 text-ivory' : 'bg-surface-2 text-fg'}`}>
+                <h3 className={`sticky -top-2 z-10 flex flex-wrap items-center gap-x-1.5 rounded-cut px-2 py-1 font-title text-body ${ch.k === 'night' ? 'bg-indigo-950 text-ivory' : 'bg-surface-2 text-fg'}`}>
                   {ch.k === 'night' ? <Moon className="shrink-0 w-4 h-4 text-hoe" aria-hidden /> : <Sun className="shrink-0 w-4 h-4" aria-hidden />}
                   {ch.k === 'night' ? tx.night : tx.day} {ch.day}
+                  {note && <span data-testid="mind-chapter-note" className="font-sans text-caption font-bold">· {note}</span>}
                   {dead.length > 0 && (
                     <span className="ml-auto flex min-w-0 items-center gap-1 font-sans text-caption font-bold">
                       <Skull className="shrink-0 w-3.5 h-3.5" aria-hidden />

@@ -372,7 +372,7 @@ async function fakeModel(page: Page) {
       // a line naming itself would be refused, and two alike are an echo
       const n = asked.filter((v) => v.kind === 'chat').length;
       const words = ['ai nghi ai nói nghe coi', 'đêm qua im ắng ghê ha', 'thôi đừng úp mở nữa', 'tui thấy lạ lạ á', 'khoan vote vội nha', 'ủa sao im re vậy', 'nói gì đi mấy bà', 'căng rồi nha', 'để tui coi đã', 'kỳ cục thiệt chứ'];
-      decision = { kind: 'chat', vi: view.after ? `SAU-VÁN ${words[n % words.length]}` : `CÂU-NÓI t dân mà ${words[n % words.length]}` };
+      decision = { kind: 'chat', vi: view.after ? `SAU-VÁN ${words[n % words.length]}` : `CÂU-NÓI oan quá ${words[n % words.length]}` };
     }
     await r.fulfill({ json: { ok: true, decision } });
   });

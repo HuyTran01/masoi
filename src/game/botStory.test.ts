@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ballot, chaptersOf, cleanThoughts, contrary, readingOrder, teaserThought, twoFaced, type MindTable } from './botStory.ts';
+import { ballot, chapterNote, chaptersOf, cleanThoughts, contrary, readingOrder, teaserThought, twoFaced, type MindTable } from './botStory.ts';
 import { fixturePlayers, fixtureStory, fixtureThoughts, ME } from '../../e2e/botFixture.ts';
 
 const players = fixturePlayers(8);
@@ -34,6 +34,7 @@ test('stamped only when the words go against the thought: a denial, a spared tar
   assert.ok(yes('t dân mà', 'Đẩy Phước ra cho nhanh'), 'denies its role');
   assert.ok(yes('Cyan hiền mà, đừng treo Cyan', 'Cyan nhìn kỹ quá, đẩy nó ra trước'), 'spares whom it means to push');
   assert.ok(yes('tiếc Châu ghê', 'Khoái ngầm: Châu chết rồi'), 'sorry only out loud');
+  assert.ok(yes('tiếc quá, mà sao im re vậy', 'đẩy sang chủ phòng cho cả làng nhìn đi chỗ khác'), 'sorry while steering the eyes away');
   assert.ok(yes('tiếc Châu ghê, mà Cyan lạ', 'Làm bộ xót cho giống dân, lái qua Cyan'), 'the thought calls it an act');
   assert.equal(yes('mình thấy dồn Cyan hơi nhanh mà chưa có lý do', 'Ngân dồn Cyan lẹ quá, có mùi'), false, '"có lý do" spares nobody');
   assert.ok(yes('tui nghi Phước', 'Phước dễ bị dồn, đẩy Phước ra; Anh đừng lỡ miệng', ['Anh']), 'points away from a packmate');
@@ -45,6 +46,16 @@ test('stamped only when the words go against the thought: a denial, a spared tar
   const marked = (all: MindTable['thoughts']) => all.filter((t) => twoFaced(t, table)).map((t) => t.at);
   assert.deepEqual(marked(en), marked(table.thoughts));
   assert.ok(marked(en).length >= 1);
+});
+
+test('a night and a day say what came of them, and the death list does not say it twice', () => {
+  const at = (ev: unknown[]) => ({ ...table, story: { v: 1 as const, ch: [{ k: 'night' as const, r: 1, ev: ev as never, roles: [] }] } });
+  const p = (i: number) => players[i].name.replace(/ \(bot\)$/i, '');
+  assert.deepEqual(chapterNote(at([{ t: 'bite', to: 0, out: 'heal' }]), 'night', 1, 'vi'), { note: `cắn ${p(0)}, được cứu`, dead: [] });
+  assert.deepEqual(chapterNote(at([{ t: 'bite', to: 1, out: 'dead' }, { t: 'poison', by: 2, to: 3 }]), 'night', 1, 'vi'), { note: `cắn ${p(1)}, chết`, dead: [p(3)] });
+  assert.deepEqual(chapterNote(at([{ t: 'lynch', to: 2, votes: 3 }, { t: 'grief', to: 4, with: 2 }]), 'night', 1, 'vi'), { note: `treo ${p(2)}`, dead: [p(4)] });
+  assert.equal(chapterNote(at([{ t: 'spared', tie: true }]), 'night', 1, 'en').note, 'nobody hanged');
+  assert.deepEqual(chapterNote(at([]), 'night', 1, 'vi'), { note: '', dead: [] });
 });
 
 test('only a Wolf of that moment is two-faced', () => {

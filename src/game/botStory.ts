@@ -73,7 +73,7 @@ const PUSHES = word('đẩy|treo|cắn|dồn|kéo|chĩa|loại|xử|hạ|đổ|l
 const GLAD = word('khoái|mừng|sướng|vui|hên|đỡ');
 const MOURNS = word('tiếc|thương|tội (?:ghê|quá|nghiệp)|buồn (?:ghê|quá)');
 /** The line is there for show, or to take the eyes off somebody else. */
-const SHIFTS = word('thay chỗ|yên thân|khỏi bị|khỏi mình|gánh|chịu thay|đỡ cho|dời nghi|lái (?:qua|sang)|mượn cớ|cho có|cho đẹp|chưa có bằng chứng');
+const SHIFTS = word('nhìn đi chỗ khác|thay chỗ|yên thân|khỏi bị|khỏi mình|gánh|chịu thay|đỡ cho|dời nghi|lái (?:qua|sang)|mượn cớ|cho có|cho đẹp|chưa có bằng chứng');
 /** The thought calls its own line a performance (at the head of a clause: "Kiệt làm bộ" is about Kiệt). */
 const PRETENDS = /(?:^|[,.;:!?]\s*)(?:làm bộ|giả bộ|giả vờ|diễn)(?![\p{L}])/iu;
 
@@ -93,12 +93,40 @@ export function contrary(said: string, think: string, others: string[], secret: 
   const spares = SPARES.test(said);
   if (spares && [...spoken].some((s) => pushed.has(s))) return true;
   // sorry out loud, pleased or already plotting inside
-  if (secret && MOURNS.test(said) && (GLAD.test(think) || pushed.size > 0)) return true;
+  if (secret && MOURNS.test(said) && (GLAD.test(think) || SHIFTS.test(think) || pushed.size > 0)) return true;
   if (!secret || !ACCUSES.test(said) || spares || !spoken.size) return false;
   // points at one so that another goes unseen: the line pushes an outsider while the thought minds a packmate
   const mates = new Set(others.flatMap((name, i) => (pack.includes(name) ? [i] : [])));
   const decoy = [...spoken].some((s) => !mates.has(s) && pushed.has(s)) && [...about(think)].some((s) => mates.has(s) && !spoken.has(s));
   return decoy || SHIFTS.test(think);
+}
+
+const BITTEN = {
+  vi: { dead: 'chết', guard: 'được đỡ', heal: 'được cứu', turn: 'hóa Sói', elder: 'không chết' },
+  en: { dead: 'died', guard: 'guarded', heal: 'saved', turn: 'turned', elder: 'survived' },
+} as const;
+
+/**
+ * What a night or day came to, in a few words beside its label: whom the pack bit and what came of it, whom the village
+ * hanged. `dead`: who else went out of the game then. Game over only: the story holds every secret.
+ */
+export function chapterNote(table: MindTable, k: 'night' | 'day', day: number, lang: Language): { note: string; dead: string[] } {
+  const ev = table.story?.ch?.find((c) => c.k === k && c.r === day)?.ev ?? [];
+  const name = (seat: number) => (table.players[seat] ? plainName(table.players[seat].name) : '');
+  const told = new Set<number>();
+  const parts = ev.flatMap((e) => {
+    if (e.t === 'bite' && name(e.to) && e.out in BITTEN.vi) {
+      if (e.out === 'dead') told.add(e.to);
+      return [`${lang === 'vi' ? 'cắn' : 'bit'} ${name(e.to)}, ${BITTEN[lang][e.out]}`];
+    }
+    if (e.t === 'lynch' && name(e.to)) {
+      told.add(e.to);
+      return [`${lang === 'vi' ? 'treo' : 'hanged'} ${name(e.to)}`];
+    }
+    return e.t === 'spared' ? [lang === 'vi' ? 'không treo ai' : 'nobody hanged'] : [];
+  });
+  const out = ev.flatMap((e) => (e.t === 'poison' || e.t === 'shot' || e.t === 'grief' || e.t === 'lynch' || e.t === 'fell' || (e.t === 'bite' && e.out === 'dead') ? [e.to] : []));
+  return { note: parts.join(' · '), dead: [...new Set(out)].filter((s) => !told.has(s)).map(name).filter(Boolean) };
 }
 
 /** A spoken line beside a thought that says otherwise: the thing worth seeing. */
@@ -123,7 +151,8 @@ const pointsElsewhere = (t: BotThought, { players }: MindTable): boolean =>
 /** The one thought that leads on the result screen: a Wolf's about me, then words and thought that disagree. */
 export function teaserThought(table: MindTable): BotThought | null {
   const score = (t: BotThought) => {
-    const rank = t.aboutId === table.meId && wolfThen(t, table) ? 5 : twoFaced(t, table) ? 4 : pointsElsewhere(t, table) ? 3 : t.aboutId === table.meId ? 2 : 1;
+    // a Wolf's act outranks another secret role's
+    const rank = t.aboutId === table.meId && wolfThen(t, table) ? 6 : twoFaced(t, table) ? (wolfThen(t, table) ? 5 : 4) : pointsElsewhere(t, table) ? 3 : t.aboutId === table.meId ? 2 : 1;
     // among equals, one that reads whole on a phone
     return rank * 10 + (t.think.length >= 12 && t.think.length <= 70 ? 1 : 0);
   };
