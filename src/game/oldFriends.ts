@@ -116,6 +116,40 @@ export function pickOldFriends(list: readonly PastMatch[], botNames: readonly st
     .map((v) => v.memory);
 }
 
+/** The same memory as a ready line, for when the model is slow, off, or talks about something else. */
+const READY: Record<MemoryCode, Array<[string, string]>> = {
+  player_lynched_me: [
+    ['ván trước {p} vote treo {me}, {me} chưa quên đâu nha =))', 'you voted me out last game, {p}, I have not forgotten =))'],
+    ['{p} nhớ ván bữa hổm không, phiếu của {p} tiễn {me} đi đó', 'remember last game, {p}? your vote sent me out'],
+  ],
+  i_lynched_player: [
+    ['ván trước {me} vote treo {p}, ván này đừng thù nha =))', 'I voted you out last game, {p}, no hard feelings =))'],
+    ['{p} ơi, bữa hổm {me} tiễn {p} đi, hông giận chứ', '{p}, I sent you off last time, we good?'],
+  ],
+  player_won_as_wolf: [
+    ['ván trước {p} làm Sói mà cả làng tin sái cổ, phục thiệt =))', 'last game you were the Wolf and we all bought it, {p} =))'],
+    ['bữa hổm {p} làm Sói diễn ngọt ghê, {me} còn nhớ', 'that Wolf act of yours last time, {p}, I still remember it'],
+  ],
+  won_together: [
+    ['ván trước {me} với {p} cùng phe thắng đó, nhớ hông', 'we won on the same side last game, {p}, remember?'],
+    ['bữa hổm {me} với {p} thắng đẹp ghê, ván này ráng tiếp nha', 'that win we had together last time, {p}, let us do it again'],
+  ],
+  lost_together: [
+    ['ván trước {me} với {p} thua chung, nay gỡ nha', 'we lost together last game, {p}, time to make it up'],
+    ['bữa hổm {me} với {p} thua đau ghê, ráng lên nha {p}', 'that loss we shared last time still hurts, {p}'],
+  ],
+};
+
+export function memoryLine(m: Pick<PastMemory, 'code'>, me: string, player: string, rng: () => number): { vi: string; en: string } {
+  const [vi, en] = READY[m.code][Math.floor(rng() * READY[m.code].length) % READY[m.code].length];
+  const fill = (s: string) => s.replace(/\{p\}/g, player).replace(/\{me\}/g, me);
+  return { vi: fill(vi), en: fill(en) };
+}
+
+/** Whether a line really points back to an earlier match ("hôm qua" is yesterday of this one, so it does not count). */
+export const recallsPast = (text: string): boolean =>
+  /(?<![\p{L}])(?:ván (?:trước|rồi|bữa|hổm|hôm|cũ)|bữa (?:hổm|trước|nọ)|hổm|hôm trước|hôm bữa|lần trước|kỳ trước|last (?:game|match|time))(?![\p{L}])/iu.test(text);
+
 export function loadOldFriends(): PastMatch[] {
   try {
     return readOldFriends(localStorage.getItem(KEY));
