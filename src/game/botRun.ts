@@ -280,6 +280,7 @@ function ready(s: LiveTable, botId: string, now: number): Ready {
       ...(s.table.asked === s.day ? { noAsk: { names: s.seats.filter((p) => !p.bot).map((p) => nameIn(s, p.id)), toOne: false } } : {}),
       noDemand: s.table.demanded,
       truth: {
+        first: s.day === 1,
         names: s.seats.map((p) => plainName(p.name)),
         self: plainName(s.seats.find((p) => p.id === botId)?.name ?? ''),
         // only a claim already made may be spoken of again: the claim turn itself is the one that opens this
@@ -597,6 +598,12 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   if (own) {
     const now = room.live((s) => ready(s, job.botId, room.now()).rules) ?? prep.ready.rules;
     const rules = { ...now, noBegging: prep.ready.rules.noBegging, ...(now.noAsk ? { noAsk: { ...now.noAsk, toOne: owed } } : {}), ...(now.truth ? { truth: { ...now.truth, past: Boolean(prep.view.oldFriend) } } : {}) };
+    // giving a person's own words back is how people answer: their question is no line to steer clear of. The whole
+    // of it over again still is.
+    if (why.t === 'answer' && why.human) {
+      rules.recent = rules.recent.filter((x) => x !== why.text);
+      rules.own = [...(rules.own ?? []), why.text];
+    }
     let fault = lineFault(own.vi, rules);
     // somebody called out keeps what is new in their answer instead of falling back to a grunt
     if (called && (fault === 'echo' || fault === 'repeat')) {
@@ -615,8 +622,15 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
       } else {
         d = await askSoon(room, { ...prep.view, redo: own.vi }, what);
         own = spoken(d);
-        if (own && lineFault(own.vi, rules)) own = null;
-        // twice the same thing: a short word instead
+        const again = own && lineFault(own.vi, rules);
+        if (own && again) {
+          // a second draft that only sounds like something already said still beats a ready-made line: cut the worn
+          // part if enough is left. Anything else wrong with it, or one of its own lines over again, and it goes.
+          const rest = again === 'echo' || again === 'repeat' ? unworn(own.vi, rules) : '';
+          const vi = rest.split(/\s+/).length >= 3 ? rest : own.vi;
+          own = (again === 'echo' || again === 'repeat') && !lineFault(vi, { ...rules, recent: [], said: undefined, looks: undefined }) ? { ...own, vi } : null;
+        }
+        // nothing usable: a short word instead
         if (!own) {
           const short = room.live((s) => scriptedLine(why.t === 'defend' ? 'defend' : shortWord(why), { persona: prep.ready.persona, recent: ready(s, job.botId, room.now()).rules.recent, rng: () => room.rng(), used: s.table.used ?? [] }));
           if (short) await send(room, job.botId, short, owed ? 'bot_reply' : 'bot_ack', { when: 'dawn' });

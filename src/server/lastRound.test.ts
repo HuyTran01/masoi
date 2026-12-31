@@ -8,9 +8,12 @@ import { emptyMinds } from '../game/botMind.ts';
 import { createSoloTable } from '../game/soloTable.ts';
 import { refreshSoloAi } from '../game/soloAi.ts';
 import type { ChatMessage, Player } from '../types/game.ts';
-import { falseAccount, lineFault, looksIn, scriptedLine } from '../game/botVoice.ts';
+import { falseAccount, lineFault, looksIn, scriptedLine, unworn } from '../game/botVoice.ts';
 import { personaOf } from '../game/botPersona.ts';
-import type { BotAiView } from '../game/botAi.ts';
+import { buildBotAiPrompt, type BotAiView } from '../game/botAi.ts';
+import { RealtimeRoomManager } from './realtimeRooms.ts';
+import { createOnlineBotAi } from './onlineBotAi.ts';
+import { startPast } from './testGate.ts';
 
 test('nobody alive "died last night", and a claimer\'s death is told only when it happened', () => {
   const truth = { names: ['Minh Khôi', 'Đức Anh', 'Cyan'], self: 'Cyan', voted: [], claimed: ['Minh Khôi'], dead: [] as string[] };
@@ -145,3 +148,66 @@ test('no AI calls and no ready-made line left: a silent table does not spin in t
 const flush = async () => {
   for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r));
 };
+
+/** A person types `question` at an Online table; the model answers it with `answer`, on the second draft too. */
+async function askedAtTable(question: string, answer: string, before?: string) {
+  let seed = 7;
+  const real = Math.random;
+  Math.random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 });
+  try {
+    const drafts: BotAiView[] = [];
+    const ai = {
+      invalidate() {}, noteFallback() {}, peek: () => true, warm: () => Promise.resolve(), chatAllowed: () => true,
+      decide(view: BotAiView) {
+        if (view.kind !== 'chat' || !buildBotAiPrompt(view).user.includes(`vừa nhắn: "${question}"`)) return Promise.resolve(null);
+        drafts.push(view);
+        return Promise.resolve({ kind: 'chat' as const, vi: answer, en: answer });
+      },
+    };
+    const mgr = new RealtimeRoomManager();
+    mgr.createOrJoinRoom('ASK', { id: 'u_t', name: 'Tùng', avatar: '🙂', elo: 1500 }, { villageSize: 8, timerConfig: { nightActionSec: 10, dayDiscussSec: 90, dayVoteSec: 45 } });
+    mgr.fillBots('ASK', 'u_t');
+    mgr.botAi = createOnlineBotAi({ ai: ai as never, rooms: mgr, onChange() {} });
+    assert.ok(startPast(mgr, 'ASK', 'u_t', {}).ok);
+    Object.assign(mgr.getMatchState('ASK')!, { phase: 'day_discussion', gate: undefined, dayStartedAt: Date.now(), phaseEndsAt: Date.now() + 90_000 });
+    const bot = mgr.getMatchState('ASK')!.players.find((p) => p.isBot)!;
+    if (before) mgr.withLive('ASK', (_r, _m, bridge) => (bridge.appendChat({ id: 'x1', senderId: bot.id, senderName: bot.name, text: before, timestamp: Date.now(), isSystem: false, isGhost: false }), true));
+    assert.ok(mgr.postChat('ASK', { id: 'h1', senderId: 'u_t', senderName: 'Tùng', text: question, timestamp: Date.now(), isSystem: false, isGhost: false }).ok);
+    for (let t = 0; t < 30_000; t += 500) {
+      await flush();
+      mock.timers.tick(500);
+      await flush();
+      mgr.tickRoom('ASK', Date.now());
+    }
+    const own = mgr.getRoom('ASK')!.chatMessages.filter((c) => c.id.startsWith('bot_reply') && !c.id.includes('_can'));
+    return { own, drafts };
+  } finally {
+    Math.random = real;
+    mock.timers.reset();
+  }
+}
+
+test('giving a person\'s own words back is an answer, not an echo', async () => {
+  const question = 'ủa ngày đầu mà sao im vậy mn, đêm qua có gì lạ k';
+  for (const answer of ['ủa Tùng, ông hỏi đêm qua có gì lạ hả? =)) tui ngủ say quá, đâu có nghe gì', '=)) ông hỏi đêm qua có gì hả, tui ngủ say quá, chịu']) {
+    const { own, drafts } = await askedAtTable(question, answer);
+    // (in this bot's own word for "I")
+    assert.match(own[0]?.text ?? '', /ngủ say quá/, answer);
+    assert.equal(drafts[0].redo, undefined);
+    assert.ok(!drafts.some((d) => d.redo && d.self.id === own[0].senderId), 'no second draft was needed');
+  }
+});
+
+test('a second draft that only repeats is still said; one that is wrong otherwise is not', async () => {
+  const before = 'tui thấy chuyện đêm qua kỳ lắm nha';
+  const same = await askedAtTable('mọi người nghĩ sao', 'tui thấy chuyện đêm qua kỳ lắm á', before);
+  assert.ok(same.drafts.some((d) => d.redo), 'it was asked to write it again first');
+  assert.match(same.own[0]?.text ?? '', /chuyện đêm qua kỳ lắm/);
+  const vulgar = await askedAtTable('mọi người nghĩ sao', 'tui thấy chuyện đêm qua kỳ lắm vãi lồn', before);
+  assert.ok(vulgar.drafts.some((d) => d.redo));
+  assert.ok(!vulgar.own.some((c) => /kỳ lắm/.test(c.text)), 'a short word instead');
+  assert.equal(falseAccount('tui vote ông hôm qua thì khỏi nói nha', { names: ['Tùng', 'Minh Hoàng'], self: 'Minh Hoàng', voted: [], claimed: [], first: true }), true);
+  assert.equal(falseAccount('hôm qua có ai chết đâu', { names: ['Tùng'], self: 'Tùng', voted: [], claimed: [], first: true }), false);
+  assert.equal(unworn('tui né hồi nào đâu, tui nghi Châu vì nhìn gian gian thôi', { recent: ['tui nghi Châu vì nhìn gian gian thôi'], self: 'x', spoke: [] }), 'tui né hồi nào đâu');
+});

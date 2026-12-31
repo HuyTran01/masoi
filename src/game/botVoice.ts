@@ -61,6 +61,8 @@ export interface LineRules {
   /** What really happened, to hold a line's account of it against. */
   truth?: {
     names: string[]; self: string; voted: Array<[string, string]>; claimed: string[]; dead?: string[]; mine?: string; seer?: boolean; now?: Array<[string, string]>;
+    /** Day 1: there is no earlier ballot to speak of. */
+    first?: boolean;
     /** Who has gone at whom, and stood up for whom, out loud. */
     against?: Array<[string, string]>; backed?: Array<[string, string]>; moved?: string[];
     /** Whom "ông", "bà" may mean: the last three others to speak. */
@@ -91,6 +93,7 @@ export function falseAccount(line: string, truth: NonNullable<LineRules['truth']
   const any = [...who.keys()].sort((a, b) => b.length - a.length).map(esc).join('|');
   if (!any) return false;
   const low = line.toLowerCase();
+  if (truth.first && /(?:vote|treo)[^.?!]{0,20}(?:hôm|bữa) qua|(?:hôm|bữa) qua[^.?!]{0,20}(?:vote|treo)/u.test(low)) return true;
   // a bot that never looked at anybody does not turn into a Seer because a model said so
   const listed = truth.names.map((name) => ({ id: name, name }));
   if (truth.seer === false && (saysItChecked(line) || parseClaim(line, truth.self, listed).role === 'seer')) return true;
@@ -297,7 +300,7 @@ export function againstBallot(line: string, held: 'keeps' | 'left' | 'moved', to
 
 /** The clauses of a line that were not said already: one worn phrase should not cost the whole answer. */
 export const unworn = (line: string, r: LineRules): string =>
-  line.split(/(?<=[,.?!…])\s+/).filter((c) => !echoes(c, r.recent) && !(r.said && wornOut(c, r.said))).join(' ');
+  line.split(/(?<=[,.?!…])\s+/).filter((c) => !echoes(c, r.recent) && !(r.said && wornOut(c, r.said))).join(' ').replace(/[,;]$/, '');
 
 export function lineFault(line: string, r: LineRules): LineFault | null {
   if (r.anhs && anhAlone(r.anhs).test(line)) return 'who';
