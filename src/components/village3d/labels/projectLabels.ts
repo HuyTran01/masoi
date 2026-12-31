@@ -195,6 +195,8 @@ export function projectLabels(
   const blocked = [...hudRects(cW, cH, st.phase), ...(keepClear ? [keepClear] : []), ...lanterns];
   const res = layoutNameplates(items, { w: cW, h: cH }, blocked, memory, bodies, faces);
   memory = res.memory;
+  // the thin line from a lifted plate down to its owner: a spoken line keeps off it too
+  const leaders: Rect[] = [];
   const placed = new Map(res.placed.map((p) => [p.id, p]));
   for (const item of items) {
     const el = shown.get(item.id)!;
@@ -214,6 +216,7 @@ export function projectLabels(
       line.style.display = p.leader ? 'block' : 'none';
       line.style.width = `${Math.hypot(dx, dy)}px`;
       line.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+      if (p.leader) leaders.push({ x: Math.min(item.x, p.x + p.w / 2), y: Math.min(item.y, p.y + p.h), w: Math.abs(dx), h: Math.abs(dy) });
     }
   }
 
@@ -227,7 +230,7 @@ export function projectLabels(
   // except that a sentence with no clean spot lies over those before it is cut. Dots go first (small, and they say who
   // is typing), then the newest sentence.
   // ponytail: not `keepClear`: plates stand there all match, a line passes over the lantern cord for a few seconds
-  const clear: Rect[] = [...hudRects(cW, cH, st.phase), ...lanterns, ...faces, ...bodies, ...res.placed];
+  const clear: Rect[] = [...hudRects(cW, cH, st.phase), ...lanterns, ...faces, ...bodies, ...res.placed, ...leaders];
   const scenery = new Set<Rect>([...lanterns, ...bodies]);
   const talking = res.placed.flatMap((p) => {
     const el = shown.get(p.id)!;
