@@ -345,11 +345,16 @@ test('a ballot let go is seen to be let go: doubt first, then ballot and line to
 });
 
 test('a slow or silent model still gets the ballot in, with a ready-made line', async () => {
-  const { events, table } = await pleadAtVote(3, true);
-  const moved = events.filter((x) => x.what.startsWith('to:'));
-  assert.ok(moved.length);
-  for (const e of moved) assert.ok(events.some((x) => x.who === e.who && x.what === 'moved' && Math.abs(x.at - e.at) <= 3000), 'no line with it');
-  assert.ok((table.stood?.length ?? 0) >= moved.length);
+  // (over a few tables: a ballot on a mere hunch does not move every time)
+  let all = 0;
+  for (let seed = 1; seed <= 4; seed++) {
+    const { events, table } = await pleadAtVote(seed, true);
+    const moved = events.filter((x) => x.what.startsWith('to:'));
+    all += moved.length;
+    for (const e of moved) assert.ok(events.some((x) => x.who === e.who && x.what === 'moved' && Math.abs(x.at - e.at) <= 3000), `seed ${seed}: no line with it`);
+    assert.ok((table.stood?.length ?? 0) >= moved.length);
+  }
+  assert.ok(all > 2, `${all} moved`);
 });
 
 test('a blank ballot called for in words is caught, and a warning against one is not', () => {
