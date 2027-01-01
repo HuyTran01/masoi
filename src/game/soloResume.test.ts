@@ -35,7 +35,8 @@ test('an enraged pack still bites two when the AI names only the scripted second
 
 test('a couple the player is in is never swapped by a later Cupid answer', () => {
   // the three places a later answer lands: live, at dawn, and when the night is skipped to my turn
-  assert.match(app, /u\.cupidLovers && !\(botUpdates\.cupidLovers \?\? currentActions\.cupidLovers\)\?\.includes\(me\.id\)/);
-  assert.match(app, /!humanIs\('cupid'\) && !resolvedCupidLovers\?\.includes\(me\.id\)/);
+  // (with the AI on the scripted pair is not shown until the night resolves, so what counts is the pair on screen)
+  assert.match(app, /u\.cupidLovers && !currentActions\.cupidLovers\?\.includes\(me\.id\)/);
+  assert.match(app, /!humanIs\('cupid'\) && !cupidLovers\?\.includes\(me\.id\)/);
   assert.match(app, /botAct\.cupidLovers && !simLovers\?\.includes\(me\.id\)\) simLovers = botAct\.cupidLovers;/);
 });
