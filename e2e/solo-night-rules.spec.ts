@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { forgetMatch } from './forget.ts';
 
 // Solo: night rules that Online already keeps. Each case starts from a saved table with exact roles.
 type Saved = {
@@ -102,7 +103,7 @@ const prints = (page: Page) => page.locator('[data-testid^="dock-player-bot_"]:n
 
 test('the saved match the game writes itself holds the whole dealt role list', async ({ page }) => {
   await table(page, ['werewolf', 'werewolf', ...villagers(6)], { phase: 'night', round: 2, nightStepIndex: 0, roleDeck: undefined });
-  await page.evaluate(() => sessionStorage.clear());
+  await forgetMatch(page);
   await page.goto('/');
   await page.getByTestId('title-quick-play-ai-btn').click();
   await page.getByTestId('role-card').click();

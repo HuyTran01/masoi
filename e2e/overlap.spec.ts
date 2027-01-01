@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { overlaps } from './overlap';
+import { forgetMatch } from './forget.ts';
 
 // Phone layout: in every phase, at four phone sizes, nothing that floats over the scene crosses another such
 // thing or hides a living player's head or body. OVERLAP_SHOTS=<dir> also saves a screenshot per state and size.
@@ -141,7 +142,7 @@ async function survive(page: Page, deal: () => Promise<void>) {
   for (let i = 0; i < 6; i++) {
     if (i) {
       console.log('DEAL AGAIN', i);
-      await page.evaluate(() => sessionStorage.clear());
+      await forgetMatch(page);
     }
     await deal();
     if (await meAlive(page)) return;
@@ -308,7 +309,7 @@ for (const size of [8, 12]) {
     test.setTimeout(900_000);
     const sum = { day: { cuts: 0, drawn: 0 }, vote: { cuts: 0, drawn: 0 } };
     for (let deal = 0; deal < 5; deal++) {
-      if (deal) await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+      if (deal) await forgetMatch(page, true);
       const kinds = Object.entries(LINES).filter(([kind]) => !deal || kind === 'longest');
       await startSolo(page, 'villager', size);
       await toDay(page, 'talk', false);

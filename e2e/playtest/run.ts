@@ -8,6 +8,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 import { domLeakArgs, frameStats, glProbe, scanDomInPage, scanPayload, setRoles, uiStats, type Truth } from './probes';
+import { forgetMatch } from '../forget.ts';
 
 const PORT = Number(process.env.PLAYTEST_PORT) || 3230;
 process.env.PORT = String(PORT); // vite.config.ts derives its socket port from it
@@ -588,7 +589,8 @@ const metrics = (view: keyof typeof VIEWPORTS, quality: 'high' | 'low') => scena
   await shot('gameover');
   if (data['night-sleep']) return;
   // The seer wakes too early to show the sleep panel: start a villager match just for that screen.
-  await c.page.evaluate(() => { sessionStorage.clear(); localStorage.setItem('werewolf_pref_role', 'villager'); });
+  await forgetMatch(c.page);
+  await c.page.evaluate(() => localStorage.setItem('werewolf_pref_role', 'villager'));
   await c.page.goto('/');
   await go(c, 'title-quick-play-ai-btn');
   await play(c, { skip: false, onPhase: async (p) => { if (p === 'night-sleep') await shot(p); }, until: (p) => p === 'night-sleep' });

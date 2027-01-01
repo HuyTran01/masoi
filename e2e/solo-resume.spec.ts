@@ -1,5 +1,6 @@
 import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
 import { cardMarks } from './marks';
+import { forgetMatch } from './forget.ts';
 
 // Solo: what a reload, the pause sheet and leaving do to a running match (QA 1 #1, #2, #5, #6).
 const CLICK_THROUGH = [
@@ -82,7 +83,7 @@ async function toVoteAlive(page: Page, size: number) {
     const alive = !(await seen(page, 'game-over-modal')) && (await saved(page))?.players.find((p) => !p.id.startsWith('bot_'))?.isAlive;
     if (alive) return toVote(page);
     expect(deal, 'dead before the vote in every deal').toBeLessThan(5);
-    await page.evaluate(() => { sessionStorage.clear(); localStorage.removeItem('werewolf_active_match_v1'); });
+    await forgetMatch(page);
     await page.goto('/');
     await page.getByTestId('title-quick-play-ai-btn').click();
     await page.getByTestId('role-card').click();
@@ -855,7 +856,7 @@ test('the flat board on a narrow phone: ten-letter names read whole and no seat 
   // 4 and 8 sit round the fire; 12 and 16 are a two-column list on a phone
   for (const size of [4, 8, 12, 16]) {
     if (size > 4) {
-      await page.evaluate(() => { sessionStorage.clear(); localStorage.removeItem('werewolf_active_match_v1'); });
+      await forgetMatch(page);
       await page.addInitScript((n) => localStorage.setItem('werewolf_pref_village_size', n), String(size));
       await page.goto('/');
       await page.getByTestId('title-quick-play-ai-btn').click();

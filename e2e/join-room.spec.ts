@@ -1,5 +1,6 @@
 import net from 'node:net';
 import { test, expect, type Browser, type Page, type APIRequestContext } from '@playwright/test';
+import { forgetMatch } from './forget.ts';
 
 // Getting into another room: from an invite in the middle of a match, and over a link that drops.
 
@@ -101,8 +102,8 @@ test('Invite in mid-match: joining leaves the match cleanly, a room that refuses
     await expect(guest.getByTestId('room-lobby-modal')).toBeHidden();
 
     // A waiting room: the old match is gone from the screen, and stays gone after leaving the new room.
-    await host.evaluate(() => sessionStorage.clear());
-    await host.reload();
+    await forgetMatch(host);
+    await host.goto('/');
     await invite();
     await toast.getByTestId('accept-room-invite-btn').click();
     await expect(guest.getByTestId('lobby-guest-readonly-badge')).toBeVisible({ timeout: 20_000 });
@@ -118,8 +119,8 @@ test('Invite in mid-match: joining leaves the match cleanly, a room that refuses
     await guest.getByTestId('role-card').click();
     await guest.getByTestId('role-card-enter-match-btn').click();
     await expect(inMatch).toBeVisible();
-    await host.evaluate(() => sessionStorage.clear());
-    await host.reload();
+    await forgetMatch(host);
+    await host.goto('/');
     await invite();
     await toast.getByTestId('accept-room-invite-btn').click();
     await expect(guest.getByTestId('lobby-guest-readonly-badge')).toBeVisible({ timeout: 20_000 });
