@@ -100,7 +100,7 @@ test('a person calls a bot whose own line still waits for the floor: the answer 
 });
 
 /** Seats, a chat and a clock: runs the day's turns with the given heads, each `think` ms slow. */
-type Floor = { say: (text: string) => void; pass: (ms: number) => Promise<void>; chat: Array<{ senderId: string; text: string; at: number }>; run: (botId: string, why?: 'free' | 'vote') => void; talk: () => NonNullable<ReturnType<typeof emptyMinds>['talk']>; asked: Array<{ self: string; say?: boolean }> };
+type Floor = { say: (text: string) => void; pass: (ms: number) => Promise<void>; chat: Array<{ senderId: string; text: string; at: number }>; run: (botId: string, why?: 'free' | 'vote') => void; talk: () => NonNullable<ReturnType<typeof emptyMinds>['talk']>; asked: Array<{ self: string; say?: boolean }>; phase: (to: string) => void };
 async function floorOf(heads: Record<string, Array<{ vi?: string; think: number }>>, script: (t: Floor) => Promise<void>) {
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 });
   try {
@@ -131,7 +131,7 @@ async function floorOf(heads: Record<string, Array<{ vi?: string; think: number 
         await flush();
       }
     };
-    await script({ say: (text) => void chat.push({ id: `q${chat.length}`, senderId: 'p0', text, at: Date.now() }), pass, chat, run: (botId, why = 'free') => void runDayTurn(room, { botId, why, at: Date.now(), key: `${botId}:${why}` }), talk: () => minds.talk!, asked });
+    await script({ say: (text) => void chat.push({ id: `q${chat.length}`, senderId: 'p0', text, at: Date.now() }), pass, chat, phase: (to) => void Object.assign(s, { phase: to }), run: (botId, why = 'free') => void runDayTurn(room, { botId, why, at: Date.now(), key: `${botId}:${why}` }), talk: () => minds.talk!, asked });
     return chat.filter((c) => c.senderId !== 'p0');
   } finally {
     mock.timers.reset();
@@ -368,4 +368,18 @@ test('a thought of 230 letters gets from the raw answer of a head to the result 
     const [shown] = cleanThoughts(thoughtsForResult(store, 'game_over'), players);
     assert.ok(shown?.think.endsWith('hết ý.'), `view ${i}: ${shown?.think.length} letters`);
   }
+});
+
+test('a claim beside a ballot does not wait for the floor, or the vote closing takes it; an ordinary line stays silent', async () => {
+  const lines = await floorOf({ p1: [{ vi: CLAIM, think: 500 }], p2: [{ vi: 'tui chưa nghi ai hết', think: 500 }] }, async (t) => {
+    await t.pass(250);
+    t.phase('day_voting');
+    Object.assign(t.talk(), { spoke: Date.now(), said: 'x '.repeat(20) });
+    t.run('p1', 'vote');
+    t.run('p2', 'vote');
+    await t.pass(5750);
+    t.phase('dusk');
+    await t.pass(10_000);
+  });
+  assert.deepEqual(lines.map((c) => c.text), [CLAIM]);
 });

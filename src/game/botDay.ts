@@ -383,13 +383,15 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
         // next one until that has been read. A line beside a ballot goes out only onto a free floor; any other waits
         // until the last one has been read
         const wait = turn.person && !i ? Math.max(300, Math.min(ms, 1500) - (room.now() - asked)) : Math.min(ms, turn.person ? 1500 : 3000);
-        // a claim waits only for the line before it to be read: not for the minute's ration, and it never goes stale
+        // a claim waits only for the line before it to be read: not for the minute's ration, and it never goes stale.
+        // Beside a ballot it cannot even wait for that (the vote closing would take it): it goes up like an answer
         const claim = Boolean(room.live((s) => claiming(s, turn.botId, vi)));
+        const rushed = claim && ballot;
         const start = room.live((s) => {
           if (s.phase !== phase) return;
           const t = stateOf(s);
           const now = room.now();
-          const free = !turn.person ? (claim ? t.spoke + readMs(t.said) : floorAt(t)) : t.answered ? t.answered.at + readMs(t.answered.text) : t.spoke <= now ? t.spoke + JUST_MS : 0;
+          const free = turn.person ? (t.answered ? t.answered.at + readMs(t.answered.text) : t.spoke <= now ? t.spoke + JUST_MS : 0) : rushed ? (t.spoke <= now ? t.spoke + JUST_MS : 0) : claim ? t.spoke + readMs(t.said) : floorAt(t);
           if (!turn.person && !claim && (ballot ? free > now + wait : free - now > STALE_LINE_MS)) return;
           const lands = Math.max(now + wait, free);
           if (turn.person) t.answered = { at: lands, text: vi };
@@ -414,6 +416,7 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
                 // and the last bot line up, which may have landed late behind an answer (a person's words hold nobody: typing
                 // on and on would hold the line until it is stale)
                 const prev = s.chat.filter((c) => s.seats.some((p) => p.id === c.senderId && p.bot)).at(-1);
+                if (rushed) return prev ? prev.at + JUST_MS - room.now() : 0;
                 return Math.max(t.answered ? t.answered.at + readMs(t.answered.text) - room.now() : 0, prev ? prev.at + readMs(prev.text) - room.now() : 0);
               }) ?? 0);
         for (let ms = behind(); ms > 0; ms = behind()) {

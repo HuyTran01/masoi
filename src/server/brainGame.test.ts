@@ -46,7 +46,7 @@ test('Online: twelve heads to day 3', async () => {
       else if (night === 'ghép') pick.lovers = [names('werewolf')[0], names('seer')[0]];
       else if (user.includes('Sói đang cắn:')) Object.assign(pick, { heal: null, poison: null });
       let say = '';
-      if (names('seer').includes(me) && !claimed && user.includes('cả làng đang bàn')) {
+      if (names('seer').includes(me) && !claimed && user.includes('"say"')) {
         claimed = true;
         say = `tôi là tiên tri, ${names('werewolf')[0]} là ma sói`;
       }
