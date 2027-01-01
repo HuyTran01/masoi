@@ -450,9 +450,9 @@ const humanAnswer = (j: TableJob) => j.kind === 'talk' && j.why?.t === 'answer' 
 const A_QUESTION = /\?|(?<![\p{L}])(?:sao|hả|ha|chi|ai|why|who|giải thích|giai thich|bằng chứng|bang chung|gì mà|gi ma)(?![\p{L}])/iu;
 const OF_BALLOT = /(?<![\p{L}])(?:vote|voted|phiếu|phieu|nghi|treo)(?![\p{L}])/iu;
 // the question itself, fillers and words for the ballot, typed with the marks or without
-const ASK_FILLER = /(?<![\p{L}])(?:t|tao|tui|tớ|tôi|toi|mình|minh|em|m|mày|may|bạn|ban|ông|ong|bà|ba|cậu|cau|b|á|à|a|ạ|ơ|o|ủa|ua|ê|e|hả|ha|hở|hử|hu|là|la|sao|gì|gi|thế|vậy|vay|v|z|zậy|zay|cơ|co|chứ|chu|đâu|dau|nha|nhỉ|nhi|ta|đi|di|what|huh|why|who|me|i|you|so|vote|voted|nghi|treo|phiếu|phieu|chi|lại|lai|giải|giai|thích|thich|vì|vi|tại|tai|ai|đứa|dua|nào|nao)(?![\p{L}])/giu;
+const ASK_FILLER = /(?<![\p{L}])(?:t|tao|tui|tớ|tôi|toi|mình|minh|em|m|mày|may|bạn|ban|ông|ong|bà|ba|cậu|cau|b|á|à|a|ạ|ơ|o|ủa|ua|ê|e|hả|ha|hở|hử|hu|là|la|sao|gì|gi|thế|vậy|vay|v|z|zậy|zay|cơ|co|chứ|chu|đâu|dau|nha|nhỉ|nhi|ta|đi|di|what|huh|why|who|me|i|you|so|vote|voted|nghi|treo|phiếu|phieu|chi|lại|lai|giải|giai|thích|thich|vì|vi|tại|tai|cũng|cung|ai|đứa|dua|nào|nao)(?![\p{L}])/giu;
 // "không sao", "ai cũng…", "sao cũng được" and "vote nhanh ha" hold a question's words and ask nothing
-const NOT_ASKING = /(?<![\p{L}])(?:(?:không|khong|ko|k|hông|hong|chả|cha|chẳng|chang|có|co)\s+sao|(?:ai|sao)\s+(?:cũng|cung|chả)|(?:vote|bỏ phiếu|bo phieu)\s+(?:nhanh|lẹ|le|mau|gấp|gap|đi|di)(?:\s+(?:lên|len|thôi|thoi))?\s+ha)(?![\p{L}])/giu;
+const NOT_ASKING = /(?<![\p{L}])(?:(?:không|khong|ko|k|hông|hong|chả|cha|chẳng|chang|có|co)\s+sao|ai\s+(?:cũng|cung|chả)|sao\s+(?:cũng|cung|chả)\s+(?:được|duoc|đc|dc|vậy|vay|thế|the)|(?:vote|bỏ phiếu|bo phieu)\s+(?:nhanh|lẹ|le|mau|gấp|gap|đi|di)(?:\s+(?:lên|len|thôi|thoi))?\s+ha)(?![\p{L}])/giu;
 const asksSomething = (text: string): boolean => A_QUESTION.test(text.normalize('NFC').replace(NOT_ASKING, ' '));
 // "t vote đâu", "t có vote ông đâu", "t đâu có vote": a denial, something to weigh
 const DENIES_VOTE = /(?<![\p{L}])(?:t|tui|tao|mình|minh|tớ|tôi|toi|em)\s+(?:(?:có|co|đã|da)\s+)?(?:(?:vote|bầu|bau)(?![\p{L}])[^,.?!]{0,20}(?<![\p{L}])(?:đâu|dau)|(?:đâu|dau)\s+(?:(?:có|co)\s+)?(?:vote|bầu|bau))(?![\p{L}])/iu;
