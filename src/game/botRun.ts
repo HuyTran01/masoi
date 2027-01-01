@@ -8,7 +8,7 @@ import { ABSTAIN, hasSecret, mentionsName, namesDead, packVoteWish, covered, sai
 import { doomedMate, addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, pinDays, sway, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
 import { ROLES } from './roles.ts';
 import { personaOf, pushedOf, type Persona, type Pushed, honorific, wornHabits } from './botPersona.ts';
-import { isGrunt, isProof, sansProof, sansResult, offBook, ASK_WHOM, againstBallot, saysBlank, stillOn, asksBack, CONCEDE, type LineRules, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, inFull, mostly, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent, ownPronouns, restates, ballotLie, toSelf, offCourse, parroting, dropHabits, bareName } from './botVoice.ts';
+import { isGrunt, isProof, sansProof, sansResult, offBook, ASK_WHOM, againstBallot, saysBlank, stillOn, asksBack, CONCEDE, type LineRules, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, inFull, mostly, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent, ownPronouns, restates, ballotLie, toSelf, offCourse, parroting, shortEcho, dropHabits, bareName } from './botVoice.ts';
 import { aboutNight, drawIntent, NIGHT_KINDS, NIGHT_LINES } from './botIntent.ts';
 import { namedSeats } from './autoGM.ts';
 import { ruleAsked } from './botRules.ts';
@@ -945,6 +945,17 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
         return parroting(sansProof(vi, rules), [...others, ...mine].map((c) => c.text), s.seats.map((p) => plainName(p.name)));
       })
     );
+  // a few words of somebody's handed straight back, from the last five lines or the last 25 seconds of today
+  const nods = (vi: string, since?: Set<string>) =>
+    Boolean(
+      room.live((s) => {
+        if (s.table.claims.some((c) => c.by === job.botId && c.role === 'seer') && /(?<!\p{L})(?:soi|tiên tri|seer|checked)(?!\p{L})/iu.test(vi)) return false;
+        const others = s.chat.filter((c) => c.at >= s.dayStartedAt && c.senderId !== job.botId && s.seats.some((p) => p.id === c.senderId));
+        const now = room.now();
+        const lately = others.filter((c, i) => (since ? !since.has(c.id) : i >= others.length - 5 || now - c.at <= 25_000));
+        return shortEcho(vi, lately.map((c) => c.text), s.seats.map((p) => plainName(p.name)));
+      })
+    );
   // what it typed today and where its ballot is: a line may not deny either
   const denies = (vi: string) =>
     room.live((s) =>
@@ -1034,6 +1045,16 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
         fault = null;
       }
     }
+    // somebody's few words handed back: written again if a person waits for it, else not said; never a ready-made line
+    if (!fault && !opener && nods(own.vi)) {
+      dropped.on?.(prep.view.self.name, 'parrot', own.vi);
+      if (what !== 'owed') return;
+      if (!redone) {
+        d = await askSoon(room, { ...prep.view, redo: own.vi, aped: true }, what, owed);
+        const next = spoken(d);
+        if (next && !lineFault(next.vi, rules) && !denies(next.vi) && !(readOut && copies(sansResult(next.vi, rules), readOut)) && !aped(sansProof(next.vi, rules)) && !nameOnly(next.vi)) own = next;
+      }
+    }
     if (fault) {
       dropped.on?.(prep.view.self.name, fault, own.vi);
       const aping = fault === 'parrot';
@@ -1048,7 +1069,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
         if (!redone) d = await askSoon(room, { ...prep.view, redo: own.vi, ...(aping ? { aped: true } : {}), ...(denied ? { denied } : {}) }, what, owed);
         own = spoken(d);
         // bots among themselves can simply keep quiet
-        if (own && what !== 'owed' && (parrot(own.vi) || denies(own.vi))) return;
+        if (own && what !== 'owed' && (parrot(own.vi) || denies(own.vi) || nods(own.vi))) return;
         if (own && denies(own.vi)) own = null;
         // (the same point once more is not judged here: said as written it still beats a ready-made line)
         const again = own && lineFault(own.vi, rules);
@@ -1069,7 +1090,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     }
     if (own && what !== 'owed') {
       const seen = new Set(room.live((s) => s.chat.map((c) => c.id)) ?? []);
-      beaten = (s, vi) => parroting(sansProof(vi, rules), s.chat.filter((c) => !seen.has(c.id) && c.senderId !== job.botId).map((c) => c.text), s.seats.map((p) => plainName(p.name)));
+      beaten = (s, vi) => parroting(sansProof(vi, rules), s.chat.filter((c) => !seen.has(c.id) && c.senderId !== job.botId).map((c) => c.text), s.seats.map((p) => plainName(p.name))) || (!opener && nods(vi, seen));
     }
   }
   const canned = (s: LiveTable) => {
