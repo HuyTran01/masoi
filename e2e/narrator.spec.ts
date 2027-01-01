@@ -8,6 +8,7 @@ import { VOICE_NAMES } from '../src/game/voiceNames.ts';
 import { ROLE_CALLOUT_LINES } from '../src/utils/sound.ts';
 import { ROLES } from '../src/game/roles.ts';
 import type { RoleId } from '../src/types/game.ts';
+import { forgetMatch } from './forget.ts';
 
 // The recorded narrator in the game, from the role call to a death at dawn and a hanging at dusk.
 
@@ -219,7 +220,7 @@ test('Solo: a death at dawn and a hanging at dusk are read by name', async ({ br
   const prey = page.locator('[data-testid^="dock-player-bot_"]:not([disabled])').first();
   for (let deal = 1; ; deal++) {
     expect(deal, 'no deal gave both a death and a hanging').toBeLessThan(6);
-    await page.evaluate(() => sessionStorage.clear());
+    await forgetMatch(page);
     await page.goto('/');
     await page.getByTestId('title-quick-play-ai-btn').click();
     await page.getByTestId('role-card').click();

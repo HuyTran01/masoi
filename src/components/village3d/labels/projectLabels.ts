@@ -193,7 +193,7 @@ export function projectLabels(
   // A lantern's name shows for two seconds as it opens: living plates step aside instead of crossing it.
   const lanterns = Array.from(document.querySelectorAll('[data-lantern-name]'), (el) => el.getBoundingClientRect()).map((r) => ({ x: r.left, y: r.top, w: r.width, h: r.height }));
   const blocked = [...hudRects(cW, cH, st.phase), ...(keepClear ? [keepClear] : []), ...lanterns];
-  const res = layoutNameplates(items, { w: cW, h: cH }, blocked, memory, bodies, faces);
+  const res = layoutNameplates(items, { w: cW, h: cH }, blocked, memory, bodies, faces, keepClear ?? undefined);
   memory = res.memory;
   // the thin line from a lifted plate down to its owner: a spoken line keeps off it too
   const leaders: Rect[] = [];
@@ -207,12 +207,15 @@ export function projectLabels(
     }
     if (asked.has(item.id) && asked.get(item.id) !== p.mode) shrunk.set(item.id, { mode: p.mode, until: now + SHRUNK_MS });
     el.dataset.mode = p.mode;
-    el.style.zIndex = String(item.selected || item.speaking ? 30 : Math.max(1, 25 - Math.round(item.depth / 2)));
+    // a plate away on its line goes under all the others, so the line never runs over anything written
+    el.style.zIndex = String(item.selected || item.speaking ? 30 : p.leader && !el.querySelector('[data-bubble]') ? 0 : Math.max(1, 25 - Math.round(item.depth / 2)));
     el.style.transform = `translate3d(${Math.round(p.x + p.w / 2)}px, ${Math.round(p.y + p.h + (rides.get(item.id) ?? 0))}px, 0) translate(-50%, -100%)`;
     const line = el.querySelector<HTMLElement>('[data-leader]');
     if (line) {
-      const dx = item.x - (p.x + p.w / 2);
-      const dy = item.y - (p.y + p.h);
+      // the line ends on the head itself: the anchor floats above it, and off to one side at the screen's edge
+      const head = faces.find((f) => f.id === item.id);
+      const dx = (head ? head.x + head.w / 2 : item.x) - (p.x + p.w / 2);
+      const dy = (head ? head.y : item.y) - (p.y + p.h);
       line.style.display = p.leader ? 'block' : 'none';
       line.style.width = `${Math.hypot(dx, dy)}px`;
       line.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;

@@ -292,3 +292,30 @@ test('a name keeps off the whole of a neighbour\'s head, not only the face box',
   assert.ok(talker, 'the talker keeps a plate');
   assert.ok(!overlaps(talker, head), `the ${talker.mode} plate lies over the head beside it: ${JSON.stringify(talker)}`);
 });
+
+// Seat 5 of 20 on a 390px phone: hard against the left edge, with the head of seat 6 over where a number 6px off the
+// edge would stand. Its number must be there, and must not read as seat 6's.
+const edge = (id: string, x: number, y: number): PlateItem => ({
+  id, x, y, footY: y + 40, w: PILL.w, h: PILL.h, mode: 'pill', selected: false, speaking: false, mayor: false, hovered: false, depth: Number(id), seat: Number(id),
+});
+const middle = (r: Rect) => [r.x + r.w / 2, r.y + r.h / 2];
+const apart = (a: Rect, b: Rect) => Math.hypot(middle(a)[0] - middle(b)[0], middle(a)[1] - middle(b)[1]);
+const heads = [{ id: '6', x: 29, y: 470, w: 13, h: 13 }, { id: '5', x: 8, y: 481, w: 14, h: 14 }];
+
+test('a seat at the edge keeps its number, flush with the screen and over its own head', () => {
+  const { placed } = layoutNameplates([edge('5', 14, 480)], { w: 390, h: 844 }, [], new Map(), [], heads);
+  const own = placed.find((p) => p.id === '5')!;
+  assert.ok(own, 'no number for the seat');
+  assert.ok(heads.every((f) => !overlaps(own, f)), `the number lies on a head: ${JSON.stringify(own)}`);
+  assert.equal(own.leader, false);
+  assert.ok(apart(own, heads[1]) < apart(own, heads[0]), `it reads as seat 6's: ${JSON.stringify(own)}`);
+});
+
+test('a number that must stand away has a line, and stands over nobody else', () => {
+  // something of the HUD's right where it would sit
+  const { placed } = layoutNameplates([edge('5', 14, 480), edge('6', 35, 466)], { w: 390, h: 844 }, [{ x: 0, y: 455, w: 40, h: 75 }], new Map(), [], heads);
+  const own = placed.find((p) => p.id === '5')!;
+  assert.ok(own, 'no number for the seat');
+  assert.equal(own.leader, true, JSON.stringify(own));
+  assert.ok(!overlaps(own, { x: 25, y: 442, w: 21, h: 28 }, -4), `it stands on seat 6: ${JSON.stringify(own)}`);
+});
