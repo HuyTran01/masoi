@@ -8,7 +8,7 @@ import { ABSTAIN, hasSecret, mentionsName, namesDead, packVoteWish, covered, sai
 import { doomedMate, addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, pinDays, sway, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
 import { ROLES } from './roles.ts';
 import { personaOf, pushedOf, type Persona, type Pushed, honorific, wornHabits } from './botPersona.ts';
-import { isGrunt, isProof, sansProof, sansResult, offBook, ASK_WHOM, againstBallot, saysBlank, stillOn, asksBack, CONCEDE, type LineRules, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, inFull, mostly, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent, ownPronouns, restates, ballotLie, toSelf, offCourse, parroting, shortEcho, dropHabits, bareName } from './botVoice.ts';
+import { isGrunt, isProof, sansProof, sansResult, offBook, ASK_WHOM, againstBallot, saysBlank, stillOn, asksBack, CONCEDE, type LineRules, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, inFull, mostly, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, scriptedAgain, shortNames, styleLine, trimTics, typingMs, type Intent, ownPronouns, restates, ballotLie, toSelf, offCourse, parroting, shortEcho, dropHabits, bareName } from './botVoice.ts';
 import { aboutNight, drawIntent, NIGHT_KINDS, NIGHT_LINES } from './botIntent.ts';
 import { namedSeats } from './autoGM.ts';
 import { ruleAsked } from './botRules.ts';
@@ -641,7 +641,7 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
   const posted = Boolean(
     room.live((s) => {
       if (!s.seats.some((p) => p.id === botId && p.alive && p.bot)) return false;
-      if (key && s.table.used?.includes(key)) return false;
+      if (key && !(line as { again?: boolean }).again && s.table.used?.includes(key)) return false;
       // two of its lines on top of each other read as a machine: a throwaway one gives way (not an answer or a claim)
       if (!OWED_LINE.test(idHead) && room.now() - (s.table.spoke[botId] ?? -Infinity) < RUSHED_MS) return false;
       if (READY_MADE.test(idHead) && !STILL_SAID.test(idHead) && s.chat.some((c) => room.now() - c.at < AFTER_PERSON_MS && s.seats.some((p) => p.id === c.senderId && !p.bot))) return false;
@@ -1267,7 +1267,7 @@ async function claimLine(room: BotRoom, job: TableJob, prep: { view: BotAiView; 
     s.table.claimGoods = plea ? { ...goods, [job.botId]: plea.filter((x) => !x.wolf).map((x) => x.id) } : goods;
     const clean = plea?.filter((x) => !x.wolf).slice(-3).map((x) => nameIn(s, x.id)) ?? [];
     const canned = () => {
-      const line = scriptedLine(target ? 'seerClaim' : 'pleaClaim', { persona: prep.ready.persona, name: target ? to.name : clean.join(' với '), rng: () => room.rng() });
+      const line = scriptedAgain(target ? 'seerClaim' : 'pleaClaim', { persona: prep.ready.persona, name: target ? to.name : clean.join(' với '), recent: prep.ready.rules.recent, rng: () => room.rng(), used: s.table.used ?? [] })!;
       return target ? line : { ...line, en: line.en.replaceAll(' với ', ' and ') };
     };
     return own ?? canned();

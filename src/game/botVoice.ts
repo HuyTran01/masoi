@@ -1256,6 +1256,14 @@ export const inVoice = (vi: string, name: string): string => {
 };
 
 /** One canned line in this bot's voice, not one the table has just heard when there is any other. */
+/** A turn that must not be silent: with every line used up, one not said lately is said again. */
+export function scriptedAgain(intent: Intent, c: ScriptContext & { used: string[] }): Line | null {
+  const fresh = scriptedLine(intent, c);
+  if (fresh) return fresh;
+  const old = scriptedLine(intent, { ...c, used: [] });
+  return old && ({ ...old, again: true } as Line);
+}
+
 export function scriptedLine(intent: Intent, c: ScriptContext & { used: string[] }): Line | null;
 export function scriptedLine(intent: Intent, c: ScriptContext): Line;
 export function scriptedLine(intent: Intent, c: ScriptContext): Line | null {
