@@ -9,6 +9,7 @@ import { ruleAsked } from './botRules.ts';
 import { oldTalkOnly, presentPart } from './oldFriends.ts';
 import { namedSeats } from './autoGM.ts';
 import { claimHead, mindOf, type BotMinds, type Claim } from './botMind.ts';
+import { sparesSeer } from './seerTrust.ts';
 import { callsForBot, HOLD_MS } from './chatChannels.ts';
 import type { IntentLog } from './botIntent.ts';
 import { ABSTAIN, packVoteWish, parseClaim, type PublicFacts } from './botAi.ts';
@@ -1052,7 +1053,11 @@ function lastCall(t: TableState, ctx: TableCtx): void {
   const span = t.allIn || t.hurried ? 5000 : Math.max(1000, (ctx.endsAt || ctx.now + 12_000) - ctx.now - 6000);
   // whoever calls a name is voting it: one who already does, else one who moves there first
   const on = bots.filter((s) => ctx.votes.some((v) => v.voterId === s.id && v.targetId === targets[0]));
-  const callers = on.length ? on : bots.filter((s) => s.id !== targets[0]);
+  const claimers = t.claims.filter((c) => c.role === 'seer').map((c) => c.by);
+  const callers = (on.length ? on : bots.filter((s) => s.id !== targets[0])).filter((s) => {
+    const mind = mindOf(ctx.minds, s.id);
+    return !sparesSeer(claimers, targets[0], mind.side?.by, mind.suspects.some((x) => x.id === targets[0] && x.level >= 3));
+  });
   const caller = weighted(callers, (s) => personaOf(s.name).chat, ctx.rng);
   if (caller) {
     if (!on.length && !t.jobs.some((j) => j.botId === caller.id && j.kind === 'pile')) t.jobs.push({ at: ctx.now, botId: caller.id, kind: 'pile', targets, calls: true });

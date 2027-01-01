@@ -57,3 +57,11 @@ export function pickPackPrey(
   const from = claimers.length && rng() < 0.75 ? claimers : pool;
   return from[Math.floor(rng() * from.length)]?.id ?? null;
 }
+
+/**
+ * Whether going with a crowd, or calling for one, must leave this seat alone: it claims to be the Seer and this voter
+ * holds nothing against it. Between two claimers, the one the voter does not believe is fair. Never read off a role.
+ */
+export function sparesSeer(claimers: string[], id: string, believed: string | null | undefined, doubted: boolean): boolean {
+  return claimers.includes(id) && !doubted && !(new Set(claimers).size > 1 && Boolean(believed) && believed !== id);
+}

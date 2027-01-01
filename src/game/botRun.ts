@@ -2,6 +2,7 @@
 // type it, post it, change the vote. Solo and Online differ only in the two objects they hand in.
 import { deniesSelf, keepTrue, recallOf, type Recall } from './botRecall.ts';
 import { escapeRe } from './escapeRe.ts';
+import { sparesSeer } from './seerTrust.ts';
 import { askedSeats } from './botAsked.ts';
 import { MORNING_ASKERS, askers, isBigTable, leftOut } from './bigTable.ts';
 import { ABSTAIN, hasSecret, mentionsName, namesDead, packVoteWish, covered, saidWolves, plainName, reasonFor, type BotAct, type BotAiDecision, type BotAiView, type SayTask } from './botAi.ts';
@@ -1370,19 +1371,21 @@ async function pile(room: BotRoom, job: TableJob): Promise<void> {
     }
     if (bus ? current === bus : own.includes(current) || (!own.length && nailedBy(s.table.claims, mind, job.botId, current))) return null;
     const level = (id: string) => mind.suspects.find((x) => x.id === id)?.level ?? 0;
+    const claimers = s.table.claims.filter((c) => c.role === 'seer').map((c) => c.by);
+    const spared = (id: string) => sparesSeer(claimers, id, mind.side?.by, level(id) >= 3);
     // a reason as solid as the new one keeps it where it is; on the leading name only proof (5) moves it
     const solid = own.length ? undefined : mind.suspects.find((x) => x.level >= (current === targets[0] ? 5 : 4) && may(x.id) && x.level > level(current));
     // said aloud where it stands this vote: nothing but a check or a solid reason moves it after that
     const stood = Boolean(s.table.stood?.includes(job.botId));
     if (stood && !own.length && !solid) return null;
-    let target = bus ?? own[0] ?? (job.calls && may(targets[0]) ? targets[0] : solid?.id);
+    let target = bus ?? own[0] ?? (job.calls && may(targets[0]) && !spared(targets[0]) ? targets[0] : solid?.id);
     if (!target) {
       // already on a front runner, or holding a check of its own: it stays
       if (targets.includes(current) || (mind.vote?.sure ?? 2) > 3) return null;
       // day one has little to go on: fewer close ranks. Drawn before looking at who can be voted: whoever cannot go
       // for the called name goes to another, and a village that stays put is common enough to hide one that must
       if (room.rng() >= (persona.herd ? HERD_FOLLOW : FOLLOW[persona.lay]) * (s.day === 1 ? 0.6 : 1)) return null;
-      const open = (id: string) => may(id) && id !== current && !mind.trusts.includes(id) && !mind.eased?.includes(id) && !mind.weighed?.includes(id);
+      const open = (id: string) => may(id) && !spared(id) && id !== current && !mind.trusts.includes(id) && !mind.eased?.includes(id) && !mind.weighed?.includes(id);
       const weight = (id: string) => s.votes.filter((v) => v.targetId === id).length + (mind.suspects.some((x) => x.id === id) ? 1.5 : 0);
       target = targets.filter(open).sort((a, b) => weight(b) - weight(a))[0] ?? [...mind.suspects, ...mind.hunches].find((x) => open(x.id))?.id;
       if (!target) return null;

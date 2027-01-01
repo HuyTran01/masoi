@@ -10,7 +10,7 @@ import {
 } from '../types/game';
 import { ROLES } from './roles';
 import { dealtAtSize, getDyingWolfVictimsForWitch } from './rules';
-import { believedClaim, FOLLOW_CLAIM, pickPackPrey } from './seerTrust';
+import { sparesSeer, believedClaim, FOLLOW_CLAIM, pickPackPrey } from './seerTrust';
 import { selfOnly } from './claims.ts';
 import { tallyVotesWithMayor } from './agrouMechanics';
 
@@ -1083,6 +1083,10 @@ export function computeSmartBotVotes(
       lover && isBitingWolf(bot.roleId) && !isBitingWolf(lover.roleId) // only a wolf knows its lover's side
     );
 
+    /** The ballots already on a seat, as a reason to join them: none on a claimed Seer this bot holds nothing against. */
+    const wagonOn = (id: string) =>
+      sparesSeer(seerClaimers, id, seerClaimers.includes(bot.id) ? bot.id : options.sideOf?.(bot.id), mySuspects.has(id)) ? 0 : (incomingVoteWeights[id] ?? 0);
+
     // 1. Cross-Faction Lovers protect their pair (both Lover and self, since either death kills both!)
     if (isCrossFactionLover && lover) {
       const loverThreateners = accusersOf[lover.id] || new Set<string>();
@@ -1145,7 +1149,7 @@ export function computeSmartBotVotes(
         if (mySuspects.has(p.id)) score += loyal ? 55 : LONE_WHIM + 55;
         if (myAllies.has(p.id)) score -= 30;
         if (loyal) {
-          score += (incomingVoteWeights[p.id] ?? 0) * 16;
+          score += wagonOn(p.id) * 16;
           if (coordinatedPackTarget && p.id === coordinatedPackTarget.id) score += 32;
           if (seerClaimers.includes(p.id)) score += 30;
           if (p.isMayor) score += brain.activeStoryline === 'mayor_coup' ? 35 : 15;
@@ -1269,7 +1273,7 @@ export function computeSmartBotVotes(
       }
 
       // People follow a wagon (the ballots already cast): even one who argued with a claim can be swayed by the table.
-      if (persona !== 'wildcard') score += (incomingVoteWeights[p.id] ?? 0) * WAGON_PULL;
+      if (persona !== 'wildcard') score += wagonOn(p.id) * WAGON_PULL;
 
       return { item: p, score };
     });
