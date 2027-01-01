@@ -14,7 +14,7 @@ const flush = async () => {
 const short = (name: string) => name.replace(/^Bot |\s*\(.*\)/g, '');
 
 /** A table of twelve with the person a Wolf; `decide` is the model. Calls `fn` once it stands, on mock time. */
-async function wolfTable(decide: (v: BotAiView, t: Table) => unknown, fn: (t: Table) => Promise<void>) {
+async function wolfTable(decide: (v: BotAiView, t: Table) => unknown, fn: (t: Table) => Promise<void>, allowed: (reserve: number) => boolean = () => true) {
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
   const real = Math.random;
   try {
@@ -26,7 +26,7 @@ async function wolfTable(decide: (v: BotAiView, t: Table) => unknown, fn: (t: Ta
       mgr.createOrJoinRoom(code, { id: 'u_a', name: 'Cyan', avatar: '🙂', elo: 1500 }, { villageSize: 12, timerConfig: { nightActionSec: 25, dayDiscussSec: 20, dayVoteSec: 60 } });
       mgr.fillBots(code, 'u_a');
       const t = {} as Table;
-      mgr.botAi = createOnlineBotAi({ rooms: mgr, onChange() {}, paceMs: (ms) => ms, ai: { invalidate() {}, noteFallback() {}, peek: () => true, warm: () => Promise.resolve(), chatAllowed: () => true, decide: async (v: BotAiView) => decide(v, t) } as never });
+      mgr.botAi = createOnlineBotAi({ rooms: mgr, onChange() {}, paceMs: (ms) => ms, ai: { invalidate() {}, noteFallback() {}, peek: () => true, warm: () => Promise.resolve(), chatAllowed: (_k: unknown, _n = 0, _share = 1, reserve = 0) => allowed(reserve), decide: async (v: BotAiView) => decide(v, t) } as never });
       assert.ok(mgr.startMatch(code, 'u_a').ok);
       const m = () => mgr.getMatchState(code)!;
       const me = m().players.find((p) => p.id === 'u_a')!;
@@ -104,6 +104,20 @@ test('Online: no line under a bot Wolf is the code\'s, and what is asked of the 
       const lines = t.wolfLines().map((c) => c.text);
       assert.ok(lines.length && lines.every((x) => x === 'để t coi đã' || x === 'ừ thì đổi'), lines.join(' | '));
     },
+  );
+});
+
+test('Online: with calls left but kept for ballots and nights, the pack channel takes no stock line', async () => {
+  await wolfTable(
+    () => null,
+    async (t) => {
+      await t.until(() => t.m().phase === 'day_discussion');
+      t.say('tính sao đây mấy đứa');
+      await t.step(15);
+      assert.deepEqual(t.wolfLines().map((c) => c.text), []);
+    },
+    // anything that must leave calls behind is refused: talk, never a ballot or a night move
+    (reserve) => reserve === 0,
   );
 });
 

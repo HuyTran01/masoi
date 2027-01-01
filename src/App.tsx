@@ -2046,7 +2046,9 @@ export default function App() {
       if (botUpdates.doppelgangerTargetId) {
         setDoppelgangerTargetId(botUpdates.doppelgangerTargetId);
       }
-      if (botUpdates.cupidLovers) {
+      // with the AI on the scripted pair waits: shown first, it could put me in it and shut the head's choice out
+      // (a head that never answers still gets the scripted pair when the night resolves)
+      if (botUpdates.cupidLovers && !soloAiOn()) {
         const [l1, l2] = botUpdates.cupidLovers;
         setCupidLovers([l1, l2]);
         setPlayers((prev) =>
@@ -2110,7 +2112,7 @@ export default function App() {
             if (d.kind !== 'night' || nightAiTokenRef.current !== aiToken || phaseRef.current !== 'night') return;
             const u = nightDecisionToActions(d);
             if (u.doppelgangerTargetId) setDoppelgangerTargetId(u.doppelgangerTargetId);
-            if (u.cupidLovers && !(botUpdates.cupidLovers ?? currentActions.cupidLovers)?.includes(me.id)) {
+            if (u.cupidLovers && !currentActions.cupidLovers?.includes(me.id)) {
               const [l1, l2] = u.cupidLovers;
               setCupidLovers([l1, l2]);
               setPlayers((prev) =>
@@ -4440,7 +4442,7 @@ export default function App() {
       const a = aiOf('doppelganger');
       if (a?.doppelgangerTargetId) resolvedDoppelTarget = a.doppelgangerTargetId;
     }
-    if (round === 1 && !humanIs('cupid') && !resolvedCupidLovers?.includes(me.id)) {
+    if (round === 1 && !humanIs('cupid') && !cupidLovers?.includes(me.id)) {
       const a = aiOf('cupid');
       if (a?.cupidLovers) resolvedCupidLovers = a.cupidLovers;
     }
@@ -4459,6 +4461,8 @@ export default function App() {
     }
     if (!humanIs('witch') && livingWitches.length > 0) {
       const a = aiOf('witch');
+      // its answer is the whole choice, "nothing" included: no scripted potion stands beside it
+      if (a) witchHeal = witchPoison = null;
       // the heal only counts if it covers the victim the wolves actually end up with
       if (a?.witchHealTargetId && !livingWitches[0].hasUsedHeal && (a.witchHealTargetId === wolfTarget || a.witchHealTargetId === secondTarget)) witchHeal = a.witchHealTargetId;
       if (a?.witchPoisonTargetId && !livingWitches[0].hasUsedPoison) witchPoison = a.witchPoisonTargetId;
@@ -4961,6 +4965,11 @@ export default function App() {
         if (aiD) {
           const u = nightDecisionToActions(aiD);
           if (step.key === 'werewolf') Object.assign(u, aiPackBites({ wolfTargetId: botAct.wolfTargetId ?? simWolfTarget, secondWolfTargetId: botAct.secondWolfTargetId ?? simSecondTarget }, u, wolfPupFrenzy));
+          if (step.key === 'witch') {
+            // "nothing" is a choice too: the script's potions, and any already put down for this step, go
+            simWitchHeal = simWitchPoison = null;
+            botAct = { ...botAct, witchHealTargetId: undefined, witchPoisonTargetId: undefined };
+          }
           botAct = { ...botAct, ...Object.fromEntries(Object.entries(u).filter(([, v]) => v !== undefined)) };
           if (step.key === 'witch' && botAct.witchHealTargetId && botAct.witchHealTargetId !== simWolfTarget && botAct.witchHealTargetId !== botAct.secondWolfTargetId && botAct.witchHealTargetId !== simSecondTarget) botAct = { ...botAct, witchHealTargetId: undefined };
         }
@@ -4978,8 +4987,8 @@ export default function App() {
       if (simSecondTarget) setSecondWolfTargetId(simSecondTarget);
       if (simGuardTarget) setGuardTargetTonightId(simGuardTarget);
       if (simHunterTarget !== undefined) setHunterTargetTonightId(simHunterTarget);
-      if (simWitchHeal) setWitchHealTargetTonightId(simWitchHeal);
-      if (simWitchPoison) setWitchPoisonTargetId(simWitchPoison);
+      setWitchHealTargetTonightId(simWitchHeal);
+      setWitchPoisonTargetId(simWitchPoison);
       if (simLovers) setCupidLovers(simLovers);
       if (simDoppel) setDoppelgangerTargetId(simDoppel);
 
