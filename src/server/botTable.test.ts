@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { RealtimeRoomManager, type RealtimeChatMessage } from './realtimeRooms.ts';
 import { createOnlineBotAi, buildOnlineBotView } from './onlineBotAi.ts';
 import { startPast } from './testGate.ts';
-import { buildBotAiPrompt, sanitizeBotAiView, ABSTAIN, type BotAiDecision, type BotAiView } from '../game/botAi.ts';
+import { buildBotAiPrompt, parseBotAiDecision, sanitizeBotAiView, ABSTAIN, type BotAiDecision, type BotAiView } from '../game/botAi.ts';
 import { mindOf, onSoloTyping, type BotMinds } from '../game/botMind.ts';
 import { lineFault, scriptedLine } from '../game/botVoice.ts';
 import { personaOf } from '../game/botPersona.ts';
@@ -859,6 +859,7 @@ function claimTable() {
   sync(1);
   return {
     claims: () => t.claims,
+    reactions: () => t.jobs.filter((j) => j.why?.t === 'claim'),
     say(day: number, who: number, text: string) {
       sync(day);
       at += 1000;
@@ -1149,4 +1150,62 @@ withClock('Online: "ý là sao?" after an answer goes on with who answered, not 
   } finally {
     Math.random = random;
   }
+});
+
+// what the village is told about a Seer's words depends on what they were
+const seerPrompts = (c: { wolves: string[]; goods: string[]; dead?: string }, o: { lang?: 'vi' | 'en' } = {}) => {
+  const players = ['Minh Hoàng', 'Ngọc Ánh', 'Tùng', 'Hải Đăng', 'Lan Anh'].map((name, i) => ({ id: `p${i}`, name, alive: i > 0 }));
+  const view = { kind: 'vote', lang: o.lang ?? 'vi', round: 3, seed: '1', self: { id: 'p1', name: 'Ngọc Ánh', roleId: 'villager' }, players, chat: [], pinned: [{ by: 'p0', role: 'seer', day: 2, replies: [], ...c }] } as unknown as BotAiView;
+  const user = buildBotAiPrompt(view).user;
+  return { user, pick: user.slice(user.indexOf('[VOTE]')).split(/ hoặc | or \\?"/)[0] };
+};
+const BITTEN = 'bị cắn chết ngay đêm đó';
+
+test('a Seer who only cleared people names nobody as suspect, and a proven one takes them off the ballot', () => {
+  const proven = seerPrompts({ wolves: [], goods: ['p2', 'p3'], dead: BITTEN });
+  assert.doesNotMatch(proven.user, /chỉ mặt|người bị họ chỉ/);
+  assert.match(proven.user, /«Tùng», «(Hải )?Đăng» được soi ra dân[^.]*gần như chắc là dân, đừng nghi, đừng vote họ/);
+  assert.ok(!proven.pick.includes('«Tùng»') && !proven.pick.includes('Đăng»') && /Anh»/.test(proven.pick), proven.pick);
+  // its own eyes beat the claim: a Seer that saw a Wolf there is asked like a villager, and its ballot is moved back
+  const own = { kind: 'vote', lang: 'vi', round: 3, seed: '1', self: { id: 'p1', name: 'Ngọc Ánh', roleId: 'seer' }, seen: [{ id: 'p2', wolf: true }], players: ['Minh Hoàng', 'Ngọc Ánh', 'Tùng', 'Hải Đăng'].map((name, i) => ({ id: `p${i}`, name, alive: i > 0 })), chat: [], pinned: [{ by: 'p0', role: 'seer', day: 2, replies: [], wolves: [], goods: ['p2'], dead: BITTEN }] } as unknown as BotAiView;
+  assert.equal((parseBotAiDecision(own, '{"ai":"Đăng","vi":"x"}') as { target?: string }).target, 'p2');
+  // not proven: told, still on the ballot
+  const open = seerPrompts({ wolves: [], goods: ['p2'] });
+  assert.match(open.user, /«Tùng» được soi ra dân\./);
+  assert.doesNotMatch(open.user, /đừng vote họ|chỉ mặt/);
+  assert.ok(open.pick.includes('«Tùng»'), open.pick);
+  const en = seerPrompts({ wolves: [], goods: ['p2'], dead: BITTEN }, { lang: 'en' });
+  assert.match(en.user, /«Tùng» was checked and is a villager[^.]*do not suspect or vote them/);
+  assert.doesNotMatch(en.user, /naming somebody|whoever they named/);
+});
+
+test('a Seer who named a Wolf is still the biggest thing at the table, and the name is said', () => {
+  const p = seerPrompts({ wolves: ['p4'], goods: ['p2'], dead: BITTEN });
+  assert.match(p.user, /bị Tiên Tri chỉ mặt \(«(Lan )?Anh»\) là chuyện lớn nhất bàn/);
+  assert.match(p.user, /người bị họ chỉ \(«(Lan )?Anh»\) rất đáng nghi/);
+  assert.match(p.user, /«Tùng» được soi ra dân/);
+  // the reader is the one named
+  assert.match(seerPrompts({ wolves: ['p1'], goods: [], dead: BITTEN }).user, /người bị họ chỉ \(bạn\) rất đáng nghi/);
+});
+
+test('the first word of a Seer claim gets one answer even when it accuses nobody, and later reports none', () => {
+  for (const [line, at] of [['t là tiên tri, đêm qua soi Vy ra dân', 'Thảo Vy'], ['t là tiên tri nha', 'Tùng']] as const) {
+    const g = claimTable();
+    g.say(1, 0, line);
+    assert.deepEqual(g.reactions().map((j) => j.why), [{ t: 'claim', by: 'Tùng', at, clean: true }], line);
+    g.say(1, 0, 't soi Kiệt ra dân nữa');
+    assert.ok(g.reactions().length <= 1, line);
+  }
+});
+
+// a poisoned liar dies at night too: its clearing proves nothing against another Seer's finding
+test('a cleared seat another claimed Seer calls Wolf stays on the ballot and is still named', () => {
+  const players = ['Minh Hoàng', 'Ngọc Ánh', 'Tùng', 'Hải Đăng'].map((name, i) => ({ id: `p${i}`, name, alive: i > 0 }));
+  const claim = (by: string, o: object) => ({ by, role: 'seer', day: 2, replies: [], wolves: [], goods: [], ...o });
+  const view = { kind: 'vote', lang: 'vi', round: 3, seed: '1', self: { id: 'p1', name: 'Ngọc Ánh', roleId: 'villager' }, players, chat: [], pinned: [claim('p0', { goods: ['p2'], dead: 'bị cắn chết ngay đêm đó' }), claim('p3', { wolves: ['p2'] })] } as unknown as BotAiView;
+  const user = buildBotAiPrompt(view).user;
+  assert.ok(user.slice(user.indexOf('[VOTE]')).split(' hoặc ')[0].includes('«Tùng»'), user);
+  assert.match(user, /bị Tiên Tri chỉ mặt \(«Tùng»\)/);
+  assert.match(user, /«Tùng» được soi ra dân\./);
+  assert.doesNotMatch(user, /đừng vote họ/);
 });
