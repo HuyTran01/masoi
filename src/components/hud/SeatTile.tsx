@@ -190,14 +190,15 @@ export function SeatTile({
   const nameLine = (named || nameBand) && (
     <span
       data-seat-name
-      className={`block ${bleed} overflow-hidden text-center font-semibold ${single ? 'truncate' : 'line-clamp-2'} ${row && badge ? 'px-2.5' : width >= 80 ? 'px-0.5' : width < 66 ? 'tracking-[-0.07em]' : 'tracking-tight'} ${!player.isAlive ? 'line-through' : ''}`}
+      className={`block ${bleed} overflow-hidden text-center font-semibold ${single ? 'truncate' : 'line-clamp-2'} ${row && badge ? 'px-2.5' : width >= 80 ? 'px-0.5' : width < 66 ? 'tracking-[-0.07em]' : 'tracking-tight'} ${nameBand && !single ? 'py-0.5 -my-0.5' : ''} ${!player.isAlive ? 'line-through' : ''}`}
       // under a phone card the name has a fixed two lines, so marks never move it
-      style={row ? { fontSize: rowSize, lineHeight: '14px' } : { fontSize: nameSize, lineHeight: `${single ? 15 : nameBand ? 12 : width >= 100 ? 18 : 14}px`, height: single ? 15 : nameBand ? 24 : undefined, marginTop: single ? -1 : undefined }}
+      style={row ? { fontSize: rowSize, lineHeight: '14px' } : { fontSize: nameSize, lineHeight: `${single ? 15 : nameBand ? 12 : width >= 100 ? 18 : 14}px`, height: single ? 15 : nameBand ? 28 : undefined, marginTop: single ? -1 : undefined }}
     >
       {single ? name : name.split(' ').map((word, i) => (
         <React.Fragment key={i}>
           {i > 0 && ' '}
-          <span className="inline-block max-w-full overflow-hidden text-ellipsis whitespace-nowrap align-bottom [text-decoration:inherit]">{word}</span>
+          {/* room above and below the 12px line, taken back by the margin: Vietnamese marks reach past it */}
+          <span className="inline-block max-w-full overflow-hidden text-ellipsis whitespace-nowrap align-bottom py-0.5 -my-0.5 [text-decoration:inherit]">{word}</span>
         </React.Fragment>
       ))}
     </span>

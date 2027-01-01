@@ -557,6 +557,48 @@ for (const [w, h] of [[390, 844], [360, 640]]) {
         });
       });
       expect.soft(astray, `${phase}: numbers that read as somebody else's`).toEqual([]);
+      if (phase === 'day') {
+        // the count stays inside the button's rim (3px of border, 3px of inner ring), however full the table
+        const spill = await page.getByTestId('hud-survivor-counter').evaluate((count) => {
+          const button = count.closest('button')!;
+          const old = count.textContent;
+          const out = ['9/9', '19/20', '20/20'].flatMap((text) => {
+            count.textContent = text;
+            const range = document.createRange();
+            range.selectNodeContents(count);
+            const [q, b] = [range.getBoundingClientRect(), button.getBoundingClientRect()];
+            const over = Math.max(b.left + 6 - q.left, q.right - b.right + 6);
+            return over > 0.5 ? [`${text} by ${over.toFixed(1)}px`] : [];
+          });
+          count.textContent = old;
+          return out;
+        });
+        expect.soft(spill, 'the players count over its rim').toEqual([]);
+      } else {
+        // no mark of a name is shaved off by the boxes that clip its line: "Bạn", "Ngọc", "Ánh"
+        const cut = await page.evaluate(async () => {
+          await document.fonts.ready;
+          const ink = document.createElement('canvas').getContext('2d')!;
+          return [...document.querySelectorAll<HTMLElement>('[data-testid^="dock-player-"] [data-seat-name]')].flatMap((name) => {
+            const words = name.querySelectorAll<HTMLElement>('span').length ? [...name.querySelectorAll<HTMLElement>('span')] : [name];
+            return words.flatMap((word) => {
+              ink.font = getComputedStyle(word).font;
+              const m = ink.measureText(word.textContent!);
+              const mark = document.createElement('span');
+              mark.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
+              word.prepend(mark);
+              const base = mark.getBoundingClientRect().bottom;
+              mark.remove();
+              return [word, name].flatMap((box) => {
+                const r = box.getBoundingClientRect();
+                const over = Math.max(r.top - (base - m.actualBoundingBoxAscent), base + m.actualBoundingBoxDescent - r.bottom);
+                return over > 0.4 ? [`${word.textContent} by ${over.toFixed(1)}px`] : [];
+              });
+            });
+          });
+        });
+        expect.soft(cut, 'marks cut off a name').toEqual([]);
+      }
     }
   });
 }
