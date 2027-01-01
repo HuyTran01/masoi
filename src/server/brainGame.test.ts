@@ -591,3 +591,79 @@ test('the time the model took counts as typing time when a person is waiting', a
     mock.timers.reset();
   }
 });
+
+test('Solo, 20 seats on the default clock: every bot gets a turn to speak that day, for no more calls', async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(JSON.stringify({ solo: true }))) as typeof fetch;
+  await refreshSoloAi(true);
+  globalThis.fetch = realFetch;
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_800_000_000_000 });
+  try {
+    const names = 'Cu Tèo|Lan Anh|Đức Huy|Minh Khôi|Bảo Trâm|Gia Bảo|Thảo My|Quốc Trung|Hải Đăng|Ngọc Ánh|Tuấn Kiệt|Thanh Trúc|Khánh Duy|Bích Ngọc|Hữu Phước|Kim Ngân|Nhật Minh|Trúc Lam|Thảo Vy|Đức Anh'.split('|');
+    const players = names.map((name, i) => ({ id: `p${i}`, name, avatar: '', roleId: 'villager', isAlive: true, isBot: i > 0 })) as unknown as Player[];
+    const minds = emptyMinds();
+    const messages: ChatMessage[] = [];
+    const posted: number[] = [];
+    const started = Date.now();
+    let phase = 'day_discussion';
+    let ends = started + 35_000;
+    const speakers = new Set<string>();
+    const votes: Array<{ voterId: string; targetId: string }> = [];
+    let ballotCalls = 0;
+    const table = createSoloTable({
+      matchId: () => 1, round: () => 1, lang: () => 'vi', phase: () => phase as never, players: () => players, messages: () => messages,
+      votes: () => votes, brain: () => null, mayorId: () => null, mem: () => undefined, dayStartedAt: () => started, endsAt: () => ends, minds: () => minds,
+      post: (msg) => {
+        messages.push(msg);
+        if (phase === 'day_voting') posted.push(Date.now());
+      },
+      vote: (voterId, targetId) => (votes.push({ voterId, targetId }), true),
+      ask: async (raw: BotAiView) => {
+        const view = sanitizeBotAiView(JSON.parse(JSON.stringify(raw)))!;
+        const canSpeak = buildBotAiPrompt(view).user.includes('"say":');
+        if (view.turn?.why === 'vote' || view.turn?.why === 'last') ballotCalls++;
+        if (canSpeak) speakers.add(view.self.id);
+        await new Promise((r) => setTimeout(r, 3000));
+        return { kind: 'chat', ...(canSpeak ? { vi: `câu của ${view.self.name}`, en: 'x' } : { vi: '' }), ...(view.turn?.why === 'vote' || view.turn?.why === 'last' ? { vote: 'p0' } : {}) };
+      },
+      replyNth: () => 0, act: () => {}, sleep: (ms) => new Promise<void>((r) => setTimeout(r, ms)),
+    });
+    const run = async (ms: number) => {
+      for (let t = 0; t < ms; t += 250) {
+        table.tick();
+        await flush();
+        mock.timers.tick(250);
+        await flush();
+      }
+    };
+    await run(35_000);
+    phase = 'day_voting';
+    ends = Date.now() + 25_000;
+    const spoken = speakers.size;
+    const cast = new Map<string, number>();
+    // the slots App hands out: one a second or so through the vote
+    const slot = new Map<string, number>();
+    for (let i = 1; i < 20; i++) {
+      slot.set(`p${i}`, Date.now());
+      void table.ballot(`p${i}`).then((to) => (cast.set(`p${i}`, Date.now()), to && votes.push({ voterId: `p${i}`, targetId: to })));
+      await run(1000);
+    }
+    await run(20_000);
+    assert.ok(spoken < 19, `${spoken}: the discussion alone is meant to be too short`);
+    assert.deepEqual(players.slice(1).filter((p) => !speakers.has(p.id)).map((p) => p.name), []);
+    assert.equal(ballotCalls, 19);
+    assert.equal(cast.size, 19);
+    for (const p of players.slice(1)) {
+      const line = messages.find((m) => m.senderId === p.id);
+      assert.ok(line, `${p.name} was given the turn but no line landed`);
+    }
+    // a ballot never waits for its line to be typed: it is cast as soon as the model answers
+    for (const [id, at] of cast) assert.ok(at - slot.get(id)! <= 3500, `${id} waited ${at - slot.get(id)!} ms to vote`);
+    const inTime = posted.filter((at) => at <= ends).length;
+    console.log(`${inTime} of ${posted.length} lines of the vote landed inside its 25 s`);
+    const gaps = posted.slice(1).map((at, i) => at - posted[i]);
+    assert.ok(Math.min(...gaps) >= 1500, `lines of the vote ${Math.min(...gaps)} ms apart`);
+  } finally {
+    mock.timers.reset();
+  }
+});

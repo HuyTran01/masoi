@@ -15,6 +15,7 @@ import {
   type BotAiStep,
   type BotAiView,
 } from './botAi.ts';
+import { VIEW_MAX } from './botMind.ts';
 import { GHOST_LINES } from './botGhost.ts';
 import { getDyingWolfVictimsForWitch } from './rules.ts';
 import type { AIMatchBrain } from './smartAI.ts';
@@ -50,6 +51,14 @@ export function refreshSoloAi(force = false): Promise<boolean> {
   return inflight;
 }
 
+/** The request has to pass the endpoint's ceiling (VIEW_MAX.body): a day long enough to pass it drops its oldest lines. */
+export function fitView(view: BotAiView): BotAiView {
+  const big = () => new TextEncoder().encode(JSON.stringify(view)).length > VIEW_MAX.body - 1000;
+  for (const key of ['talk', 'wolfTalk'] as const)
+    while (big() && (view[key]?.length ?? 0) > VIEW_MAX.longLines) view = { ...view, [key]: view[key]!.slice(VIEW_MAX.longLines) };
+  return view;
+}
+
 /**
  * One bot decision from the server; null on any failure (caller keeps the rule-based action).
  * `replyN` marks an answer to the player's chat: how many that channel already had this round, for the server's limit.
@@ -62,7 +71,7 @@ export async function askSoloAi(view: BotAiView, replyN?: number): Promise<BotAi
     const res = await fetch('/api/ai/solo', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ view, replyN }),
+      body: JSON.stringify({ view: fitView(view), replyN }),
       signal: ctl.signal,
     });
     if (!res.ok) return null;

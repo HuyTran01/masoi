@@ -327,3 +327,9 @@ test('a talker whose place the lantern string crosses stays under it, not far ab
   const { placed } = layoutNameplates([talker], { w: 568, h: 320 }, [cord], new Map(), [], [{ id: '2', x: 152, y: 106, w: 12, h: 12 }], cord);
   assert.deepEqual([placed[0].y, placed[0].leader], [74, false]);
 });
+
+test('a talker cut down to its number takes the room its speaker needs', () => {
+  const talker: PlateItem = { id: '10', x: 200, y: 200, footY: 250, w: 500, h: 28, mode: 'focus', selected: false, speaking: true, mayor: false, hovered: false, depth: 10, seat: 9 };
+  const { placed } = layoutNameplates([talker], { w: 390, h: 844 }, [], new Map());
+  assert.deepEqual([placed[0].mode, placed[0].w], ['pill', 37]);
+});

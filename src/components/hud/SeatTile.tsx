@@ -200,8 +200,9 @@ export function SeatTile({
       {single ? name : name.split(' ').map((word, i) => (
         <React.Fragment key={i}>
           {i > 0 && ' '}
-          {/* 1px of room round the line, taken back by the margin: a stacked mark can reach just past it */}
-          <span className={`inline-block ${stack ? 'shrink-0 max-w-[calc(100%+6px)]' : 'max-w-full'} overflow-hidden text-ellipsis whitespace-nowrap align-bottom py-px -my-px [text-decoration:inherit]`}>{word}</span>
+          {/* room above, below (1px) and on the right (2px), taken back by the margin: a stacked mark reaches past the line, and
+              the tight tracking trims the last letter's box narrower than its ink */}
+          <span className={`inline-block ${stack ? 'shrink-0 max-w-[calc(100%+6px)]' : 'max-w-full'} overflow-hidden text-ellipsis whitespace-nowrap align-bottom py-px -my-px pr-0.5 -mr-0.5 [text-decoration:inherit]`}>{word}</span>
         </React.Fragment>
       ))}
     </span>

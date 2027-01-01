@@ -12,7 +12,7 @@ import { flat, insults, isSilenceTalk, HUNCHES, plainTalk, shortNames } from './
 import { callsMate, claimsAbsentRole, givesSelfAway } from './wolfTell.ts';
 import { personaOf, isWoman } from './botPersona.ts';
 import type { Says } from './botTable.ts';
-import { buildBrainPrompt, isBrainTurn } from './botBrain.ts';
+import { brainOn, buildBrainPrompt, isBrainTurn } from './botBrain.ts';
 import { buildGhostBrainPrompt, isGhostTurn } from './botGhost.ts';
 import { cleanOldFriend, type OldFriend } from './oldFriends.ts';
 import { cleanAfter, type AfterView } from './afterMatch.ts';
@@ -137,7 +137,7 @@ export interface BotAiView {
   /** Seconds left in this phase. */
   left?: number;
   /** A day turn of the bot's own head (botDay.ts): why it has the floor. */
-  turn?: { why: 'line' | 'free' | 'vote' | 'last' | 'hit'; from?: string; text?: string; /** Its ballot falls due on this turn too. */ due?: boolean };
+  turn?: { why: 'line' | 'free' | 'vote' | 'last' | 'hit'; from?: string; text?: string; /** Its ballot falls due on this turn too. */ due?: boolean; /** Its first word of the day may go with its ballot. */ say?: boolean };
   /** WOLF BOTS ONLY: the pack's secret night chat (never present for any other role). */
   wolfTalk?: Array<{ from: string; text: string; by?: string }>;
   /** Chat only, wolf bots only: the bot answers inside the pack's night channel (not at the table). */
@@ -235,6 +235,7 @@ export const TALK_MAX = 80;
 const MAX_TALK = 8;
 const MAX_EVENTS = 4;
 export const LINE_MAX = 170;
+const lineMax = (senderId: string | undefined, back: number): number => (back < VIEW_MAX.longLines && senderId && !senderId.startsWith('bot_') ? VIEW_MAX.line : LINE_MAX);
 const MAX_CHAT = MAX_TALK + MAX_EVENTS;
 const ID_RE = /^[\w:.-]{1,64}$/;
 
@@ -281,7 +282,7 @@ export function toViewChat(
   ]);
   return pub
     .filter((m) => keep.has(m))
-    .map((m) => ({ from: m.isSystem ? 'GM' : viewName(m.senderName), text: clean(stripBotTag((lang === 'en' && m.textEn) || m.text), m.isSystem ? VIEW_MAX.notice : LINE_MAX), sys: m.isSystem || undefined, ...(m.isSystem ? {} : { by: m.senderId }) }));
+    .map((m, i, all) => ({ from: m.isSystem ? 'GM' : viewName(m.senderName), text: clean(stripBotTag((lang === 'en' && m.textEn) || m.text), m.isSystem ? VIEW_MAX.notice : lineMax(m.senderId, all.length - 1 - i)), sys: m.isSystem || undefined, ...(m.isSystem ? {} : { by: m.senderId }) }));
 }
 
 /** The pack's secret night chat for a WOLF bot's view (callers must only use it when the bot is a wolf). */
@@ -293,7 +294,7 @@ export function toWolfTalk(
   return msgs
     .filter((m) => m.isWolf && !m.isSystem && m.text)
     .slice(-max)
-    .map((m) => ({ from: plainName(m.senderName), text: clean(stripBotTag((lang === 'en' && m.textEn) || m.text), LINE_MAX), by: m.senderId }));
+    .map((m, i, all) => ({ from: plainName(m.senderName), text: clean(stripBotTag((lang === 'en' && m.textEn) || m.text), lineMax(m.senderId, all.length - 1 - i)), by: m.senderId }));
 }
 
 /** The Ghost channel's chat for a DEAD bot's view (callers must only use it when the bot is dead). */
@@ -305,7 +306,7 @@ export function toGhostTalk(
   return msgs
     .filter((m) => m.isGhost && !m.isWolf && !m.isSystem && m.text)
     .slice(-max)
-    .map((m) => ({ from: plainName(m.senderName.replace(/^👻\s*/, '')), text: clean(stripBotTag((lang === 'en' && m.textEn) || m.text), LINE_MAX), by: m.senderId }));
+    .map((m, i, all) => ({ from: plainName(m.senderName.replace(/^👻\s*/, '')), text: clean(stripBotTag((lang === 'en' && m.textEn) || m.text), lineMax(m.senderId, all.length - 1 - i)), by: m.senderId }));
 }
 
 /** The last human message addressed to the table, for a chat reply view (strings are bounded by sanitize). */
@@ -423,7 +424,11 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
     const chat = (Array.isArray(r.chat) ? r.chat.slice(-MAX_CHAT) : []).map((c: any) => ({ from: clean(c?.from, VIEW_MAX.name) || '?', text: clean(stripBotTag(String(c?.text ?? '')), c?.sys ? VIEW_MAX.notice : VIEW_MAX.line), sys: Boolean(c?.sys) || undefined, ...byOf(c) })).filter((c: { text: string }) => c.text);
     // (the seed draws this line's length and the seat order, `redo` is the line to write again)
     const redo = r.redo ? clean(r.redo, VIEW_MAX.draft) : '';
-    return { kind, lang, round, self, players, chat, after, ...(r.seed !== undefined ? { seed: clean(r.seed, VIEW_MAX.seed) } : {}), ...(redo ? { redo } : {}) };
+    // what the table saw of each night and its own memory, under the same limits as a living bot's
+    const pub = sanitizeBotAiView({ ...r, after: undefined, players: r.players.map((p: any) => (String(p?.id) === selfId ? { ...p, alive: true } : p)) })!;
+    const av: BotAiView = { kind, lang, round, self, players, chat, after, ...(r.seed !== undefined ? { seed: clean(r.seed, VIEW_MAX.seed) } : {}), ...(redo ? { redo } : {}) };
+    for (const key of ['facts', 'book', 'nights'] as const) if (pub[key] !== undefined) Object.assign(av, { [key]: pub[key] });
+    return av;
   }
   if (!players.find((p) => p.id === selfId)!.alive) {
     // Only a DEAD bot answering in the Ghost channel may carry a view; it never holds night/vote/pack/seer knowledge.
@@ -613,7 +618,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   if (Array.isArray(r.nights)) view.nights = r.nights.slice(-VIEW_MAX.nights).map((x: unknown) => clean(x, VIEW_MAX.night)).filter(Boolean);
   const why = (['line', 'free', 'vote', 'last', 'hit'] as const).find((x) => x === r.turn?.why);
   if (kind === 'chat' && why) {
-    view.turn = { why, ...(r.turn.due === true ? { due: true } : {}), ...(r.turn.from ? { from: clean(stripBotTag(String(r.turn.from)), VIEW_MAX.name), text: clean(stripBotTag(String(r.turn.text ?? '')), VIEW_MAX.typed) } : {}) };
+    view.turn = { why, ...(r.turn.due === true ? { due: true } : {}), ...(r.turn.say === true ? { say: true } : {}), ...(r.turn.from ? { from: clean(stripBotTag(String(r.turn.from)), VIEW_MAX.name), text: clean(stripBotTag(String(r.turn.text ?? '')), VIEW_MAX.typed) } : {}) };
     if (Array.isArray(r.votes)) view.votes = r.votes.filter((v: any) => ids.has(String(v?.voter)) && (ids.has(String(v?.target)) || v?.target === ABSTAIN)).slice(0, MAX_PLAYERS).map((v: any) => ({ voter: String(v.voter), target: String(v.target) }));
   }
   if (Number(r.left) > 0) view.left = Math.min(VIEW_MAX.left, Math.floor(Number(r.left)));
@@ -1589,6 +1594,14 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
     const vi = said(o.say);
     if (!vi) return { kind: 'chat', quiet: true, ...kept };
     return { kind: 'chat', vi, en: (view.lang === 'both' && said(o.say_en)) || vi, ...kept };
+  }
+
+  // after the match its own head is taken at its word, like any other turn of it
+  if (view.after && view.kind === 'chat' && brainOn()) {
+    const line = (v: unknown) => clean(v, 200).replace(/^["«]+|["»]+$/g, '').replace(/[«»]/g, '');
+    const vi = line(o.say ?? o.vi);
+    if (!vi) return { kind: 'chat', quiet: true };
+    return view.lang === 'both' ? { kind: 'chat', vi, en: line(o.en ?? o.say_en) || vi } : { kind: 'chat', [view.lang]: vi };
   }
 
   if (view.kind === 'chat') {

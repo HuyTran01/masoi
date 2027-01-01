@@ -5,7 +5,8 @@ import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { RealtimeRoomManager, type RealtimeChatMessage } from './realtimeRooms.ts';
 import { createOnlineBotAi, buildOnlineBotView, buildOnlineGhostView } from './onlineBotAi.ts';
-import { buildBotAiPrompt, parseBotAiDecision, sanitizeBotAiView, type BotAiView } from '../game/botAi.ts';
+import { buildBaseView, buildBotAiPrompt, parseBotAiDecision, sanitizeBotAiView, type BotAiView } from '../game/botAi.ts';
+import { runAfterTalk } from '../game/afterMatch.ts';
 import { buildSoloGhostView } from '../game/soloAi.ts';
 import type { ChatMessage, Player } from '../types/game.ts';
 import { GHOST_QUIET_MS, ghostNightLog, isGhostTurn } from '../game/botGhost.ts';
@@ -164,4 +165,26 @@ test('nothing said or noted in the Ghost channel reaches anybody alive', async (
     }
   }
   for (const viewer of ['u_w', 'u_x', null]) assert.ok(!JSON.stringify(mgr.getSanitizedRoomForUser(code, viewer)).includes(MARK), `${viewer}`);
+});
+
+test('after the match: posted as written, about anybody, and only what the cards deny is held back', async () => {
+  const seats = [['p0', 'Cyan', 'werewolf'], ['p1', 'Quỳnh Anh', 'villager'], ['p2', 'Minh Hoàng', 'seer'], ['p3', 'Đức Huy', 'villager']] as const;
+  const view: BotAiView = {
+    ...buildBaseView('chat', 'vi', 2, { id: 'p1', name: 'Quỳnh Anh', roleId: 'villager', isAlive: true } as Player, seats.map(([id, name, roleId]) => ({ id, name, roleId, isAlive: true })) as unknown as Player[], []),
+    book: 'nghi Huy',
+    facts: { deaths: [{ id: 'p3', round: 1, how: 'night' }], rounds: [], said: [] },
+    after: { hook: { t: 'dogged', who: 'p0', day: 1 }, winner: 'werewolves', roles: Object.fromEntries(seats.map(([id, , r]) => [id, r])), ballots: [[1, 'p1', 'p0']], hangs: [[1, '']] },
+  };
+  const { user } = buildBotAiPrompt(view);
+  for (const must of ['Bài của mọi người: «Cyan» là Ma Sói', 'Đêm 1 chết: «Huy».', 'Phiếu ngày 1: «Quỳnh Anh» → «Cyan». Không ai bị treo.', 'nghi Huy', 'Một chuyện của riêng bạn'])
+    assert.ok(user.includes(must), `${must}\n${user}`);
+  assert.doesNotMatch(user, /tối đa \d+ chữ/);
+  const say = async (text: string) => {
+    const posted: string[] = [];
+    await runAfterTalk({ view: () => view, name: () => 'Quỳnh Anh', ask: async (v) => parseBotAiDecision(v, JSON.stringify({ say: text })), typing: () => {}, post: (_i, l) => void posted.push(l.vi), sleep: async () => {}, now: () => 0, rng: () => 0 }, [{ botId: 'p1' }]);
+    return posted;
+  };
+  // somebody outside its own story, its own casing and pronoun, a day number
+  for (const line of ['Minh Hoàng soi HAY ghê, Quỳnh Anh phục luôn', 'đêm 1 Huy đi sớm quá', 'Sói thắng rồi, chịu']) assert.deepEqual(await say(line), [line], line);
+  for (const line of ['làng thắng rồi mấy ông', 'phe Sói thua đậm', 'Cyan là dân mà', 'Cyan là Tiên Tri đó', 't vote Huy từ đầu']) assert.deepEqual(await say(line), [], line);
 });

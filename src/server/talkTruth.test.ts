@@ -144,7 +144,8 @@ const after = (self: number, winner: 'werewolves' | 'villagers') => ({
   after: { hook: { t: 'found_out' as const, who: 'p0' }, winner, roles: Object.fromEntries(CARDS.map((r, i) => [`p${i}`, r])) },
 });
 
-test('after the match a line that the cards say is not so is caught', () => {
+test('after the match a line that the cards say is not so is caught', (t) => {
+  scripted(t);
   // Lan Anh (p4) is a Wolf of a pack that lost; Bảo Trâm (p1) is a villager
   const lost = after(4, 'villagers');
   for (const line of [
@@ -214,7 +215,8 @@ test('a match that ended minutes ago is "ván nãy", and that too is old talk', 
   assert.equal(oldTalkOnly('ván nãy giờ Hải gian quá', true), false);
 });
 
-test('after the match: a winning Wolf gets one true thing, trust is dropped against its own deeds, the board is law', () => {
+test('after the match: a winning Wolf gets one true thing, trust is dropped against its own deeds, the board is law', (t) => {
+  scripted(t);
   const players = ['werewolf', 'villager', 'seer', 'villager'].map((roleId, i) => ({ id: `p${i}`, roleId: roleId as RoleId, isBot: true }));
   const story = { v: 1 as const, ch: [{ k: 'day' as const, r: 1, roles: [], ev: [{ t: 'lynch' as const, to: 2, votes: 2 }], votes: [[0, 2], [1, 2], [2, 0]] as Array<[number, number]> }] };
   const hook = (id: string, winner: string, trusts = {}, accused = {}) => pickReactors({ players, story, winner, trusts, accused }, () => 0.5).find((p) => p.botId === id)?.hook;
@@ -243,7 +245,8 @@ test('after the match: a winning Wolf gets one true thing, trust is dropped agai
   assert.match(user, /làng treo «Kiệt» \(bài thật: Tiên Tri\)/);
 });
 
-test('after the match: blank ballots, who hanged whom and the Tanner are held to the record', () => {
+test('after the match: blank ballots, who hanged whom and the Tanner are held to the record', (t) => {
+  scripted(t);
   const view = (roleId: RoleId, winner: string) =>
     ({ kind: 'chat', lang: 'vi', round: 2, chat: [], self: { id: 'p0', name: NAMES[0], roleId }, players: NAMES.slice(0, 3).map((name, i) => ({ id: `p${i}`, name, alive: true })),
       after: { hook: { t: 'found_out', who: 'p1' }, winner, roles: { p0: roleId, p1: 'werewolf', p2: 'villager' }, ballots: [[1, 'p0', 'p2'], [2, 'p0', 'p1']], hangs: [[1, ''], [2, 'p1']] } }) as unknown as BotAiView;
@@ -277,7 +280,8 @@ test('after the match: the Tanner that won always speaks, and counts and "vote t
   assert.equal(afterFault(`${NAMES[1]} vote t một lần là đủ`, view(0)), false);
 });
 
-test('after the match: the bot is told no feeling and no day, and a Wolf never sounds wronged', () => {
+test('after the match: the bot is told no feeling and no day, and a Wolf never sounds wronged', (t) => {
+  scripted(t);
   const view = (self: number, roleId: RoleId, hook: object, winner: string) =>
     ({ kind: 'chat', lang: 'vi', round: 3, chat: [], self: { id: `p${self}`, name: NAMES[self], roleId }, players: NAMES.slice(0, 3).map((name, i) => ({ id: `p${i}`, name, alive: true })),
       after: { hook, winner, roles: { p0: 'werewolf', p1: 'villager', p2: 'villager' }, ballots: [[1, 'p1', 'p0'], [1, 'p0', 'p2']], hangs: [[1, 'p0']] } }) as unknown as BotAiView;

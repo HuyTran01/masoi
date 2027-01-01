@@ -53,5 +53,5 @@ test('a Solo client carries which of the pack is the Pup, and nothing of it outs
 
 test('after the match the cards of the whole table are there to read', () => {
   const view = { ...buildBaseView('chat', 'vi', 3, players[3], players, []), after: { hook: { t: 'hanged_wrong', by: [] }, winner: 'villagers', roles: Object.fromEntries(players.map((p) => [p.id, p.roleId])) } } as unknown as BotAiView;
-  assert.match(buildAfterPrompt(view).user, /Bài cả bàn: «Tèo» là Ma Sói; «Trâm» là Bán Sói/);
+  assert.match(buildAfterPrompt(view).user, /Bài của mọi người: «Tèo» là Ma Sói; «Trâm» là Bán Sói/);
 });
