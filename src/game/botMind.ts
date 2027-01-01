@@ -393,6 +393,9 @@ const THINK_MAX = 120;
 /** The whole list travels with every room:state after the match, so it stays well under 40 KB. */
 const THOUGHT_BYTES = 36_000;
 
+/** One line of a bot's memory: the Solo server cuts what a client sends at the same length, or the two prompts differ. */
+export const MEMO_MAX = 160;
+
 export const oneLine = (s: unknown, max = THINK_MAX): string =>
   String(s ?? '')
     // eslint-disable-next-line no-control-regex
