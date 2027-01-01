@@ -5,6 +5,7 @@ import {
   buildBaseView,
   buildPublicFacts,
   packFor,
+  plainName,
   hideNewWolves,
   type PublicFacts,
   toGhostTalk,
@@ -14,6 +15,7 @@ import {
   type BotAiStep,
   type BotAiView,
 } from './botAi.ts';
+import { GHOST_LINES } from './botGhost.ts';
 import { getDyingWolfVictimsForWitch } from './rules.ts';
 import type { AIMatchBrain } from './smartAI.ts';
 import type { ChatMessage, Language, NightActions, Player, RoleId } from '../types/game.ts';
@@ -166,12 +168,17 @@ export function buildSoloView(kind: BotAiView['kind'], i: SoloViewInput, step?: 
   return view;
 }
 
-/** A DEAD bot's view for the Ghost channel: all roles + the ghost chat, none of a living bot's private knowledge. */
-export function buildSoloGhostView(i: Pick<SoloViewInput, 'lang' | 'round' | 'bot' | 'players' | 'messages' | 'mayorId'>): BotAiView {
+/** A DEAD bot's view for the Ghost channel: what a dead player's screen shows. No wolf channel. */
+export function buildSoloGhostView(i: SoloViewInput): BotAiView {
   const view = buildBaseView('chat', i.lang, i.round, i.bot, i.players, toViewChat(i.messages, i.lang), i.mayorId);
   view.ghostChannel = true;
-  view.ghostTalk = toGhostTalk(i.messages, i.lang);
+  view.ghostTalk = toGhostTalk(i.messages, i.lang, GHOST_LINES);
   view.roles = Object.fromEntries(i.players.map((p) => [p.id, p.roleId]));
+  view.talk = toViewChat(i.messages, i.lang, TALK_MAX, TALK_MAX);
+  view.facts = soloFacts(i);
+  if (i.phase === 'day_voting' && i.votes) view.votes = i.votes.map((v) => ({ voter: v.voterId, target: v.targetId }));
+  const pair = i.players.filter((p) => p.loverId).map((p) => plainName(p.name));
+  if (pair.length) view.watch = [`Đôi yêu nhau: ${pair.join(' và ')}.`];
   return view;
 }
 

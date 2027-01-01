@@ -13,6 +13,7 @@ import { callsMate, claimsAbsentRole, givesSelfAway } from './wolfTell.ts';
 import { personaOf, isWoman } from './botPersona.ts';
 import type { Says } from './botTable.ts';
 import { buildBrainPrompt, isBrainTurn } from './botBrain.ts';
+import { buildGhostBrainPrompt, isGhostTurn } from './botGhost.ts';
 import { cleanOldFriend, type OldFriend } from './oldFriends.ts';
 import { cleanAfter, type AfterView } from './afterMatch.ts';
 import { buildAfterPrompt, buildGhostPrompt, buildHearPrompt, buildPackPrompt, buildSayPrompt, buildTalkPrompt, buildThinkPrompt, buildVotePrompt, seatOrder, asSaid } from './botDayPrompt.ts';
@@ -143,6 +144,8 @@ export interface BotAiView {
   ghostChannel?: boolean;
   /** Ghost view only: the Ghost channel's own chat (dead players' lines). */
   ghostTalk?: Array<{ from: string; text: string; by?: string }>;
+  /** Ghost view only: what else a dead player's screen shows (the pair, tonight's deeds so far). */
+  watch?: string[];
   /** Ghost view only: every player's role (the dead see all roles). */
   roles?: Record<string, RoleId>;
 }
@@ -423,8 +426,11 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
     const roles: Record<string, RoleId> = {};
     for (const [id, rid] of Object.entries(r.roles && typeof r.roles === 'object' ? r.roles : {})) if (ids.has(id) && Object.hasOwn(ROLES, String(rid))) roles[id] = rid as RoleId;
     const talk = (v: unknown) => (Array.isArray(v) ? v.slice(-VIEW_MAX.ghost) : []).map((c: any) => ({ from: clean(stripBotTag(String(c?.from ?? '')), VIEW_MAX.name) || '?', text: clean(stripBotTag(String(c?.text ?? '')), VIEW_MAX.line), ...byOf(c) })).filter((c) => c.text);
-    const gv: BotAiView = { kind, lang, round, self, players, chat: [], ghostChannel: true, ghostTalk: talk(r.ghostTalk), roles };
-    if (Array.isArray(r.chat)) gv.chat = r.chat.slice(-MAX_CHAT).map((c: any) => ({ from: clean(c?.from, VIEW_MAX.name) || '?', text: clean(stripBotTag(String(c?.text ?? '')), c?.sys ? VIEW_MAX.notice : VIEW_MAX.line), sys: Boolean(c?.sys) || undefined, ...byOf(c) })).filter((c: { text: string }) => c.text);
+    // what the whole table was shown and its own memory, under the same limits as a living bot's; nothing else of it
+    const pub = sanitizeBotAiView({ ...r, ghostChannel: false, players: r.players.map((p: any) => (String(p?.id) === selfId ? { ...p, alive: true } : p)) })!;
+    const gv: BotAiView = { kind, lang, round, self, players, chat: pub.chat, ghostChannel: true, ghostTalk: talk(r.ghostTalk), roles };
+    for (const key of ['talk', 'facts', 'pinned', 'votes', 'book', 'nights', 'mayorId'] as const) if (pub[key] !== undefined) Object.assign(gv, { [key]: pub[key] });
+    if (Array.isArray(r.watch)) gv.watch = r.watch.slice(0, 2).map((x: unknown) => clean(x, VIEW_MAX.plea)).filter(Boolean);
     return gv;
   }
   const idList = (v: unknown): string[] =>
@@ -1183,6 +1189,7 @@ function promptFor(raw: BotAiView): BotAiPrompt {
   if (view.kind === 'chat') {
     // a blurted line as the cards turn: nothing to think over
     if (view.after) return { ...buildAfterPrompt(view), quick: true };
+    if (isGhostTurn(raw)) return buildGhostBrainPrompt(typed);
     if (view.ghostChannel) return { ...buildGhostPrompt(view), quick: true };
     if (view.wolfChannel) return buildPackPrompt(view);
     if (view.say) return { ...buildSayPrompt(view), quick: true };
@@ -1543,14 +1550,16 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
   // a villager's question answered by a seat with a secret holds no true thought of that seat's
   const blind = view.kind !== 'chat' && view.kind !== 'night' && writesForVillage(view) && hasSecret(view);
   // its plan comes back as "nghi": named as unseen thinking, the model refuses the turn (botBrain.ts)
-  if (isBrainTurn(view) && typeof o.nghi === 'string') o.think = o.nghi;
+  // the night, the pack, the day turns and the ghosts: each from the bot's own head
+  const own = isBrainTurn(view) || isGhostTurn(view);
+  if (own && typeof o.nghi === 'string') o.think = o.nghi;
   const think = !blind && typeof o.think === 'string' ? clean(seats(o.think), 120) : '';
   const thinkEn = think && typeof o.think_en === 'string' ? clean(seats(o.think_en), 120) : '';
 
-  const book = isBrainTurn(view) ? clean(o.book, BOOK_MAX) : '';
+  const book = own ? clean(o.book, BOOK_MAX) : '';
   const kept = book ? { book } : {};
 
-  if (view.kind === 'chat' && isBrainTurn(view)) {
+  if (view.kind === 'chat' && own) {
     // the ballot is its own: any living seat but itself, blank, or left as it is; a Wolf may move it from the pack's channel too
     const voting = (view.turn || view.wolfChannel) && view.facts?.phase === 'day_voting';
     const picked = voting ? id(o.vote) : undefined;

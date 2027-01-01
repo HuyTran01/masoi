@@ -450,7 +450,8 @@ test('a line about who did what is held against the record, and only that', () =
 test('after the match: a line that gets the ballots wrong is not posted, and one jab is not made twice', async () => {
   const players = [['p0', 'Cyan'], ['p1', 'Quỳnh Anh'], ['p2', 'Minh Hoàng'], ['p3', 'Đức Huy']].map(([id, name]) => ({ id, name, alive: true }));
   const view = { kind: 'chat', lang: 'vi', round: 2, self: { id: 'p1', name: 'Quỳnh Anh', roleId: 'villager' }, players, chat: [], after: { hook: { t: 'dogged', who: 'p0', day: 1 }, winner: 'werewolves', roles: { p0: 'villager' }, ballots: [[1, 'p1', 'p0'], [1, 'p2', 'p3']] } } as unknown as BotAiView;
-  assert.match(buildBotAiPrompt(view).user, /Ai chỉ đọc đúng câu của bạn cũng phải hiểu/);
+  assert.match(buildBotAiPrompt(view).user, /Bạn đã vote treo «Cyan»/);
+  assert.doesNotMatch(buildBotAiPrompt(view).user, /phải hiểu|Cảm xúc/);
   const posted: string[] = [];
   const say = async (vi: string) => {
     let t = 0;

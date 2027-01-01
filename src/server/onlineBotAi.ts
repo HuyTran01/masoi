@@ -9,6 +9,7 @@ import { ROLES } from '../game/roles.ts';
 import { buildBaseView, buildPublicFacts, followsPack, hideNewWolves, inferAct, mentionsName, packFor, packVoteWish, plainName, replyFrom, TALK_MAX, toGhostTalk, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
 import { emptyMinds, mindOf, nightThought, type BotTyping } from '../game/botMind.ts';
 import { brainOn, isBrainTurn } from '../game/botBrain.ts';
+import { GHOST_LINES, GHOST_QUIET_MS, isGhostTurn, nightDeeds } from '../game/botGhost.ts';
 import { dayByBrain, dayPending, dueTurns, nextTurnAt, runDayTurn } from '../game/botDay.ts';
 import { matchBallots, matchHangs, pickReactors, runAfterTalk } from '../game/afterMatch.ts';
 import { ballotWords, blindBallot, dressView, lateLine, recordVote, runTableJob, shoutsVote, type AskFor, type BotRoom, type LiveTable } from '../game/botRun.ts';
@@ -155,12 +156,21 @@ export function buildOnlineBotView(
   return view;
 }
 
-/** A DEAD bot's view for the Ghost channel: all roles + the ghost chat, none of the living bots' private knowledge. */
-export function buildOnlineGhostView(room: Pick<RealtimeRoomState, 'chatMessages'>, match: OnlineMatchState, bot: Player): BotAiView {
-  const view = buildBaseView('chat', 'both', match.round, bot, match.players, toViewChat(room.chatMessages, oneLang(room)), match.mayorId);
+/** A DEAD bot's view for the Ghost channel: what a dead player's screen shows, and its own memory. No wolf channel. */
+export function buildOnlineGhostView(room: Pick<RealtimeRoomState, 'chatMessages'> & Partial<Pick<RealtimeRoomState, 'participants'>>, match: OnlineMatchState, bot: Player): BotAiView {
+  const view = buildBaseView('chat', oneLang(room) ?? 'both', match.round, bot, match.players, toViewChat(room.chatMessages, oneLang(room)), match.mayorId);
   view.ghostChannel = true;
-  view.ghostTalk = toGhostTalk(room.chatMessages, oneLang(room));
+  view.ghostTalk = toGhostTalk(room.chatMessages, oneLang(room), GHOST_LINES);
   view.roles = Object.fromEntries(match.players.map((p) => [p.id, p.roleId]));
+  view.talk = toViewChat(room.chatMessages, oneLang(room), TALK_MAX, TALK_MAX);
+  view.facts = onlineFacts(room, match);
+  view.pinned = match.botMinds?.table?.claims;
+  view.book = match.botMinds?.minds[bot.id]?.book;
+  view.nights = match.botMinds?.minds[bot.id]?.nights;
+  if (match.phase === 'day_voting') view.votes = match.dayVotes.map((v) => ({ voter: v.voterId, target: v.targetId }));
+  const pair = match.players.filter((p) => p.loverId).map((p) => plainName(p.name));
+  const tonight = match.phase === 'night' ? nightDeeds(match.players, match.nightActions) : [];
+  view.watch = [...(pair.length ? [`Đôi yêu nhau: ${pair.join(' và ')}.`] : []), ...(tonight.length ? [`Đêm nay tới lúc này: ${tonight.join('; ')}.`] : [])];
   return view;
 }
 
@@ -820,6 +830,50 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     }, OPEN_PACK_MS + Math.floor(Math.random() * OPEN_PACK_MS));
   }
 
+  const ghostTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** The dead person waiting in the channel of a match under way, if the AI may talk to them. */
+  const ghostListener = (room: RealtimeRoomState, m: OnlineMatchState): boolean =>
+    brainOn() && ai.peek('online') === true && m.phase !== 'lobby' && m.phase !== 'game_over' &&
+    m.players.some((p) => !isAuto(m, p) && canSeeGhostChat(p) && room.participants.find((x) => x.id === p.id)?.connected !== false) &&
+    m.players.some((p) => speaksFor(m, p) && canSeeGhostChat(p));
+
+  function armGhost(code: string, ms = GHOST_QUIET_MS): void {
+    if (ghostTimers.has(code)) return;
+    let listening = false;
+    rooms.withLive(code, (room, m) => {
+      listening = ghostListener(room, m);
+      return false;
+    });
+    if (!listening) return;
+    const timer = setTimeout(() => {
+      ghostTimers.delete(code);
+      openGhost(code);
+    }, ms);
+    (timer as { unref?: () => void }).unref?.();
+    ghostTimers.set(code, timer);
+  }
+
+  /** One opening a round, and one more after each stretch of talk with a person in it. */
+  function openGhost(code: string): void {
+    let job: AnswerJob | null = null;
+    let wait = 0;
+    rooms.withLive(code, (room, m) => {
+      if (!ghostListener(room, m)) return false;
+      const lines = room.chatMessages.filter((c) => c.isGhost && !c.isSystem);
+      wait = (lines.at(-1)?.timestamp ?? 0) + GHOST_QUIET_MS - Date.now();
+      if (wait > 0) return false;
+      const key = `${m.matchId}:${m.round}:${[...lines].reverse().find((c) => !c.senderId.startsWith('bot_') && !c.id.startsWith('bot_'))?.id ?? ''}`;
+      if (m.botGhostOpened === key) return false;
+      const bot = repliers(m, 'ghost', '', true)[0];
+      if (!bot || ai.chatAllowed?.(budgetOf(code, m.matchId), 0, 1, reserve(code, 'chatter')) === false) return false;
+      m.botGhostOpened = key;
+      job = { view: buildOnlineGhostView(room, m, bot), bot, humanText: '', prey: null, players: m.players, expect: { matchId: m.matchId, round: m.round }, id: `bot_ghostopen_${m.matchId}_${m.round}_${Date.now().toString(36)}_${bot.id}`, opener: true };
+      return false;
+    });
+    if (job) void answer(code, 'ghost', job, 0).then(() => armGhost(code));
+    else if (wait > 0) armGhost(code, wait);
+  }
+
   async function replyTurn(code: string, channel: ChatChannel): Promise<void> {
     const jobs: AnswerJob[] = [];
     rooms.withLive(code, (room, match) => {
@@ -841,7 +895,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         // A ballot already in does not move on pack talk, so no model is asked: it might promise to.
         const current = wish ? match.dayVotes.find((v) => v.voterId === bot.id)?.targetId : undefined;
         const stuck = Boolean(wish && current && ((wish.target && wish.target !== current) || wish.spare.includes(current)));
-        const useAi = !stuck && ai.peek('online') === true && replyMayUseAi(channel, match.phase) && ai.chatAllowed?.(budgetOf(code, match.matchId), c.n, 1, reserve(code, 'owed')) !== false;
+        const useAi = !stuck && ai.peek('online') === true && replyMayUseAi(channel, match.phase) && ai.chatAllowed?.(budgetOf(code, match.matchId), c.n, 1, reserve(code, channel === 'ghost' ? 'chatter' : 'owed')) !== false;
         c.n++;
         let view: BotAiView | null = null;
         if (useAi) {
@@ -909,6 +963,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         new Promise<null>((r) => (timer = setTimeout(() => r(null), REPLY_DEADLINE_MS))),
       ]);
       clearTimeout(timer);
+      if (!d && isGhostTurn(j.view)) return;
       // a bot's own head: one more try, then it keeps quiet. A stock line is for a table whose AI is off or spent
       if (!d && isBrainTurn(j.view)) {
         d = await decide(code, j.view, j.expect.matchId).catch(() => null);
@@ -925,6 +980,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     }
     if (channel === 'wolf' && d?.kind === 'chat' && d.vote) castPackVote(code, j, d.vote);
     if (d?.kind === 'chat' && d.quiet) return;
+    // no ready-made ghost talk while the AI is on: nothing to say, or no calls left, is silence
+    if (!said && channel === 'ghost' && brainOn() && ai.peek('online') === true) return;
     // A canned line arrives after a moment, like somebody typing it.
     // A dropped line is treated exactly like a model that failed: same canned line, same pace, whoever speaks.
     if (!said) await pause((channel === 'main' ? 900 : 1200) + i * 1800);
@@ -1002,6 +1059,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         queueMicrotask(() => {
           answerChat(code, 'wolf');
           answerChat(code, 'ghost');
+          armGhost(code);
         });
       if (ai.peek('online') === undefined) void ai.warm().then(answerHiddenLines);
       else answerHiddenLines();
@@ -1050,6 +1108,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           answerChat(code, 'main');
           answerChat(code, 'wolf');
           answerChat(code, 'ghost');
+          armGhost(code);
         }
       });
     },

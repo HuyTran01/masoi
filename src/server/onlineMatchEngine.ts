@@ -22,6 +22,7 @@ import { emptyStory, type MatchStory, recordDay, recordNight } from '../game/mat
 import type { MatchHistoryRecord } from './socialStore.ts';
 import { emptyMinds, mindOf, thoughtsForResult, type BotMinds, type BotThought } from '../game/botMind.ts';
 import { nightLog } from '../game/botBrain.ts';
+import { ghostNightLog } from '../game/botGhost.ts';
 import {
   drewThePair,
   applyDayLynch,
@@ -262,6 +263,8 @@ export interface OnlineMatchState {
   botWolfChat?: { round: number; n: number; lastId?: string };
   /** Bot lines posted in the ghost channel this round (bounded AI quota) + last human ghost line already answered. */
   botGhostChat?: { round: number; n: number; lastId?: string };
+  /** The last opening a ghost was handed: match, round and the newest line a person typed to the ghosts. */
+  botGhostOpened?: string;
   /** Round whose day the pack bot has already opened the pack channel. */
   botPackOpened?: number;
   gameResult: OnlineGameResult | null;
@@ -1474,6 +1477,7 @@ function advanceNightStepOrResolveDawn(
   match.players = updatedPlayers;
   // each seat's own record of the night, for its head (never another's)
   const minds = (match.botMinds ??= emptyMinds());
+  for (const [id, saw] of Object.entries(ghostNightLog(beforePlayers, updatedPlayers, match.nightActions, match.round))) (mindOf(minds, id).nights ??= []).push(...saw);
   for (const [id, did] of Object.entries(nightLog(beforePlayers, updatedPlayers, match.nightActions, match.round, match.wolfPupFrenzy, match.elderSealActive))) (mindOf(minds, id).nights ??= []).push(...did);
   if (match.story) {
     match.story = recordNight(match.story, { round: match.round, before: beforePlayers, after: updatedPlayers, actions: match.nightActions, result, frenzy: match.wolfPupFrenzy });
