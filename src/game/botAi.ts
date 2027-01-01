@@ -12,7 +12,7 @@ import { flat, insults, isSilenceTalk, HUNCHES, plainTalk, shortNames } from './
 import { callsMate, claimsAbsentRole, givesSelfAway } from './wolfTell.ts';
 import { personaOf, isWoman } from './botPersona.ts';
 import type { Says } from './botTable.ts';
-import { buildBrainPrompt, isBrainTurn } from './botBrain.ts';
+import { brainOn, buildBrainPrompt, isBrainTurn } from './botBrain.ts';
 import { buildGhostBrainPrompt, isGhostTurn } from './botGhost.ts';
 import { cleanOldFriend, type OldFriend } from './oldFriends.ts';
 import { cleanAfter, type AfterView } from './afterMatch.ts';
@@ -418,7 +418,11 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
     const chat = (Array.isArray(r.chat) ? r.chat.slice(-MAX_CHAT) : []).map((c: any) => ({ from: clean(c?.from, VIEW_MAX.name) || '?', text: clean(stripBotTag(String(c?.text ?? '')), c?.sys ? VIEW_MAX.notice : VIEW_MAX.line), sys: Boolean(c?.sys) || undefined, ...byOf(c) })).filter((c: { text: string }) => c.text);
     // (the seed draws this line's length and the seat order, `redo` is the line to write again)
     const redo = r.redo ? clean(r.redo, VIEW_MAX.draft) : '';
-    return { kind, lang, round, self, players, chat, after, ...(r.seed !== undefined ? { seed: clean(r.seed, VIEW_MAX.seed) } : {}), ...(redo ? { redo } : {}) };
+    // what the table saw of each night and its own memory, under the same limits as a living bot's
+    const pub = sanitizeBotAiView({ ...r, after: undefined, players: r.players.map((p: any) => (String(p?.id) === selfId ? { ...p, alive: true } : p)) })!;
+    const av: BotAiView = { kind, lang, round, self, players, chat, after, ...(r.seed !== undefined ? { seed: clean(r.seed, VIEW_MAX.seed) } : {}), ...(redo ? { redo } : {}) };
+    for (const key of ['facts', 'book', 'nights'] as const) if (pub[key] !== undefined) Object.assign(av, { [key]: pub[key] });
+    return av;
   }
   if (!players.find((p) => p.id === selfId)!.alive) {
     // Only a DEAD bot answering in the Ghost channel may carry a view; it never holds night/vote/pack/seer knowledge.
@@ -1576,6 +1580,14 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
     const vi = line(o.say);
     if (!vi) return { kind: 'chat', quiet: true, ...kept };
     return { kind: 'chat', vi, en: (view.lang === 'both' && line(o.say_en)) || vi, ...kept };
+  }
+
+  // after the match its own head is taken at its word, like any other turn of it
+  if (view.after && view.kind === 'chat' && brainOn()) {
+    const line = (v: unknown) => clean(v, 200).replace(/^["«]+|["»]+$/g, '').replace(/[«»]/g, '');
+    const vi = line(o.say ?? o.vi);
+    if (!vi) return { kind: 'chat', quiet: true };
+    return view.lang === 'both' ? { kind: 'chat', vi, en: line(o.en ?? o.say_en) || vi } : { kind: 'chat', [view.lang]: vi };
   }
 
   if (view.kind === 'chat') {
