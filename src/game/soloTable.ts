@@ -302,8 +302,20 @@ export function createSoloTable(h: SoloHost) {
       const wolf = b.claimedRole === 'seer' && (b.checkResult ?? checks.find(([id]) => id === target)?.[1]) === 'wolf';
       const name = plainName(h.players().find((p) => p.id === target)?.name ?? '');
       const why: Why = { t: 'seed', claim: b.claimedRole, vi: wolf ? `Tôi là Tiên Tri, ${name} là Ma Sói` : '', ...(b.claimedRole === 'seer' && !wolf && target ? { about: target } : {}) };
-      due().push({ round: h.round(), botId: b.speakerId, why, at: Date.now() + b.delayMs + spread });
+      due().push({ round: h.round(), botId: b.speakerId, why, at: Date.now() + b.delayMs + spread, ...(b.answers ? { after: b.answers } : {}) });
     }
+  };
+
+  /** A Wolf's claim nobody got to read leaves no trace: no later line revives it, and the pack may weigh one again. */
+  const forgetUnsaid = (): void => {
+    const minds = h.minds();
+    if (minds.due) minds.due = minds.due.filter((w) => !w.after);
+    const brain = h.brain();
+    const wolves = new Set(h.players().filter((p) => p.roleId === 'werewolf' || p.roleId === 'wolf_pup').map((p) => p.id));
+    const theirs = (c: { speakerId: string; claimedRole?: RoleId }) => c.claimedRole === 'seer' && wolves.has(c.speakerId);
+    if (!brain?.publicClaims.some((c) => c.unheard && theirs(c))) return;
+    brain.publicClaims = brain.publicClaims.filter((c) => !(c.unheard && theirs(c)));
+    brain.wolfBluffPlan.hasClaimed = brain.publicClaims.some(theirs);
   };
 
   /** Shows the table what has happened and starts what is due. Call it every few hundred ms while the day runs. */
@@ -313,6 +325,7 @@ export function createSoloTable(h: SoloHost) {
       const t = h.minds().table;
       // the day is over: whoever was still owed an answer gets a small one
       if (t && tableSync(t, { now: Date.now(), matchKey: '', day: 0, phase: h.phase(), endsAt: 0, seats: [], chat: [], dayStartedAt: 0, votes: [], minds: h.minds(), rng: Math.random })) answerLate();
+      if (h.phase() === 'night') forgetUnsaid();
       return;
     }
     const matchId = h.matchId();
@@ -347,7 +360,9 @@ export function createSoloTable(h: SoloHost) {
       rng: Math.random,
     });
     // a claim joins the table only when its time comes: a seat holding one must not sit out the small talk before it
-    const early = (w: { why: Why; at: number }) => w.why.t === 'seed' && w.at > now;
+    // a counter-claim waits until the claim it argues with has been posted, then as long as reading it takes
+    for (const w of due()) if (w.after && w.round === s.day && h.brain()?.publicClaims.some((c) => c.speakerId === w.after && c.claimedRole === 'seer' && !c.unheard)) (w.at = Math.max(w.at, now + 3000 + Math.random() * 2000)), delete w.after;
+    const early = (w: { why: Why; at: number; after?: string }) => Boolean(w.after) || w.why.t === 'seed' && w.at > now;
     const unheard = ({ botId, why }: { botId: string; why: Why }) => why.t === 'seed' && Boolean(why.claim) && !s.table.claims.some((c) => c.by === botId && c.role === why.claim);
     for (const w of due()) if (w.round === s.day && !early(w) && !handed.has(w)) handed.add(w), tableAsk(s.table, w.botId, w.why, w.at);
     s.minds.due = due().filter((w) => w.round > s.day || (w.round === s.day && (early(w) || unheard(w))));

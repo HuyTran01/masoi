@@ -337,7 +337,7 @@ export interface BotMinds {
   /** Who is about to talk or think again (botTable.ts). */
   table?: TableState;
   /** Solo only: what is still to be put on the table and when (soloTable.ts), so a reload loses none of it. */
-  due?: Array<{ round: number; botId: string; why: Why; at: number }>;
+  due?: Array<{ round: number; botId: string; why: Why; at: number; /** Waits for this claimer's claim to be on the chat. */ after?: string }>;
   /** Solo only: what some bots may tease the player about from earlier matches, and who already has (oldFriends.ts). */
   friends?: PastMemory[];
   mentioned?: string[];

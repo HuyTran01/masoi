@@ -186,6 +186,8 @@ export interface ScheduledBotBeat {
   claimedRole?: RoleId;
   targetId?: string;
   checkResult?: 'wolf' | 'good';
+  /** The claimer this claim argues with: it may be said only once that claim is on the chat. */
+  answers?: string;
 }
 
 export interface SmartChatVoteSignals {
@@ -1462,7 +1464,7 @@ export function generateScheduledDiscussionBeats(
   const pushBeat = (
     speaker: Player,
     text: string,
-    extra?: { claimedRole?: RoleId; targetId?: string; checkResult?: 'wolf' | 'good' }
+    extra?: { claimedRole?: RoleId; targetId?: string; checkResult?: 'wolf' | 'good'; answers?: string }
   ) => {
     const uniqueText = claimUniqueRoundLine(brain, round, [text], rng);
     usedSpeakers.add(speaker.id);
@@ -1677,6 +1679,7 @@ export function generateScheduledDiscussionBeats(
         claimedRole: 'seer',
         targetId: frameTarget.id,
         checkResult: 'wolf',
+        ...(realSeerClaimedId ? { answers: realSeerClaimedId } : {}),
       });
     }
   } else {

@@ -3,7 +3,7 @@ import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSoloTable } from '../game/soloTable.ts';
 import { refreshSoloAi } from '../game/soloAi.ts';
-import { createAIMatchBrain, type AIMatchBrain } from '../game/smartAI.ts';
+import { createAIMatchBrain, generateScheduledDiscussionBeats, type AIMatchBrain } from '../game/smartAI.ts';
 import { computeSmartBotDayVotes } from '../game/autoGM.ts';
 import { emptyMinds } from '../game/botMind.ts';
 import type { BotAiDecision } from '../game/botAi.ts';
@@ -95,3 +95,95 @@ for (const [path, checked, result] of [['a Wolf caught', 2, 'wolf'], ['the playe
       assert.ok(result === 'wolf' ? saved.publicSuspicion[`p${checked}`] > before.suspicion : saved.publicSuspicion[`p${checked}`] < before.suspicion);
     }));
 }
+
+/**
+ * A day as App starts it: the script's beats go to the table. The Seer is Bảo Trâm (or Gia Bảo once swapped);
+ * `muted`: its claim is lined up far beyond the day, so it never gets to the chat.
+ */
+async function morning(o: { muted: boolean; swapped?: boolean; good?: boolean; late?: boolean; reload?: boolean }) {
+  const real = globalThis.fetch;
+  const random = Math.random;
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
+  const seeded = (seed: number) => {
+    let s = seed * 7919 + 1;
+    Math.random = () => ((s = (s * 48271) % 2147483647), s / 2147483647);
+  };
+  try {
+    globalThis.fetch = (async () => ({ ok: true, json: async () => ({ solo: true }) })) as never;
+    await refreshSoloAi(true);
+    seeded(5);
+    const roles = ['villager', 'seer', 'werewolf', 'villager', 'villager', 'werewolf'];
+    if (o.swapped) [roles[1], roles[3]] = [roles[3], roles[1]];
+    const players = CAST.map(([name], i) => ({ id: `p${i}`, name, roleId: roles[i] as RoleId, isAlive: true, isBot: i > 0, avatar: '' })) as Player[];
+    let brain = createAIMatchBrain(players, 'random_dramatic', 'p0');
+    Object.assign(brain, { activeStoryline: 'twin_seers', wolfBluffPlan: { ...brain.wolfBluffPlan, bluffWolfId: 'p2', early: false }, publicSuspicion: {} });
+    const seerId = o.swapped ? 'p3' : 'p1';
+    brain.seerChecksByBot = { [seerId]: o.good ? { p4: 'good' } : { p2: 'wolf' } };
+    const beats = generateScheduledDiscussionBeats(brain, { players, round: 2, lang: 'vi', killedNames: [], rng: Math.random, dayDiscussSec: 90 });
+    const messages: ChatMessage[] = [];
+    let minds = emptyMinds();
+    let phase = 'day_discussion';
+    const open = () => createSoloTable({
+      matchId: () => 1, round: () => 2, lang: () => 'vi', phase: () => phase as never, players: () => players, messages: () => messages, votes: () => [],
+      brain: () => brain, mayorId: () => null, mem: () => undefined, dayStartedAt: () => 1_700_000_000_000, endsAt: () => 0, minds: () => minds,
+      post: (msg) => void messages.push(msg), vote: () => true, replyNth: () => 0, act: () => {},
+      // the Wolf gets words of its own: two ready-made claims can draw the same line, and the second is then not said
+      ask: async (view) => (view.kind === 'chat' && view.self.id === 'p2' ? { kind: 'chat', vi: 't mới là tiên tri, Trâm là sói' } : null),
+      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    });
+    let table = open();
+    // late: the Seer's claim comes long after the counter-claim was due
+    const when = o.muted ? 600_000 : o.late ? 40_000 : 0;
+    table.seeds(beats.map((b) => (when && b.speakerId === seerId ? { ...b, delayMs: when } : b)), 0);
+    for (let at = 0; at < 90_000; at += 500) {
+      if (o.reload && at === 20_000) [minds, brain, table] = [JSON.parse(JSON.stringify(minds)), JSON.parse(JSON.stringify(brain)), open()];
+      table.tick();
+      await flush();
+      mock.timers.tick(500);
+    }
+    const ballots: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      seeded(i);
+      const votes = computeSmartBotDayVotes(players, [], null, null, structuredClone(brain), { currentVotes: [], round: 2 });
+      ballots.push(votes.filter((v) => v.voterId !== 'p1' && v.voterId !== 'p3').map((v) => v.targetId).join());
+    }
+    const claims = messages.filter((m) => /^bot_(claim|seed)/.test(m.id));
+    const during = { beats, claims, ballots, suspicion: { ...brain.publicSuspicion } };
+    phase = 'night';
+    table.tick();
+    return { ...during, brain, due: minds.due ?? [] };
+  } finally {
+    Math.random = random;
+    globalThis.fetch = (async () => ({ ok: false })) as never;
+    await refreshSoloAi(true);
+    globalThis.fetch = real;
+    mock.timers.reset();
+  }
+}
+
+test('no Wolf answers a claim that never reached the chat, and it leaves no trace', async () => {
+  const day = await morning({ muted: true });
+  assert.ok(day.beats.some((b) => b.speakerId === 'p2' && b.answers === 'p1' && b.targetId === 'p1'), 'the script has the counter-claim lined up');
+  assert.deepEqual(day.claims.map((m) => m.text), []);
+  assert.deepEqual(day.suspicion, {});
+  assert.equal(day.brain.publicClaims.some((c) => c.speakerId === 'p2'), false);
+  assert.equal(day.brain.wolfBluffPlan.hasClaimed, false, 'the pack may weigh a claim again tomorrow');
+  assert.equal(day.due.some((w) => w.after), false);
+});
+
+for (const [what, o] of [['a Wolf caught', {}], ['a seat cleared', { good: true }], ['late', { late: true }], ['late, a reload in between', { late: true, reload: true }]] as const) {
+  test(`a claim that is up (${what}) is answered, some seconds later`, async () => {
+    const day = await morning({ muted: false, ...o });
+    const [first, second] = [day.claims.find((m) => m.senderId === 'p1'), day.claims.find((m) => m.senderId === 'p2')];
+    assert.ok(first && second, JSON.stringify(day.claims.map((m) => m.senderId)));
+    assert.ok(second.timestamp - first.timestamp >= 3000, `${second.timestamp - first.timestamp} ms`);
+    assert.equal(day.brain.wolfBluffPlan.hasClaimed, true);
+  });
+}
+
+test('with nothing posted, moving the Seer to another seat changes no ballot and no line', async () => {
+  const [here, there] = [await morning({ muted: true }), await morning({ muted: true, swapped: true })];
+  assert.deepEqual([here.claims, there.claims], [[], []]);
+  assert.deepEqual(here.ballots, there.ballots);
+  assert.deepEqual(here.suspicion, there.suspicion);
+});
