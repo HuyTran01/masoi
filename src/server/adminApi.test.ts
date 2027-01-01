@@ -393,3 +393,20 @@ test('Netlify (a new router for every request): one Solo AI call costs one unit 
     llm.srv.close();
   }
 });
+
+test('/api/ai/solo takes the view of a big table late in a match, and still has a ceiling', async () => {
+  const llm = await mockLlm();
+  try {
+    const store = new MemoryStateStore();
+    await store.setJSON('admin/ai', { enabled: true, solo: true, provider: 'openai', baseUrl: llm.url, model: 'm', apiKey: '', dailyLimit: 10 });
+    const view = { kind: 'vote', lang: 'vi', round: 1, self: { id: 'a', roleId: 'villager' }, players: [{ id: 'a', name: 'An', alive: true }, { id: 'b', name: 'Binh', alive: true }], chat: [] };
+    const router = createApiRouter({ store, isNetlify: false, persistRooms: false, disableRateLimits: true });
+    const send = (pad: number) => router.handleRequest(new Request('http://x/api/ai/solo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ view, pad: 'x'.repeat(pad) }) }), { clientIp: '1.1.1.1' });
+    await send(45_000);
+    assert.equal(llm.seen.length, 1, 'a 45 KB request reaches the model');
+    assert.equal((await send(70_000)).status, 400);
+    assert.equal(llm.seen.length, 1);
+  } finally {
+    llm.srv.close();
+  }
+});

@@ -31,6 +31,7 @@ import {
 import { safeEqual } from './safeEqual.ts';
 import type { verifyGoogleIdToken } from './googleAuth.ts';
 import { sanitizeBotAiView } from '../game/botAi.ts';
+import { VIEW_MAX } from '../game/botMind.ts';
 import { displayNameFor, parseClientJson } from './names.ts';
 import { readClosed, writeClosed } from './gameClosed.ts';
 import {
@@ -73,10 +74,10 @@ const json = (body: unknown, status = 200): Response =>
     headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
   });
 
-async function readJson(req: Request): Promise<Record<string, unknown> | null> {
+async function readJson(req: Request, max = MAX_BODY): Promise<Record<string, unknown> | null> {
   try {
     const raw = await req.text();
-    if (raw.length > MAX_BODY) return null;
+    if (raw.length > max) return null;
     const v = (raw.trim() ? parseClientJson(raw) : {}) as Record<string, unknown>;
     return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
   } catch {
@@ -197,8 +198,9 @@ export function createAdminApi(o: {
       if (soloRate.size > 500) for (const [k, v] of soloRate) if (v.reset < t) soloRate.delete(k);
       if (!b || b.reset < t) soloRate.set(ip, { n: 1, reset: t + SOLO_RATE_WINDOW_MS });
       else if (++b.n > SOLO_RATE_LIMIT) return json({ ok: false, code: 'RATE_LIMITED' }, 429);
-      if (Number(req.headers.get('content-length') ?? 0) > MAX_BODY) return json({ ok: false, code: 'BAD_INPUT' }, 413);
-      const body = await readJson(req);
+      // a bot's view is the one big thing a browser sends: twenty seats late in a match passed 16 KB
+      if (Number(req.headers.get('content-length') ?? 0) > VIEW_MAX.body) return json({ ok: false, code: 'BAD_INPUT' }, 413);
+      const body = await readJson(req, VIEW_MAX.body);
       const s = await o.aiSource.getSettings();
       const on = s.enabled && s.solo;
       // An answer to the player's chat says how many that channel already had this round (see chatReplyLimit).
