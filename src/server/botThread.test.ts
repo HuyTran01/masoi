@@ -14,7 +14,7 @@ const names = ['Cyan', 'Thảo Vy', 'Đức Anh', 'Bảo Trâm', 'Minh Khôi', '
 const seats = names.map((name, i) => ({ id: `p${i}`, name, alive: true, bot: i > 0 }));
 
 /** A table where every bot that is asked to talk says a line naming whom it answers. */
-function play(opening: string, rng: () => number) {
+function play(opening: string, rng: () => number, reply = 'nghe nè') {
   const t = newTable();
   const chat: TableLine[] = [];
   const asked: Array<{ botId: string; from: string; at: number }> = [];
@@ -33,7 +33,7 @@ function play(opening: string, rng: () => number) {
     for (const job of tableDue(t, now)) {
       if (job.kind === 'talk' && job.why?.t === 'answer') {
         asked.push({ botId: job.botId, from: job.why.from, at: now });
-        chat.push({ id: `bot_answer_x_${chat.length}_${job.botId}`, senderId: job.botId, text: `${job.why.from} nghe nè`, at: now });
+        chat.push({ id: `bot_answer_x_${chat.length}_${job.botId}`, senderId: job.botId, text: `${job.why.from} ${reply}`, at: now });
       }
       tableDone(t, job.botId);
     }
@@ -43,13 +43,28 @@ function play(opening: string, rng: () => number) {
 
 const seeded = (seed: number) => () => (seed = (seed * 48271) % 2147483647) / 2147483647;
 
-test('a bot that is named answers first, within seconds, and the exchange stops by five lines', () => {
+test('a bot that is asked by name answers first, within seconds, and the exchange stops by five lines', () => {
   for (let seed = 1; seed <= 200; seed++) {
-    const { chat, asked } = play('Đức Anh nói nhiều ghê', seeded(seed));
+    const { chat, asked } = play('Đức Anh sao nói nhiều vậy?', seeded(seed), 'sao vậy?');
     assert.equal(asked[0]?.botId, 'p2', `seed ${seed}`);
     assert.ok(asked[0].at - 100_000 <= 4000, `seed ${seed}: ${asked[0].at}`);
     assert.ok(chat.length >= 3 && chat.length <= 5, `seed ${seed}: ${chat.length} lines`);
   }
+});
+
+test('a passing mention is let go by about half the time, and when it is not, the one named answers first', () => {
+  let quiet = 0;
+  for (let seed = 1; seed <= 200; seed++) {
+    const { chat, asked } = play('Đức Anh nói nhiều ghê', seeded(seed));
+    if (!asked.length) {
+      quiet++;
+      continue;
+    }
+    assert.equal(asked[0].botId, 'p2', `seed ${seed}`);
+    assert.ok(asked[0].at - 100_000 <= 4000, `seed ${seed}: ${asked[0].at}`);
+    assert.ok(chat.length <= 5, `seed ${seed}: ${chat.length} lines`);
+  }
+  assert.ok(quiet > 70 && quiet < 130, String(quiet));
 });
 
 test('a line naming nobody still gets picked up by somebody else', () => {

@@ -10,6 +10,7 @@ import { createSoloTable } from '../game/soloTable.ts';
 import { refreshSoloAi } from '../game/soloAi.ts';
 import { createAIMatchBrain } from '../game/smartAI.ts';
 import { emptyMinds } from '../game/botMind.ts';
+import { turn } from './talkRig.ts';
 import { newTable } from '../game/botTable.ts';
 import { plainName } from '../game/botAi.ts';
 import type { ChatMessage, Player, RoleId } from '../types/game.ts';
@@ -128,4 +129,27 @@ test('Play with bots: the same', async () => {
     [globalThis.fetch, Math.random] = real;
     mock.timers.reset();
   }
+});
+
+// pressing the same bot again draws from its own small "pushed" pools: they run out first
+async function pressed(asker: string) {
+  const table = { ...newTable(), used: [...ALL] };
+  const chat: Array<[string, string]> = [];
+  const got: Array<{ line: string; late: number }> = [];
+  for (let i = 0; i < 6; i++) {
+    chat.push([asker, 'sao bà vote tui vậy?']);
+    const { line, late } = await turn({ who: 'Đức Huy', asker, asked: 'sao bà vote tui vậy?', chat: [...chat], write: [''], table });
+    got.push({ line, late });
+    if (line) chat.push(['Đức Huy', line]);
+  }
+  return got;
+}
+
+test('a person pressing a bot six times with the model silent is answered every time; between bots silence stays', async () => {
+  const person = await pressed('Tèo');
+  // its own line, or, where the only one left is what it just typed, the turn goes to somebody else: never dropped
+  assert.ok(person.every((x) => x.line || x.late === 1), JSON.stringify(person));
+  assert.ok(person.filter((x) => x.line).length >= 4, JSON.stringify(person));
+  const bots = await pressed('Linh');
+  assert.ok(bots.some((x) => !x.line) && bots.every((x) => !x.late), JSON.stringify(bots));
 });
