@@ -537,6 +537,27 @@ for (const [w, h] of [[390, 844], [360, 640]]) {
       const found = await overlaps(page);
       const bad = [...found.pairs.filter((p) => /player-nameplate\(/.test(p) && !/bubble|player-nameplate(?!\()/.test(p)), ...found.covered.filter((c) => c.startsWith('player-nameplate'))];
       expect.soft(bad, `${phase}: a plate lies on something`).toEqual([]);
+      // People call chairs by number. A plate with no line reads as the nearest head, so that head is its owner's; a
+      // plate on a line never stands straight over somebody else's head.
+      const astray = await page.evaluate(() => {
+        type Box = { x: number; y: number; w: number; h: number };
+        const hook = (window as unknown as { __VILLAGE_DEBUG__: { getBodies: () => Array<{ id: string; seat: number; head: Box }> } }).__VILLAGE_DEBUG__;
+        const heads = hook.getBodies();
+        return [...document.querySelectorAll<HTMLElement>('[data-testid="player-nameplate"][data-alive="true"]')].filter((e) => e.style.display !== 'none').flatMap((e) => {
+          const own = heads.find((h) => h.id === e.dataset.playerId);
+          if (!own) return [];
+          const q = e.querySelector('[data-name]')!.parentElement!.parentElement!.getBoundingClientRect();
+          if (e.querySelector<HTMLElement>('[data-leader]')!.style.display !== 'block') {
+            const away = (h: Box) => Math.hypot(q.x + q.width / 2 - h.x - h.w / 2, q.y + q.height / 2 - h.y - h.h / 2);
+            const nearest = heads.reduce((a, b) => (away(b.head) < away(a.head) ? b : a));
+            return nearest.id === own.id ? [] : [`${own.seat} reads as ${nearest.seat}`];
+          }
+          return heads.filter((h) => h.id !== own.id &&
+            Math.min(q.right, h.head.x + h.head.w * 1.3) - Math.max(q.left, h.head.x - h.head.w * 0.3) > 4 &&
+            Math.min(q.bottom, h.head.y) - Math.max(q.top, h.head.y - 28) > 4).map((h) => `${own.seat}, on a line, stands over ${h.seat}`);
+        });
+      });
+      expect.soft(astray, `${phase}: numbers that read as somebody else's`).toEqual([]);
     }
   });
 }

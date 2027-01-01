@@ -173,7 +173,17 @@ export function layoutNameplates(
     const onOther = (r: Rect) =>
       faces.some((f) => f.id !== undefined && f.id !== item.id && overlaps(r, { x: f.x - f.w * grown, y: f.y, w: f.w * (1 + 2 * grown), h: f.h }));
     const open = (r: Rect) => clear(r) && !blocked.some((b) => overlaps(r, b)) && !onOther(r);
-    const free = (r: Rect) => open(r) && !faces.some((b) => overlaps(r, b));
+    // People call chairs by number, so a number on the wrong head is worse than none: without a line it stands only
+    // where the nearest head is its owner's.
+    const away = (r: Rect, f: Rect) => Math.hypot(r.x + r.w / 2 - f.x - f.w / 2, r.y + r.h / 2 - f.y - f.h / 2);
+    const others = faces.filter((f) => f.id !== undefined && f.id !== item.id);
+    const mine = (r: Rect) => {
+      const d = away(r, chin ?? { x: item.x, y: item.y, w: 0, h: 0 });
+      return others.every((f) => away(r, f) > d);
+    };
+    // straight over another head a plate that stands on a line reads as that head's
+    const above = (r: Rect) => others.some((f) => overlaps(r, { x: f.x - f.w * 0.3, y: f.y - 28, w: f.w * 1.6, h: 28 }, -3));
+    const free = (r: Rect) => open(r) && !faces.some((b) => overlaps(r, b)) && (item.mode !== 'pill' || mine(r));
     const own = (r: Rect) => spines.every((s) => s.id === item.id || gap(r, s) > gap(r, spine(item)));
     const take = (offset: number, mode: PlateMode, w: number, h: number, bad = 0) => {
       const r = box(offset, w, h);
@@ -190,7 +200,7 @@ export function layoutNameplates(
     const tries = !isFocus(item)
       ? sits.filter((k) => Math.abs(box(k, item.w, item.h).x + item.w / 2 - item.x) <= 16)
       : [...(noBack ? [0] : [0, onBack]), ...[...FOCUS_OFFSETS.keys()].slice(1)].filter(
-          (k) => k === 0 || own(box(k, item.w, item.h))
+          (k) => k === 0 || (own(box(k, item.w, item.h)) && (k === onBack || !above(box(k, item.w, item.h))))
         );
     const offBodies = (r: Rect) => free(r) && !bodies.some((b) => b.id !== item.id && overlaps(r, b));
     // Only places touching your own puppet (head, torso, stool) are worth dodging a neighbour's body for;
@@ -266,20 +276,55 @@ export function layoutNameplates(
       }
     }
     // No room for more: just the seat number, on the head (over a face if it must), else torso, else just higher.
-    // It may touch its neighbours and slide half its width, as long as it still reads as this puppet's.
-    // A full table on a phone can leave a seat no such spot, and every chair needs its number: then it lies over the
-    // lantern string, and last of all goes higher, nearer a neighbour or not, with the line down to say whose it is.
-    const near = [0, ...(item.footY === undefined ? [] : [onBack]), 1];
-    const spots = [[near, false, false], [near, false, true], [[1, 2], true, true]] as const;
+    // It may touch its neighbours and slide half its width, as long as it still reads as this puppet's. A full table on
+    // a phone can leave a seat no such spot, and every chair needs its number: then it lies over the lantern string,
+    // sits flush with the screen's edge, and last of all stands away with a line down to its owner.
     const wide = raw.mode === 'pill' ? Math.max(PILL.w, raw.w) : PILL.w; // a number with its speaker is wider
-    for (const [k, dx, far, over] of spots.flatMap(([ks, far, over]) => ks.flatMap((k) => [0, -14, 14].map((dx) => [k, dx, far, over] as const)))) {
-      const r = box(k, wide, PILL.h);
-      r.x += dx;
-      if (!inside(r) || placed.some((p) => overlaps(r, p, -2)) || blocked.some((b) => !(over && b === cord) && overlaps(r, b)) || faces.some((f) => f.id !== undefined && overlaps(r, f)) || (!far && (k || dx) && !own(r))) continue;
-      placed.push({ id: item.id, mode: 'pill', leader: Boolean(far), ...r });
+    // Straight over another head, or on the spot where another's number belongs, it would read as theirs.
+    const theirs = (r: Rect) =>
+      above(r) ||
+      items.some((i) => i.id !== item.id && overlaps(r, { x: i.x - PILL.w / 2, y: i.y - PILL.h, w: PILL.w, h: PILL.h }, -3));
+    const usable = (r: Rect, onCord: boolean) =>
+      r.x >= 0 && r.y >= MARGIN && r.x + r.w <= viewport.w && r.y + r.h <= viewport.h - MARGIN &&
+      !placed.some((p) => overlaps(r, p, -2)) && !blocked.some((b) => !(onCord && b === cord) && overlaps(r, b)) &&
+      !faces.some((f) => f.id !== undefined && overlaps(r, f));
+    const put = (r: Rect, leader: boolean) => {
+      placed.push({ id: item.id, mode: 'pill', leader, ...r });
       memory.delete(item.id); // else hysteresis re-inflates the pill to full width at a spot that only fit the pill
-      break;
+    };
+    const near = [0, ...(item.footY === undefined ? [] : [onBack]), 1].flatMap((k) =>
+      [0, -14, 14].map((dx) => {
+        const r = box(k, wide, PILL.h);
+        r.x += dx;
+        return { r, moved: Boolean(k || dx) };
+      }));
+    const flush = { x: Math.max(0, Math.min(viewport.w - wide, item.x - wide / 2)), y: item.y - PILL.h, w: wide, h: PILL.h };
+    const spot =
+      [false, true].flatMap((onCord) => near.filter(({ r, moved }) => inside(r) && usable(r, onCord) && mine(r) && (!moved || (own(r) && !theirs(r)))))[0]?.r ??
+      (usable(flush, true) && mine(flush) ? flush : undefined);
+    if (spot) {
+      put(spot, false);
+      continue;
     }
+    // better up a floor than sideways, and never with the line drawn through somebody's head if it can be helped
+    const through = (r: Rect) =>
+      [0.2, 0.4, 0.6, 0.8].some((t) => {
+        const [px, py] = [r.x + r.w / 2 + (item.x - r.x - r.w / 2) * t, r.y + r.h + (item.y - r.y - r.h) * t];
+        return others.some((f) => px > f.x - f.w * 0.3 && px < f.x + f.w * 1.3 && py > f.y && py < f.y + f.h);
+      });
+    const cost = (r: Rect) => (through(r) ? 1000 : 0) + Math.abs(r.x + r.w / 2 - item.x) * 2 + Math.abs(r.y + r.h - item.y);
+    const line = [0, 1, 2, 3]
+      .flatMap((row) => [0, -14, 14, -28, 28, -42, 42, -56, 56].map((dx) => ({
+        x: Math.max(2, Math.min(viewport.w - 2 - wide, item.x + dx - wide / 2)),
+        y: item.y - PILL.h - row * 26,
+        w: wide,
+        h: PILL.h,
+      })))
+      .filter((r) => usable(r, true) && !theirs(r))
+      .sort((a, b) => cost(a) - cost(b))[0];
+    // and where not even that fits, the nearest spot that still reads as this puppet's, on a line
+    const last = line ?? near.find(({ r, moved }) => inside(r) && usable(r, true) && (!moved || own(r)))?.r;
+    if (last) put(last, true);
   }
   return { placed, memory };
 }
