@@ -398,20 +398,22 @@ export async function runAfterTalk(room: AfterRoom, picks: ReadonlyArray<{ botId
       const c = cannedAfter(view);
       return { vi: inVoice(c.vi, plainName(room.name(botId))), en: styleLine(c.en, persona, names) };
     };
-    // against the cards: written again once, and if it is still not so, the ready-made line for this hook
+    // against the cards: written again once, and if it is still not so, that bot says nothing
     let canned = false;
     const wrong = (l: { vi: string; en: string }) => foul(l.vi) || foul(l.en) || afterFault(l.vi, view) || afterFault(l.en, view) || strays(l.vi, view) || strays(l.en, view);
     if (line && wrong(line)) {
       d = await room.ask({ ...view, redo: line.vi }).catch(() => null);
       if (room.now() - start > TOO_LATE_MS) return;
       line = style(d);
-      if (!line || wrong(line)) {
+      // the AI answered (or chose silence): nothing ready-made goes under this bot's name. Only a failed call does
+      if (d ? !line || wrong(line) : true) {
+        if (d) continue;
         line = stock();
         canned = true;
       }
     }
-    // the Tanner's win is told even when the model gives nothing
-    if (!line?.vi && view.after?.hook.t === 'tanner_won') {
+    // the Tanner's win is told even when the model cannot be had
+    if (!d && view.after?.hook.t === 'tanner_won') {
       line = stock();
       canned = true;
     }

@@ -4702,7 +4702,8 @@ export default function App() {
 
     // Visual 3D prop teasing & expressive Agrou campfire emote between bots
     const aliveBots = effectivePlayers.filter((p) => p.isBot && p.isAlive);
-    if (aliveBots.length >= 2) {
+    // a head throws what it chooses on its own turn (its act): nothing is thrown for it
+    if (aliveBots.length >= 2 && !soloTable.byBrain()) {
       const botPick = aliveBots[Math.floor(Math.random() * aliveBots.length)];
       const otherBot = aliveBots.find((b) => b.id !== botPick.id) || aliveBots[0];
       const scheduledMatchId = matchInstanceIdRef.current;

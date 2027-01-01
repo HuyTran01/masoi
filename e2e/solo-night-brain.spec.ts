@@ -17,7 +17,7 @@ async function table(page: Page, roles: string[], patch: Record<string, unknown>
   await page.addInitScript(() => {
     localStorage.setItem('werewolf_pref_role', 'werewolf');
     localStorage.setItem('werewolf_pref_village_size', '8');
-    localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 60, botStepSec: 3, dayDiscussSec: 90, dayVoteSec: 30 }));
+    localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 10, botStepSec: 3, dayDiscussSec: 90, dayVoteSec: 30 }));
     // applied as the next page loads, so nothing the old page saves on its way out can undo it
     const forge = sessionStorage.getItem('e2e_forge');
     if (!forge) return;
@@ -93,11 +93,18 @@ async function dawn(page: Page) {
 }
 
 test('a bitten Witch head that uses no potion dies: no scripted heal is added', async ({ page }) => {
+  let answered = false;
   await fake(page, (step, players) => {
     if (step === 'werewolf') return { target: players.find((p) => p.roleId === 'witch')!.id };
-    return step === 'witch' ? { heal: null, poison: null } : null;
+    if (step !== 'witch') return null;
+    answered = true;
+    return { heal: null, poison: null };
   });
   await table(page, ['villager', 'werewolf', 'witch', ...villagers(5)], { phase: 'night', round: 2, nightStepIndex: 0 });
+  // the player sleeps through: the steps still to come are settled in one go
+  await expect.poll(() => answered, { timeout: 30_000 }).toBe(true);
+  await page.waitForTimeout(500);
+  await page.getByTestId('blindfold-skip-night-btn').click();
   await dawn(page);
   expect((await seats(page)).find((p) => p.roleId === 'witch')!.isAlive).toBe(false);
 });
@@ -116,4 +123,21 @@ test('the Cupid head\'s pair stands, even where the script would have put me in 
   const paired = (await seats(page)).filter((p) => p.loverId).map((p) => p.id);
   expect(chosen).toHaveLength(2);
   expect(paired.sort()).toEqual([...chosen].sort());
+});
+
+test('no bot throws anything its head did not choose', async ({ page }) => {
+  const acts: string[] = [];
+  let turns = 0;
+  await page.route('**/api/ai/status', (r) => r.fulfill({ json: { ok: true, solo: true, online: true } }));
+  await page.route('**/api/ai/solo', (r) => {
+    const v = r.request().postDataJSON().view;
+    if (v.kind !== 'chat') return r.fulfill({ json: { ok: false } });
+    turns++;
+    acts.push(...(v.acts ?? []).map((a: unknown) => JSON.stringify(a)));
+    return r.fulfill({ json: { ok: true, decision: { kind: 'chat', quiet: true } } });
+  });
+  await table(page, ['villager', 'werewolf', ...villagers(6)], { phase: 'night', round: 2, nightStepIndex: 0 });
+  await dawn(page);
+  await expect.poll(() => turns, { timeout: 40_000 }).toBeGreaterThan(3);
+  expect(acts.filter((a) => /ném|tạt|tặng/.test(a))).toEqual([]);
 });
