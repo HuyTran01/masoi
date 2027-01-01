@@ -39,3 +39,17 @@ test('"you are in the middle of it" is not said all match about a claim whose cl
   assert.equal(stuck({ pinned: [mine] }), true);
   assert.equal(stuck({ pinned: [mine], players: players.map((p) => ({ ...p, alive: p.id !== 'p2' })) }), false, 'the Wolf named is gone');
 });
+
+test('from day two a line asks only about things that did happen', () => {
+  const asks = (more: object) => task(more).split('chuyện đã xảy ra thật:')[1] ?? '';
+  assert.equal(asks({}), '', 'nothing happened: nothing offered');
+  const all = asks({
+    pinned: [claim(3)],
+    history: ['Ngày 3: phiếu: Vy→Nam; không treo ai; đổi phiếu: Vy Nam→Khôi.'],
+    facts: { phase: 'day_discussion', deaths: [{ id: 'p2', round: 4, how: 'night' }], rounds: [{ round: 3, votes: [{ voter: 'p1', target: 'p0' }], lynched: null }], said: [] },
+  });
+  for (const part of ['phiếu hôm qua', 'ai đổi phiếu', 'lời khai', 'người vừa chết']) assert.ok(all.includes(part), part);
+  const quiet = asks({ facts: { phase: 'day_discussion', deaths: [{ id: 'p2', round: 2, how: 'night' }], rounds: [{ round: 3, votes: [{ voter: 'p1', target: 'p0' }], lynched: null }], said: [] } });
+  assert.ok(quiet.includes('phiếu hôm qua'));
+  assert.ok(!/đổi phiếu|lời khai|vừa chết/.test(quiet), quiet);
+});

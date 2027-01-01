@@ -576,7 +576,14 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
   } else {
     const what = v.intent ? markDead(v, vi ? v.intent.vi : v.intent.en) : vi ? 'Nói một điều về ván này.' : 'Say one thing about this match.';
     task = vi ? `${v.nudge ? 'Bàn đang im. ' : ''}Nhắn đúng một câu, chỉ làm một việc này: ${what} Không chen chuyện khác.` : `${v.nudge ? 'The table went quiet. ' : ''}Write one line that does only this: ${what} Nothing else in it.`;
-    if (v.round > 1) task += vi ? ' Nếu có hỏi ai thì hỏi chuyện đã xảy ra thật: phiếu hôm qua, ai đổi phiếu, lời khai, người vừa chết.' : ' If you ask somebody, ask about what really happened: a ballot from yesterday, who switched, a claim, who just died.';
+    const happened: Array<[unknown, string, string]> = [
+      [v.facts?.rounds.some((r) => r.round === v.round - 1 && r.votes.length), 'phiếu hôm qua', 'a ballot from yesterday'],
+      [v.history?.some((l) => /đổi phiếu|changed vote/.test(l)), 'ai đổi phiếu', 'who switched'],
+      [v.pinned?.length || v.facts?.claims?.length, 'lời khai', 'a claim'],
+      [v.facts?.deaths.some((d) => d.round === v.round && d.how === 'night'), 'người vừa chết', 'who just died'],
+    ];
+    const real = happened.filter(([did]) => did).map((x) => (vi ? x[1] : x[2])).join(', ');
+    if (v.round > 1 && real) task += vi ? ` Nếu có hỏi ai thì hỏi chuyện đã xảy ra thật: ${real}.` : ` If you ask somebody, ask about what really happened: ${real}.`;
   }
   // (a dead claimer's word presses the day after, not for the rest of the match; one's own, while a named Wolf lives)
   if (v.pinned?.some((c) => (c.wolves.includes(v.self.id) && (!c.dead || v.round - c.day <= 1)) || (c.by === v.self.id && c.wolves.some((id) => v.players.some((p) => p.id === id && p.alive))))) task += vi ? ' Bạn đang dính chuyện lớn (lời khai ở trên): đừng đổi sang chuyện khác, đừng bốc đại tên người khác.' : ' You are in the middle of the claim above: stay on it, do not drag in random names.';
