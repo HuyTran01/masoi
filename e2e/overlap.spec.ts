@@ -48,7 +48,7 @@ async function check(page: Page, state: string, also: ReadonlyArray<readonly [nu
   await page.waitForTimeout(400);
 }
 
-async function open(page: Page, role: string, size: number, url = '/', lang = 'vi') {
+async function open(page: Page, role: string, size: number, url = '/', lang = 'vi', motion: 'reduce' | 'no-preference' = 'reduce') {
   await page.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
   await page.addInitScript(
     ([r, n, l]) => {
@@ -61,12 +61,12 @@ async function open(page: Page, role: string, size: number, url = '/', lang = 'v
     },
     [role, String(size), lang]
   );
-  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.emulateMedia({ reducedMotion: motion });
   await page.goto(url);
 }
 
-async function startSolo(page: Page, role: string, size: number, card = false) {
-  await open(page, role, size);
+async function startSolo(page: Page, role: string, size: number, card = false, motion: 'reduce' | 'no-preference' = 'reduce') {
+  await open(page, role, size, '/', 'vi', motion);
   await page.getByTestId('title-quick-play-ai-btn').click();
   await expect(page.getByTestId('role-card')).toBeVisible({ timeout: 60_000 });
   if (card) await check(page, `card-down-${role}`);
@@ -462,3 +462,46 @@ test('reduced motion: a plate has its new size as soon as its mode is set', asyn
     }));
   expect(stale).toEqual([]);
 });
+
+// The rest of this file runs with reduced motion; this one with motion on. The speaking light follows real messages,
+// so it is set here by hand, speaker icon and all. The head drawn is 1.6 times as wide as the hook's box.
+for (const size of [8, 12]) {
+  test(`motion on, ${size} seats: a speaking plate stays off the other heads`, async ({ page }) => {
+    await startSolo(page, 'villager', size, false, 'no-preference');
+    await toDay(page, 'talk', false);
+    await setPlayerAlive(page, true);
+    for (const [w, h] of [[390, 844], [844, 390]]) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.waitForTimeout(1600);
+      const bots = await page.locator('[data-testid="player-nameplate"][data-player-id^="bot_"][data-alive="true"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-player-id')!));
+      for (const id of bots) {
+        const plate = page.locator(`[data-testid="player-nameplate"][data-player-id="${id}"]`);
+        await plate.evaluate((el: HTMLElement) => {
+          el.dataset.speaking = 'true';
+          el.querySelector('[data-name]')!.after(Object.assign(document.createElement('span'), { textContent: '🔊', className: 'lit group-data-[mode=pill]:hidden' }));
+        });
+        await page.waitForTimeout(600);
+        const over = () => page.evaluate(() => {
+          const hook = (window as unknown as { __VILLAGE_DEBUG__: { getBodies: () => Array<{ id: string; seat: number; head: { x: number; y: number; w: number; h: number } }> } }).__VILLAGE_DEBUG__;
+          const names = [...document.querySelectorAll<HTMLElement>('[data-testid="player-nameplate"]:not([data-mode="pill"])')].filter((e) => e.style.display !== 'none');
+          return hook.getBodies().flatMap(({ id, seat, head }) => names.filter((e) => e.dataset.playerId !== id).flatMap((e) => {
+            const q = e.querySelector('[data-name]')!.parentElement!.parentElement!.getBoundingClientRect();
+            const across = Math.min(q.right, head.x + head.w * 1.3) - Math.max(q.left, head.x - head.w * 0.3);
+            const down = Math.min(q.bottom, head.y + head.h) - Math.max(q.top, head.y);
+            return across > 1.5 && down > 1.5 ? [`${e.innerText.replace(/\n/g, ' ')} over head ${seat}`] : [];
+          }));
+        });
+        let found = await over();
+        if (found.length) {
+          await page.waitForTimeout(900); // a plate holds its place for a few passes before it moves
+          found = await over();
+        }
+        expect.soft(found, `${w}x${h}, ${id} speaking`).toEqual([]);
+        await plate.evaluate((el: HTMLElement) => {
+          el.dataset.speaking = 'false';
+          el.querySelector('.lit')?.remove();
+        });
+      }
+    }
+  });
+}
