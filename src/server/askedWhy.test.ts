@@ -29,12 +29,33 @@ test('every other turn is drawn as before', () => {
   }
 });
 
-test('torn about a line that asks why, the reason in the head is in the prompt and may be said', () => {
-  const say = { from: 'Hải Đăng', y: 'Đăng bảo Lam không có lý do để vote Đăng', act: 'torn', cur: 'Đăng', why: 'dồn phiếu cho chắc' };
+const torn = (y: string) => ({ kind: 'chat', say: { from: 'Hải Đăng', y, act: 'torn', cur: 'Hải Đăng', why: 'Đăng đổi phiếu phút chót' } });
+
+test('torn and asked why, the task is to give the reason, with no talk of moods', () => {
   for (let seed = 0; seed < 60; seed++) {
-    const line = task(view({ kind: 'chat', say }, seed));
-    assert.match(line, /Lý do trong đầu: dồn phiếu cho chắc\. Họ đang hỏi vì sao: câu của bạn phải có lý do đó/);
+    const line = task(view(torn('Đăng hỏi sao Lam vote Đăng'), seed));
+    assert.match(line, /Trả lời đúng lý do trong đầu: «Đăng đổi phiếu phút chót»/);
+    assert.match(line, /đang chưa chắc/);
+    assert.doesNotMatch(line, /phân vân|đứa nóng/);
     assert.doesNotMatch(line, BAN);
-    assert.equal(task(view({ kind: 'chat', say }, seed, 'werewolf')), line);
+    assert.equal(task(view(torn('Đăng hỏi sao Lam vote Đăng'), seed, 'werewolf')), line);
   }
+});
+
+test('torn with nobody asking why is as it was', () => {
+  const line = task(view(torn('Đăng bảo Lam hùa theo'), 1));
+  assert.match(line, /đang phân vân về đúng ý vừa nghe.*Không tha, không rút phiếu\. Đúng một câu ngắn/);
+  assert.doesNotMatch(line, /Lý do trong đầu|Nói thẳng lý do/);
+});
+
+test('"thấy sao", "không sao đâu", "sao cũng được" ask for no reason; "Lam sao" does', () => {
+  const forced = (text: string) => /Nói thẳng lý do/.test(task(view(asked(text), 1)));
+  for (const text of ['Lam thấy sao', 'Lam nghĩ sao', 'Lam tính sao', 'không sao đâu Lam', 'Lam k sao', 'có sao đâu Lam', 'Lam sao cũng được', 'Lam làm sao mà biết']) assert.ok(!forced(text), text);
+  for (const text of ['Lam sao vote t', 'lam sao vote t', 'sao Lam nghi Khôi', 'Lam vì sao vote My']) assert.ok(forced(text), text);
+});
+
+test('told to explain or to speak up, by name, is being asked', () => {
+  for (const text of ['Lam giải thích đi', 'Lam trả lời t đi', 'Lam nói thử coi'])
+    for (const role of ['villager', 'werewolf']) assert.doesNotMatch(task(view(asked(text), 1, role)), /Không ai hỏi bạn/, text);
+  assert.match(task(view(asked('Lam nói đúng á'), 1)), /Không ai hỏi bạn/);
 });

@@ -337,9 +337,10 @@ export const capNote = (vi: boolean, cap?: number): string => {
 };
 export const ASKS_REASON = /(?<![\p{L}])(?:sao|vì|vi sao|tại|why|how come|lý do|ly do)(?![\p{L}])/iu;
 // a question for a reason, not one given: a bare "vì" or "tại" is "because"
-const WHY_ASKED = /(?<![\p{L}])(?:sao|vi sao|why|how come|lý do|ly do)(?![\p{L}])|(?<![\p{L}])(?:vì|tại)\s*(?:\?|gì(?![\p{L}])|đâu(?![\p{L}]))/iu;
+// "thấy sao", "không sao đâu", "sao cũng được" ask for no reason ("lam sao" stays: Lam is a name)
+const WHY_ASKED = /(?<![\p{L}])(?<!(?<![\p{L}])(?:nghĩ|nghi|thấy|thay|tính|không|ko|k|có|làm)\s+)sao(?![\p{L}])(?!\s+(?:đâu|cũng)(?![\p{L}]))|(?<![\p{L}])(?:vi sao|vì sao|why|how come|lý do|ly do)(?![\p{L}])|(?<![\p{L}])(?:vì|tại)\s*(?:\?|gì(?![\p{L}])|đâu(?![\p{L}]))/iu;
 /** This bot is being asked why: by name, or in what it is now answering. Then a reason is never forbidden. */
-const askedWhy = (v: BotAiView): boolean => (v.say ? v.say.act === 'why' || WHY_ASKED.test(v.say.y ?? '') : Boolean(v.replyTo?.toMe && !v.replyTo.follow && WHY_ASKED.test(v.replyTo.part ?? v.replyTo.text)));
+const askedWhy = (v: BotAiView): boolean => (v.say ? v.say.act === 'why' || (v.say.act === 'torn' && WHY_ASKED.test(v.say.y ?? '')) : Boolean(v.replyTo?.toMe && !v.replyTo.follow && WHY_ASKED.test(v.replyTo.part ?? v.replyTo.text)));
 const plainReason = (v: BotAiView, vi: boolean): string =>
   !askedWhy(v) ? '' : vi ? ' Nói thẳng lý do, khỏi rào đón; lý do trong đầu có qua loa cũng cứ nói thật, đừng chế.' : ' Give the reason straight, no hedging; if the one in your head is thin, say it as it is, make nothing up.';
 /** No shorter than this: a person who asked why or wrote at length gets more than a grunt, and a ballot told of carries a name. */
@@ -402,7 +403,7 @@ const SAID: Record<NonNullable<NonNullable<BotAiView['replyTo']>['says']>, [stri
 
 /** A line that reads as a question: named in one, a bot is asked. */
 const ABOUT_VOTE = /(?<![\p{L}])(?:vote|voted|voting|suspect|bỏ|phiếu|nghi|ngờ|dí|cà|dồn|treo)(?![\p{L}])/iu;
-const QUESTION = /\?|(?<![\p{L}])(?:sao|hả|hở|ai|gì|nào|không|ko|who|why|what)(?![\p{L}])|(?<![\p{L}])(?:v|vậy|z)\s*$/iu;
+const QUESTION = /\?|(?<![\p{L}])(?:sao|hả|hở|ai|gì|nào|không|ko|who|why|what)(?![\p{L}])|(?<![\p{L}])(?:v|vậy|z)\s*$|(?<![\p{L}])(?:nói|giải thích|trả lời)\s+(?:[\p{L}]+\s+){0,2}?(?:đi|coi)(?![\p{L}])/iu;
 
 /** How much room a table line gets: by what it answers, never by the speaker's card. */
 function chatRoom(v: BotAiView): Room {
@@ -813,7 +814,8 @@ export function buildSayPrompt(v: BotAiView): BotAiPrompt {
         why: `${s.from} hỏi sao bạn chỉ ${cur}. Trả lời đúng lý do trong đầu: «${s.why || 'vote bừa'}».${same}`,
         snap: `${s.from} vừa chửi hoặc cà khịa bạn. Đáp một câu bực hoặc chọc lại, đừng nhắc chuyện treo ai.`,
         banter: `${s.from} nói chuyện ngoài lề. Đáp một câu phiếm, đừng nhắc chuyện treo ai.`,
-        torn: `${heard} Câu đó trúng chỗ bạn chưa chắc, nhưng phiếu vẫn ở ${cur}. Nhắn một câu để lộ là đang phân vân về đúng ý vừa nghe, theo tính bạn: đứa nóng thì gắt lên vì phân vân, đứa nhát thì xót, đứa lì thì bực vì bị nói trúng, đứa hay đùa thì cười trừ.${stock} Không tha, không rút phiếu.${s.why ? ` Lý do trong đầu: ${s.why}. ${askedWhy(v) ? 'Họ đang hỏi vì sao: câu của bạn phải có lý do đó.' : 'Họ hỏi vì sao thì nói luôn lý do đó.'}` : ''}`,
+        // asked why while unsure: the answer is the reason, and any talk of moods crowded it out
+        torn: askedWhy(v) ? `${s.from} hỏi sao bạn chỉ ${cur}. Trả lời đúng lý do trong đầu: «${s.why || 'vote bừa'}».${same} Nghe là biết bạn đang chưa chắc.` : `${heard} Câu đó trúng chỗ bạn chưa chắc, nhưng phiếu vẫn ở ${cur}. Nhắn một câu để lộ là đang phân vân về đúng ý vừa nghe, theo tính bạn: đứa nóng thì gắt lên vì phân vân, đứa nhát thì xót, đứa lì thì bực vì bị nói trúng, đứa hay đùa thì cười trừ.${stock} Không tha, không rút phiếu.`,
       }[s.act]
     : {
         drop: `${where(`${cur} is not who you point at any more, and you point at nobody else yet.`)}${gone}${yours}${open}`,
@@ -822,7 +824,7 @@ export function buildSayPrompt(v: BotAiView): BotAiPrompt {
         why: `${s.from} asks why you point at ${cur}. Answer with the reason in your head: «${s.why || 'a blind pick'}».${same}`,
         snap: `${s.from} just insulted or jabbed you. One annoyed or teasing line back, nothing about hanging anybody.`,
         banter: `${s.from} said something off topic. One small-talk line back, nothing about hanging anybody.`,
-        torn: `${heard} That one got to you, but your vote stays on ${cur}. One line that shows you are torn about that very point, in your own temper: a hot one snaps at being unsure, a timid one feels sorry, a stubborn one is annoyed that it landed, a joker laughs it off.${stock} Do not let them off or pull your vote.${s.why ? ` Your reason: ${s.why}. ${askedWhy(v) ? 'They are asking why: your line has to give it.' : 'If they ask why, give it.'}` : ''}`,
+        torn: askedWhy(v) ? `${s.from} asks why you point at ${cur}. Answer with the reason in your head: «${s.why || 'a blind pick'}».${same} Let it sound unsure.` : `${heard} That one got to you, but your vote stays on ${cur}. One line that shows you are torn about that very point, in your own temper: a hot one snaps at being unsure, a timid one feels sorry, a stubborn one is annoyed that it landed, a joker laughs it off.${stock} Do not let them off or pull your vote.`,
       }[s.act];
   // said last so it is the freshest thing: a line that lets go has to take it up
   const last = (s.act === 'drop' || s.act === 'move') && s.y ? (vi ? `\nCâu của bạn phải dính vào ý này: ${s.y}.` : `\nYour line has to take up this point: ${s.y}.`) : '';
