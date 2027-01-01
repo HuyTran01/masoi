@@ -336,8 +336,15 @@ export const capNote = (vi: boolean, cap?: number): string => {
   return vi ? ` LẦN NÀY tối đa ${cap} chữ, đừng viết dài hơn.` : ` ${cap} words at most this time, no longer.`;
 };
 export const ASKS_REASON = /(?<![\p{L}])(?:sao|vì|vi sao|tại|why|how come|lý do|ly do)(?![\p{L}])/iu;
+// a question for a reason, not one given: a bare "vì" or "tại" is "because"
+const WHY_ASKED = /(?<![\p{L}])(?:sao|vi sao|why|how come|lý do|ly do)(?![\p{L}])|(?<![\p{L}])(?:vì|tại)\s*(?:\?|gì(?![\p{L}])|đâu(?![\p{L}]))/iu;
+/** This bot is being asked why: by name, or in what it is now answering. Then a reason is never forbidden. */
+const askedWhy = (v: BotAiView): boolean => (v.say ? v.say.act === 'why' || WHY_ASKED.test(v.say.y ?? '') : Boolean(v.replyTo?.toMe && !v.replyTo.follow && WHY_ASKED.test(v.replyTo.part ?? v.replyTo.text)));
+const plainReason = (v: BotAiView, vi: boolean): string =>
+  !askedWhy(v) ? '' : vi ? ' Nói thẳng lý do, khỏi rào đón; lý do trong đầu có qua loa cũng cứ nói thật, đừng chế.' : ' Give the reason straight, no hedging; if the one in your head is thin, say it as it is, make nothing up.';
 /** No shorter than this: a person who asked why or wrote at length gets more than a grunt, and a ballot told of carries a name. */
 function floorOf(v: BotAiView): number {
+  if (askedWhy(v)) return 8;
   const r = v.replyTo;
   if (r && !r.bot && (r.text.trim().split(/\s+/).length > 12 || ASKS_REASON.test(r.part ?? r.text))) return 5;
   const event = v.event?.t;
@@ -555,7 +562,7 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
   // while the vote is open the ballot stands right above the task, so the line never says otherwise
   const held = v.votes?.find((x) => x.voter === v.self.id)?.target;
   const ballot = held === undefined ? [] : [`${vi ? 'Phiếu của bạn lúc này' : 'Your vote right now'}: ${held === ABSTAIN ? (vi ? 'trắng (không chỉ ai)' : 'nobody') : nm(held)}.`];
-  const user = [who(v, p, vi), ...table(v, vi), ...secret(v, vi), ...head(v, vi), ...talk(v, vi), ...facts(v, vi, task), ...ballot, `${vi ? 'Việc' : 'Task'} [CHAT]: ${task} ${act}${capNote(vi, cap)} ${vi ? 'Trả' : 'Reply'} {${jsonSay(both, vi, cap)}${v.replyTo?.follow ? ',"doc":"xuoi|ne|vo_ly"' : ''}}`].join('\n');
+  const user = [who(v, p, vi), ...table(v, vi), ...secret(v, vi), ...head(v, vi), ...talk(v, vi), ...facts(v, vi, task), ...ballot, `${vi ? 'Việc' : 'Task'} [CHAT]: ${task} ${act}${capNote(vi, cap)}${plainReason(v, vi)} ${vi ? 'Trả' : 'Reply'} {${jsonSay(both, vi, cap)}${v.replyTo?.follow ? ',"doc":"xuoi|ne|vo_ly"' : ''}}`].join('\n');
   return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: (both ? 220 : 130) + (joke ? 90 : 0), temperature: 1 };
 }
 
@@ -806,7 +813,7 @@ export function buildSayPrompt(v: BotAiView): BotAiPrompt {
         why: `${s.from} hỏi sao bạn chỉ ${cur}. Trả lời đúng lý do trong đầu: «${s.why || 'vote bừa'}».${same}`,
         snap: `${s.from} vừa chửi hoặc cà khịa bạn. Đáp một câu bực hoặc chọc lại, đừng nhắc chuyện treo ai.`,
         banter: `${s.from} nói chuyện ngoài lề. Đáp một câu phiếm, đừng nhắc chuyện treo ai.`,
-        torn: `${heard} Câu đó trúng chỗ bạn chưa chắc, nhưng phiếu vẫn ở ${cur}. Nhắn một câu để lộ là đang phân vân về đúng ý vừa nghe, theo tính bạn: đứa nóng thì gắt lên vì phân vân, đứa nhát thì xót, đứa lì thì bực vì bị nói trúng, đứa hay đùa thì cười trừ.${stock} Không tha, không rút phiếu.`,
+        torn: `${heard} Câu đó trúng chỗ bạn chưa chắc, nhưng phiếu vẫn ở ${cur}. Nhắn một câu để lộ là đang phân vân về đúng ý vừa nghe, theo tính bạn: đứa nóng thì gắt lên vì phân vân, đứa nhát thì xót, đứa lì thì bực vì bị nói trúng, đứa hay đùa thì cười trừ.${stock} Không tha, không rút phiếu.${s.why ? ` Lý do trong đầu: ${s.why}. Họ hỏi vì sao thì nói luôn lý do đó.` : ''}`,
       }[s.act]
     : {
         drop: `${where(`${cur} is not who you point at any more, and you point at nobody else yet.`)}${gone}${yours}${open}`,
@@ -815,7 +822,7 @@ export function buildSayPrompt(v: BotAiView): BotAiPrompt {
         why: `${s.from} asks why you point at ${cur}. Answer with the reason in your head: «${s.why || 'a blind pick'}».${same}`,
         snap: `${s.from} just insulted or jabbed you. One annoyed or teasing line back, nothing about hanging anybody.`,
         banter: `${s.from} said something off topic. One small-talk line back, nothing about hanging anybody.`,
-        torn: `${heard} That one got to you, but your vote stays on ${cur}. One line that shows you are torn about that very point, in your own temper: a hot one snaps at being unsure, a timid one feels sorry, a stubborn one is annoyed that it landed, a joker laughs it off.${stock} Do not let them off or pull your vote.`,
+        torn: `${heard} That one got to you, but your vote stays on ${cur}. One line that shows you are torn about that very point, in your own temper: a hot one snaps at being unsure, a timid one feels sorry, a stubborn one is annoyed that it landed, a joker laughs it off.${stock} Do not let them off or pull your vote.${s.why ? ` Your reason: ${s.why}. If they ask why, give it.` : ''}`,
       }[s.act];
   // said last so it is the freshest thing: a line that lets go has to take it up
   const last = (s.act === 'drop' || s.act === 'move') && s.y ? (vi ? `\nCâu của bạn phải dính vào ý này: ${s.y}.` : `\nYour line has to take up this point: ${s.y}.`) : '';
@@ -836,7 +843,7 @@ export function buildSayPrompt(v: BotAiView): BotAiPrompt {
     who(v, p, vi),
     ...talk(v, vi),
     `${vi ? 'Phiếu của bạn lúc này' : 'Your vote right now'}: ${now}.`,
-    `${vi ? 'Việc' : 'Task'} [SAY]: ${task} ${vi ? 'Đúng một câu ngắn, đúng giọng bạn.' : 'One short line in your own voice.'}${doubt}${mixed}${again}${capNote(vi, cap)} ${vi ? 'Trả' : 'Reply'} ${shape}${last}`,
+    `${vi ? 'Việc' : 'Task'} [SAY]: ${task} ${vi ? 'Đúng một câu ngắn, đúng giọng bạn.' : 'One short line in your own voice.'}${doubt}${mixed}${again}${capNote(vi, cap)}${plainReason(v, vi)} ${vi ? 'Trả' : 'Reply'} ${shape}${last}`,
   ].join('\n');
   return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: (both ? 120 : 80) * (s.torn ? 2 : 1), temperature: 0.9 };
 }
