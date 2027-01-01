@@ -112,9 +112,19 @@ test('a reload while a bot is thinking: within ten seconds another bot speaks', 
   };
   await expect.poll(dismiss, { timeout: 90_000, intervals: [700] }).toBe(true);
   await expect.poll(() => hung, { timeout: 30_000 }).toBeGreaterThan(0);
-  await expect.poll(async () => (await snap(page)).botMinds?.talk?.thinking ?? null, { timeout: 8000 }).not.toBeNull();
   back = true;
+  // the match as it is saved in the middle of that thought: the app only writes it on a change of state
+  await page.addInitScript(() => {
+    const saved = JSON.parse(sessionStorage.getItem('werewolf_active_match_v1') ?? 'null');
+    if (!saved?.botMinds || sessionStorage.getItem('e2e_marked')) return;
+    sessionStorage.setItem('e2e_marked', '1');
+    const talk = (saved.botMinds.talk ??= { day: saved.round, seen: [], queue: [], had: {}, spoke: Date.now(), free: 0, last: [] });
+    talk.busy = { lost: { bot: 'lost', at: Date.now(), asking: true } };
+    talk.thinking = 'lost';
+    sessionStorage.setItem('werewolf_active_match_v1', JSON.stringify(saved));
+  });
   await page.reload();
+  await page.getByRole('button', { name: 'Vào lại' }).click();
   await expect.poll(dismiss, { timeout: 30_000, intervals: [500] }).toBe(true);
   await expect.poll(async () => ((await snap(page)).messages ?? []).filter((m: { text: string }) => m.text === 't nghe nè').length, { timeout: 10_000, intervals: [500] }).toBeGreaterThan(0);
 });
