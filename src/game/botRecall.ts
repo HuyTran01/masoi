@@ -23,7 +23,7 @@ export interface Recall {
   claims: Array<{ by: string; about: string[] }>;
   /** Who has moved a ballot, today or before. */
   moved: Set<string>;
-  /** Who has moved a ballot twice or more. */
+  /** Who has changed target twice or more, within a day or from one day to the next. */
   often?: Set<string>;
   /** Village lines of today per seat, when known. */
   talked?: Map<string, number>;
@@ -265,6 +265,23 @@ export interface Known {
   talked?: Array<[string, number]>;
 }
 
+/** "Đổi phiếu hoài" needs two changes: each move inside a day, and each day that opens on another name than the last one closed on. */
+function changers(rounds: Known['rounds'], switched: Array<{ day: number; by: string; from: string; to: string }>, day: number, today: Array<{ voterId: string; targetId: string }>, name: (id: string) => string): Set<string> {
+  const times = new Map<string, number>();
+  const last = new Map<string, string>();
+  const days = [...rounds, { d: day, v: today.map((v): [string, string] => [v.voterId, v.targetId]) }].sort((a, b) => a.d - b.d);
+  for (const r of days) {
+    for (const [by, to] of r.v) {
+      const moves = switched.filter((m) => m.day === r.d && m.by === by);
+      const first = name(moves[0]?.from ?? to);
+      const changed = moves.length + (first && last.get(by) && last.get(by) !== first ? 1 : 0);
+      times.set(by, (times.get(by) ?? 0) + changed);
+      if (name(to)) last.set(by, name(to));
+    }
+  }
+  return new Set([...times].filter(([, n]) => n >= 2).map(([by]) => name(by)));
+}
+
 export function recallOf(
   o: { known?: Known; switched?: Array<{ day: number; by: string; from: string; to: string }>; cast?: Array<[string, string]>; claims?: Array<{ by: string; role: string; wolves: string[]; goods: string[] }> },
   self: string,
@@ -296,7 +313,7 @@ export function recallOf(
     day,
     ballots,
     moved: new Set((o.switched ?? []).map((m) => name(m.by))),
-    often: new Set((o.switched ?? []).filter((m, i, all) => all.findIndex((x) => x.by === m.by) !== i).map((m) => name(m.by))),
+    often: changers(o.known.rounds.filter((r) => r.d < day), o.switched ?? [], day, now.votes ?? [], name),
     talked: o.known.talked && new Map(o.known.talked.map(([x, n]) => [name(x), n])),
     open: now.votes && !now.votes.length && !(o.switched ?? []).some((m) => m.day === day),
     doubted: now.doubted && new Set(now.doubted.map(name)),

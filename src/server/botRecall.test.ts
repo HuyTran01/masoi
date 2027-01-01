@@ -107,6 +107,8 @@ test('talk, moves, ballots, doubts and questions are counted, not guessed', () =
   assert.equal(misremembers('t thấy Kiệt với Vy nói nhiều nhất', r), true);
   const once = [{ day: 2, by: 'p4', from: 'p1', to: 'p6' }];
   assert.equal(misremembers('Gia Bảo đổi phiếu qua lại mãi', at({}, once)), true);
+  // another name each day counts too: Gia Bảo closed day 2 on one and opens day 3 on another
+  assert.equal(misremembers('Gia Bảo đổi phiếu hoài', at({ votes: [{ voterId: 'p4', targetId: 'p6' }] }, once)), false);
   assert.equal(misremembers('Gia Bảo đổi phiếu qua lại mãi', at({}, [...once, { day: 2, by: 'p4', from: 'p6', to: 'p1' }])), false);
   assert.equal(misremembers('giờ lại nhảy qua dí Kiệt cho nhanh', at({ votes: [] })), true);
   assert.equal(misremembers('giờ lại nhảy qua dí Kiệt cho nhanh', at({ votes: [{ voterId: 'p6', targetId: 'p1' }] })), false);
