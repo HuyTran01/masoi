@@ -209,9 +209,9 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
         : []),
       t.why === 'line' ? `${t.from} vừa nhắn: "${t.text}".` : t.why === 'hit' ? `${t.from} vừa ${t.text} vào bạn.` : t.why === 'vote' ? 'Tới lượt bạn bỏ phiếu.' : t.why === 'last' ? 'Sắp hết giờ mà bạn chưa bỏ phiếu: đây là lượt cuối.' : 'Chưa ai hỏi riêng bạn, muốn nói gì thì nói.',
       ...(t.due ? ['Tới lượt bạn bỏ phiếu luôn trong lượt này.'] : []),
-      ...(ballot ? ['Lượt này chỉ bỏ phiếu, không nhắn.'] : ['Muốn nói thì nói, không thì im.']),
+      ...(!ballot ? ['Muốn nói thì nói, không thì im.'] : t.say ? ['Hôm nay bạn chưa nhắn gì trong chat, muốn nhắn kèm phiếu thì nhắn.'] : ['Lượt này chỉ bỏ phiếu, không nhắn.']),
     ].join('\n');
-    const line = ballot ? '' : `,"say":"<tin nhắn bạn gõ trên điện thoại giữa ván; thường một tin, đang hăng hay đang bị tố thì hai ba tin cụt liền nhau, mỗi tin một dòng; để trống nếu im>"${view.lang === 'both' ? ',"say_en":"<câu đó bằng tiếng Anh>"' : ''}`;
+    const line = ballot && !t.say ? '' : `,"say":"<tin nhắn bạn gõ trên điện thoại giữa ván; thường một tin, đang hăng hay đang bị tố thì hai ba tin cụt liền nhau, mỗi tin một dòng; để trống nếu im>"${view.lang === 'both' ? ',"say_en":"<câu đó bằng tiếng Anh>"' : ''}`;
     reply = `{"nghi":"<bạn đang tính gì, một hai câu ngắn>"${line}${voting ? ',"vote":"<tên người bạn bỏ phiếu treo | trắng | giữ nguyên>"' : ''},"book":"<sổ tay mới>"}`;
   } else {
     const last = view.wolfTalk?.at(-1);

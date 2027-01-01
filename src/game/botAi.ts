@@ -134,7 +134,7 @@ export interface BotAiView {
   /** Seconds left in this phase. */
   left?: number;
   /** A day turn of the bot's own head (botDay.ts): why it has the floor. */
-  turn?: { why: 'line' | 'free' | 'vote' | 'last' | 'hit'; from?: string; text?: string; /** Its ballot falls due on this turn too. */ due?: boolean };
+  turn?: { why: 'line' | 'free' | 'vote' | 'last' | 'hit'; from?: string; text?: string; /** Its ballot falls due on this turn too. */ due?: boolean; /** Its first word of the day may go with its ballot. */ say?: boolean };
   /** WOLF BOTS ONLY: the pack's secret night chat (never present for any other role). */
   wolfTalk?: Array<{ from: string; text: string; by?: string }>;
   /** Chat only, wolf bots only: the bot answers inside the pack's night channel (not at the table). */
@@ -601,7 +601,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   if (Array.isArray(r.nights)) view.nights = r.nights.slice(-VIEW_MAX.nights).map((x: unknown) => clean(x, VIEW_MAX.night)).filter(Boolean);
   const why = (['line', 'free', 'vote', 'last', 'hit'] as const).find((x) => x === r.turn?.why);
   if (kind === 'chat' && why) {
-    view.turn = { why, ...(r.turn.due === true ? { due: true } : {}), ...(r.turn.from ? { from: clean(stripBotTag(String(r.turn.from)), VIEW_MAX.name), text: clean(stripBotTag(String(r.turn.text ?? '')), VIEW_MAX.typed) } : {}) };
+    view.turn = { why, ...(r.turn.due === true ? { due: true } : {}), ...(r.turn.say === true ? { say: true } : {}), ...(r.turn.from ? { from: clean(stripBotTag(String(r.turn.from)), VIEW_MAX.name), text: clean(stripBotTag(String(r.turn.text ?? '')), VIEW_MAX.typed) } : {}) };
     if (Array.isArray(r.votes)) view.votes = r.votes.filter((v: any) => ids.has(String(v?.voter)) && (ids.has(String(v?.target)) || v?.target === ABSTAIN)).slice(0, MAX_PLAYERS).map((v: any) => ({ voter: String(v.voter), target: String(v.target) }));
   }
   if (Number(r.left) > 0) view.left = Math.min(VIEW_MAX.left, Math.floor(Number(r.left)));
