@@ -1,6 +1,6 @@
 // Day-time prompts: one person's chat in their own words, written from their own head (botMind.ts).
 // The role rules live in botAi.ts: by the time a view gets here, a line the village reads carries no wolf knowledge.
-import { CHAT } from './botBrain.ts';
+import { brainOn, CHAT } from './botBrain.ts';
 import { escapeRe } from './escapeRe.ts';
 import { ROLES } from './roles.ts';
 import { oldTalkOnly } from './oldFriends.ts';
@@ -674,17 +674,43 @@ export function buildAfterPrompt(v: BotAiView): BotAiPrompt {
   const task = vi
     ? 'Muốn nói gì thì nói, theo tính của bạn: một câu ngắn như đang chat, dưới 14 chữ. Nhắc tới chuyện ván thì đúng như bài đã lật ở trên.'
     : 'Say whatever you like, the way your temper would: one short line as typed in a chat, under 14 words. What you say about the match has to fit the cards above.';
+  const brain = brainOn();
+  const past: string[] = [];
+  if (brain) {
+    const deaths = v.facts?.deaths ?? [];
+    const whom = (id: string) => (v.players.some((x) => x.id === id) ? nm(id) : vi ? 'trắng' : 'blank');
+    const last = Math.max(0, ...deaths.map((d) => d.round), ...(a.hangs ?? []).map((x) => x[0]));
+    for (let r = 1; r <= last; r++) {
+      const found = deaths.filter((d) => d.round === r && d.how === 'night').map((d) => nm(d.id));
+      past.push(vi ? `Đêm ${r} ${found.length ? `chết: ${found.join(', ')}` : 'không ai chết'}.` : `Night ${r}: ${found.length ? `${found.join(', ')} died` : 'nobody died'}.`);
+      const hang = a.hangs?.find((x) => x[0] === r);
+      if (!hang) continue;
+      const cast = (a.ballots ?? []).filter((b) => b[0] === r).map((b) => `${nm(b[1])} → ${whom(b[2])}`).join('; ') || (vi ? 'không ai bỏ' : 'none cast');
+      past.push(vi ? `Phiếu ngày ${r}: ${cast}. ${hang[1] ? `Làng treo ${nm(hang[1])}.` : 'Không ai bị treo.'}` : `Day ${r} ballots: ${cast}. ${hang[1] ? `The village hanged ${nm(hang[1])}.` : 'Nobody was hanged.'}`);
+    }
+  }
+  const whole = !brain ? [] : [
+    `${vi ? 'Bài của mọi người' : 'Every card'}: ${v.players.map((x) => `${nm(x.id)} ${vi ? 'là' : 'was'} ${roleOf(x.id)}`).join('; ')}.`,
+    ...past,
+    // ponytail: the night log and the notes are kept in Vietnamese; an English table goes without them
+    ...(vi && v.nights?.length ? ['Những gì bạn đã làm các đêm:', ...v.nights] : []),
+    ...(vi && v.book ? ['Sổ tay bạn ghi trong ván, khi chưa biết vai ai:', v.book] : []),
+  ];
   const user = [
     // the same person as at the table: the two lines the bot's own head is told
     personLines(nm(me).replace(/[«»]/g, ''), v.lang, v.players.map((x) => x.name.replace(/[«»]/g, ''))),
     vi ? VI_RULES : EN_RULES,
     vi ? `Ván vừa xong, bài đã lật hết. ${winner}. Bạn cầm vai ${roleOf(me)}.` : `The match is over and every card is up. ${winner}. You were the ${roleOf(me)}.`,
     ...(side ? [vi ? `Phe của bạn: ${side.wolf ? 'Sói' : 'Dân'}, vừa ${side.won ? 'THẮNG' : 'THUA'}.` : `Your side: ${side.wolf ? 'Werewolves' : 'village'}, which just ${side.won ? 'WON' : 'LOST'}.`] : []),
-    `${vi ? 'Chuyện của bạn' : 'What happened to you'}: ${fact}`,
+    ...whole,
+    `${brain ? (vi ? 'Một chuyện của riêng bạn trong ván' : 'One thing that happened to you') : vi ? 'Chuyện của bạn' : 'What happened to you'}: ${fact}`,
     ...(v.redo ? [vi ? `Câu "${v.redo}" sai so với bài đã lật ở trên, viết lại cho đúng.` : `"${v.redo}" is not what the cards show: write it again, truthfully.`] : []),
     ...(talkSoFar.length ? [`${vi ? 'Vừa nhắn' : 'Just typed'}: ${talkSoFar.map((c) => `${c.from}: "${c.text}"`).join(' | ')}`] : []),
     ...(vi ? [CHAT] : []),
-    `${vi ? 'Việc' : 'Task'} [AFTER]: ${task}${capNote(vi, drawn(v, 'closing', task))} ${vi ? 'Trả' : 'Reply'} {${jsonSay(both, vi, drawn(v, 'closing', task))}}`,
+    // its own head is given no word count to keep to, and may say nothing
+    brain
+      ? `${vi ? 'Việc' : 'Task'} [AFTER]: ${vi ? 'Muốn nói gì thì nói, về ai cũng được, không thì để trống. Ngắn như đang chat. Nhắc tới chuyện ván thì đúng như ở trên.' : 'Say whatever you like about anybody, or leave it empty. Short, as typed in a chat. What you say about the match has to fit the above.'} ${vi ? 'Trả' : 'Reply'} {${both ? '"vi":"…","en":"…"' : '"say":"…"'}}`
+      : `${vi ? 'Việc' : 'Task'} [AFTER]: ${task}${capNote(vi, drawn(v, 'closing', task))} ${vi ? 'Trả' : 'Reply'} {${jsonSay(both, vi, drawn(v, 'closing', task))}}`,
   ].join('\n');
   return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: both ? 200 : 110, temperature: 1 };
 }

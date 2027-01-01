@@ -71,12 +71,17 @@ const biter = (r: RoleId | undefined) => wolf(r) && r !== 'traitor';
 const bounded = (words: string) => `(?<![\\p{L}])(?:${words})(?![\\p{L}])`;
 const WRONGED = new RegExp(bounded('bị (?:treo |vote )?oan|oan (?:quá|ghê|nghen|nha|thiệt)|(?:t|tui|tao|mình|tớ) (?:là )?dân|i was innocent|i am innocent|wrongly'), 'iu');
 const GLOATS = new RegExp(bounded('ráng chịu (?:đi|nha|nghen)|lêu lêu|lừa (?:được )?(?:cả làng|hết|tụi|mấy)|(?:t|tui|tao|mình|tớ|phe (?:mình|tui|t)) thắng|thắng rồi (?:nha|nè)|we won|i won|too easy|ez'), 'iu');
+/** The card and the winner only: what a loser may not say of itself. */
+const INNOCENT = new RegExp(bounded('(?:t|tui|tao|mình|tớ) (?:là )?dân|i was innocent|i am innocent'), 'iu');
+const OWN_WIN = new RegExp(bounded('(?:t|tui|tao|mình|tớ|phe (?:mình|tui|t)) thắng|we won|i won'), 'iu');
 const NOT_REALLY = new RegExp(bounded('tưởng|suýt|không|k|ko|chưa|gần|định|đừng|sao|almost|never|not'), 'iu');
 
 /** A line about the match just ended that the cards say is not so. */
 export function afterFault(line: string, view: Pick<BotAiView, 'self' | 'players' | 'after'>): boolean {
   const a = view.after;
   if (!a) return false;
+  // a bot's own head is held to what happened only: not to a tone, a manner or a guess at what was meant
+  const brain = brainOn();
   const me = view.self.id;
   const full = view.players.map((p) => plainName(p.name));
   const short = shortNames(full);
@@ -99,18 +104,18 @@ export function afterFault(line: string, view: Pick<BotAiView, 'self' | 'players
   // the Seer the village hanged was the real one
   if (a.hook.t === 'wolf_won' && a.hook.feat && 'who' in a.hook.feat && a.roles[a.hook.feat.who] === 'seer' && /tiên tri (?:giả|dỏm)|fake seer/u.test(low)) return true;
   // the feeling is to be had, not named
-  if (/hả hê/u.test(low)) return true;
+  if (!brain && /hả hê/u.test(low)) return true;
   // a day number reads like the minutes of a meeting
-  if (/(?<![\p{L}])(?:ngày|đêm|hôm|day|night) \d/u.test(low)) return true;
+  if (!brain && /(?<![\p{L}])(?:ngày|đêm|hôm|day|night) \d/u.test(low)) return true;
   const mine = a.roles[me];
   // "X bị treo oan" about somebody else is not a claim to have been wronged oneself
   const ownWrong = low.replace(new RegExp(`(?<![\\p{L}])(${names}) (?:(?:cũng|đã) )?bị (?:(?:treo|vote) )?oan`, 'gu'), (all, n) => (who.get(n) === me ? all : ' '));
   // a Wolf was caught fair and square: no wronged tone, no asking why they voted it
-  if (wolf(mine) && /(?<![\p{L}])(?:oan(?![\p{L}])|sao(?![\p{L}])[^.!?]*(?<![\p{L}])(?:vote|treo|dồn) (?:t|tui|tao|mình|tớ|em)(?![\p{L}]))/u.test(ownWrong)) return true;
+  if (!brain && wolf(mine) && /(?<![\p{L}])(?:oan(?![\p{L}])|sao(?![\p{L}])[^.!?]*(?<![\p{L}])(?:vote|treo|dồn) (?:t|tui|tao|mình|tớ|em)(?![\p{L}]))/u.test(ownWrong)) return true;
   // nobody stood up for anybody: "never suspected" is all the code knows
-  if (a.hook.t === 'trusted_wolf' && /(?<![\p{L}])bênh(?![\p{L}])/u.test(low)) return true;
+  if (!brain && a.hook.t === 'trusted_wolf' && /(?<![\p{L}])bênh(?![\p{L}])/u.test(low)) return true;
   // the Tanner wanted the rope: hanged is not wronged
-  if ((wolf(mine) || (mine === 'tanner' && a.winner === 'tanner')) && WRONGED.test(ownWrong)) return true;
+  if ((wolf(mine) || (mine === 'tanner' && a.winner === 'tanner')) && (brain ? INNOCENT : WRONGED).test(ownWrong)) return true;
   // said of what happened: not a thought, a near miss, a question or a call to act
   const said = (source: string, wrong: (who: string) => boolean): boolean =>
     [...low.matchAll(new RegExp(`(?<![\\p{L}])(?:${source})(?![\\p{L}])`, 'gu'))].some((m) => {
@@ -119,18 +124,18 @@ export function afterFault(line: string, view: Pick<BotAiView, 'self' | 'players
       return !/^[^.!;,]*(?:\?|(?<![\p{L}])(?:hả|à|đi)(?![\p{L}]))/u.test(low.slice(m.index! + m[0].length)) && wrong(m.groups?.x ? who.get(m.groups.x)! : me);
     });
   // a Wolf was never the one fooled
-  if (wolf(mine) && said("(?:t|tui|tao|mình|tớ|em|(?:tụi|bọn) (?:em|mình|tui|t)|phe (?:mình|tui|t)) (?:(?:đều|cũng|toàn) )?bị (?:\\p{L}+ )?(?:lừa|gạt)|(?:i|we) (?:all )?(?:got|were|was) (?:all |so |totally )?(?:fooled|tricked|played|duped)", () => true)) return true;
+  if (!brain && wolf(mine) && said("(?:t|tui|tao|mình|tớ|em|(?:tụi|bọn) (?:em|mình|tui|t)|phe (?:mình|tui|t)) (?:(?:đều|cũng|toàn) )?bị (?:\\p{L}+ )?(?:lừa|gạt)|(?:i|we) (?:all )?(?:got|were|was) (?:all |so |totally )?(?:fooled|tricked|played|duped)", () => true)) return true;
   const ME = '(?:t|tui|tao|mình|tớ|em|i|me)';
   const x = `(?<x>${names})`;
   // a Wolf does not call a vote on somebody of the village right
-  if (wolf(mine) && said(`(?:vote|treo) ${x} (?:(?!không )[^.!?,]){0,12}?(?<!không )đúng`, (id) => !wolf(a.roles[id]))) return true;
+  if (!brain && wolf(mine) && said(`(?:vote|treo) ${x} (?:(?!không )[^.!?,]){0,12}?(?<!không )đúng`, (id) => !wolf(a.roles[id]))) return true;
   // nobody is sorry for having hanged or voted a Wolf
   if (said(`(?:vote|treo) (?:oan|nhầm) ${x}`, (id) => wolf(a.roles[id]))) return true;
   if (a.ballots) {
     const voted = (from: string, to: string) => a.ballots!.some(([, f, t]) => f === from && t === to);
     const link = '(?:(?:đã|có|cũng|lại|really|totally) )*';
-    if (said(`${ME} ${link}(?:tin|trusted|believed) ${x}(?! (?:là|was))`, (id) => voted(me, id))) return true;
-    if (said(`${x} ${link}(?:tin|trusted|believed) ${ME}(?! (?:là|was))`, (id) => voted(id, me))) return true;
+    if (!brain && said(`${ME} ${link}(?:tin|trusted|believed) ${x}(?! (?:là|was))`, (id) => voted(me, id))) return true;
+    if (!brain && said(`${x} ${link}(?:tin|trusted|believed) ${ME}(?! (?:là|was))`, (id) => voted(id, me))) return true;
     const vote = '(?:vote|voted)(?: (?:oan|nhầm|treo|for))*';
     if (said(`${ME} ${link}${vote} ${x}`, (id) => !voted(me, id))) return true;
     if (said(`${x} ${link}${vote} ${ME}`, (id) => !voted(id, me))) return true;
@@ -153,15 +158,35 @@ export function afterFault(line: string, view: Pick<BotAiView, 'self' | 'players
   if (a.hangs) {
     const hanged = new Set(a.hangs.map((h) => h[1]));
     // "the village believed X" of the one the village hanged
-    if (said(`(?:làng|mọi người|mấy (?:ông|bà|bạn|người)(?: bà)?|tụi (?:nó|bây)|ai cũng|village|everyone|everybody|you all|you guys) (?:(?:đều|cũng|lại|cứ|toàn|all|really) )*(?:tin|trusted|believed) ${x}(?! (?:là (?:ma )?sói|was (?:a )?(?:were)?wolf))`, (id) => hanged.has(id))) return true;
+    if (!brain && said(`(?:làng|mọi người|mấy (?:ông|bà|bạn|người)(?: bà)?|tụi (?:nó|bây)|ai cũng|village|everyone|everybody|you all|you guys) (?:(?:đều|cũng|lại|cứ|toàn|all|really) )*(?:tin|trusted|believed) ${x}(?! (?:là (?:ma )?sói|was (?:a )?(?:were)?wolf))`, (id) => hanged.has(id))) return true;
     // "X was hanged" of somebody who never was
     const never = (id: string) => !hanged.has(id);
     if (said(`${x} (?:(?:cũng|đã|lại) )?bị (?:(?:cả )?làng |tụi \\p{L}+ )?(?:vote )?treo`, never) || said(`${x} (?:was|got) (?:wrongly )?(?:hanged|lynched)`, never)) return true;
     if (said(`(?:làng|village|${names}) (?:(?:đã|lại|cũng) )?(?:treo|hanged|lynched) (?:(?:nhầm|oan) )?${x}`, never)) return true;
   }
+  if (brain) {
+    // who won and who lost, said of a side
+    const side = (names: string, did: string) => `(?:phe )?(?:${names}) (?:(?:đã|vừa|just) )?(?:${did})`;
+    const WOLVES = 'sói|ma sói|wolves|werewolves';
+    const VILLAGE = 'dân|dân làng|làng|village|villagers';
+    const other = a.winner !== 'werewolves' && a.winner !== 'villagers';
+    if (said(side(WOLVES, 'thắng|won|win'), () => a.winner !== 'werewolves')) return true;
+    if (said(side(VILLAGE, 'thắng|won|win'), () => a.winner !== 'villagers')) return true;
+    if (said(side(WOLVES, 'thua|lost'), () => !other && a.winner === 'werewolves')) return true;
+    if (said(side(VILLAGE, 'thua|lost'), () => !other && a.winner === 'villagers')) return true;
+    // somebody's card named outright (the two that change mid-match are left out)
+    const cards = new Map(Object.values(ROLES).filter((r) => !['villager', 'werewolf', 'cursed', 'doppelganger'].includes(r.id)).map((r) => [r.name.vi.replace(/\s*\(.*\)/, '').toLowerCase(), r.id]));
+    const called = new RegExp(`(?<![\\p{L}])(${names})\\s+(?:(?:đúng|thật|cũng|chính)\\s+)?là\\s+(${[...cards.keys()].join('|')})(?![\\p{L}])(?!\\s+(?:giả|dỏm))`, 'gu');
+    for (const m of low.matchAll(called)) {
+      const before = low.slice(0, m.index).split(/[.!?…;,]/).pop()!;
+      if (/(?<![\p{L}])(?:tưởng|nghĩ|nghi|ngờ|sợ|nếu|nhận|khai|xưng|giả)(?![\p{L}])/u.test(before) || /^\s*(?:hả|à|\?)/u.test(low.slice(m.index! + m[0].length))) continue;
+      const card = a.roles[who.get(m[1])!];
+      if (card !== cards.get(m[2]) && card !== 'doppelganger') return true;
+    }
+  }
   // the side that lost does not crow
   const won = a.winner === 'werewolves' ? wolf(mine) : a.winner === 'villagers' ? !wolf(mine) && mine !== 'tanner' : undefined;
-  const crow = GLOATS.exec(low);
+  const crow = (brain ? OWN_WIN : GLOATS).exec(low);
   // naming the winners before it is a loser's "well played", not crowing: "làng thắng rồi nè"
   const theirs = a.winner === 'werewolves' ? 'sói|wolves|werewolves' : 'dân|làng|villagers|village';
   return won === false && Boolean(crow) && !NOT_REALLY.test(low.slice(0, crow!.index)) && !new RegExp(bounded(theirs), 'u').test(low.slice(0, crow!.index));
@@ -392,6 +417,7 @@ export async function runAfterTalk(room: AfterRoom, picks: ReadonlyArray<{ botId
     const names = view.players.map((p) => p.name);
     const style = (x: BotAiDecision | null) => {
       const vi = x?.kind === 'chat' ? x.vi ?? x.en : undefined;
+      if (brainOn()) return x?.kind === 'chat' && vi ? { vi, en: x.en ?? vi } : null;
       return x?.kind === 'chat' && vi ? { vi: ownSelf(styleLine(casualNames(vi, names, honorific, view.lang === 'en'), persona, names), persona.xung), en: styleLine(casualNames(x.en ?? vi, names, undefined, true), persona, names) } : null;
     };
     let line = style(d);
@@ -402,7 +428,7 @@ export async function runAfterTalk(room: AfterRoom, picks: ReadonlyArray<{ botId
     // against the cards: written again once. If it is still not so, a bot's own head says nothing (with the brain on
     // nothing ready-made goes under a bot's name); the old scripted table puts the ready-made line for this hook
     let canned = false;
-    const wrong = (l: { vi: string; en: string }) => foul(l.vi) || foul(l.en) || afterFault(l.vi, view) || afterFault(l.en, view) || strays(l.vi, view) || strays(l.en, view);
+    const wrong = (l: { vi: string; en: string }) => foul(l.vi) || foul(l.en) || afterFault(l.vi, view) || afterFault(l.en, view) || (!brainOn() && (strays(l.vi, view) || strays(l.en, view)));
     if (line && wrong(line)) {
       d = await room.ask({ ...view, redo: line.vi }).catch(() => null);
       if (room.now() - start > TOO_LATE_MS) return;
