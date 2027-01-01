@@ -265,6 +265,8 @@ async function pleadAtVote(seed: number, silent = false, paced = true, o: { say?
       invalidate() {}, noteFallback() {}, peek: () => true, warm: () => Promise.resolve(), chatAllowed: () => true,
       decide(view: BotAiView) {
         if (view.kind === 'vote' && view.hear) return Promise.resolve({ kind: 'hear' as const, loai: o.kind ?? ('xin' as const), trung: [], y: 'Tùng xin tha' });
+        // a person pressing is answered by a line of its own: whether it was told the reason is spent counts too
+        if (view.kind === 'chat' && view.replyTo && !view.replyTo.bot) o.says?.push(Boolean(view.replyTo.again));
         if (view.kind !== 'chat' || !view.say || silent) return Promise.resolve(null);
         acts.push([view.self.id, view.say.act]);
         if (view.say.act === 'keep' || view.say.act === 'why') o.says?.push(Boolean(view.say.told));

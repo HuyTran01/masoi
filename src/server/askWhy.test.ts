@@ -1,0 +1,118 @@
+// A person asking a bot that votes them why is answered in seconds, whatever ballots are queued to move.
+import test, { mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { createSoloTable } from '../game/soloTable.ts';
+import { refreshSoloAi } from '../game/soloAi.ts';
+import { emptyMinds } from '../game/botMind.ts';
+import type { BotAiView } from '../game/botAi.ts';
+import type { ChatMessage, Player } from '../types/game.ts';
+
+const NAMES = ['Cu Tèo', 'Lan Anh', 'Đức Huy', 'Minh Khôi', 'Bảo Trâm', 'Gia Bảo', 'Thảo My', 'Quốc Trung', 'Hải Đăng', 'Ngọc Ánh'];
+const flush = async () => {
+  for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r));
+};
+
+/** A Solo vote with four bots on the person; the model takes 1.3 s a call. */
+async function vote(seed: number) {
+  const realFetch = globalThis.fetch;
+  const realRandom = Math.random;
+  let s = seed;
+  Math.random = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  globalThis.fetch = (async () => new Response(JSON.stringify({ solo: true }))) as typeof fetch;
+  await refreshSoloAi(true);
+  globalThis.fetch = realFetch;
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_800_000_000_000 });
+  const players = NAMES.map((name, i) => ({ id: `p${i}`, name, avatar: '', roleId: i === 7 || i === 8 ? 'werewolf' : 'villager', isAlive: true, isBot: i > 0 })) as unknown as Player[];
+  const minds = emptyMinds();
+  const messages: ChatMessage[] = [];
+  const said: Array<{ at: number; by: string; id: string }> = [];
+  const calls: Array<{ at: number; kind: string }> = [];
+  let votes = [1, 2, 3, 4].map((i) => ({ voterId: `p${i}`, targetId: 'p0' }));
+  const started = Date.now();
+  let n = 0;
+  const table = createSoloTable({
+    matchId: () => 1, round: () => 1, lang: () => 'vi', phase: () => 'day_voting', players: () => players, messages: () => messages,
+    votes: () => votes, brain: () => null, mayorId: () => null, mem: () => undefined, dayStartedAt: () => started, endsAt: () => started + 45_000, minds: () => minds,
+    post: (msg) => (messages.push(msg), said.push({ at: Date.now(), by: msg.senderId, id: msg.id })),
+    vote: (voterId, targetId) => ((votes = [...votes.filter((v) => v.voterId !== voterId), { voterId, targetId }]), true),
+    ask: async (view: BotAiView) => {
+      calls.push({ at: Date.now(), kind: view.hear ? 'hear' : view.kind });
+      await new Promise((r) => setTimeout(r, 1300));
+      if (view.hear) return { kind: 'hear', loai: 'ly', trung: [], y: 'nói có lý' } as never;
+      return view.kind === 'chat' ? ({ kind: 'chat', vi: `chắc tại ${++n} thôi á`, en: `guess ${n}` } as never) : null;
+    },
+    replyNth: () => 0, act: () => {}, sleep: (ms) => new Promise<void>((r) => setTimeout(r, ms)),
+  });
+  const wait = async (ms: number) => {
+    for (let t = 0; t < ms; t += 250) {
+      table.tick();
+      await flush();
+      mock.timers.tick(250);
+      await flush();
+    }
+  };
+  const type = (text: string) => {
+    messages.push({ id: `h${messages.length}`, senderId: 'p0', senderName: NAMES[0], text, timestamp: Date.now() });
+    return Date.now();
+  };
+  const done = () => {
+    mock.timers.reset();
+    Math.random = realRandom;
+  };
+  await wait(2000);
+  return { wait, type, said, calls, minds, votes: () => votes, done };
+}
+
+const LOOK = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+
+test('asked why while three ballots queue to move, the bot asked still answers within 8 s', async () => {
+  let checked = 0;
+  for (const seed of LOOK) {
+    const t = await vote(seed);
+    try {
+      // an argument that sends all four to think again: their moves queue six seconds apart
+      t.type('vote Đức Huy đi, t dân mà, treo t phí lắm');
+      await t.wait(5000);
+      const holding = Object.keys({ ...t.minds.table!.busy, ...t.minds.table!.weighing });
+      const waiting = holding.filter((id) => t.votes().find((v) => v.voterId === id)?.targetId === 'p0');
+      if (waiting.length < 3) continue;
+      checked++;
+      const who = waiting.at(-1)!;
+      const asked = t.type(`${NAMES[Number(who.slice(1))]} sao vote t`);
+      await t.wait(8000);
+      const answer = t.said.find((l) => l.at > asked && l.by === who);
+      assert.ok(answer, `seed ${seed}: silence`);
+    } finally {
+      t.done();
+    }
+  }
+  assert.ok(checked >= 2, `${checked} tables with three waiting`);
+});
+
+test('a bare question is answered without hearing anybody out; one that argues is answered first, then weighed', async () => {
+  for (const seed of LOOK.slice(0, 3)) {
+    const bare = await vote(seed);
+    try {
+      await bare.wait(6000);
+      const asked = bare.type('Lan Anh sao vote t');
+      await bare.wait(8000);
+      assert.ok(bare.said.some((l) => l.by === 'p1' && l.at > asked && l.id.startsWith('bot_reply')), `seed ${seed}`);
+      assert.deepEqual(bare.calls.filter((c) => c.kind === 'hear' && c.at >= asked), [], 'nothing to hear out');
+    } finally {
+      bare.done();
+    }
+    const both = await vote(seed);
+    try {
+      await both.wait(6000);
+      const asked = both.type('Lan Anh sao vote t, t có làm gì đâu, treo t phí lắm');
+      const reply = () => both.said.find((l) => l.by === 'p1' && l.at > asked && l.id.startsWith('bot_reply'));
+      await both.wait(15_000);
+      assert.ok(reply() && reply()!.at - asked <= 8000, `seed ${seed}: answered`);
+      // when its re-think was started: after the answer had gone out
+      assert.ok((both.minds.table!.rethought.p1 ?? 0) >= reply()!.at, `seed ${seed}: weighed after the answer`);
+      assert.ok(both.calls.some((c) => c.kind === 'hear' && c.at >= asked), 'and heard out');
+    } finally {
+      both.done();
+    }
+  }
+});

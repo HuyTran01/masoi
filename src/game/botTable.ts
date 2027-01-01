@@ -92,6 +92,10 @@ export interface TableState {
   seen: string[];
   jobs: TableJob[];
   busy: Record<string, number>;
+  /** Seats re-thinking a ballot, piling or pleading (`busy` is for lines). */
+  weighing?: Record<string, number>;
+  /** When a person last asked a bot voting them why: a re-think then speaks, and moves, only out loud (botRun.ts). */
+  askedWhy?: Record<string, number>;
   /** Busy seats that owe an argument or a person an answer. */
   owed: Record<string, 'talk' | 'rethink'>;
   /** When people last talked among themselves (two or more of them at the table). */
@@ -198,6 +202,7 @@ const CARRIED = ['total', 'argued', 'backed', 'switched', 'seen', 'claims', 'cas
 /** A table read back from storage has no call running for it: what it waited on went with the page or the server. */
 export function tableReload(t: TableState): void {
   t.busy = {};
+  t.weighing = {};
   t.owed = {};
   delete t.musing;
   // a claim still being written is written again
@@ -357,6 +362,10 @@ const EMPTY_WORDS = /(?<![\p{L}])(?:t|tao|tui|tớ|tôi|mình|em|m|mày|bạn|ô
 export const bareAsk = (text: string, name: string): boolean =>
   asks(text) && !/\p{L}/u.test(name.split(' ').reduce((s, part) => s.replace(new RegExp(`(?<![\\p{L}])${escapeRe(part)}(?![\\p{L}])`, 'giu'), ' '), text).replace(EMPTY_WORDS, ' '));
 
+// \"t dan ma\", \"tui đâu phải sói\": read with the marks off, the model often takes these for a question or a sulk
+const SAYS_INNOCENT = /(?<![a-z])(?:t|tui|tao|minh|to|em|toi)\s+(?:la\s+)?dan(?![a-z])|(?<![a-z])(?:k|ko|khong|hong|cha|dau)\s+phai\s+(?:la\s+)?soi(?![a-z])|i'?m (?:not (?:a |the )?wolf|(?:a |just a )?villager)/i;
+export const saysInnocent = (text: string): boolean => SAYS_INNOCENT.test(text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd'));
+
 const toldKey = (botId: string, from: string) => `${botId}<${from}`;
 /**
  * What this bot has already answered to the one asking it, today, or in this phase only (`now`): a plain \"t á?\" pushes
@@ -373,15 +382,19 @@ export function noteTold(t: TableState, botId: string, from: string, line: strin
 const isDay = (phase: string) => phase === 'day_discussion' || phase === 'day_voting';
 
 /** Mid-line or re-thinking a ballot. */
-const talking = (t: TableState, id: string, now: number) => now - (t.busy[id] ?? -Infinity) < BUSY_MS;
-const busy = (t: TableState, id: string, now: number) => talking(t, id, now) || now - (t.musing?.[id] ?? -Infinity) < BUSY_MS;
+const held = (at: number | undefined, now: number) => now - (at ?? -Infinity) < BUSY_MS;
+/** Writing or typing a line. A ballot being re-thought is held apart: a person asking does not wait for it. */
+const talking = (t: TableState, id: string, now: number) => held(t.busy[id], now);
+const busy = (t: TableState, id: string, now: number) => talking(t, id, now) || held(t.weighing?.[id], now) || held(t.musing?.[id], now);
 /** A thought and a line are held apart, so one finishing does not free the other. */
 const hold = (t: TableState, j: TableJob, now: number) => {
   if (j.kind === 'think') (t.musing ??= {})[j.botId] = now;
-  else t.busy[j.botId] = now;
+  else if (j.kind === 'talk') t.busy[j.botId] = now;
+  else (t.weighing ??= {})[j.botId] = now;
 };
-/** Whether this job has to wait: an answer to a person waits only for a line or a ballot already under way. */
-const waits = (t: TableState, j: TableJob, now: number) => j.kind !== 'claim' && (humanAnswer(j) ? talking : busy)(t, j.botId, now);
+/** Whether this job has to wait: an answer to a person waits only for a line already under way. */
+const waits = (t: TableState, j: TableJob, now: number) =>
+  j.kind !== 'claim' && ((humanAnswer(j) ? talking : busy)(t, j.botId, now) || (j.kind === 'rethink' && t.askedWhy?.[j.botId] !== undefined && t.jobs.some((x) => x.botId === j.botId && humanAnswer(x))));
 
 /** A bot holds one talk job at a time; a newer reason to speak replaces the older one. */
 /** What a waiting line is worth: a newer one of less worth does not push it out. */
@@ -432,6 +445,8 @@ const free = (t: TableState, ctx: TableCtx) =>
 
 const humanAnswer = (j: TableJob) => j.kind === 'talk' && j.why?.t === 'answer' && Boolean(j.why.human);
 
+/** "sao …", "vote t chi vậy", "ai vote t": a question, where "mấy người vote t kìa" only says so. */
+const A_QUESTION = /\?|(?<![\p{L}])(?:sao|hả|chi|ai|why|who|giải thích|giai thich)(?![\p{L}])/iu;
 /** \"sao vote t\", \"ai vote tui\": the one to answer is one that did. */
 const ASKS_VOTERS = /(?:sao|vì sao|vi sao|tại sao|tai sao|why)[^?.!]{0,30}(?:vote|phiếu|phieu|nghi|treo)|(?:ai|đứa nào|dua nao|who)[^?.!]{0,15}(?:vote|voted|phiếu|phieu)|(?:vote|bỏ phiếu|bo phieu) (?:t|tui|tôi|toi|mình|minh|tao|em|anh|me)\b/i;
 
@@ -491,7 +506,7 @@ function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: 
   // somebody's name on its own is a call to them: nobody else chimes in
   const call = named.length === 1 && bareCall(all, named[0].name, ctx.seats.map((x) => x.name));
   if (call) count = 1;
-  if (!to && ASKS_VOTERS.test(text)) {
+  if (!to && (ASKS_VOTERS.test(text) || (t.voting && bareAsk(text, '')))) {
     const voters = ctx.seats.filter((s) => s.bot && s.alive && ctx.votes.some((v) => v.voterId === s.id && v.targetId === from.id));
     if (voters.length) {
       const asked = named.filter((s) => voters.includes(s));
@@ -802,7 +817,11 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
     const asked = human ? askedBots(line.text, ctx.seats, from).map((a) => a.seat) : [];
     const lead = !human && !plea ? undefined : asked.length ? rested.find((s) => asked.includes(s)) : (rested.find((s) => named.includes(s)) ?? [...rested].sort((a, b) => (t.rethought[a.id] ?? 0) - (t.rethought[b.id] ?? 0) || ctx.rng() - 0.5)[0]);
     if (human && voters.length) (t.answered ??= {})[from.id] = now;
-    for (const s of [...voters, ...rally]) {
+    // a person asking a voter why is answered like any question, not at the end of a re-think; one that argues too is
+    // weighed after the answer, and a bare "sao vote t" has nothing to weigh
+    const asksWhy = human && voters.length > 0 && A_QUESTION.test(line.text) && (ASKS_VOTERS.test(line.text) || bareAsk(line.text, ''));
+    const bare = asksWhy && !wish && !rally.length && !saysInnocent(now) && words <= 6;
+    for (const s of bare ? [] : [...voters, ...rally]) {
       (t.pend[s.id] ??= []).push({ from: from.name, text: now, ...(wish || SKIP_RALLY.test(said) ? { rally: true } : {}), ...(plea ? { plea } : {}) });
       t.pend[s.id] = t.pend[s.id].slice(-6);
       rethinkSoon(t, ctx, s.id, s === lead, human || plea);
@@ -811,7 +830,9 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
       // whoever answers for the vote has answered; a second voice only now and then
       const calledOther = (asked.length ? asked : named).some((s) => s.bot && s.alive && !voters.includes(s));
       // a line read as news still put its question to somebody
-      if (back ? others : news ? asked.length : !lead || calledOther || (!ASKS_VOTERS.test(line.text) && ctx.rng() < 0.3)) replies(t, ctx, from, line.text, 1);
+      if (back ? others : news ? asked.length : asksWhy || !lead || calledOther || (!ASKS_VOTERS.test(line.text) && ctx.rng() < 0.3)) replies(t, ctx, from, line.text, 1);
+      // one of them answers; none of them answers a second time from its re-think
+      if (asksWhy && t.jobs.some((j) => humanAnswer(j) && owedTo(j).pid === from.id)) for (const s of voters) (t.askedWhy ??= {})[s.id] = ctx.now;
       if (aside) t.thread = { by: [from.id], size: 1, at: line.at, off: true };
       return;
     }
@@ -1125,8 +1146,9 @@ export function tableDue(t: TableState, now: number): TableJob[] {
 export function tableDone(t: TableState, botId: string, kind?: TableJob['kind']): void {
   if (kind === 'think' || !kind) delete t.musing?.[botId];
   if (kind === 'think') return;
-  delete t.busy[botId];
-  delete t.owed[botId];
+  if (!kind || kind === 'talk') delete t.busy[botId];
+  if (kind !== 'talk') delete t.weighing?.[botId];
+  if (!t.busy[botId] && !t.weighing?.[botId]) delete t.owed[botId];
 }
 
 /** A table with nothing due is not looked at more often than this. */
@@ -1140,7 +1162,7 @@ export function tableNextAt(t: TableState, now: number, endsAt = 0): number | nu
   // back wakes the table), and an impatience or a line left for it. Else its moment stays in the past for good.
   const speaks = t.held ? t.own < t.cap + MORE_LINES : t.nudges < 4 || (t.own < t.cap && now - t.dayAt <= 20_000);
   // (a bot still on its morning thought holds the silence too: no waking over and over until it is back)
-  if (speaks && !Object.keys({ ...t.busy, ...t.musing }).some((id) => busy(t, id, now))) at = Math.min(at, t.lineAt + SILENCE_MS + 1);
+  if (speaks && !Object.keys({ ...t.busy, ...t.weighing, ...t.musing }).some((id) => busy(t, id, now))) at = Math.min(at, t.lineAt + SILENCE_MS + 1);
   // real work is woken for when it is due, however soon
   let due = Infinity;
   const first = answeringFirst(t, now);

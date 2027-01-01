@@ -14,7 +14,7 @@ import { aboutNight, drawIntent, NIGHT_KINDS, NIGHT_LINES } from './botIntent.ts
 import { namedSeats } from './autoGM.ts';
 import { ruleAsked } from './botRules.ts';
 import { parseClaim } from './claims.ts';
-import { ASKS_LOOK, dayHistory, RETHINK_LINE, SKIP_RALLY, tableAsk, tableDone, toldBefore, noteTold, askedOut, countQuiz, asks, bareAsk, PRESSES, type Verdict, type TableJob, type TableState, type Why, type Says, SILENCE_MS } from './botTable.ts';
+import { saysInnocent, ASKS_LOOK, dayHistory, RETHINK_LINE, SKIP_RALLY, tableAsk, tableDone, toldBefore, noteTold, askedOut, countQuiz, asks, bareAsk, PRESSES, type Verdict, type TableJob, type TableState, type Why, type Says, SILENCE_MS } from './botTable.ts';
 
 export type BotSay = { vi: string; en?: string };
 
@@ -592,7 +592,7 @@ function honest(s: LiveTable, botId: string, line: { vi: string; en: string | un
   return { vi: styleLine(vi, persona, said), en: s.en ? en : styleLine(vi, persona, said) };
 }
 
-async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, opts: { when: 'dawn' | 'vote' | 'revote'; along?: (s: LiveTable) => void; apart?: boolean; crowded?: () => void; beaten?: (s: LiveTable, vi: string) => boolean; /** Somebody asked this bot: it is said even if the point was just made. */ waited?: boolean }): Promise<boolean> {
+async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, opts: { when: 'dawn' | 'vote' | 'revote'; along?: (s: LiveTable) => void; apart?: boolean; crowded?: () => void; beaten?: (s: LiveTable, vi: string) => boolean; /** Somebody asked this bot: it is said even if the point was just made. */ waited?: boolean; /** A person is waiting: typed no later than this. */ by?: number }): Promise<boolean> {
   const plan = room.live((s) => {
     if (!s.seats.some((p) => p.id === botId && p.alive && p.bot)) return null;
     const persona = personaIn(s, botId);
@@ -609,7 +609,7 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
     const worn = wornHabits(persona, own);
     const vi = styleLine(dropHabits(trimTics(typed, own, before), worn), persona, said);
     // a phase about to end gets the line at once, without the typing
-    const ms = s.endsAt && s.endsAt - room.now() < 3500 ? 0 : Math.min(typingMs(vi, persona), idHead.startsWith('bot_claim') ? 2500 : Infinity);
+    const ms = s.endsAt && s.endsAt - room.now() < 3500 ? 0 : Math.min(typingMs(vi, persona), idHead.startsWith('bot_claim') ? 2500 : Infinity, Math.max(500, (opts.by ?? Infinity) - room.now()));
     return { line: { vi, en: line.en && styleLine(dropHabits(trimTics(casualNames(line.en, names, undefined, true), own, before), worn), persona, said) }, ms };
   });
   if (!plan || !plan.line.vi) return false;
@@ -1162,7 +1162,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   const when = room.live((s) => (s.phase === 'day_voting' ? ('vote' as const) : ('dawn' as const))) ?? 'dawn';
   // "_can": a line of its own argues nothing, so nobody spends a call weighing it
   // "_dead": a ready-made word on a death waits its turn where other ready-made openers are dropped
-  if (line && (await send(room, job.botId, line, `bot_${why.t === 'answer' && why.follow ? 'follow' : owed ? 'reply' : why.t}${opener ? '_dead' : ''}${own ? '' : '_can'}`, { when, beaten: own ? beaten : undefined, waited: why.t === 'answer' && why.toMe }))) {
+  if (line && (await send(room, job.botId, line, `bot_${why.t === 'answer' && why.follow ? 'follow' : owed ? 'reply' : why.t}${opener ? '_dead' : ''}${own ? '' : '_can'}`, { when, beaten: own ? beaten : undefined, waited: why.t === 'answer' && why.toMe, by: why.t === 'answer' && why.human && !why.follow && why.since !== undefined ? why.since + ANSWER_BY_MS : undefined }))) {
     if (own) room.act?.(job.botId, own.act, line.vi);
     answered(line);
     // the model that wrote the reaction is the one that read the answer; a ready-made line has read nothing
@@ -1483,10 +1483,6 @@ function backed(s: LiveTable, view: BotAiView, mind: BotMind, botId: string, on:
   );
 }
 
-// \"t dan ma\", \"tui đâu phải sói\": read with the marks off, the model often takes these for a question or a sulk
-const SAYS_INNOCENT = /(?<![a-z])(?:t|tui|tao|minh|to|em|toi)\s+(?:la\s+)?dan(?![a-z])|(?<![a-z])(?:k|ko|khong|hong|cha|dau)\s+phai\s+(?:la\s+)?soi(?![a-z])|i'?m (?:not (?:a |the )?wolf|(?:a |just a )?villager)/i;
-const saysInnocent = (text: string): boolean => SAYS_INNOCENT.test(text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd'));
-
 /** \"qua Kiệt đi\", \"vote Lan Anh di\": the line sends the vote to one of `others`. */
 const sendsOn = (text: string, others: string[]): boolean => {
   const names = others.flatMap((n) => [n, n.split(' ').pop()!]).map((n) => escapeRe(n)).join('|');
@@ -1494,8 +1490,14 @@ const sendsOn = (text: string, others: string[]): boolean => {
 };
 
 /** Heard out: the model sorts what was said, the code decides, then the model writes the one line that says so. */
+/** A person's answer is typed out no later than this after they asked: a slow model already made them wait. */
+const ANSWER_BY_MS = 6500;
+/** How long after answering a person this bot's re-think adds no second answer and moves only with a line. */
+const ANSWERED_MS = 20_000;
+
 async function rethink(room: BotRoom, job: TableJob): Promise<void> {
   if (!job.args?.length) return;
+  const answered = () => room.live((s) => room.now() - (s.table.askedWhy?.[job.botId] ?? -Infinity) < ANSWERED_MS) ?? false;
   const prep = room.live((s) => {
     // it takes some seconds: on a short clock, one asked at the very end is only a call thrown away
     const left = s.endsAt - room.now();
@@ -1615,6 +1617,8 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     else if (d?.loai === 'chui') act = 'snap';
     else if (d?.loai === 'lac') act = room.rng() < 0.5 ? 'banter' : undefined;
     else act = 'keep';
+    // the person has just been told why: a line that keeps the ballot would be a second answer, and costs a call
+    if (target === current && room.now() - (s.table.askedWhy?.[job.botId] ?? -Infinity) < ANSWERED_MS) act = undefined;
     // pushed for the reason once more: it is not read out again, whoever does the asking
     const pushing = (act === 'why' || act === 'keep') && (PRESSES.test(last.text) || asks(last.text)) ? last.from : undefined;
     const told = pushing ? toldBefore(s.table, job.botId, pushing, !PRESSES.test(last.text)) : [];
@@ -1795,7 +1799,9 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
   const head = `${RETHINK_LINE}${moved ? 'moved' : 'said'}${own ? '' : '_can'}`;
   // a phase about to close gets the ballot first for somebody who has wavered aloud: typing must not cost the move.
   // Anybody else moves only with its line, a moment apart from the last one, or keeps the ballot it had.
-  if (moved && voiced && (room.live((s) => (s.endsAt ? s.endsAt - room.now() : Infinity)) ?? 0) < 6000) room.live(move);
+  if (moved && voiced && !answered() && (room.live((s) => (s.endsAt ? s.endsAt - room.now() : Infinity)) ?? 0) < 6000) room.live(move);
+  // it has just told the person why: a line that keeps the ballot would be a second answer
+  if (!moved && answered()) return void room.live(move);
   let crowded = false;
   const post = (l: BotSay, idHead: string) =>
     send(room, job.botId, l, idHead, { when: 'revote', apart: moved && !voiced, crowded: () => (crowded = true), along: (s) => (move(s), moved && (s.table.movedAt = room.now()), (s.table.stood = [...new Set([...(s.table.stood ?? []), job.botId])])) });
@@ -1809,7 +1815,7 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
     if (other && (await post(other, `${RETHINK_LINE}moved_can`))) return;
   }
   // only a lack of room keeps a ballot nobody has wavered about where it was
-  if (!moved || voiced) room.live(move);
+  if (!moved || (voiced && !answered())) room.live(move);
 }
 
 export async function runTableJob(room: BotRoom, job: TableJob): Promise<void> {
