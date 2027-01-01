@@ -10,7 +10,7 @@ import { refreshSoloAi } from '../game/soloAi.ts';
 import { buildBotAiPrompt, parseBotAiDecision, sanitizeBotAiView, type BotAiView } from '../game/botAi.ts';
 import { emptyMinds } from '../game/botMind.ts';
 import { tallyVotesWithMayor } from '../game/agrouMechanics.ts';
-import { dueTurns, fillBallots, runDayTurn } from '../game/botDay.ts';
+import { dayPending, dueTurns, fillBallots, runDayTurn } from '../game/botDay.ts';
 import type { BotRoom } from '../game/botRun.ts';
 import type { LiveTable } from '../game/botRun.ts';
 import type { ChatMessage, Player, RoleId } from '../types/game.ts';
@@ -338,6 +338,7 @@ test('Solo: ten lines typed while being voted: no bot answers twice at once, and
     const started = Date.now();
     const inflight: Record<string, number> = {};
     let twice = 0;
+    let owed = 0;
     let n = 0;
     const table = createSoloTable({
       matchId: () => 1, round: () => 1, lang: () => 'vi', phase: () => 'day_voting' as never, players: () => players, messages: () => messages,
@@ -347,8 +348,11 @@ test('Solo: ten lines typed while being voted: no bot answers twice at once, and
       ask: async (raw: BotAiView) => {
         const id = raw.self.id;
         if ((inflight[id] = (inflight[id] ?? 0) + 1) > 1) twice++;
+        const answering = raw.turn?.why !== 'free';
+        if (answering) owed++;
         await new Promise((r) => setTimeout(r, 4000));
         inflight[id]--;
+        if (answering) owed--;
         return { kind: 'chat', vi: `câu số ${++n} của tui nè, dài dài một chút cho gõ lâu hơn chút xíu nha`, en: 'x' };
       },
       replyNth: () => 0, act: () => {}, sleep: (ms) => new Promise<void>((r) => setTimeout(r, ms)),
@@ -360,7 +364,7 @@ test('Solo: ten lines typed while being voted: no bot answers twice at once, and
       await flush();
       mock.timers.tick(250);
       await flush();
-      if (Object.values(inflight).some((k) => k > 0) && !table.pending()) early.push(t);
+      if (owed > 0 && !table.pending()) early.push(t);
     }
     assert.equal(twice, 0, 'one bot was asked twice at once');
     assert.deepEqual(early, [], 'the table said it was done while an answer was still being written');
@@ -395,4 +399,10 @@ test('a person talking back and forth with one bot does not silence the table: t
   }
   assert.ok(others.size >= 6, `${others.size} turns for the others in a minute`);
   assert.ok(new Set([...others].map((x) => x.split(':')[1])).size >= 4, [...others].join());
+});
+
+test('bots chattering among themselves never hold a finished vote open; a person waiting does', () => {
+  const talk = (person?: boolean) => ({ minds: { ...emptyMinds(), talk: { day: 1, seen: [], queue: [], had: {}, spoke: 0, free: 0, last: [], busy: { 'p1:1': { bot: 'p1', at: 0, ...(person ? { person } : {}) } } } } });
+  assert.equal(dayPending(talk()), false);
+  assert.equal(dayPending(talk(true)), true);
 });
