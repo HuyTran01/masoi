@@ -411,7 +411,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
     const chat = (Array.isArray(r.chat) ? r.chat.slice(-MAX_CHAT) : []).map((c: any) => ({ from: clean(c?.from, VIEW_MAX.name) || '?', text: clean(stripBotTag(String(c?.text ?? '')), c?.sys ? VIEW_MAX.notice : VIEW_MAX.line), sys: Boolean(c?.sys) || undefined, ...byOf(c) })).filter((c: { text: string }) => c.text);
     // (the seed draws this line's length and the seat order, `redo` is the line to write again)
     const redo = r.redo ? clean(r.redo, VIEW_MAX.draft) : '';
-    return { kind, lang, round, self, players, chat, after, ...(r.seed ? { seed: clean(r.seed, VIEW_MAX.seed) } : {}), ...(redo ? { redo } : {}) };
+    return { kind, lang, round, self, players, chat, after, ...(r.seed !== undefined ? { seed: clean(r.seed, VIEW_MAX.seed) } : {}), ...(redo ? { redo } : {}) };
   }
   if (!players.find((p) => p.id === selfId)!.alive) {
     // Only a DEAD bot answering in the Ghost channel may carry a view; it never holds night/vote/pack/seer knowledge.
@@ -584,7 +584,8 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
     const f = cleanOldFriend(r.oldFriend, ids, self.name);
     if (f) view.oldFriend = f;
   }
-  if (r.seed) view.seed = clean(r.seed, VIEW_MAX.seed) || undefined;
+  // (an empty seed too: it draws the seat order, and "" does not draw what no seed draws)
+  if (r.seed !== undefined) view.seed = clean(r.seed, VIEW_MAX.seed);
   if (r.book) view.book = clean(r.book, BOOK_MAX) || undefined;
   const bounded = (v: unknown) => (Array.isArray(v) ? v.slice(-VIEW_MAX.talk) : []).map((c: any) => ({ from: clean(stripBotTag(String(c?.from ?? '')), VIEW_MAX.name) || '?', text: clean(stripBotTag(String(c?.text ?? '')), c?.sys ? VIEW_MAX.notice : VIEW_MAX.line), sys: Boolean(c?.sys) || undefined, ...byOf(c) })).filter((c) => c.text && !(c.sys && PRIVATE_SYS.test(c.text)));
   if (Array.isArray(r.talk)) view.talk = bounded(r.talk);

@@ -20,7 +20,7 @@ NAMES[0] = 'Nguyễn Hoàng Bảo Trâm Anh Quốc Khánh';
 const CAST: RoleId[] = ['villager', 'werewolf', 'werewolf', 'werewolf', 'werewolf', 'wolf_pup', 'seer', 'witch', 'hunter', 'bodyguard', 'cupid', 'cursed', 'elder', 'villager', 'villager', 'villager', 'villager', 'villager', 'villager', 'villager'];
 const DAYS = 8;
 // what the browser keeps for itself: its own bookkeeping in a head, and what only some kinds of turn may carry
-const BROWSER_ONLY = ['mind.book', 'mind.nights', 'after:deck', 'after:facts', 'after:mayorId', 'after:pack', 'after:lover', 'after:newWolf', 'after:seen', 'mind.eased', 'mind.holds', 'mind.leant', 'mind.side', 'mind.think', 'mind.thinkEn', 'record'];
+const BROWSER_ONLY = ['mind.book', 'mind.nights', 'after:talk', 'after:wolfTalk', 'after:deck', 'after:facts', 'after:mayorId', 'after:pack', 'after:lover', 'after:newWolf', 'after:seen', 'mind.eased', 'mind.holds', 'mind.leant', 'mind.side', 'mind.think', 'mind.thinkEn', 'record'];
 const STEP: Partial<Record<RoleId, BotAiStep>> = { werewolf: 'werewolf', wolf_pup: 'werewolf', seer: 'seer', witch: 'witch', bodyguard: 'bodyguard', hunter: 'hunter', cupid: 'cupid' };
 const flush = async () => {
   for (let i = 0; i < 20; i++) await null;
@@ -90,7 +90,6 @@ for (const head of ['brain', 'old'] as const) test(`${head}: a 20-seat match to 
       for (let i = 0; i < Math.max(mine.length, theirs.length); i++) {
         if (mine[i] === theirs[i]) continue;
         fields(JSON.parse(JSON.stringify(v)), sent, v.kind, cut);
-        if (v.seed !== undefined && sent.seed === undefined) console.log(`SEED ${JSON.stringify(v.seed)} ${Object.keys(v)} ghost=${v.ghostChannel} wolf=${v.wolfChannel} alive=${v.players.find((p) => p.id === v.self.id)?.alive}`);
         differs.push(`day ${v.round} ${v.kind}: browser «${mine[i]?.slice(-160)}» server «${theirs[i]?.slice(-160)}»`);
         break;
       }
@@ -183,7 +182,7 @@ for (const head of ['brain', 'old'] as const) test(`${head}: a 20-seat match to 
       const at = (k: number) => others[(round * 3 + k) % others.length];
       type(`t là Tiên Tri nè, đêm qua soi ${at(0).name} ra dân`);
       await ticks(15_000);
-      type(long(`${at(1).name} ơi, sao vote vậy? trả lời t đi`).slice(0, 500));
+      type(long(`${at(1).name} ơi, sao vote vậy? trả lời t đi`).slice(0, 500).trim());
       await ticks(15_000);
       type(`t soi ${at(2).name} ra sói đó, vote ${at(2).name} đi mọi người`);
       await ticks(15_000);
@@ -205,10 +204,10 @@ for (const head of ['brain', 'old'] as const) test(`${head}: a 20-seat match to 
         } else d = (await ask(view('vote', bot))) as typeof d;
         const target = d?.target ?? alive().find((p) => p.id !== bot.id)!.id;
         recordVote(minds, bot.id, round, target, { why: d?.why, secret: bot.roleId !== 'villager', names: (id) => players.find((p) => p.id === id)!.name });
-        votes = [...votes, { voterId: bot.id, targetId: target }];
+        votes = [...votes.filter((v) => v.voterId !== bot.id), { voterId: bot.id, targetId: target }];
         await ticks(1000);
       }
-      type(long(`${at(0).name} sao vote t, t dân mà, coi lại đi`).slice(0, 500));
+      type(long(`${at(0).name} sao vote t, t dân mà, coi lại đi`).slice(0, 500).trim());
       await ticks(30_000);
       const tally = new Map<string, number>();
       for (const v of votes) if (v.targetId !== ABSTAIN) tally.set(v.targetId, (tally.get(v.targetId) ?? 0) + 1);
