@@ -3026,7 +3026,7 @@ export default function App() {
       view = buildSoloView('chat', { ...factCtx(), lang: c.lang, round: c.round, bot, players: playersRef.current, messages: messagesRef.current, brain: aiBrainRef.current, mayorId: c.mayorId });
       view.wolfChannel = true;
       // (a bot's own head reads the whole channel, as Online; the scripted prompts its last lines)
-      view.wolfTalk = toWolfTalk(messagesRef.current, c.lang, brainOn() && c.lang !== 'en' ? TALK_MAX : undefined);
+      view.wolfTalk = toWolfTalk(messagesRef.current, c.lang, brainOn() ? TALK_MAX : undefined);
       view = withHead(view);
     }
     let d = await askBot(view, replyN);

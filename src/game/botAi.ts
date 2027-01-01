@@ -1552,7 +1552,7 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
   if (view.kind === 'chat' && isBrainTurn(view)) {
     // the ballot is its own: any living seat but itself, blank, or left as it is
     const picked = view.turn && view.facts?.phase === 'day_voting' ? id(o.vote) : undefined;
-    const blank = view.turn && view.facts?.phase === 'day_voting' && typeof o.vote === 'string' && /^(trắng|trang|bỏ trắng|phiếu trắng|abstain|skip)$/i.test(o.vote.trim());
+    const blank = view.turn && view.facts?.phase === 'day_voting' && typeof o.vote === 'string' && /^(trắng|trang|bỏ trắng|phiếu trắng|blank( vote)?|abstain|skip)$/i.test(o.vote.trim());
     const alive = new Set(view.players.filter((p) => p.alive).map((p) => p.id));
     const ballot = picked && picked !== view.self.id && alive.has(picked) ? picked : !picked && blank ? ABSTAIN : undefined;
     const thought = view.turn ? clean(o.think, 120) : '';

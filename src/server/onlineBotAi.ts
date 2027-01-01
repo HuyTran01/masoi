@@ -121,7 +121,7 @@ export function buildOnlineBotView(
   // its notebook, what was claimed out loud and the seconds left: what the brain plays from (botBrain.ts)
   view.book = match.botMinds?.minds[bot.id]?.book;
   view.nights = match.botMinds?.minds[bot.id]?.nights;
-  if (brainOn() && only !== 'en') {
+  if (brainOn()) {
     view.talk = toViewChat(room.chatMessages.filter((c) => c.timestamp >= (match.dayStartedAt ?? 0)), only, TALK_MAX, TALK_MAX);
     // a Wolf's head keeps hearing its own channel, by day too
     if (view.pack) view.wolfTalk = toWolfTalk(room.chatMessages, only, TALK_MAX);
@@ -602,7 +602,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
 
   /** Shows the table what has happened, starts what is due, and sets one timer for what comes next. */
   /** The day is played by the bots' own heads (botDay.ts): AI on, and a table this is written for. */
-  const byBrain = (code: string): boolean => ai.peek('online') === true && dayByBrain(oneLang(rooms.getRoom(code) ?? { chatMessages: [] }) === 'en');
+  const byBrain = (code: string): boolean => ai.peek('online') === true && dayByBrain();
 
   function runTable(code: string): void {
     clearTimeout(tableTimers.get(code));

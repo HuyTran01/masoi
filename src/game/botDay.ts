@@ -51,8 +51,8 @@ const QUIET_MS = 7000;
 const LAST_MS = 14_000;
 const GIVE_UP_MS = 30_000;
 
-/** Whether this table's day is played by the bots' own heads (English tables not yet). */
-export const dayByBrain = (en: boolean): boolean => brainOn() && !en;
+/** Whether a table's day is played by the bots' own heads. */
+export const dayByBrain = (): boolean => brainOn();
 
 const seatName = (s: LiveTable, id: string) => plainName(s.seats.find((p) => p.id === id)?.name ?? '?');
 
