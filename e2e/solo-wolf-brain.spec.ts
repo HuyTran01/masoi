@@ -64,14 +64,24 @@ test(`${lang}: a Wolf who picks nothing is covered by a bot head, and the pack s
   const mates = dawn.players.filter((p: { id: string; roleId: string; isAlive: boolean }) => p.isAlive && p.id.startsWith('bot_') && p.roleId === 'werewolf').map((p: { id: string }) => p.id);
   expect(mates.length).toBeGreaterThan(0);
   const ballots = async () => Object.fromEntries(((await snap(page)).votes ?? []).map((v: { voterId: string; targetId: string }) => [v.voterId, v.targetId]));
+  const drawer = async () => {
+    await page.getByTestId('hud-chat-btn').click();
+    await page.getByTestId('chat-wolf-tab-btn').click();
+    return page.getByTestId('chat-drawer').locator('input, textarea').first();
+  };
+  const box = await drawer();
+  // asked in the pack as the vote opens: a mate answers there, and no first ballot falls with the answer
+  moveTo = dawn.players.find((p: { id: string; roleId: string; isAlive: boolean }) => p.isAlive && p.id.startsWith('bot_') && p.roleId !== 'werewolf').id;
+  await box.fill('vote');
+  await box.press('Enter');
+  await expect(page.getByTestId('chat-drawer')).toContainText(lang === 'en' ? 'ok then' : 'ừ thì đổi', { timeout: 8000 });
+  expect(Object.keys(await ballots()).filter((id) => mates.includes(id))).toEqual([]);
+  moveTo = '';
   // a bot's ballot falls at its own slot, up to 53 s into the vote (planBotVoteSlots, plus the wait for the model)
   await expect.poll(async () => Object.keys(await ballots()).filter((id) => mates.includes(id)).length, { timeout: 60_000 }).toBe(mates.length);
   const before = await ballots();
   moveTo = dawn.players.find((p: { id: string; roleId: string; isAlive: boolean }) => p.isAlive && p.id.startsWith('bot_') && p.roleId !== 'werewolf' && p.id !== before[mates[0]]).id;
   const name = dawn.players.find((p: { id: string }) => p.id === moveTo).name.replace(/\s*\(.*\)/, '');
-  await page.getByTestId('hud-chat-btn').click();
-  await page.getByTestId('chat-wolf-tab-btn').click();
-  const box = page.getByTestId('chat-drawer').locator('input, textarea').first();
   await box.fill(lang === 'en' ? `vote ${name}` : `vote ${name} đi`);
   await box.press('Enter');
   await expect.poll(async () => Object.entries(await ballots()).filter(([id, to]) => mates.includes(id) && to === moveTo).length, { timeout: 25_000 }).toBe(mates.length);

@@ -3046,8 +3046,9 @@ export default function App() {
     if (!d && isBrainTurn(view) && soloAiOn()) d = await askBot(view, replyN);
     if (!d && isBrainTurn(view) && soloAiOn() && soloLeft()?.all !== 0) return '';
     if (d?.kind === 'chat' && d.book) mindOf(botMindsRef.current, bot.id).book = d.book;
-    // a ballot it moved from the pack's channel, on its own say-so
-    if (channel === 'wolf' && d?.kind === 'chat' && d.vote && phaseRef.current === 'day_voting' && !isResolvingVoteRef.current && aiCtxRef.current.round === c.round) {
+    // a ballot it moved from the pack's channel, on its own say-so: only one already cast, a first one here would show
+    // the Wolf voting ahead of the village (its own slot reads the pack's channel)
+    if (channel === 'wolf' && d?.kind === 'chat' && d.vote && phaseRef.current === 'day_voting' && !isResolvingVoteRef.current && aiCtxRef.current.round === c.round && votesRef.current.some((v) => v.voterId === bot.id && v.targetId)) {
       const targetId = d.vote;
       botVoteSlotsRef.current.pending.delete(bot.id);
       aiVotesRef.current.byBot.set(bot.id, targetId);

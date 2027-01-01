@@ -433,8 +433,10 @@ const THOUGHT_BYTES = 36_000;
 export const VIEW_MAX = {
   /** A display name (apiRouter.ts lets one be this long). */
   name: 40,
-  /** A line in the chat slice and the pack's talk. */
-  line: 200,
+  /** A person's line in the chat, the pack's and the ghosts': all the chat box takes (realtimeRooms.ts). */
+  line: 400,
+  /** Only so many lines back is it kept whole; a long day of them would not fit one request. */
+  longLines: 10,
   /** A GM announcement: the dusk one lists every ballot, twenty seats of names. */
   notice: 2000,
   /** Lines a person typed in a row that one answer is written to (botTable.ts joins them with " / "). */

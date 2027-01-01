@@ -4,11 +4,11 @@
 // new field, or a new limit, that the server does not carry whole turns this red.
 import assert from 'node:assert/strict';
 import test, { mock } from 'node:test';
-import { ABSTAIN, buildBotAiPrompt, buildNightMemory, parseBotAiDecision, BOOK_MAX, LINE_MAX, sanitizeBotAiView, TALK_MAX, toWolfTalk, type BotAiStep, type BotAiView } from '../game/botAi.ts';
+import { ABSTAIN, buildBotAiPrompt, buildNightMemory, parseBotAiDecision, BOOK_MAX, LINE_MAX, sanitizeBotAiView, TALK_MAX, toViewChat, toWolfTalk, type BotAiStep, type BotAiView } from '../game/botAi.ts';
 import { nightLog } from '../game/botBrain.ts';
 import { emptyMinds, mindOf, VIEW_MAX, type BotMinds } from '../game/botMind.ts';
 import { recordVote } from '../game/botRun.ts';
-import { buildSoloView, refreshSoloAi } from '../game/soloAi.ts';
+import { buildSoloView, fitView, refreshSoloAi } from '../game/soloAi.ts';
 import { newTable, tableNote } from '../game/botTable.ts';
 import { createSoloTable } from '../game/soloTable.ts';
 import { voteSummary } from '../game/agrouMechanics.ts';
@@ -278,9 +278,14 @@ test('the endpoint takes the fullest view a browser can build', () => {
   // the bot's own head: the day's talk and the pack's channel, its notebook and its nights
   // (the browser cuts every line of chat at LINE_MAX; twelve names' worth of ordinary length, a day's announcements few)
   const lines = (n: number) => many(n, (x) => ({ from: fill(12), text: fill(LINE_MAX), by: ids[x % 20] }));
+  const tail = (l: Array<{ from: string; text: string }>) => l.map((x, i) => (i < l.length - VIEW_MAX.longLines ? x : { ...x, text: fill(VIEW_MAX.line) }));
+  Object.assign(raw, { chat: tail(raw.chat) });
   Object.assign(raw.self, { roleId: 'werewolf' });
-  Object.assign(raw, { pack: ids.slice(1, 7), talk: lines(TALK_MAX + 20), wolfTalk: lines(TALK_MAX), book: fill(BOOK_MAX), nights: many(32, () => fill(90)), left: VIEW_MAX.left, history: many(3, () => fill(700)), replyTo: undefined, args: undefined, hear: undefined, record: undefined, plea: undefined });
-  const bytes = Buffer.byteLength(JSON.stringify({ view: sanitizeBotAiView(raw), replyN: 99 }));
+  Object.assign(raw, { pack: ids.slice(1, 7), talk: tail(lines(TALK_MAX + 20)), wolfTalk: tail(lines(TALK_MAX)), book: fill(BOOK_MAX), nights: many(32, () => fill(90)), left: VIEW_MAX.left, history: many(3, () => fill(700)), replyTo: undefined, args: undefined, hear: undefined, record: undefined, plea: undefined });
+  // the browser sends what fits: the oldest lines go first, the newest stay whole
+  const sent = fitView(sanitizeBotAiView(raw)!);
+  assert.ok(sent.talk!.at(-1)!.text.length > VIEW_MAX.line - 5);
+  const bytes = Buffer.byteLength(JSON.stringify({ view: sent, replyN: 99 }));
   console.log(`fullest view ${bytes} bytes`);
   assert.ok(bytes > 64 * 1024 && bytes < VIEW_MAX.body, `${bytes} bytes`);
 });
@@ -305,4 +310,18 @@ test('a Wolf by day hears the pack channel in Solo as in Online; another seat ca
     assert.equal(sent(faked).wolfTalk, undefined);
     assert.deepEqual(channel(sent(faked)), []);
   }
+});
+
+test("a person's long line reaches the head whole, up to what the chat box takes", () => {
+  const players = (['villager', 'werewolf', 'villager'] as RoleId[]).map((roleId, n) => ({ id: n ? `bot_${n}` : 'usr_me', name: NAMES[n], roleId, isAlive: true, isBot: n > 0, avatar: '' })) as Player[];
+  const long = `${'nghĩ kỹ đi mọi người '.repeat(25).slice(0, 390)} ĐUÔI HẾT`;
+  const said = (senderId: string, i: number, text: string): ChatMessage => ({ id: `m${i}`, senderId, senderName: 'x', text, timestamp: 1000 + i });
+  const chat = [said('usr_me', 0, long), said('bot_2', 1, long)];
+  const view = buildSoloView('chat', { lang: 'vi', round: 1, bot: players[1], players, messages: chat, phase: 'day_discussion' } as never);
+  view.turn = { why: 'free' };
+  const heads = buildBotAiPrompt(sanitizeBotAiView(JSON.parse(JSON.stringify(view)))!).user;
+  assert.equal(heads.split('ĐUÔI HẾT').length - 1, 1, 'the person whole, the bot cut');
+  // further back than ten lines it is cut again: a long day would not fit the request
+  const later = [...chat, ...Array.from({ length: 10 }, (_, i) => said('bot_2', 2 + i, 'ừ'))];
+  assert.ok(!toViewChat(later, 'vi', TALK_MAX).some((c) => c.text.includes('ĐUÔI')));
 });

@@ -92,7 +92,7 @@ test('Online: no line under a bot Wolf is the code\'s, and what is asked of the 
     },
     async (t) => {
       const [wolf] = t.bots;
-      await t.until(() => t.m().phase === 'day_voting' && ballot(t, wolf.id) !== undefined);
+      await t.until(() => t.m().phase === 'day_voting' && t.bots.every((b) => ballot(t, b.id) !== undefined));
       // "t vote X" said in the pack, then a ballot elsewhere: nothing is said for it
       const first = t.prey()[0];
       assert.equal(ballot(t, wolf.id), first.id);
@@ -147,6 +147,33 @@ test('Online, an English room: nothing prepared under a bot Wolf\'s name, and wh
       if (t.m().phase === 'day_voting') assert.equal(ballot(t, wolf.id), held, 'the ballot moved on the person\'s word');
     },
     'en',
+  );
+});
+
+test('Online: a pack reply casts no first ballot, which would show a Wolf voting ahead of the village; it moves one already cast', async () => {
+  let move = '';
+  await wolfTable(
+    (v, t) => {
+      if (v.kind !== 'chat') return null;
+      if (v.wolfChannel) return move ? { kind: 'chat', vi: 'ừ', vote: move } : { kind: 'chat', quiet: true };
+      if (v.facts?.phase === 'day_voting' && t.bots.some((b) => b.id === v.self.id)) return { kind: 'chat', vi: 'ừ', vote: t.prey()[0].id };
+      return { kind: 'chat', quiet: true };
+    },
+    async (t) => {
+      const [wolf] = t.bots;
+      await t.until(() => t.m().phase === 'day_voting');
+      assert.equal(ballot(t, wolf.id), undefined);
+      move = t.prey()[1].id;
+      const before = t.wolfLines().length;
+      t.say('vote nó đi mấy đứa');
+      for (let i = 0; i < 20 && t.wolfLines().length === before; i++) await t.step();
+      assert.ok(t.wolfLines().length > before, 'no reply in the pack');
+      assert.equal(ballot(t, wolf.id), undefined, 'the reply cast its first ballot');
+      await t.until(() => ballot(t, wolf.id) !== undefined);
+      move = t.prey()[2].id;
+      t.say('đổi qua đứa khác đi');
+      await t.until(() => ballot(t, wolf.id) === move);
+    },
   );
 });
 

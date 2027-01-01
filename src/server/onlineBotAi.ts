@@ -977,7 +977,10 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
   /** The ballot a Wolf moved from the pack's channel, on its own say-so. */
   function castPackVote(code: string, j: AnswerJob, target: string): void {
     const done = rooms.withLive(code, (_r, m, bridge) => {
-      if (m.dayVotes.some((v) => v.voterId === j.bot.id && v.targetId === target)) return false;
+      // only a ballot already cast moves: a first one here would show the Wolf voting ahead of the village
+      // (its own voting turn reads the pack's channel, so it can still follow)
+      const cast = m.dayVotes.find((v) => v.voterId === j.bot.id)?.targetId;
+      if (!cast || cast === target) return false;
       return applyBotAiVote(m, bridge, j.expect, j.bot.id, target);
     });
     if (done) o.onChange(code, { state: true });
