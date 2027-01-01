@@ -27,8 +27,13 @@ const SYSTEM =
 
 const RULES =
   'Đêm bầy Sói cắn một người. Ngày cả làng bàn rồi bỏ phiếu treo một người, được bỏ phiếu trắng. ' +
-  'Sói thắng khi số Sói bằng số người còn lại, làng thắng khi hết Sói. ' +
-  'Đêm nào các vai cũng ra tay trong cùng đêm đó, sáng ra mới biết ai chết: người chết đêm đó vẫn có thể đã được soi, được che, hay đã kịp dùng quyền của mình.';
+  'Sói thắng khi số Sói bằng số người còn lại, làng thắng khi hết Sói.';
+
+/** Only the morning names the dead: a look or a shield that same night still reached them. */
+export function deadOfNight(night: number, who: string, deck: readonly RoleId[]): string {
+  const still = [deck.includes('seer') ? 'được soi' : '', deck.includes('bodyguard') ? 'được che' : ''].filter(Boolean).join(', ');
+  return `Đêm ${night} chết: ${who}${still ? `, sáng ra mới biết; trong chính đêm ${night} ${who} vẫn ${still} như mọi người` : ''}.`;
+}
 
 /** How a claim is weighed, the same for every seat. */
 const WEIGH = [
@@ -126,6 +131,20 @@ export function saidBallot(chat: Array<{ senderId: string; text: string; timesta
 export const standInNote = (day: number, target: string, players: Player[]): string =>
   `Ngày ${day}: bạn chưa kịp bỏ phiếu, hệ thống bỏ thay: ${target === CAMPFIRE_ABSTAIN_ID ? 'phiếu trắng' : `bạn vote ${plainName(players.find((p) => p.id === target)?.name ?? '?')}`}.`;
 
+/** Rules of the game itself that new players get wrong. Facts only; a power is named only when the deck holds it. */
+function tableFacts(deck: RoleId[]): string[] {
+  const has = (r: RoleId) => deck.includes(r);
+  const some = (list: Array<[RoleId, string]>) => list.filter(([r]) => has(r)).map(([, words]) => words);
+  const deaths = some([['witch', 'bình độc'], ['hunter', 'đạn Thợ Săn'], ['cupid', 'chết theo tình nhân'], ['wolf_pup', 'bầy cắn hai sau khi Sói Con chết']]);
+  const untold = some([['seer', 'bị soi'], ['bodyguard', 'được che'], ['witch', 'được cứu']]);
+  return [
+    'Người đã chết không nói và không bỏ phiếu được nữa, nên hỏi họ cũng không ai trả lời.',
+    `Không ai đưa ra được bằng chứng về vai mình, lời khai chỉ là lời nói${has('seer') ? '; kết quả soi chỉ người soi thấy' : ''}.`,
+    ...(deaths.length ? [`Sáng ra quản trò chỉ báo ai chết, không nói chết vì gì; một đêm có thể chết hơn một người (${deaths.join(', ')}).`] : []),
+    ...(untold.length ? [`Người ${untold.join(', ')} không được báo.`] : []),
+  ];
+}
+
 /** `view` has been through `quoted`: names sit in «», typed words in "". */
 export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   const name = (id: string) => view.players.find((p) => p.id === id)?.name ?? '?';
@@ -181,7 +200,7 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   for (let r = 1; r <= view.round; r++) {
     if (r <= nights) {
       const found = deaths.filter((d) => d.round === r && d.how === 'night');
-      past.push(found.length ? `Đêm ${r} chết: ${names(found.map((d) => d.id))}.` : `Đêm ${r} không ai chết.`);
+      past.push(found.length ? deadOfNight(r, names(found.map((d) => d.id)), deck) : `Đêm ${r} không ai chết.`);
     }
     for (const round of f?.rounds.filter((x) => x.round === r) ?? [])
       past.push(`Phiếu ngày ${r}: ${round.votes.map((v) => `${name(v.voter)} → ${who(v.target)}`).join('; ') || 'không ai bỏ'}. ${round.lynched ? `Làng treo ${name(round.lynched)}.` : 'Không ai bị treo.'}`);
@@ -201,13 +220,16 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   }
 
   // the rules of this game that reach the deck on this table
+  const reached = [deck.includes('seer') ? 'đã được soi' : '', deck.includes('bodyguard') ? 'được che' : ''].filter(Boolean).join(', ');
   const rules = [
     RULES,
+    `Đêm nào các vai cũng ra tay trong cùng đêm đó, sáng ra mới biết ai chết: người chết đêm đó vẫn có thể ${reached ? `${reached}, hay ` : ''}đã kịp dùng quyền của mình.`,
     'Ai nhiều phiếu nhất thì bị treo; hòa phiếu, hoặc phiếu trắng nhiều nhất, thì không ai bị treo.',
     ...(deck.includes('cupid') || view.lover ? ['Đôi yêu nhau khác phe thắng riêng khi chỉ còn lại hai người họ.'] : []),
     ...(deck.includes('tanner') ? ['Kẻ Chán Đời bị làng bỏ phiếu treo thì thắng một mình.'] : []),
     ...(view.mayorId ? ['Phiếu của Thị Trưởng tính bằng hai.'] : []),
     'Ba ngày đêm liền không ai chết thì ván hòa.',
+    ...tableFacts(deck),
   ].join(' ');
 
   if (view.sealed) {

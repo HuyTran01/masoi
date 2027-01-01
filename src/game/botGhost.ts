@@ -1,7 +1,7 @@
 // The dead bots' own head in the Ghost channel: told what a dead player's screen shows and what it did while alive,
 // then left to talk or not. Nothing here says what to talk about. Only ghosts ever read what comes out of it.
 import { ROLES } from './roles.ts';
-import { brainOn, CHAT } from './botBrain.ts';
+import { brainOn, CHAT, deadOfNight } from './botBrain.ts';
 import { personLines } from './botPersona.ts';
 import { shortNames } from './botVoice.ts';
 import { plainName, type BotAiPrompt, type BotAiView } from './botAi.ts';
@@ -67,7 +67,7 @@ export function buildGhostBrainPrompt(view: BotAiView): BotAiPrompt {
   for (let r = 1; f && r <= view.round; r++) {
     if (r <= nights) {
       const found = deaths.filter((d) => d.round === r && d.how === 'night');
-      past.push(found.length ? `Đêm ${r} chết: ${names(found.map((d) => d.id))}.` : `Đêm ${r} không ai chết.`);
+      past.push(found.length ? deadOfNight(r, names(found.map((d) => d.id)), view.deck?.length ? view.deck : Object.values(view.roles ?? {})) : `Đêm ${r} không ai chết.`);
     }
     for (const round of f.rounds.filter((x) => x.round === r))
       past.push(`Phiếu ngày ${r}: ${round.votes.map((v) => `${name(v.voter)} → ${who(v.target)}`).join('; ') || 'không ai bỏ'}. ${round.lynched ? `Làng treo ${name(round.lynched)}.` : 'Không ai bị treo.'}`);

@@ -57,6 +57,22 @@ async function solo(answer: (v: BotAiView) => Promise<BotAiDecision | null>, fn:
 const prompts = (asked: BotAiView[]) => asked.map((v) => buildBotAiPrompt(sanitizeBotAiView(JSON.parse(JSON.stringify(v)))!).user.replace(/[«»]/g, ''));
 const quiet = async () => ({ kind: 'chat', quiet: true }) as never;
 
+test('the dead of a night are told with what still reached them that night, by the powers the deck holds', () => {
+  const players = NAMES.map((name, i) => ({ id: `p${i}`, name, avatar: '', roleId: 'villager', isAlive: i !== 2, isBot: i > 0 })) as unknown as Player[];
+  const ask = (deck: string[]) => {
+    const view = buildSoloView('chat', { lang: 'vi', round: 3, bot: players[1], players, messages: [], deck: deck as never, brain: { dawnDeathHistory: [{ round: 3, victimIds: ['p2'] }], voteHistory: [], seerChecksByBot: {} } as never });
+    view.turn = { why: 'free' };
+    return buildBotAiPrompt(sanitizeBotAiView(JSON.parse(JSON.stringify(view)))!).user.replace(/[«»]/g, '');
+  };
+  const both = ask(['werewolf', 'seer', 'bodyguard', 'villager']);
+  assert.match(both, /Đêm 3 chết: Kim Ngân, sáng ra mới biết; trong chính đêm 3 Kim Ngân vẫn được soi, được che như mọi người\./);
+  assert.match(both, /người chết đêm đó vẫn có thể đã được soi, được che, hay đã kịp dùng quyền của mình\./);
+  assert.match(ask(['werewolf', 'seer']), /trong chính đêm 3 Kim Ngân vẫn được soi như mọi người\./);
+  const none = ask(['werewolf', 'villager']);
+  assert.match(none, /Đêm 3 chết: Kim Ngân\.$/m);
+  assert.match(none, /người chết đêm đó vẫn có thể đã kịp dùng quyền của mình\./);
+});
+
 test('the words of a claim go with it: the last three of the village chat, through a reload', async () => {
   await solo(quiet, async (tab, reload) => {
     for (const line of CLAIMS) (tab().say(line), await tab().run(3));
