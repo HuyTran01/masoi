@@ -1,5 +1,6 @@
 // What Safari on an iPhone does differently from the desktop the other specs run on.
 import { test, expect, type Browser, type Page } from '@playwright/test';
+import { forgetMatch } from './forget.ts';
 
 const PHONE = { viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true };
 
@@ -380,7 +381,7 @@ async function livingDay(page: Page) {
     }
     if (day) break;
     expect(match, 'a living villager by day within three matches').toBeLessThan(3);
-    await page.evaluate(() => sessionStorage.clear());
+    await forgetMatch(page);
     await page.goto('/');
   }
   return props;

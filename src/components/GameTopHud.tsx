@@ -73,6 +73,8 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
   // Never the role name: the person sitting next to you could read it.
   const myCard = `${h.myCard} [C]`;
   const square = '!w-11 !h-11 !min-w-[44px] !min-h-[44px] !p-0';
+  // "20/20" is wider than a square's inner rim: this one button may grow a little
+  const count = '!h-11 !min-w-[44px] !min-h-[44px] !py-0 !px-1';
 
   const cards = (
     <>
@@ -91,7 +93,7 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
       </IconButton>
       {!(onOpenRoleList && roleKindCount > 0) ? (
         // No role list to open (deck unknown): the alive count still shows, and opens the notebook.
-        <IconButton label={h.aliveOf(aliveTotal, totalPlayers)} data-testid="hud-notebook-btn" onClick={onOpenNotebook} className={wide ? '!h-12 !px-3 !text-body' : square}>
+        <IconButton label={h.aliveOf(aliveTotal, totalPlayers)} data-testid="hud-notebook-btn" onClick={onOpenNotebook} className={wide ? '!h-12 !px-3 !text-body' : count}>
           <span data-testid="hud-survivor-counter" className={`tabular-nums font-bold ${wide ? '' : 'text-[12px]'}`} aria-hidden>
             {aliveTotal}/{totalPlayers}
           </span>
@@ -104,7 +106,7 @@ export const GameTopHud: React.FC<GameTopHudProps> = ({
             if (e.detail) e.currentTarget.blur();
             onOpenRoleList();
           }}
-          className={wide ? '!h-12 !px-3 gap-2 !text-body' : square}
+          className={wide ? '!h-12 !px-3 gap-2 !text-body' : count}
         >
           <span className={`flex items-center ${wide ? 'gap-2' : 'flex-col leading-none'}`} aria-hidden>
             <Users className={`shrink-0 ${wide ? 'w-6 h-6' : 'w-5 h-5'}`} strokeWidth={2.5} />

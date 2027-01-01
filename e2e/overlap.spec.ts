@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { overlaps } from './overlap';
+import { forgetMatch } from './forget.ts';
 
 // Phone layout: in every phase, at four phone sizes, nothing that floats over the scene crosses another such
 // thing or hides a living player's head or body. OVERLAP_SHOTS=<dir> also saves a screenshot per state and size.
@@ -141,7 +142,7 @@ async function survive(page: Page, deal: () => Promise<void>) {
   for (let i = 0; i < 6; i++) {
     if (i) {
       console.log('DEAL AGAIN', i);
-      await page.evaluate(() => sessionStorage.clear());
+      await forgetMatch(page);
     }
     await deal();
     if (await meAlive(page)) return;
@@ -308,7 +309,7 @@ for (const size of [8, 12]) {
     test.setTimeout(900_000);
     const sum = { day: { cuts: 0, drawn: 0 }, vote: { cuts: 0, drawn: 0 } };
     for (let deal = 0; deal < 5; deal++) {
-      if (deal) await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+      if (deal) await forgetMatch(page, true);
       const kinds = Object.entries(LINES).filter(([kind]) => !deal || kind === 'longest');
       await startSolo(page, 'villager', size);
       await toDay(page, 'talk', false);
@@ -501,6 +502,103 @@ for (const size of [8, 12]) {
           el.dataset.speaking = 'false';
           el.querySelector('.lit')?.remove();
         });
+      }
+    }
+  });
+}
+
+// The owner plays 20 seats and calls chairs by number: on a phone every living seat keeps one, by day and at the vote.
+// The small sideways phones run 12 seats, where the clock and the lantern string leave the far chairs little room.
+for (const [size, w, h] of [[20, 390, 844], [20, 360, 640], [12, 568, 320], [12, 667, 375]]) {
+  test(`${size} seats at ${w}x${h}: every living seat shows its number, day and vote`, async ({ page }) => {
+    await startSolo(page, 'villager', size);
+    await toDay(page, 'talk', false);
+    await setPlayerAlive(page, true);
+    await page.setViewportSize({ width: w, height: h });
+    for (const phase of ['day', 'vote']) {
+      if (phase === 'vote') {
+        await click(page, 'day-ready-vote-btn');
+        await click(page, 'day-console-go-vote-btn');
+        await expect(page.getByTestId('vote-prints')).toBeVisible({ timeout: 30_000 });
+      }
+      await page.waitForTimeout(2500);
+      const seats = () => page.evaluate(() => {
+        const plates = [...document.querySelectorAll<HTMLElement>('[data-testid="player-nameplate"][data-player-id^="bot_"][data-alive="true"]')];
+        return { living: plates.length, without: plates.filter((e) => e.style.display === 'none').map((e) => `${Number(e.dataset.playerId!.slice(4)) + 1}`) };
+      });
+      let got = await seats();
+      if (got.without.length) {
+        await page.waitForTimeout(900);
+        got = await seats();
+      }
+      expect(got.living, 'a table still mostly alive').toBeGreaterThan(size * 0.7);
+      expect.soft(got.without, `${phase}: living seats with no number`).toEqual([]);
+      // and no number was found by laying it on somebody: another plate, a face or a button
+      const found = await overlaps(page);
+      const bad = [...found.pairs.filter((p) => /player-nameplate/.test(p) && !/bubble|over body/.test(p)), ...found.covered.filter((c) => c.startsWith('player-nameplate'))];
+      expect.soft(bad, `${phase}: a plate lies on something`).toEqual([]);
+      // People call chairs by number. A plate with no line reads as the nearest head, so that head is its owner's; a
+      // plate on a line never stands straight over somebody else's head.
+      const astray = await page.evaluate(() => {
+        type Box = { x: number; y: number; w: number; h: number };
+        const hook = (window as unknown as { __VILLAGE_DEBUG__: { getBodies: () => Array<{ id: string; seat: number; head: Box }> } }).__VILLAGE_DEBUG__;
+        const heads = hook.getBodies();
+        return [...document.querySelectorAll<HTMLElement>('[data-testid="player-nameplate"][data-alive="true"]')].filter((e) => e.style.display !== 'none').flatMap((e) => {
+          const own = heads.find((h) => h.id === e.dataset.playerId);
+          if (!own) return [];
+          const q = e.querySelector('[data-name]')!.parentElement!.parentElement!.getBoundingClientRect();
+          if (e.querySelector<HTMLElement>('[data-leader]')!.style.display !== 'block') {
+            const away = (h: Box) => Math.hypot(q.x + q.width / 2 - h.x - h.w / 2, q.y + q.height / 2 - h.y - h.h / 2);
+            const nearest = heads.reduce((a, b) => (away(b.head) < away(a.head) ? b : a));
+            return nearest.id === own.id ? [] : [`${own.seat} reads as ${nearest.seat}`];
+          }
+          return heads.filter((h) => h.id !== own.id &&
+            Math.min(q.right, h.head.x + h.head.w * 1.3) - Math.max(q.left, h.head.x - h.head.w * 0.3) > 4 &&
+            Math.min(q.bottom, h.head.y) - Math.max(q.top, h.head.y - 28) > 4).map((h) => `${own.seat}, on a line, stands over ${h.seat}`);
+        });
+      });
+      expect.soft(astray, `${phase}: numbers that read as somebody else's`).toEqual([]);
+      if (phase === 'day') {
+        // the count stays inside the button's rim (3px of border, 3px of inner ring), however full the table
+        const spill = await page.getByTestId('hud-survivor-counter').evaluate((count) => {
+          const button = count.closest('button')!;
+          const old = count.textContent;
+          const out = ['9/9', '19/20', '20/20'].flatMap((text) => {
+            count.textContent = text;
+            const range = document.createRange();
+            range.selectNodeContents(count);
+            const [q, b] = [range.getBoundingClientRect(), button.getBoundingClientRect()];
+            const over = Math.max(b.left + 6 - q.left, q.right - b.right + 6);
+            return over > 0.5 ? [`${text} by ${over.toFixed(1)}px`] : [];
+          });
+          count.textContent = old;
+          return out;
+        });
+        expect.soft(spill, 'the players count over its rim').toEqual([]);
+      } else {
+        // no mark of a name is shaved off by the boxes that clip its line: "Bạn", "Ngọc", "Ánh"
+        const cut = await page.evaluate(async () => {
+          await document.fonts.ready;
+          const ink = document.createElement('canvas').getContext('2d')!;
+          return [...document.querySelectorAll<HTMLElement>('[data-testid^="dock-player-"] [data-seat-name]')].flatMap((name) => {
+            const words = name.querySelectorAll<HTMLElement>('span').length ? [...name.querySelectorAll<HTMLElement>('span')] : [name];
+            return words.flatMap((word) => {
+              ink.font = getComputedStyle(word).font;
+              const m = ink.measureText(word.textContent!);
+              const mark = document.createElement('span');
+              mark.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
+              word.prepend(mark);
+              const base = mark.getBoundingClientRect().bottom;
+              mark.remove();
+              return [word, name].flatMap((box) => {
+                const r = box.getBoundingClientRect();
+                const over = Math.max(r.top - (base - m.actualBoundingBoxAscent), base + m.actualBoundingBoxDescent - r.bottom);
+                return over > 0.4 ? [`${word.textContent} by ${over.toFixed(1)}px`] : [];
+              });
+            });
+          });
+        });
+        expect.soft(cut, 'marks cut off a name').toEqual([]);
       }
     }
   });
