@@ -32,7 +32,8 @@ export interface DayState {
    * ever clears what it set itself.
    */
   /** `ballot`: a turn only asked for a vote; `taken`: a person's line took that vote over, its answer is dropped. */
-  busy: Record<string, { bot: string; at: number; asking?: true; person?: boolean; ballot?: boolean; taken?: true }>;
+  /** `turn`: what is being run, asked again after a reload if a person or the count is still waiting for it. */
+  busy: Record<string, { bot: string; at: number; asking?: true; person?: boolean; ballot?: boolean; taken?: true; turn?: DayTurn }>;
   /** The key of the ordinary turn a model is answering: one head thinks at a time. */
   thinking?: string;
   seq?: number;
@@ -170,7 +171,7 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
       for (const r of own) if (r.ballot && r.asking && !r.taken) (r.taken = true), (turn.takesBallot = true);
     }
     turn.key = `${turn.botId}:${(t.seq = (t.seq ?? 0) + 1)}`;
-    t.busy[turn.key] = { bot: turn.botId, at: now, asking: true, ...(turn.person ? { person: true } : {}), ...(turn.why === 'last' ? { ballot: true } : {}) };
+    t.busy[turn.key] = { bot: turn.botId, at: now, asking: true, turn, ...(turn.person ? { person: true } : {}), ...(turn.why === 'last' ? { ballot: true } : {}) };
     if (ordinary) t.thinking = turn.key;
     t.had[turn.botId] = (t.had[turn.botId] ?? 0) + 1;
     due.push(turn);
@@ -231,17 +232,22 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
   try {
     const ballot = turn.why === 'vote' || turn.why === 'last';
     if (ballot) {
-      // one head, one thought at a time: a ballot turn waits for the bot's other turn, and one that voted is not asked again
-      const thinking = (s: LiveTable) => Object.entries(stateOf(s).busy).some(([key, r]) => key !== turn.key && r.bot === turn.botId && r.asking);
-      for (let i = 0; i < 40 && room.live(thinking); i++) await room.sleep(500);
-      if (room.live((s) => s.votes.some((v) => v.voterId === turn.botId))) return;
-      // a voting slot comes from the engine: marked here, so no other turn of this bot starts beside it
+      // a voting slot comes from the engine: on the list from the start, so a reload while it waits still asks for it
       if (!turn.key)
         room.live((s) => {
           const t = stateOf(s);
           turn.key = `${turn.botId}:${(t.seq = (t.seq ?? 0) + 1)}`;
-          t.busy[turn.key] = { bot: turn.botId, at: room.now(), asking: true, ballot: true };
+          t.busy[turn.key] = { bot: turn.botId, at: room.now(), ballot: true, turn };
         });
+      // one head, one thought at a time: a ballot turn waits for the bot's other turn, and one that voted is not asked again
+      const thinking = (s: LiveTable) => Object.entries(stateOf(s).busy).some(([key, r]) => key !== turn.key && r.bot === turn.botId && r.asking);
+      for (let i = 0; i < 40 && room.live(thinking); i++) await room.sleep(500);
+      if (room.live((s) => s.votes.some((v) => v.voterId === turn.botId))) return;
+      // from here on no other turn of this bot starts beside it
+      room.live((s) => {
+        const run = stateOf(s).busy[turn.key!];
+        if (run) (run.asking = true), (run.at = room.now());
+      });
     }
     const asked = room.now();
     const view = room.live((s) => dayView(s, turn, room.now()));
@@ -297,6 +303,9 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
           if (mine >= 0) typed!.splice(mine, 1);
           if ((i && s.phase !== phase) || !s.seats.some((p) => p.id === turn.botId && p.alive)) return;
           s.post(turn.botId, { vi, en: en[i] ?? vi }, `bot_${turn.person ? 'reply' : 'talk'}_${s.matchKey}_${s.day}_${room.now().toString(36)}${i || ''}_${turn.botId}`);
+          // the person has had words: a reload from here on does not ask for the answer again
+          const run = stateOf(s).busy[turn.key!];
+          if (run && !turn.takesBallot) delete run.turn;
         });
       }
       if (d.act) room.act?.(turn.botId, d.act, d.vi);
