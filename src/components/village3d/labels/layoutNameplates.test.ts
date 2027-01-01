@@ -277,3 +277,18 @@ test('a line and its dots sit centred above the plate, or slide and rise just en
   // nor when the plate is too high for anything above it
   assert.equal(placeTalk({ x: 150, y: 20, w: 80, h: 24 }, size, view, []), null);
 });
+
+// A 12-seat table on an upright phone: seat 2 is talking, its name would stand level with the head on its left. The face
+// box the layout is given is 13px across, the head drawn there about 21.
+test('a name keeps off the whole of a neighbour\'s head, not only the face box', () => {
+  const view = { w: 390, h: 844 };
+  const item = (id: string, x: number, y: number, mode: 'focus' | 'pill', w: number, h: number): PlateItem => ({
+    id, x, y, w, h, mode, selected: false, speaking: mode === 'focus', mayor: false, hovered: false, depth: 10, seat: Number(id),
+  });
+  const faces = [{ id: '3', x: 9, y: 531, w: 13, h: 13 }, { id: '2', x: 66, y: 570, w: 14, h: 14 }];
+  const head = { x: 6, y: 531, w: 19, h: 13 };
+  const { placed } = layoutNameplates([item('2', 72, 557, 'focus', 100, 28), item('3', 19, 518, 'pill', PILL.w, PILL.h)], view, [], new Map(), [], faces);
+  const talker = placed.find((p) => p.id === '2')!;
+  assert.ok(talker, 'the talker keeps a plate');
+  assert.ok(!overlaps(talker, head), `the ${talker.mode} plate lies over the head beside it: ${JSON.stringify(talker)}`);
+});
