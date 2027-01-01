@@ -2,7 +2,7 @@
 // match in place of the server's. App hands in how to read and change it.
 import { ASKERS, askers, ballotAsks, dayLimit, headBallot, isBigTable } from './bigTable.ts';
 import type { AskFor } from './botRun.ts';
-import { buildSoloView, soloAiOn } from './soloAi.ts';
+import { soloLeft, buildSoloView, soloAiOn } from './soloAi.ts';
 import { plainName, saidWolves, type BotAct, type BotAiDecision, type BotAiView } from './botAi.ts';
 import { casualNames, scriptedLine, shortNames, styleLine, typingMs } from './botVoice.ts';
 import { parseClaim } from './claims.ts';
@@ -151,8 +151,11 @@ export function createSoloTable(h: SoloHost) {
     const table = (h.minds().table ??= newTable());
     const bots = h.players().filter((p) => p.isBot && p.isAlive).length;
     const limit = (cap: number) => dayLimit({ cap, seats, day: h.round(), what: person ? 'owed' : what, ballotsDue: h.phase() === 'day_discussion' ? Math.min(ASKERS, bots) : 0 });
-    if (person) return (table.waited ?? 0) < limit(PERSON_CAP);
-    return ownSpent(table) < limit(SOLO_CAP);
+    // the network's own ceiling is the narrower cap once it is near (the server says what is left of it)
+    const net = soloLeft();
+    const [own, waited] = [ownSpent(table), table.waited ?? 0];
+    if (person) return waited < limit(Math.min(PERSON_CAP, waited + (net?.all ?? Infinity)));
+    return own < limit(Math.min(SOLO_CAP, own + ((what === 'owed' ? net?.all : net?.idle) ?? Infinity)));
   };
   /** Night moves are asked outside the table: four a day are set aside for them. */
   const ownSpent = (t: TableState): number => (t.spent ?? 0) - (t.waited ?? 0) + 4 * h.round();
@@ -440,7 +443,7 @@ export function createSoloTable(h: SoloHost) {
       if (!isBigTable(players.length)) return { ask: true };
       const minds = h.minds();
       const table = (minds.table ??= newTable());
-      const n = ballotAsks(SOLO_CAP, players.length, h.round(), ownSpent(table));
+      const n = ballotAsks(Math.min(SOLO_CAP, ownSpent(table) + (soloLeft()?.all ?? Infinity)), players.length, h.round(), ownSpent(table));
       const s = live();
       if (s && askers(s, 'vote', n).includes(botId)) {
         table.spent = (table.spent ?? 0) + 1;

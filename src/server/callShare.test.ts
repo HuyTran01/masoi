@@ -56,7 +56,7 @@ test(`the last ${AFTER_KEPT} calls of a match are for the lines after it`, async
     source: createLocalAiSource(store),
     runWorkersAi: async () => ((calls++, { response: JSON.stringify({ say: 'ừ để coi', vi: 'ừ để coi', en: 'let me see' }) })),
   });
-  const players = [{ id: 'a', name: 'A', isAlive: true }, { id: 'b', name: 'B', isAlive: true }];
+  const players = [{ id: 'a', name: 'A', alive: true }, { id: 'b', name: 'B', alive: true }];
   const view = (after: boolean) =>
     ({ kind: 'chat', lang: 'vi', round: 1, phase: after ? 'game_over' : 'day_discussion', self: { id: 'a', name: 'A', roleId: 'villager' }, players, chat: [], deck: [], ...(after ? { after: { hook: { t: 'found_out', who: 'b' }, winner: 'villagers', roles: { a: 'villager', b: 'werewolf' }, ballots: [], hangs: [] } } : {}) }) as never;
   for (let i = 0; i < 60; i++) await ai.decide(view(false), 'online', { key: 'm' });
@@ -81,20 +81,21 @@ test('Solo: a network at its daily ceiling still gets the lines after a match, f
   const aiSource = createLocalAiSource(store);
   const ai = createAiService({ source: aiSource, runWorkersAi: async () => ({ response: JSON.stringify({ say: 'ừ để coi', vi: 'ừ để coi', en: 'let me see' }) }) });
   const api = createAdminApi({ store, ai, aiSource, env: () => ({}), getSessionSecret: async () => 's' } as never);
-  const players = [{ id: 'a', name: 'A', isAlive: true }, { id: 'b', name: 'B', isAlive: true }];
+  const players = [{ id: 'a', name: 'A', alive: true }, { id: 'b', name: 'B', alive: true }];
   const ask = async (after: boolean) => {
     const view = { kind: 'chat', lang: 'vi', round: 1, phase: after ? 'game_over' : 'day_discussion', self: { id: 'a', name: 'A', roleId: 'villager' }, players, chat: [], deck: [], ...(after ? { after: { hook: { t: 'found_out', who: 'b' }, winner: 'villagers', roles: { a: 'villager', b: 'werewolf' }, ballots: [], hangs: [] } } : {}) };
     const res = await api.handle(new Request('http://x/api/ai/solo', { method: 'POST', body: JSON.stringify({ view, replyN: after ? undefined : 0 }) }), '/api/ai/solo', 'POST', '1.2.3.4');
     return ((await res!.json()) as { ok: boolean }).ok;
   };
-  for (let i = 0; i < 40; i++) await ask(false);
+  assert.equal(await ask(false), true, 'a living bot is answered');
+  for (let i = 1; i < 40; i++) await ask(false);
   assert.equal(await ask(false), false, 'the ceiling holds');
   for (let i = 0; i < 4; i++) assert.equal(await ask(true), true, `after line ${i}`);
   assert.equal(await ask(true), false, 'and so does the purse');
 });
 
 const view = (after: boolean) => {
-  const players = [{ id: 'a', name: 'A', isAlive: true }, { id: 'b', name: 'B', isAlive: true }];
+  const players = [{ id: 'a', name: 'A', alive: true }, { id: 'b', name: 'B', alive: true }];
   return { kind: 'chat', lang: 'vi', round: 1, phase: after ? 'game_over' : 'day_discussion', self: { id: 'a', name: 'A', roleId: 'villager' }, players, chat: [], deck: [], ...(after ? { after: { hook: { t: 'found_out', who: 'b' }, winner: 'villagers', roles: { a: 'villager', b: 'werewolf' }, ballots: [], hangs: [] } } : {}) } as never;
 };
 async function capped(patch: object) {
@@ -129,4 +130,20 @@ test('no ceiling at all stays no ceiling', async () => {
   await ai.decide(view(false), 'online', { key: 'm', net: 'home' });
   assert.equal(ai.matchUse('m')!.cap, 0);
   assert.equal(ai.chatAllowed('m', 0, 1, 1000), true);
+});
+
+test('Solo: the server says what is left of the network\'s day and of the whole day, whichever is less', async () => {
+  const left = async (patch: object) => {
+    const store = new MemoryStateStore();
+    await store.setJSON('admin/ai', { ...DEFAULT_AI_SETTINGS, enabled: true, solo: true, provider: 'workers_ai', model: 'm', ...patch });
+    const aiSource = createLocalAiSource(store);
+    const ai = createAiService({ source: aiSource, runWorkersAi: async () => ({ response: JSON.stringify({ say: 'ừ để coi', vi: 'ừ để coi', en: 'let me see' }) }) });
+    const api = createAdminApi({ store, ai, aiSource, env: () => ({}), getSessionSecret: async () => 's' } as never);
+    const res = await api.handle(new Request('http://x/api/ai/solo', { method: 'POST', body: JSON.stringify({ view: view(false), replyN: 0 }) }), '/api/ai/solo', 'POST', '1.2.3.4');
+    return ((await res!.json()) as { left?: object }).left;
+  };
+  assert.deepEqual(await left({ soloIpDailyLimit: 40, dailyLimit: 1000 }), { idle: 31, all: 39 });
+  assert.deepEqual(await left({ soloIpDailyLimit: 400, dailyLimit: 30 }), { idle: 30, all: 30 });
+  assert.deepEqual(await left({ soloIpDailyLimit: 0, dailyLimit: 30 }), { idle: 30, all: 30 });
+  assert.equal(await left({ soloIpDailyLimit: 0, dailyLimit: 0 }), undefined);
 });
