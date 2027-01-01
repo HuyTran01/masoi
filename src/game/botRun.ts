@@ -1410,10 +1410,11 @@ async function pile(room: BotRoom, job: TableJob): Promise<void> {
       if (targets.includes(current) || (mind.vote?.sure ?? 2) > 3) return null;
       // day one has little to go on: fewer close ranks. Drawn before looking at who can be voted: whoever cannot go
       // for the called name goes to another, and a village that stays put is common enough to hide one that must
-      if (room.rng() >= (persona.herd ? HERD_FOLLOW : FOLLOW[persona.lay]) * (s.day === 1 ? 0.6 : 1)) return null;
+      // one the call pulled along goes to the called name, or stays
+      if (!job.pulled && room.rng() >= (persona.herd ? HERD_FOLLOW : FOLLOW[persona.lay]) * (s.day === 1 ? 0.6 : 1)) return null;
       const open = (id: string) => may(id) && !spared(id) && id !== current && !mind.trusts.includes(id) && !mind.eased?.includes(id) && !mind.weighed?.includes(id);
       const weight = (id: string) => s.votes.filter((v) => v.targetId === id).length + (mind.suspects.some((x) => x.id === id) ? 1.5 : 0);
-      target = targets.filter(open).sort((a, b) => weight(b) - weight(a))[0] ?? [...mind.suspects, ...mind.hunches].find((x) => open(x.id))?.id;
+      target = targets.filter(open).sort((a, b) => weight(b) - weight(a))[0] ?? (job.pulled ? undefined : [...mind.suspects, ...mind.hunches].find((x) => open(x.id))?.id);
       if (!target) return null;
     }
     const claimed = s.table.claims.some((c) => c.by === job.botId && c.role === 'seer');

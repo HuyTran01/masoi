@@ -70,6 +70,8 @@ export interface TableJob {
   held?: boolean;
   /** Re-think: what was said, filled in when the job is handed out. */
   args?: Array<{ from: string; text: string; /** A call to move there or let off, from anybody. */ rally?: boolean; /** A claim from the gallows: weighed at once. */ plea?: boolean }>;
+  /** `pile`: the last call pulled this one along to its first name (`targets` holds only that). */
+  pulled?: boolean;
 }
 
 export interface TableState {
@@ -1075,6 +1077,7 @@ export function tableSync(t: TableState, ctx: TableCtx): boolean {
 const LAST_CALL_MS = 40_000;
 /** With every ballot in, the table still takes this long to close ranks before the vote may close early. */
 const ALL_IN_MS = 6000;
+const PULLS = 2;
 const lastCallAt = (t: TableState, endsAt: number) => endsAt - Math.min(LAST_CALL_MS, (endsAt - t.voteAt) * 0.6);
 
 /** The names the vote is closing on: votes on them, shouts for them, a claimed Seer's finger. Most first. */
@@ -1110,6 +1113,15 @@ function lastCall(t: TableState, ctx: TableCtx): void {
   if (caller) {
     if (!on.length && !t.jobs.some((j) => j.botId === caller.id && j.kind === 'pile')) t.jobs.push({ at: ctx.now, botId: caller.id, kind: 'pile', targets, calls: true });
     queue(t, { at: ctx.now + pause(ctx, 500 + ctx.rng() * 1500), botId: caller.id, kind: 'talk', why: { t: 'rally', at: nameAt(ctx, targets[0]), id: targets[0] } });
+    // a call pulls along two who hold neither front runner and are not sure of their own
+    const loose = bots.filter((s) => {
+      const on = ctx.votes.find((v) => v.voterId === s.id)?.targetId;
+      return s.id !== targets[0] && s.id !== caller.id && on && !targets.includes(on) && (mindOf(ctx.minds, s.id).vote?.sure ?? 2) <= 2 && !t.jobs.some((j) => j.botId === s.id && j.kind === 'pile');
+    });
+    for (let i = 0; i < PULLS && loose.length; i++) {
+      const [s] = loose.splice(Math.floor(ctx.rng() * loose.length), 1);
+      t.jobs.push({ at: ctx.now + pause(ctx, 1500 + ctx.rng() * 2500), botId: s.id, kind: 'pile', targets: [targets[0]], pulled: true });
+    }
   }
   for (const s of bots) {
     if (!t.jobs.some((j) => j.botId === s.id && j.kind === 'pile')) t.jobs.push({ at: ctx.now + pause(ctx, 2000 + ctx.rng() * span * 0.7), botId: s.id, kind: 'pile', targets });
