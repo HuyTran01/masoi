@@ -697,6 +697,9 @@ function reaction(t: TableState, ctx: TableCtx, from: Seat, line: TableLine): st
   if (!q) return;
   // a question of their own, put to anybody (the asker too), is not their answer: it gets the ordinary reply
   if (ASKS_THEM.test(line.text) && askedSeats(line.text, ctx.seats.filter((s) => s.id !== from.id)).length) return;
+  // somebody has answered this person since that was asked: "ý là sao?" carries on with them, and the question stays open
+  const last = from.bot ? undefined : t.talkingTo?.[from.id];
+  if (last?.at !== undefined && last.at > q.at && ctx.now - last.at <= FOLLOW_UP_MS && goesOn(line.text, ctx.seats, from)) return;
   delete t.quiz![from.id];
   const asker = ctx.seats.find((s) => s.id === q.by && s.bot && s.alive);
   // drawn whatever the answer is worth
