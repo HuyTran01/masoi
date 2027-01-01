@@ -372,6 +372,8 @@ export function createSoloTable(h: SoloHost) {
       checks,
       rng: Math.random,
     });
+    // nothing is left for a head to answer, or the table would never be done
+    if (!byBrain() && h.minds().talk) h.minds().talk!.queue = [];
     if (byBrain()) {
       // the table is only read for what was claimed out loud and thrown: dueTurns takes those, no prepared line is said
       // (what was thrown waits in the tab's own list: handed to the table first, or it never reaches a head)

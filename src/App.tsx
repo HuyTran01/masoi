@@ -5110,7 +5110,8 @@ export default function App() {
           // the call gave nothing: a ballot it cast earlier stands, else the stock pick below
           if (!picked && votesRef.current.some((v) => v.voterId === botId)) return void botVoteSlotsRef.current.pending.delete(botId);
           // nothing is picked for it before time is up or the player ends the vote (handleResolveDayVoting)
-          if (!picked) return;
+          // (the model gone in the meantime reads as switched off: the stock pick below votes at its slot)
+          if (!picked && soloTable.byBrain()) return;
           if (picked && (picked === CAMPFIRE_ABSTAIN_ID || playersRef.current.some((p) => p.id === picked && p.isAlive && p.id !== botId))) target = picked;
         }
         if (turn.ask) {

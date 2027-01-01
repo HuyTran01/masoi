@@ -21,6 +21,7 @@ import { getDyingWolfVictimsForWitch } from './rules.ts';
 import type { AIMatchBrain } from './smartAI.ts';
 import type { ChatMessage, Language, NightActions, Player, RoleId } from '../types/game.ts';
 import { brainOn } from './botBrain.ts';
+import { breaker } from './breaker.ts';
 
 const STATUS_TTL_MS = 15_000;
 // Just above the server-side cap (timeoutMs max 15 s): aborting earlier wastes a call a thinking model already paid for.
@@ -32,13 +33,18 @@ let inflight: Promise<boolean> | null = null;
 let left: { idle: number; all: number } | undefined;
 export const soloLeft = (): typeof left => left;
 
-/** Sync read of the last known server flag (false until the first refresh answers). */
-export const soloAiOn = (): boolean => status.on;
+let down = breaker();
+
+/**
+ * Sync read: the server flag (false until the first refresh answers), and a model that can still be had: a network out
+ * of calls, or a model gone, counts as switched off.
+ */
+export const soloAiOn = (): boolean => status.on && left?.all !== 0 && !down.open();
 
 /** Asks the server whether Solo bots may use the LLM (cached 15s; force = a new match, always ask). Any error = off. */
 export function refreshSoloAi(force = false): Promise<boolean> {
-  if (force) left = undefined;
-  if (!force && Date.now() - status.at < STATUS_TTL_MS) return Promise.resolve(status.on);
+  if (force) (left = undefined), (down = breaker());
+  if (!force && Date.now() - status.at < STATUS_TTL_MS) return Promise.resolve(soloAiOn());
   inflight ??= fetch('/api/ai/status', { cache: 'no-store' })
     .then((r) => (r.ok ? r.json() : null))
     .then((j) => Boolean(j?.solo))
@@ -46,7 +52,7 @@ export function refreshSoloAi(force = false): Promise<boolean> {
     .then((on) => {
       status = { at: Date.now(), on };
       inflight = null;
-      return on;
+      return soloAiOn();
     });
   return inflight;
 }
@@ -64,7 +70,9 @@ export function fitView(view: BotAiView): BotAiView {
  * `replyN` marks an answer to the player's chat: how many that channel already had this round, for the server's limit.
  */
 export async function askSoloAi(view: BotAiView, replyN?: number): Promise<BotAiDecision | null> {
-  if (!status.on) return null;
+  if (!soloAiOn()) return null;
+  // unreachable, a server error or too slow; an answer in a wrong shape is still an answer
+  let up: boolean | undefined;
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), CALL_TIMEOUT_MS);
   try {
@@ -74,13 +82,20 @@ export async function askSoloAi(view: BotAiView, replyN?: number): Promise<BotAi
       body: JSON.stringify({ view: fitView(view), replyN }),
       signal: ctl.signal,
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      if (res.status >= 500 || res.status === 429) up = false;
+      return null;
+    }
     const j = await res.json();
     if (j?.left) left = j.left;
+    if (j?.ok || j?.code === 'AI_UNAVAILABLE') up = true;
+    else if (j?.code === 'AI_DOWN') up = false;
     return j?.ok && j.decision ? (j.decision as BotAiDecision) : null;
   } catch {
+    up = false;
     return null;
   } finally {
+    if (up !== undefined) down.heard(up);
     clearTimeout(timer);
   }
 }
@@ -91,7 +106,7 @@ export async function askSoloNight(view: BotAiView, step: string, still: () => b
     const d = await askSoloAi(view);
     if (d?.kind === 'night' && d.step === step) return d;
     // out of calls, switched off, or too late to be used
-    if (!status.on || left?.all === 0 || !still()) break;
+    if (!soloAiOn() || !still()) break;
   }
   return null;
 }

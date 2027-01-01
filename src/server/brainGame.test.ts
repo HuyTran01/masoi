@@ -6,7 +6,7 @@ import { createRealtimeCore, WS_OPEN } from './realtimeCore.ts';
 import { MemoryStateStore } from './stateStore.ts';
 import { DEFAULT_AI_SETTINGS } from './aiService.ts';
 import { createSoloTable } from '../game/soloTable.ts';
-import { refreshSoloAi } from '../game/soloAi.ts';
+import { askSoloAi, refreshSoloAi } from '../game/soloAi.ts';
 import { buildBaseView, buildBotAiPrompt, parseBotAiDecision, sanitizeBotAiView, type BotAiView } from '../game/botAi.ts';
 import { emptyMinds } from '../game/botMind.ts';
 import { tallyVotesWithMayor } from '../game/agrouMechanics.ts';
@@ -236,7 +236,7 @@ async function onlineMatch(model: (user: string) => Response, perMatchLimit = 20
       const st = m();
       if (st.gate && t % 4 === 0) await send({ type: 'room:gate_ready', gate: st.gate.kind, round: st.round });
     }
-    const out = m();
+    const out = { ...m(), chat: rm.getRoom('HONG').chatMessages.map((c: any) => ({ ...c })) };
     core.closeAll();
     return out;
   } finally {
@@ -689,22 +689,20 @@ test('Online: a night call that keeps failing is tried three times, and the seat
   assert.ok(!nights.some((l: string) => /hệ thống chọn thay: bạn che/.test(l)), 'the guard answered');
 });
 
-test('Online: ballots the machine casts follow what the seat said, blank when it said nothing, and the seat is told', async () => {
+test('Online: a ballot the machine casts after one bot\'s calls failed follows what it said, and the seat is told', async () => {
   let spoke = '';
   const st = await onlineMatch((user) => {
     if (!user.includes('Đang là ngày')) return held(user);
-    if (user.includes('Lượt này chỉ bỏ phiếu') || user.includes('đang bỏ phiếu')) return new Response('down', { status: 500 });
     const me = /^Bạn là «([^»]+)»/.exec(user)![1];
+    // one or two calls failing is not the model being gone: only the speaker's ballot calls fail
+    if (me === spoke && user.includes('đang bỏ phiếu')) return new Response('down', { status: 500 });
     spoke ||= me;
     return answer({ nghi: 'x', say: me === spoke ? 't vote Cu Tèo' : '', vote: 'giữ', book: 'x' });
   }, 2000, 1);
   const votes = st.publicLog.rounds[0].votes.filter((v: any) => v.voterId !== 'me' && !v.auto);
-  assert.ok(votes.length >= 4, `${votes.length}`);
-  assert.equal(votes.filter((v: any) => v.targetId === 'me').length, 1);
-  assert.equal(votes.filter((v: any) => v.targetId === '__CAMPFIRE_ABSTAIN__').length, votes.length - 1);
+  assert.deepEqual(votes.map((v: any) => v.targetId), ['me']);
   const notes = Object.values(st.botMinds.minds).flatMap((m: any) => m.nights ?? []).filter((l: string) => l.includes('bỏ thay'));
   assert.ok(notes.includes('Ngày 1: bạn chưa kịp bỏ phiếu, hệ thống bỏ thay: bạn vote Cu Tèo.'), notes.join(' | '));
-  assert.ok(notes.includes('Ngày 1: bạn chưa kịp bỏ phiếu, hệ thống bỏ thay: phiếu trắng.'), notes.join(' | '));
 });
 
 test('a ballot answer that comes too late leaves no notebook and no thought behind, in either mode', async () => {
@@ -720,6 +718,69 @@ test('a ballot answer that comes too late leaves no notebook and no thought behi
     assert.equal(await done, undefined);
     assert.deepEqual(kept, []);
   } finally {
+    mock.timers.reset();
+  }
+});
+
+const botLines = (st: any, since = 0) => st.chat.filter((c: any) => c.senderId !== 'me' && !c.isSystem && !c.isWolf && !c.isGhost && c.timestamp >= since);
+
+test('Online: the model gone from the start, day 1 is played as with AI off', async () => {
+  const st = await onlineMatch(() => new Response('down', { status: 500 }), 2000, 1);
+  assert.ok(botLines(st).length > 0, 'no bot said anything');
+  assert.ok(botBallots(st)[0] >= 5, `ballots ${botBallots(st)}`);
+  assert.deepEqual(Object.values(st.botMinds.minds).flatMap((m: any) => m.nights ?? []).filter((l: string) => l.includes('bỏ thay')), []);
+});
+
+test('Online: the model gone in the middle of day 2, the table talks and votes on', async () => {
+  let downAt = 0;
+  const st = await onlineMatch((user) => {
+    downAt ||= user.includes('Đang là ngày 2') ? Date.now() : 0;
+    return downAt ? new Response('down', { status: 500 }) : held(user);
+  }, 2000, 2);
+  assert.ok(downAt, 'day 2 was never asked');
+  assert.ok(botLines(st, downAt).length > 0, 'silent once the model was gone');
+  assert.ok(botBallots(st)[1] >= 2, `ballots ${botBallots(st)}`);
+});
+
+test('Online: the model back, the bots think for themselves again the next day', async () => {
+  let n = 0;
+  const st = await onlineMatch((user) => (user.includes('Đang là ngày 2') || user.includes('Đang là ngày 3') ? answer({ nghi: 'x', say: `não đây ${++n}`, vote: 'giữ', book: 'x' }) : new Response('down', { status: 500 })), 2000, 2);
+  assert.ok(botLines(st).some((c: any) => c.text.startsWith('não đây')), 'no line of a head after the model came back');
+});
+
+test('Online: out of calls for the match, the table still hangs somebody', async () => {
+  const st = await onlineMatch(held, 1);
+  assert.ok(st.publicLog.deaths.some((d: any) => d.how === 'lynch'), `nobody was hanged: ${botBallots(st)}`);
+});
+
+test('Solo: every call failing, the scripted table takes over', async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string) => (String(url).includes('status') ? new Response(JSON.stringify({ solo: true })) : new Response('', { status: 502 }))) as typeof fetch;
+  await refreshSoloAi(true);
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_800_000_000_000 });
+  try {
+    const players = ['Cu Tèo', 'Lan Anh', 'Đức Huy', 'Minh Khôi', 'Bảo Trâm'].map((name, i) => ({ id: `p${i}`, name, avatar: '', roleId: 'villager', isAlive: true, isBot: i > 0 })) as unknown as Player[];
+    const minds = emptyMinds();
+    const messages: ChatMessage[] = [];
+    const started = Date.now();
+    const table = createSoloTable({
+      matchId: () => 1, round: () => 1, lang: () => 'vi', phase: () => 'day_discussion' as never, players: () => players, messages: () => messages,
+      votes: () => [], brain: () => null, mayorId: () => null, mem: () => undefined, dayStartedAt: () => started, endsAt: () => started + 120_000, minds: () => minds,
+      post: (msg) => void messages.push(msg), vote: () => true,
+      ask: (view: BotAiView) => askSoloAi(view),
+      replyNth: () => 0, act: () => {}, sleep: (ms) => new Promise<void>((r) => setTimeout(r, ms)),
+    });
+    for (let t = 0; t < 400; t++) {
+      if (t === 120) messages.push({ id: 'h', senderId: 'p0', senderName: 'Cu Tèo', text: 'Lan Anh nghĩ sao', timestamp: Date.now(), isSystem: false, isGhost: false });
+      table.tick();
+      await flush();
+      mock.timers.tick(250);
+      await flush();
+    }
+    assert.ok(messages.some((m) => m.senderId !== 'p0'), 'silent with the model gone');
+    assert.equal(table.pending(), false, 'something is left waiting');
+  } finally {
+    globalThis.fetch = realFetch;
     mock.timers.reset();
   }
 });

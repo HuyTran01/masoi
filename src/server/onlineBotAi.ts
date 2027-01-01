@@ -10,6 +10,7 @@ import { buildBaseView, buildPublicFacts, followsPack, hideNewWolves, inferAct, 
 import { emptyMinds, mindOf, nightThought, type BotTyping } from '../game/botMind.ts';
 import { brainOn, isBrainTurn } from '../game/botBrain.ts';
 import { GHOST_LINES, GHOST_QUIET_MS, isGhostTurn, nightDeeds } from '../game/botGhost.ts';
+import { breaker } from '../game/breaker.ts';
 import { dayByBrain, dayPending, dueTurns, nextTurnAt, runDayTurn } from '../game/botDay.ts';
 import { matchBallots, matchHangs, pickReactors, runAfterTalk } from '../game/afterMatch.ts';
 import { ballotWords, blindBallot, dressView, lateLine, recordVote, runTableJob, shoutsVote, type AskFor, type BotRoom, type LiveTable } from '../game/botRun.ts';
@@ -198,7 +199,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
   /** With nobody on the line (a whole table waiting out its grace) the bots keep to their scripted play: no calls. */
   const decide = (code: string, view: BotAiView, matchId: number) =>
     rooms.getRoom(code)?.participants.some((p) => !p.isBot && p.connected !== false)
-      ? ai.decide(view, 'online', budgetOf(code, matchId))
+      ? ai.decide(view, 'online', budgetOf(code, matchId), down.heard)
       : Promise.resolve(null);
 
   const forget = (code: string, matchId: number) => {
@@ -257,7 +258,11 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
    * The AI switch. Unread (a server just woken, or the cache dropped for any room's new match) is not "off": the last
    * reading stands, and with none there is `undefined`, on which nothing scripted may speak or vote for a bot.
    */
+  /** Four calls in a row not getting through: the switch reads off for a minute. */
+  const down = breaker();
+
   function aiOn(): boolean | undefined {
+    if (down.open()) return false;
     const now = ai.peek('online');
     if (now !== undefined) {
       gaveUp = false;
@@ -279,7 +284,11 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
 
   /** With the brain playing and calls left, every line under a bot's name is its own. */
   /** Bots play from their own heads here: a ballot cast for one follows what it said (botBrain.ts). */
-  const headsPlay = (code: string): boolean => aiOn() === true && brainOn();
+  const headsPlay = (code: string): boolean => {
+    const m = rooms.getMatchState(code);
+    // the match's own calls spent reads as switched off too: the table and the ballots go the old way
+    return aiOn() === true && brainOn() && (!m || ai.chatAllowed?.(budgetOf(code, m.matchId), 0, 1) !== false);
+  };
 
   function ownWords(code: string): boolean {
     const room = rooms.getRoom(code);
@@ -371,7 +380,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     if (on === undefined) return;
     if (!on) {
       // AI off: no waiting for an answer that will never come, the scripted pick lands at the slot itself.
-      for (const e of match.botVotePlan) if (!e.asked) e.at = Math.min(e.at, e.askAt);
+      for (const e of match.botVotePlan) e.at = Math.min(e.at, e.askAt);
       return;
     }
     const expect = { matchId: match.matchId, round: match.round };
@@ -708,7 +717,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
 
   /** Shows the table what has happened, starts what is due, and sets one timer for what comes next. */
   /** The day is played by the bots' own heads (botDay.ts): AI on, and a table this is written for. */
-  const byBrain = (code: string): boolean => aiOn() === true && dayByBrain();
+  const byBrain = (code: string): boolean => headsPlay(code) && dayByBrain();
 
   function runTable(code: string): void {
     clearTimeout(tableTimers.get(code));
@@ -741,6 +750,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         rng: () => rooms.rng(),
         pace: (ms) => o.paceMs?.(ms) ?? 0,
       });
+      // nothing is left for a head to answer, or a finished vote would wait for it
+      if (!brain && minds.talk) minds.talk.queue = [];
       if (brain) {
         // the table is only read for what was claimed out loud and thrown: dueTurns takes those, no prepared line is said
         unanswered = false;

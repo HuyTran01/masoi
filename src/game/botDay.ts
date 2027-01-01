@@ -65,6 +65,7 @@ const FLOOR_MS = 7000;
 const APART_MS = 1500;
 /** Seconds an answer may take: with less left, a failed call is not asked again. */
 const ANSWER_S = 8;
+const STALE_MS = 30_000;
 /** A bot that answered a person this lately leaves the floor to the others. */
 const DUEL_MS = 15_000;
 const LAST_MS = 14_000;
@@ -113,6 +114,8 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
   for (const line of s.chat) {
     if (line.at < s.dayStartedAt || t.seen.includes(line.id)) continue;
     t.seen = [...t.seen.slice(-199), line.id];
+    // said while no head was listening (the model was gone): the script answered it then, nobody answers it twice
+    if (now - line.at > STALE_MS) continue;
     t.spoke = Math.max(t.spoke, now);
     const speaker = s.seats.find((p) => p.id === line.senderId);
     if (!speaker) continue;
