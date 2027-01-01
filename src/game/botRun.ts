@@ -655,7 +655,7 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
       if (opts.beaten?.(s, plan.line.vi)) return false;
       // the same point in other words a moment after somebody else made it: nobody waits for that
       if (!opts.waited && !OWED_LINE.test(idHead) && !/^bot_(rally|voted|rv_)/.test(idHead) && !s.table.claims.some((c) => c.by === botId && c.role === 'seer')) {
-        const justNow = s.chat.filter((c) => c.senderId !== botId && room.now() - c.at < SAID_NOW_MS && s.seats.some((p) => p.id === c.senderId)).map((c) => c.text);
+        const justNow = s.chat.filter((c) => c.senderId !== botId && room.now() - c.at < SAID_NOW_MS && s.seats.some((p) => p.id === c.senderId)).map((c) => ({ who: c.senderId, text: c.text }));
         if (samePhrase(plan.line.vi, justNow, s.seats.map((p) => plainName(p.name)))) return false;
       }
       // the count is the match's own: the same match gives the same ids

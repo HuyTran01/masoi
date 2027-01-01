@@ -1,4 +1,5 @@
 // How a bot's line may read: everyday, not a form letter, not an echo. Plus the lines used when the AI is off or late.
+import { ROLES } from './roles.ts';
 import { misremembers, type Recall } from './botRecall.ts';
 import { escapeRe } from './escapeRe.ts';
 import { askedSeats, ASKS_THEM } from './botAsked.ts';
@@ -39,16 +40,22 @@ const PARTICLES = new Set('ờ ừ ủa ơ hả á à v vậy thế ta trời nh
 /** A call onto a name, or to close the ballot: many mouths saying it at once is what a table does. */
 const CALLS = /(?<![\p{L}])(?:chốt|dồn|vote|treo|bỏ)(?![\p{L}])/iu;
 
-/** Three words of meaning in a row (names aside) that one of these lines already has: the same point put again. */
-export function samePhrase(line: string, others: string[], names: string[]): boolean {
+// role and office names are names: "là Tiên Tri" is no phrase of three words
+const ROLE_NAMES = new RegExp(`(?<![\\p{L}])(?:${[...Object.values(ROLES).flatMap((r) => [r.name.vi, r.name.en]), 'Thị Trưởng', 'Trưởng Làng', 'mayor', 'sói', 'dân', 'wolf'].map((n) => escapeRe(n.split(' (')[0].toLowerCase())).sort((a, b) => b.length - a.length).join('|')})(?![\\p{L}])`, 'giu');
+
+/**
+ * Three words of meaning in a row (names aside) that two other people's lines already have. The second to say a thing
+ * is answering or agreeing; the third is a parrot.
+ */
+export function samePhrase(line: string, others: Array<{ who: string; text: string }>, names: string[]): boolean {
   const named = new Set(names.flatMap(words));
   if (CALLS.test(line) && (words(line).some((w) => named.has(w)) || /(?<![\p{L}])(?:chốt|đi|nha|mn)(?![\p{L}])/iu.test(line))) return false;
   const runs = (s: string) => {
-    const w = words(s).filter((x) => !PARTICLES.has(x) && !named.has(x));
+    const w = words(s.toLowerCase().replace(ROLE_NAMES, ' ')).filter((x) => !PARTICLES.has(x) && !named.has(x));
     return w.slice(2).map((_, i) => w.slice(i, i + 3).join(' '));
   };
-  const mine = runs(line);
-  return mine.length > 0 && others.some((o) => runs(o).some((r) => mine.includes(r)));
+  const theirs = others.map((o) => ({ who: o.who, runs: runs(o.text) }));
+  return runs(line).some((r) => new Set(theirs.filter((o) => o.runs.includes(r)).map((o) => o.who)).size > 1);
 }
 
 /** Four words in a row already said at the table lately. */

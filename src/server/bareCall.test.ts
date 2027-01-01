@@ -75,16 +75,32 @@ test('a person calling one bot by name at a real table is answered by that bot, 
   }
 });
 
-test('a point somebody else just made is not made again unless somebody waits for it', async () => {
-  // the other line goes up while this bot is still typing, which is how the three got past the echo nets
-  const again = { who: 'Đức Huy', asker: 'Bảo Trâm', asked: 'ai nói một câu coi', meanwhile: ['Bảo Trâm', 'ờ, chết hồi nào v'] as [string, string], write: ['ủa chết hồi nào v trời, ai ngủ quên vậy ta'] };
-  assert.equal((await turn({ ...again, why: { t: 'chat' } })).line, '');
+test('the third to make a point is left unsaid, the second is not', async () => {
+  // lines that go up while this bot is still typing, which is how the three of im-12 got past the echo nets
+  const dawn: Array<[string, string]> = [['Bảo Trâm', 'ờ, chết hồi nào v']];
+  const second = { who: 'Thảo Vy', asker: 'Bảo Trâm', asked: 'ai nói một câu coi', why: { t: 'chat' as const }, meanwhile: dawn, write: ['ủa chết hồi nào v trời, ai ngủ quên vậy ta'] };
+  assert.match((await turn(second)).line, /chết hồi nào/);
+  const third = { ...second, who: 'Đức Huy', meanwhile: [...dawn, ['Thảo Vy', second.write[0]] as [string, string]], write: ['ai biết chết hồi nào không ta'] };
+  assert.equal((await turn(third)).line, '');
   // asked by name: answered all the same
-  assert.match((await turn({ ...again, asked: 'Huy đêm qua thấy gì', write: ['tui ngủ, chết hồi nào đâu có hay'] })).line, /chết hồi nào/);
-  const names = ['Đức Huy', 'Bảo Trâm'];
-  assert.ok(samePhrase('ai biết chết hồi nào không ta', ['ờ, chết hồi nào v'], names));
-  assert.ok(!samePhrase('chốt Trâm đi mn ơi', ['thôi chốt Trâm đi mn'], names), 'a call to close the ballot is not one');
-  assert.ok(!samePhrase('t nghi Huy', ['t nghi Trâm'], names), 'two words are nothing');
+  assert.match((await turn({ ...third, why: undefined, asked: 'Huy đêm qua thấy gì', write: ['tui ngủ, chết hồi nào đâu có hay'] })).line, /chết hồi nào/);
+});
+
+test('a line thrown back, and a bot saying it changed its mind, stay', async () => {
+  const back = await turn({ who: 'Lan Anh', asker: 'Đức Anh', asked: 'ai nói đi', why: { t: 'chat' }, meanwhile: [['Đức Anh', 't vote bừa thôi, cấn gì đâu']], write: ['t vote bừa là sao, t thấy ông cấn cấn mà'] });
+  assert.match(back.line, /vote bừa là sao/);
+  const turned = await turn({ who: 'Bảo Trâm', asker: 'Gia Bảo', asked: 'ai nói đi', why: { t: 'chat' }, votes: [['Vy', 'Gia Bảo']], meanwhile: [['Gia Bảo', 'ủa Vy là Tiên Tri hả, em tin Vy'], ['Lan Anh', 'Vy là Tiên Tri thiệt luôn']], write: ['thôi nghi Vy rồi, Vy là Tiên Tri mà'] });
+  assert.match(turned.line, /thôi nghi Vy/);
+});
+
+test('names, roles and particles are no phrase; a call to close the ballot never counts', () => {
+  const names = ['Đức Huy', 'Bảo Trâm', 'Thảo Vy', 'Gia Bảo'];
+  const two = (text: string) => [{ who: 'a', text }, { who: 'b', text }];
+  assert.ok(samePhrase('ai biết chết hồi nào không ta', two('ờ, chết hồi nào v'), names));
+  assert.ok(!samePhrase('ai biết chết hồi nào không ta', [{ who: 'a', text: 'ờ, chết hồi nào v' }, { who: 'a', text: 'chết hồi nào v trời' }], names), 'one person twice is one person');
+  assert.ok(!samePhrase('thôi nghi Vy rồi, Vy là Tiên Tri mà', two('Vy là Tiên Tri mà'), names), 'a role is a name');
+  assert.ok(!samePhrase('chốt Trâm đi mn ơi', two('thôi chốt Trâm đi mn'), names), 'a call to close the ballot');
+  assert.ok(!samePhrase('t nghi Huy', two('t nghi Trâm'), names), 'two words are nothing');
 });
 
 test('a line saying its speaker is not in the group is never posted', () => {
