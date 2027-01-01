@@ -1021,6 +1021,8 @@ export type Intent =
   | 'rose'
   | 'smalltalk'
   | 'claim'
+  | 'claimClean'
+  | 'claimBare'
   | 'seerClaim'
   // a claimed Seer asked, accused or cornered: the check again, never a grunt
   | 'noMoreLooks'
@@ -1072,6 +1074,8 @@ export const POOLS: Record<Intent, Array<[string, string]>> = {
   hit: [['ơ ném gì đấy', 'hey, what was that for'], ['bẩn hết áo r', 'my shirt!!'], ['làm gì gắt v', 'why so harsh'], ['nhớ đấy nhé', 'i will remember that']],
   smalltalk: [['ngày đầu bỏ trắng đi', 'day one, just skip'], ['treo đại 1 đứa đi', 'just hang someone, we need info'], ['tiên tri có gì thì nói đi', 'seer, speak up if you got something'], ['ai có vai im nha', 'power roles stay quiet ok'], ['ván này mấy sói v', 'how many wolves this game?'], ['{t} dân nha khỏi soi', 'i am a villager, do not bother checking'], ['buồn ngủ r, chốt lẹ đi', 'getting sleepy, decide already'], ['đêm nay chắc tới {t}', 'bet i am next tonight'], ['làng này toàn diễn viên', 'this village is all actors']],
   claim: [['{n} nói gì đi kìa', '{n} u got named, talk'], ['{n} tính sao', 'well {n}?']],
+  claimClean: [['{n} được soi ra dân hả, ghi nhận', 'so {n} checked out, noted'], ['vậy tạm bỏ {n} ra, coi người khác', 'ok, leaving {n} aside for now']],
+  claimBare: [['{n} nhận tiên tri hả, soi ai rồi', '{n} says seer. who did u check'], ['tiên tri thì nói soi ai đi {n}', 'if u are the seer, say your check {n}']],
   shout: [['vote {n} nha', 'voting {n}'], ['{n} nha mn', '{n}, people'], ['ờ {n} đi', 'ok, {n}'], ['{n} á', '{n} from me']],
   proofWolf: [['{t} nhắc lại: soi {n} ra sói', 'once more: i checked {n}, wolf'], ['kết quả soi của {t}: {n} là sói', 'my check: {n} is a wolf']],
   proofGood: [['{t} nhắc lại: soi {n} ra dân', 'once more: i checked {n}, villager'], ['kết quả soi của {t}: {n} là dân', 'my check: {n} is a villager']],

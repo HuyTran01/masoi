@@ -40,7 +40,8 @@ export type Why =
   | { t: 'hit'; from: string; prop: 'tomato' | 'egg' | 'rose' | 'water' }
   /** Somebody claimed a role: the accused answers, others react. */
   | { t: 'accused'; by: string; at: string }
-  | { t: 'claim'; by: string; at: string }
+  // clean: a Seer's first word that accuses nobody; `at` is whom it cleared, or the claimant itself when no check was told
+  | { t: 'claim'; by: string; at: string; clean?: boolean }
   /** Said along with a ballot. */
   | { t: 'voted'; at: string; id: string; moved?: boolean; must?: boolean }
   /** The vote is closing: somebody calls the table onto one name. */
@@ -387,9 +388,9 @@ const waits = (t: TableState, j: TableJob, now: number) => j.kind !== 'claim' &&
 const worth = (w?: Why): number => (w?.t === 'answer' && w.human ? 3 : w?.t === 'accused' || w?.t === 'defend' ? 2 : w?.t === 'claim' || w?.t === 'rally' || w?.t === 'hit' || (w?.t === 'answer' && w.asked) ? 1 : 0);
 
 function queue(t: TableState, job: TableJob): void {
-  // a scripted claim, and word of a ballot that left what was said, each have a place of their own: merged with
-  // anything else they were never said
-  const seed = (j: TableJob) => j.why?.t === 'seed' || (j.why?.t === 'voted' && Boolean(j.why.must));
+  // a scripted claim, word of a ballot that left what was said, and the one answer to a Seer who accused nobody each
+  // have a place of their own: merged with anything else they were never said
+  const seed = (j: TableJob) => j.why?.t === 'seed' || (j.why?.t === 'voted' && Boolean(j.why.must)) || (j.why?.t === 'claim' && Boolean(j.why.clean));
   // what two people are owed by the same bot stays two answers
   const other = (j: TableJob) => humanAnswer(j) && humanAnswer(job) && owedTo(j).pid !== owedTo(job).pid;
   const i = t.jobs.findIndex((j) => j.botId === job.botId && j.kind === job.kind && seed(j) === seed(job) && !other(j));
@@ -650,7 +651,12 @@ function claimed(t: TableState, ctx: TableCtx, from: Seat, line: TableLine): boo
   }
   if (newRole) t.claims = [...t.claims.filter((x) => x.by !== from.id), c].slice(-4);
   const counter = Boolean(newRole && t.claims.some((x) => x.by !== from.id && x.role === newRole));
-  if (!fresh.length && !counter) return false;
+  if (!fresh.length && !counter) {
+    // a Seer's first word is answered by somebody even when it accuses nobody
+    const s = newRole === 'seer' && weighted(ctx.seats.filter((s) => s.bot && s.alive && s.id !== from.id && !cleared.includes(s.id)), (x) => weight(t, ctx, x), ctx.rng);
+    if (s) queue(t, { at: ctx.now + pause(ctx, 3000 + ctx.rng() * 2000), botId: s.id, kind: 'talk', why: { t: 'claim', by: from.name, at: cleared.length ? nameAt(ctx, cleared[0]) : from.name, clean: true } });
+    return false;
+  }
 
   headClaims(t, ctx);
   const by = from.name;

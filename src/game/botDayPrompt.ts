@@ -481,6 +481,11 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
     task = vi
       ? `«${v.event.by}» vừa nhận Tiên Tri và chỉ mặt BẠN là Sói. Chuyện lớn nhất bàn đang là bạn: cãi lại ngay theo tính bạn (chối, hỏi vặn, bảo nó láo, hoặc khai vai thật hay láo).`
       : `«${v.event.by}» just claimed Seer and named YOU a Werewolf. Fight it right now in your own way (deny, question them, call them a liar, or claim a role).`;
+  } else if (v.event?.t === 'claim' && v.event.clean) {
+    const { by, at } = v.event;
+    task = vi
+      ? `«${by}» (đang còn sống) vừa nhận Tiên Tri, ${at === by ? 'chưa nói soi ra ai' : `bảo «${at}» là dân`}, không chỉ ai là Sói. Nói một câu về chuyện này, tin hay ngờ tuỳ bạn.`
+      : `«${by}» just claimed Seer, ${at === by ? 'and has told no check yet' : `and says «${at}» is a villager`}, naming no Werewolf. Say one line about it, believe it or not.`;
   } else if (v.event?.t === 'claim') {
     task = vi
       ? `«${v.event.by}» (đang còn sống) vừa khai vai và chỉ mặt «${v.event.at}» là Sói. Tin hay ngờ thì tuỳ bạn, nhưng phải nói một câu về chuyện này.`

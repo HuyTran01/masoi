@@ -513,7 +513,7 @@ function fallbackLine(s: LiveTable, botId: string, why: Why, r: Ready, rng: () =
     case 'accused':
       return say('defend');
     case 'claim':
-      return say('claim', why.at);
+      return say(!why.clean ? 'claim' : why.at === why.by ? 'claimBare' : 'claimClean', why.at);
     case 'rally':
       return say('rally', why.at);
     case 'defend':
@@ -869,7 +869,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     else if (why.t === 'defend') v.defend = { votes: why.votes, by: why.by };
     else if (why.t === 'hit') v.hitBy = { from: why.from, prop: why.prop };
     else if (why.t === 'nudge') v.nudge = true;
-    else if (why.t === 'accused' || why.t === 'claim') v.event = { t: why.t, by: why.by, at: why.at };
+    else if (why.t === 'accused' || why.t === 'claim') v.event = { t: why.t, by: why.by, at: why.at, ...(why.t === 'claim' && why.clean ? { clean: true } : {}) };
     else if (why.t === 'rally') v.event = { t: 'rally', by: '', at: why.at };
     else if (why.t === 'voted') v.event = { t: why.moved ? 'moved' : 'voted', by: '', at: why.at };
     if (why.t === 'open' || why.t === 'chat' || why.t === 'nudge') {

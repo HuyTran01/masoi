@@ -94,7 +94,7 @@ export interface BotAiView {
   /** Role claims made out loud, pinned for the whole match (botTable.ts). */
   pinned?: Array<{ by: string; role: RoleId; day: number; said?: number; on?: Record<string, number>; wolves: string[]; goods: string[]; replies: Array<{ id: string; text: string }>; dead?: string }>;
   /** Why this line is wanted now: named by a claim, a claim to react to, or the last call before the vote closes. */
-  event?: { t: 'accused' | 'claim' | 'rally' | 'mustClaim' | 'voted' | 'moved'; by: string; at: string };
+  event?: { t: 'accused' | 'claim' | 'rally' | 'mustClaim' | 'voted' | 'moved'; by: string; at: string; clean?: boolean };
   /** What an unprompted line is about: drawn by the code, only worded by the model. */
   intent?: { vi: string; en: string };
   /** Body language the whole yard saw lately. */
@@ -545,7 +545,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
       }));
   }
   const ev = r.event as any;
-  if (ev && ['accused', 'claim', 'rally', 'mustClaim', 'voted', 'moved'].includes(ev.t)) view.event = { t: ev.t, by: clean(ev.by, 24), at: clean(ev.at, 24) };
+  if (ev && ['accused', 'claim', 'rally', 'mustClaim', 'voted', 'moved'].includes(ev.t)) view.event = { t: ev.t, by: clean(ev.by, 24), at: clean(ev.at, 24), ...(ev.clean ? { clean: true } : {}) };
   if (Array.isArray(r.acts)) view.acts = r.acts.slice(-4).map((x: unknown) => clean(x, 80)).filter(Boolean);
   if (kind === 'chat' && r.redo) view.redo = clean(r.redo, 200) || undefined;
   if (view.redo && r.aped === true) view.aped = true;
