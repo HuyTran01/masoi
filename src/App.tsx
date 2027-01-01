@@ -41,7 +41,7 @@ import { createSoloTable } from './game/soloTable';
 import { fillBallots } from './game/botDay.ts';
 import { tableReload } from './game/botTable';
 import { nightBot } from './game/bigTable';
-import { doomedMate } from './game/botMind';
+import { doomedMate, dropLostCalls } from './game/botMind';
 import { readFinishedSolo, writeFinishedSolo } from './components/story/finishedSolo';
 
 // Only Game Masters open these screens (GMAssistantView, gm/*, the player card).
@@ -2914,10 +2914,15 @@ export default function App() {
   const asTyped = (botId: string, text: string): string =>
     aiCtxRef.current.lang === 'vi' ? inVoice(text, plainName(playersRef.current.find((p) => p.id === botId)?.name ?? '')) : text;
 
+  /** With the brain playing and calls left, every line under a bot's name is its own and its ballot its own choice. */
+  const ownWords = () => soloAiOn() && brainOn() && soloLeft()?.all !== 0;
+
   /** One bot answer in a hidden channel: the AI's words, or a canned line unlike the channel's last one. */
   const answerHidden = (channel: 'wolf' | 'ghost', text: string, mid: number) => {
     const can = (p: Player) => p.isBot && (channel === 'wolf' ? soloPack().some((w) => w.id === p.id) : canSeeGhostChat(p));
-    const bots = playersRef.current.filter(can).sort(() => Math.random() - 0.5).slice(0, GHOST_REPLIERS);
+    // while the vote is open each Wolf decides its own ballot, so each one hears what is asked
+    const everyWolf = channel === 'wolf' && ownWords() && phaseRef.current === 'day_voting';
+    const bots = playersRef.current.filter(can).sort(() => Math.random() - 0.5).slice(0, everyWolf ? undefined : GHOST_REPLIERS);
     return Promise.all(bots.map((bot, i) => new Promise<void>((done) => {
       const stale = () => matchInstanceIdRef.current !== mid || !playersRef.current.some((p) => p.id === bot.id && can(p));
       replyLater(async () => {
@@ -2997,8 +3002,8 @@ export default function App() {
     return keepsApart(botId, c.round, named.id, standing) ? asTyped(botId, apartLine(plainName(named.name))[c.lang]) : text;
   };
   const sayHidden = (channel: 'wolf' | 'ghost', bot: Player, line: string, id: string, own = false) => {
-    // at night the brain's own words stand: nothing rewrites them to follow the pack
-    const text = channel === 'wolf' && !(own && brainOn() && phaseRef.current === 'night') ? soloPackSay(bot.id, line) : line;
+    // the brain's own words stand: nothing rewrites them to follow the pack
+    const text = channel === 'wolf' && !(own && brainOn()) ? soloPackSay(bot.id, line) : line;
     const msg = {
       id,
       senderId: bot.id,
@@ -3013,7 +3018,7 @@ export default function App() {
   };
   // A pack bot whose ballot went against its word says so in the channel, once: the new line is its word.
   useEffect(() => {
-    if (gameMode === 'online' || phase !== 'day_voting') return;
+    if (gameMode === 'online' || phase !== 'day_voting' || ownWords()) return;
     for (const bot of soloPack().filter((p) => p.isBot)) {
       const ballot = votes.find((v) => v.voterId === bot.id)?.targetId;
       const all = packDayWish(soloPackLines(bot.id), playersRef.current, true);
@@ -3027,10 +3032,11 @@ export default function App() {
     let view: BotAiView;
     if (channel === 'ghost') view = withHead(buildSoloGhostView({ ...factCtx(), lang: c.lang, round: c.round, bot, players: playersRef.current, messages: messagesRef.current, brain: aiBrainRef.current, mayorId: c.mayorId }));
     else {
-      view = buildSoloView('chat', { ...factCtx(), lang: c.lang, round: c.round, bot, players: playersRef.current, messages: messagesRef.current, brain: aiBrainRef.current, mayorId: c.mayorId });
+      view = buildSoloView('chat', { ...factCtx(), lang: c.lang, round: c.round, bot, players: playersRef.current, messages: messagesRef.current, brain: aiBrainRef.current, mayorId: c.mayorId, phase: phaseRef.current === 'day_voting' || phaseRef.current === 'day_discussion' || phaseRef.current === 'night' ? phaseRef.current : undefined, votes: votesRef.current });
+      if (phaseRef.current === 'day_voting') view.votes = votesRef.current.map((v) => ({ voter: v.voterId, target: v.targetId }));
       view.wolfChannel = true;
       // (a bot's own head reads the whole channel, as Online; the scripted prompts its last lines)
-      view.wolfTalk = toWolfTalk(messagesRef.current, c.lang, brainOn() && c.lang !== 'en' ? TALK_MAX : undefined);
+      view.wolfTalk = toWolfTalk(messagesRef.current, c.lang, brainOn() ? TALK_MAX : undefined);
       view = withHead(view);
     }
     let d = await askBot(view, replyN);
@@ -3040,13 +3046,22 @@ export default function App() {
     if (d?.kind === 'chat' && d.book) mindOf(botMindsRef.current, bot.id).book = d.book;
     // no ready-made ghost talk while the AI is on
     if (!d && isGhostTurn(view) && soloAiOn()) return '';
+    // a ballot it moved from the pack's channel, on its own say-so
+    if (channel === 'wolf' && d?.kind === 'chat' && d.vote && phaseRef.current === 'day_voting' && !isResolvingVoteRef.current && aiCtxRef.current.round === c.round) {
+      const targetId = d.vote;
+      botVoteSlotsRef.current.pending.delete(bot.id);
+      aiVotesRef.current.byBot.set(bot.id, targetId);
+      votesRef.current = [...votesRef.current.filter((v) => v.voterId !== bot.id), { voterId: bot.id, targetId }];
+      setVotes((prev) => [...prev.filter((v) => v.voterId !== bot.id), { voterId: bot.id, targetId }]);
+    }
     // '' is its own choice to say nothing, undefined a turn that failed
     return d?.kind === 'chat' ? (d.quiet ? '' : d[c.lang]) : undefined;
   };
 
   /** I spoke to the pack while the vote is open: pack bots that already voted against it think again. */
   const soloPackRethink = async (mid: number) => {
-    const live = () => matchInstanceIdRef.current === mid && phaseRef.current === 'day_voting';
+    // with the brain, the pack's own channel turn moves the ballot (askHidden)
+    const live = () => matchInstanceIdRef.current === mid && phaseRef.current === 'day_voting' && !ownWords();
     for (const bot of soloPack().filter((p) => p.isBot)) {
       if (!live()) return;
       const c = aiCtxRef.current;
@@ -4267,13 +4282,28 @@ export default function App() {
 
   /** What the bot pack bites next to the human Wolf; a victim he named in the pack channel since the last verdict counts. */
   const soloPackBites = (primary: string | null, second: string | null) => {
+    // a bot Wolf's own pick, asked for while I had not chosen: it stands in for the script, never for my choice
+    const head = nightAiRef.current.key === `${matchInstanceIdRef.current}:${round}` ? nightAiRef.current.done.get('werewolf') : undefined;
+    const own = head?.kind === 'night' && head.target ? head : undefined;
+    primary ??= own?.target ?? null;
+    if (wolfPupFrenzy && own?.second && own.second !== primary) second ??= own.second;
     const msgs = messagesRef.current;
     let from = msgs.length;
     while (from > 0 && !/^(lynch|tie)_/.test(msgs[from - 1].id)) from--;
     const said = msgs.slice(from).filter((m) => m.isWolf && m.senderId === me.id);
     const wish = packBiteWish(said.map((m) => m.text), players);
-    return fillPackBites(players, me.id, { wolfTargetId: primary, secondWolfTargetId: second }, { frenzy: wolfPupFrenzy, wishId: wish.target, spare: wish.spare, claimerIds: extractChatVoteSignals(msgs, players).seerClaims?.map((c) => c.by), claims: aiBrainRef.current?.publicClaims });
+    return fillPackBites(players, me.id, { wolfTargetId: primary, secondWolfTargetId: second }, { frenzy: wolfPupFrenzy, wishId: own ? undefined : wish.target, spare: own ? [] : wish.spare, claimerIds: extractChatVoteSignals(msgs, players).seerClaims?.map((c) => c.by), claims: aiBrainRef.current?.publicClaims });
   };
+
+  // I am in the pack and have not picked with ten seconds left: one bot Wolf's own head picks, not the script
+  const askPackBiteRef = useRef<() => void>(() => {});
+  askPackBiteRef.current = () => {
+    if (gameMode === 'online' || phase !== 'night' || nightSchedule[nightStepIndex]?.key !== 'werewolf' || !me.isAlive || !isPackRole(me.roleId)) return;
+    if (tonightWolfVictimId || countdown.get() > 10 || !ownWords() || nightAiRef.current.calls.has('werewolf') && nightAiRef.current.key === `${matchInstanceIdRef.current}:${round}`) return;
+    const bot = nightBot(players, 'werewolf', round);
+    if (bot) void requestNightAi('werewolf', buildSoloView('night', { ...factCtx(), lang, round, bot, players, messages: messagesRef.current, brain: aiBrainRef.current, mayorId, wolfPupFrenzy, actions: {} }, 'werewolf'));
+  };
+  useEffect(() => countdown.subscribe(() => askPackBiteRef.current()), [countdown]);
 
   // Resolve Night Actions -> Transition to Day with Authentic Real-Life GM Morning Briefing
   const handleResolveNight = useCallback((overrides?: { hunterTargetId?: string | null }) => {
@@ -6338,6 +6368,7 @@ export default function App() {
     setTutorialTips(Boolean(savedMatchSnapshot.tutorial));
     storyRef.current = savedMatchSnapshot.story ?? null;
     botMindsRef.current = savedMatchSnapshot.botMinds ?? emptyMinds();
+    dropLostCalls(botMindsRef.current);
     if (botMindsRef.current.table) tableReload(botMindsRef.current.table);
     gallowsDefenseScheduledRoundRef.current = -1;
     setGameMode('ai_practice');

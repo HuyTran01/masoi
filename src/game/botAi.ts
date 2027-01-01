@@ -475,7 +475,9 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   }
   if (kind === 'chat' && r.replyTo && typeof r.replyTo === 'object') {
     // room for several lines typed in a row
-    const text = clean(stripBotTag(String(r.replyTo.text ?? '')), VIEW_MAX.typed);
+    // (several typed lines joined, each as long as a typed line may be)
+    const burst = VIEW_MAX.burst * (VIEW_MAX.typed + 3);
+    const text = clean(stripBotTag(String(r.replyTo.text ?? '')), burst);
     const part = clean(stripBotTag(String(r.replyTo.part ?? '')), VIEW_MAX.typed);
     const stance = r.replyTo.stance;
     if (text)
@@ -487,7 +489,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
         ...(r.replyTo.bot === true ? { bot: true } : {}),
         ...(SAYS.includes(r.replyTo.says) ? { says: r.replyTo.says as Says } : {}),
         ...againOf(r.replyTo.again),
-        ...(r.replyTo.follow?.q ? { follow: { q: clean(stripBotTag(String(r.replyTo.follow.q)), VIEW_MAX.typed), ...(r.replyTo.follow.last === true ? { last: true } : {}) } } : {}),
+        ...(r.replyTo.follow?.q ? { follow: { q: clean(stripBotTag(String(r.replyTo.follow.q)), burst), ...(r.replyTo.follow.last === true ? { last: true } : {}) } } : {}),
         ...((stance?.as === 'join' || stance?.as === 'defend') && ids.has(String(stance.about)) ? { stance: { as: stance.as, about: String(stance.about) } } : {}),
       };
   }
@@ -1528,7 +1530,8 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
   const id = (v: unknown): string | null | undefined => {
     if (v === null) return null;
     if (typeof v !== 'string') return undefined;
-    const s = v.replace(/[«»]/g, '').trim();
+    // "Cyan (#5)" is how the Game Master writes a seat
+    const s = v.replace(/[«»]/g, '').normalize('NFC').trim().replace(/\s*\(#\d+\)$/, '');
     if (/^(null|none)$/i.test(s)) return null;
     const exact = byLabel.get(s.toUpperCase());
     if (exact) return exact;
@@ -1559,9 +1562,11 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
   const kept = book ? { book } : {};
 
   if (view.kind === 'chat' && own) {
-    // the ballot is its own: any living seat but itself, blank, or left as it is
-    const picked = view.turn && view.facts?.phase === 'day_voting' ? id(o.vote) : undefined;
-    const blank = view.turn && view.facts?.phase === 'day_voting' && typeof o.vote === 'string' && /^(trắng|trang|bỏ trắng|phiếu trắng|abstain|skip)$/i.test(o.vote.trim());
+    // the ballot is its own: any living seat but itself, blank, or left as it is; a Wolf may move it from the pack's channel too
+    const voting = (view.turn || view.wolfChannel) && view.facts?.phase === 'day_voting';
+    const picked = voting ? id(o.vote) : undefined;
+    // "Lửa Trại (Phiếu Trắng)" is the Game Master's own name for a blank ballot
+    const blank = voting && typeof o.vote === 'string' && /^(?:(?:bỏ |bo )?(?:phiếu |phieu )?(?:trắng|trang|trống)|lửa trại(?: \(phiếu trắng\))?|bo_phieu_trang|skip_vote|blank(?: vote)?|abstain|skip)\.?$/i.test(o.vote.normalize('NFC').trim());
     const alive = new Set(view.players.filter((p) => p.alive).map((p) => p.id));
     const ballot = picked && picked !== view.self.id && alive.has(picked) ? picked : !picked && blank ? ABSTAIN : undefined;
     const thought = view.turn ? clean(o.think, 120) : '';

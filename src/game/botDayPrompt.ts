@@ -1,6 +1,5 @@
 // Day-time prompts: one person's chat in their own words, written from their own head (botMind.ts).
 // The role rules live in botAi.ts: by the time a view gets here, a line the village reads carries no wolf knowledge.
-import { personaLine, sexLine } from './botBrain.ts';
 import { escapeRe } from './escapeRe.ts';
 import { ROLES } from './roles.ts';
 import { oldTalkOnly } from './oldFriends.ts';
@@ -18,10 +17,7 @@ export function seatOrder(view: Pick<BotAiView, 'players' | 'self' | 'seed'>): B
     // the id goes first: `bot_1`..`bot_N` differ in the last character only, and hashed last they bunch up, so a
     // person's id came first or last nearly every time
     for (const c of `${id}:${view.seed}:${view.self.id}`) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
-    // mixed once more: short ids differing in their last character gave every bot the same order
-    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
-    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
-    return (h ^ (h >>> 16)) >>> 0;
+    return h >>> 0;
   };
   return [...view.players].sort((a, b) => key(a.id) - key(b.id));
 }
@@ -679,7 +675,7 @@ export function buildAfterPrompt(v: BotAiView): BotAiPrompt {
     ? 'Muốn nói gì thì nói, theo tính của bạn: một câu ngắn như đang chat, dưới 14 chữ. Nhắc tới chuyện ván thì đúng như bài đã lật ở trên.'
     : 'Say whatever you like, the way your temper would: one short line as typed in a chat, under 14 words. What you say about the match has to fit the cards above.';
   const user = [
-    ...(vi ? [personaLine(v.self.name), sexLine(v.players)].filter(Boolean) : [who(v, p, vi, false)]),
+    who(v, p, vi, false),
     vi ? `Ván vừa xong, bài đã lật hết. ${winner}. Bạn cầm vai ${roleOf(me)}.` : `The match is over and every card is up. ${winner}. You were the ${roleOf(me)}.`,
     ...(side ? [vi ? `Phe của bạn: ${side.wolf ? 'Sói' : 'Dân'}, vừa ${side.won ? 'THẮNG' : 'THUA'}.` : `Your side: ${side.wolf ? 'Werewolves' : 'village'}, which just ${side.won ? 'WON' : 'LOST'}.`] : []),
     `${vi ? 'Chuyện của bạn' : 'What happened to you'}: ${fact}`,

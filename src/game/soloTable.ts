@@ -329,7 +329,7 @@ export function createSoloTable(h: SoloHost) {
   };
 
   /** The day is played by the bots' own heads (botDay.ts): AI on, and a table this is written for. */
-  const byBrain = (): boolean => soloAiOn() && dayByBrain(h.lang() === 'en');
+  const byBrain = (): boolean => soloAiOn() && dayByBrain();
 
   /** Shows the table what has happened and starts what is due. Call it every few hundred ms while the day runs. */
   const tick = (): void => {

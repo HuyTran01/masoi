@@ -1214,6 +1214,49 @@ withClock('Online: "ý là sao?" after an answer goes on with who answered, not 
   }
 });
 
+withClock('Online: "sao vote t" goes to who is voting, whatever another bot had asked', async () => {
+  const random = Math.random;
+  let seed = 3;
+  Math.random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  try {
+    for (let match = 0; match < 12; match++) {
+      const t = day((v) => (v.replyTo ? { kind: 'chat', vi: 'để tui nói' } : null));
+      await run(3000);
+      t.toVote();
+      await run(3000);
+      const me = t.id['Cyan'];
+      const votes = t.m().dayVotes;
+      for (let i = votes.length - 1; i >= 0; i--) if (votes[i].targetId === me || votes[i].voterId === t.id['Thảo Vy']) votes.splice(i, 1);
+      votes.push({ voterId: t.id['Thảo Vy'], targetId: me });
+      t.say('Tuấn Kiệt', 'Cyan thấy sao?');
+      await run(1000);
+      t.views.length = 0;
+      // every other match an answer comes first, and the asker's follow-up is still waiting when the question lands
+      if (match % 2) t.say('Cyan', 't chưa biết nữa');
+      t.say('Cyan', 'sao vote t');
+      await run(8000);
+      const heard = t.views.filter((v) => v.replyTo?.text.includes('sao vote t')).map((v) => v.self.id);
+      assert.ok(heard.includes(t.id['Thảo Vy']), `match ${match}: the voter was not asked`);
+    }
+    // nor whoever an earlier line of theirs asked and still owes
+    const t = day((v) => (v.replyTo ? { kind: 'chat', vi: 'để tui nói' } : null));
+    await run(3000);
+    t.toVote();
+    await run(3000);
+    const me = t.id['Cyan'];
+    const votes = t.m().dayVotes;
+    for (let i = votes.length - 1; i >= 0; i--) if (votes[i].targetId === me || votes[i].voterId === t.id['Thảo Vy']) votes.splice(i, 1);
+    votes.push({ voterId: t.id['Thảo Vy'], targetId: me });
+    t.views.length = 0;
+    t.say('Cyan', 'Tuấn Kiệt nghĩ sao?');
+    t.say('Cyan', 'sao vote t');
+    await run(8000);
+    assert.ok(t.views.some((v) => v.self.id === t.id['Thảo Vy'] && v.replyTo?.text.includes('sao vote t')), 'the voter was not asked after an earlier question');
+  } finally {
+    Math.random = random;
+  }
+});
+
 // what the village is told about a Seer's words depends on what they were
 const seerPrompts = (c: { wolves: string[]; goods: string[]; dead?: string }, o: { lang?: 'vi' | 'en' } = {}) => {
   const players = ['Minh Hoàng', 'Ngọc Ánh', 'Tùng', 'Hải Đăng', 'Lan Anh'].map((name, i) => ({ id: `p${i}`, name, alive: i > 0 }));

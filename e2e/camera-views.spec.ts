@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { forgetMatch } from './forget.ts';
 
 // The four named views: every press of a button or of B must land, or say why it waits.
 const VIEWS = ['campfire', 'first_person', 'third_person', 'overhead'] as const;
@@ -381,7 +382,7 @@ test('B does nothing over the bite film and the verdict board', async ({ page })
     expect(deal, 'a bite film and a living voter in six deals').toBeLessThan(6);
     if (deal) {
       console.log('DEAL AGAIN', deal);
-      await page.evaluate(() => sessionStorage.clear());
+      await forgetMatch(page);
       await enterSolo(page);
     }
     let bitten = false;

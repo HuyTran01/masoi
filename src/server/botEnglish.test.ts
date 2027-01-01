@@ -23,12 +23,13 @@ const vietIn = (text: string): boolean => {
 };
 const know = (all: string[]) => all.forEach((n) => n.replace(/\(.*?\)/g, '').split(/\s+/).forEach((w) => w && names.add(w)));
 
-// (a bot's own head is asked in Vietnamese and told to type in English: botGhost.ts)
-const OWN_HEAD = 'Bạn là một người thật đang chơi Ma Sói';
 const SAID = ['hmm that is odd', 'say something then', 'not sure yet', 'let us see the votes', 'too quiet over there'];
 /** A model that only writes English, so anything Vietnamese was written by the code. */
 let turn = 0;
+// (a bot's own head is asked in Vietnamese and told to type in English: botBrain.ts)
+const OWN_HEAD = 'Bạn là một người thật đang chơi Ma Sói';
 function answer(prompt: string): string {
+  if (prompt.startsWith(OWN_HEAD)) return JSON.stringify({ nghi: 'watching', say: `${SAID[++turn % SAID.length]} ${turn % 50}`, vote: 'blank', book: 'watch' });
   const tag = /\[(THINK|VOTE|CHAT|AFTER|HEAR|SAY)\]/.exec(prompt)?.[1] ?? 'NIGHT';
   const seats = [...prompt.matchAll(/«([^»]{1,30})»/g)].map((m) => m[1]);
   const labels = [...prompt.matchAll(/\bP\d+\b/g)].map((m) => m[0]);

@@ -350,6 +350,14 @@ export interface BotMinds {
   mentioned?: string[];
 }
 
+/** No bot call survives a reload: a mark left behind would keep a seat, or the whole table, waiting on it. */
+export function dropLostCalls({ talk }: Pick<BotMinds, 'talk'>): void {
+  if (!talk) return;
+  talk.busy = {};
+  delete talk.thinking;
+  delete talk.typed;
+}
+
 const typingSubs = new Set<(e: BotTyping) => void>();
 /** Solo: the screen listens for the bots typing (Online sends the same object as room:typing). */
 export function onSoloTyping(fn: (e: BotTyping) => void): () => void {
@@ -412,6 +420,8 @@ export const VIEW_MAX = {
   line: 200,
   /** A GM announcement: the dusk one lists every ballot, twenty seats of names. */
   notice: 2000,
+  /** Lines a person typed in a row that one answer is written to (botTable.ts joins them with " / "). */
+  burst: 5,
   /** What a person typed, kept whole where it is answered or weighed. */
   typed: 500,
   /** A reason in a bot's head, or behind a ballot. */

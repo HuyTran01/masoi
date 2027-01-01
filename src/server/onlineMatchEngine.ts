@@ -251,6 +251,7 @@ export interface OnlineMatchState {
   voteExtensions?: number;
   /** Last night/vote keys already sent to the LLM (persisted in snapshot so DO hibernation never re-triggers them). */
   botAiNightKey?: string;
+  botAiNightDone?: string;
   botAiVoteKey?: string;
   /** What each living bot secretly did in the night that just ended (own actions only; see buildNightMemory). */
   botNightMemory?: Record<string, string[]>;
@@ -378,6 +379,8 @@ export interface MatchRoomBridge {
   deferBotDayLines?: () => boolean;
   /** Somebody speaks for the bots at the table's pace (botTable.ts). */
   tableSpeaks?: () => boolean;
+  /** AI bots write their own lines: nothing is said for them. */
+  ownWords?: () => boolean;
   /** LLM bots: true while an AI vote is still in flight, so voting is not closed early under it. */
   aiBusy?: () => boolean;
 }
@@ -1790,6 +1793,16 @@ export function getBotOnlyNightStep(match: OnlineMatchState): { step: AutoGMNigh
   return actors.length > 0 ? { step, actors } : null;
 }
 
+/** A bot Wolf's bite while a person of the pack has not picked. It leaves no pack pick behind: theirs still wins. */
+export function applyBotPackBite(match: OnlineMatchState, expect: { matchId: number; round: number; stepIndex: number }, d: { step: string; target?: string | null; second?: string | null }): boolean {
+  if (match.matchId !== expect.matchId || match.round !== expect.round || match.phase !== 'night' || match.nightStepIndex !== expect.stepIndex || d.step !== 'werewolf') return false;
+  const humans = match.players.filter((p) => p.isAlive && isInPack(match, p) && !isAuto(match, p));
+  let done = false;
+  if (d.target && !humans.some((h) => match.wolfPackPicks[h.id]?.primary)) done = Boolean((match.nightActions.wolfTargetId = d.target));
+  if (match.wolfPupFrenzy && d.second && d.second !== match.nightActions.wolfTargetId && !humans.some((h) => match.wolfPackPicks[h.id]?.secondary)) done = Boolean((match.nightActions.secondWolfTargetId = d.second));
+  return done;
+}
+
 /**
  * Overrides the rule-based pick of the current bot-only night step with a validated LLM decision.
  * Returns false (and changes nothing) when the match moved on, so a late answer can never leak into a later step.
@@ -1972,7 +1985,7 @@ export function packSay(match: OnlineMatchState, chat: RealtimeChatMessage[], bo
 
 /** A bot wolf whose ballot went against its word says so in the pack channel, once: the new line is its word. */
 function takeBackPackWords(match: OnlineMatchState, ctx: MatchRoomBridge): void {
-  if (match.phase !== 'day_voting') return;
+  if (match.phase !== 'day_voting' || ctx.ownWords?.()) return;
   for (const v of match.dayVotes) {
     const bot = match.players.find((p) => p.id === v.voterId);
     // a seat covered for a person who left says nothing in their name
