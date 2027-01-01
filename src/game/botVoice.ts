@@ -27,11 +27,13 @@ export const insults = (line: string): boolean => INSULT.test(line.normalize('NF
 /** Asking others to justify themselves: once a day is plenty. */
 const DEMAND = /lý do|giải thích|dựa vào (?:đâu|gì)|căn cứ (?:vào )?(?:đâu|gì)|why (?:did|do) you|explain yourself|what'?s your reason/i;
 export const isDemandTalk = (line: string): boolean => DEMAND.test(line) && /\?|đi\b|coi\b|explain|why/i.test(line);
-const SILENCE = /\d+ câu|chưa (?:hề )?(?:nói|lên tiếng|phát biểu)|không (?:nói|lên tiếng)|im (?:re|lặng|ru|thin thít)|ít nói|im quá|im thế|im vậy|im v\b|im hoài|hasn'?t said|been quiet|so quiet|staying silent|said nothing/i;
+const SILENCE = /\d+ câu|chưa (?:hề )?(?:nói|lên tiếng|phát biểu)|không (?:nói|lên tiếng)|im (?:re|lặng|ru|thin thít)|ít nói|im im|im quá|im thế|im vậy|im v\b|im hoài|hasn'?t said|been quiet|so quiet|staying silent|said nothing/i;
 /** "never said a word" about the whole match. */
 const NEVER_SPOKE = /chưa (?:hề )?(?:nói|lên tiếng|phát biểu)(?: được)?(?: (?:câu|lời|gì))?|hasn'?t said (?:a word|anything)|said nothing/i;
 
 export const isSilenceTalk = (line: string): boolean => SILENCE.test(line);
+/** "t ít nói chứ t dân": a speaker on their own quiet suspects nobody. */
+const OWN_SILENCE = /(?<![\p{L}])(?:t|tui|tao|mình|tớ|em)\s+(?:[\p{L}]+\s+)?(?:ít nói|im)(?![\p{L}])/iu;
 
 const words = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
@@ -192,6 +194,9 @@ export function parrots(line: string, recent: string[], names: string[]): boolea
 const echoed = (line: string, r: LineRules): boolean => (r.answering ? parrots(line, r.recent, r.answering) : echoes(line, r.recent));
 
 export interface LineRules {
+  /** The people at the table, and whether the line answers one: neither is called quiet. */
+  people?: string[];
+  toPerson?: boolean;
   /** The line was asked for to mention somebody who died last night: calling out to them is the point. */
   mourning?: boolean;
   /** Everything the people at the table have typed, in order. */
@@ -847,6 +852,8 @@ export function lineFault(line: string, r: LineRules): LineFault | null {
   if (namesItself(line, r)) return 'self';
   if (SILENCE.test(line)) {
     if (r.noSilence) return 'silence';
+    // a person who says little is not a Wolf for it: never a reason against one
+    if (!OWN_SILENCE.test(line) && (r.toPerson || r.people?.some((n) => hasName(line, n) || hasName(line, n.split(' ').pop()!)))) return 'silence';
     if (NEVER_SPOKE.test(line) && r.spoke.some((n) => hasName(line, n) || hasName(line, n.split(' ').pop()!))) return 'silence';
   }
   if (r.noDemand && isDemandTalk(line)) return 'demand';
@@ -916,6 +923,18 @@ export function casualNames(line: string, names: string[], sex?: (name: string) 
     s = s.replace(new RegExp(`(?<=(?<![\\p{L}])(?:tin|vote|bầu|nghi|treo|chốt|bênh|tha|theo|ông|bà|anh|chị|thằng|nhỏ|con|của|với|cho) )${lower(short)}(?![\\p{L}])`, 'gu'), short);
   }
   return sex ? rightHonorifics(s, names, sex) : s;
+}
+
+/**
+ * A person answered is spoken to: "tại Lan Anh làm bộ" said to Lan Anh is "tại m làm bộ". A name called out ("Lan Anh
+ * ơi", "…, Lan Anh") stays.
+ */
+export function toYou(line: string, person: string, goi: string, names: string[]): string {
+  const you = goi === 'mn' ? 'bạn' : goi;
+  const called = [person, shortNames(names, false).get(person)].filter((n): n is string => Boolean(n));
+  const name = `(?:(?<![\\p{L}])(?:ông|bà|con|thằng|cô|anh|chị|bạn|nhỏ|bé)\\s+)?(?<![\\p{L}])(?:${called.map(escapeRe).join('|')})(?![\\p{L}])`;
+  const about = new RegExp(`${name}(?=\\s+(?!(?:ơi|à|hả|nè|nha|nhé|ạ|đó)(?![\\p{L}]))[\\p{L}])|(?<=(?<![\\p{L}])(?:nghi|ngờ|vote|treo|tại|vì|thấy|soi|bênh|tin|chọn|của|với)\\s)${name}`, 'giu');
+  return line.normalize('NFC').replace(about, you);
 }
 
 /** An answer to "TrầnVăn Huy" that says just "Huy" means him, though another Huy sits at the table. */

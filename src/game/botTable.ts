@@ -455,6 +455,8 @@ const bareWhy = (text: string, names: string[]): boolean =>
   A_QUESTION.test(text) && !/\p{L}/u.test(names.flatMap((n) => n.split(' ')).reduce((s, part) => s.replace(new RegExp(`(?<![\\p{L}])${escapeRe(part)}(?![\\p{L}])`, 'giu'), ' '), text.normalize('NFC')).replace(ASK_FILLER, ' '));
 /** \"sao vote t\", \"ai vote tui\": the one to answer is one that did. */
 const ASKS_VOTERS = /(?:sao|vì sao|vi sao|tại sao|tai sao|why)[^?.!]{0,30}(?:vote|phiếu|phieu|nghi|treo)|(?:ai|đứa nào|dua nao|who)[^?.!]{0,15}(?:vote|voted|phiếu|phieu)|(?:vote|bỏ phiếu|bo phieu) (?:t|tui|tôi|toi|mình|minh|tao|em|anh|me)\b/i;
+/** Asked why the ballot is on them: "sao vote t", "vote t chi v", or a bare "giải thích đi". `names`: who is addressed. */
+export const asksWhyVote = (text: string, names: string[]): boolean => ASKS_VOTERS.test(text) || bareWhy(text, names);
 
 /** The line starts by calling this seat, by its full name or the one friends use. */
 function opensWith(text: string, name: string, all: string[]): boolean {
