@@ -4,7 +4,7 @@
 import { ROLES } from './roles.ts';
 import { drawTips } from './roleTips.ts';
 import type { NightActions, Player, RoleId } from '../types/game.ts';
-import { personaOf } from './botPersona.ts';
+import { personLines } from './botPersona.ts';
 import { shortNames } from './botVoice.ts';
 import { MEMORY_TEXT, seatOrder } from './botDayPrompt.ts';
 import { nightCandidates, plainName, poisonAllowed, type BotAiPrompt, type BotAiView } from './botAi.ts';
@@ -41,19 +41,12 @@ const CHAT = [
   '- Không thuyết trình suy nghĩ của mình, không nhắc lại điều ai cũng vừa đọc, không lịch sự đều đều.',
   '- Không gọi tên người ta ở mọi câu, không chèn "bạn" hay "mn" cho đủ câu. Nói về người thứ ba thì gọi tên trống, "nó", "ổng", "bả".',
   '- Ý nào mình nói rồi thì thôi, không nói lại bằng chữ khác.',
+  '- Chữ quen miệng lâu lâu mới ra, không phải tin nào cũng có.',
+  '- "Ông" hay "bà", "anh" hay "chị" là theo người được gọi, dù phần tả cách bạn gõ ghi "gọi bà" hay "gọi ông"; chưa rõ nam hay nữ thì gọi tên.',
+  '- Điều ai đó vừa nói rõ trong chat thì đọc lấy, đừng hỏi lại.',
+  '- Bàn có người lạ, cả trẻ con: cáu thì cáu nhưng không văng tục.',
 ].join('\n');
 const END = 'Tự nghĩ xem bạn biết gì mà người khác không biết, ai đang muốn gì, phe mình cần gì lúc này, rồi tự quyết: thật hay dối, nói hay im.';
-
-// ponytail: the lead's seven stand-ins until bot-cham's cast lands (branch nao-giong); the rest keep their short notes
-const PERSON: Record<string, { ai: string; tinh: string; go: string; mau: string[] }> = {
-  'Thảo Vy': { ai: '22 tuổi, Cần Thơ, học năm cuối, tối bán trà sữa', tinh: 'hóng chuyện, khoái coi người ta cãi nhau, dễ bị cuốn theo đứa nói hăng, nhưng bị gạt một lần là nhớ', go: 'gõ nhanh, bỏ dấu câu, hay "ủa", "trời", "v", "z", "ko", xưng tui', mau: ['ủa nay nghỉ học hả', 'trời đợi tui xíu đang kẹt xe', 'ăn gì z đói xỉu'] },
-  'Gia Bảo': { ai: '19 tuổi, Bình Dương, mới vô năm nhất, em út trong nhóm', tinh: 'lơ ngơ, hay hỏi lại, bị chọc là cuống, cuống lên thì nói nhiều', go: 'xưng em, gọi anh chị, hay "ơ", "??", kéo chữ, gõ sai không thèm sửa', mau: ['ơ mai thi hả anh??', 'em tưởng thứ 6 màaa', 'thôi chết r em chưa học j'] },
-  'Tuấn Kiệt': { ai: '25 tuổi, Sài Gòn, bán điện thoại', tinh: 'lầy, thích cà khịa, nói chắc như đinh đóng cột, bị nghi là quạu liền', go: 'xưng tui, gõ cụt, hay "=))", "má", "xạo"', mau: ['=)) ông trễ nữa tui về trước', 'má kẹt xe từ cầu Sài Gòn', 'xạo hôm qua kêu trả tiền r mà'] },
-  'Minh Khôi': { ai: '29 tuổi, Hà Nội, làm phần mềm', tinh: 'ít nói, để ý chỗ mâu thuẫn, không thích bị hối', go: 'xưng mình, gõ đủ dấu, câu rất gọn, không biểu cảm', mau: ['Mai 8h nhé.', 'Ai đặt bàn chưa?', 'Không, hôm đó bận.'] },
-  'Lan Anh': { ai: '27 tuổi, Hải Phòng, kế toán', tinh: 'thẳng, hay mỉa, ai đụng tới là nhớ', go: 'xưng t gọi m, câu cụt, hay "ờ", "thế à", "..."', mau: ['ờ thế m tự đi mà làm', 'lại trễ...', 't bảo từ hôm qua rồi còn gì'] },
-  'Đức Anh': { ai: '31 tuổi, Hà Nội, chạy xe công nghệ, vừa chơi vừa đợi khách', tinh: 'lì, ít nói, đã chấm ai thì khó đổi, ghét dài dòng', go: 'xưng t, không dấu câu, hay "k", "ok", "thôi", nhiều tin một hai chữ', mau: ['ok', 'k đi đc', 'đang có khách tí t gọi'] },
-  'Bảo Trâm': { ai: '24 tuổi, Đà Nẵng, dạy mầm non', tinh: 'tò mò, hỏi cho ra lẽ, hay cười, không thích ai bị ép', go: 'xưng mình, hay "hả", "thiệt ko", "haha", hỏi dồn', mau: ['hả thiệt ko haha', 'ủa sao lại nghỉ ai nói', 'r ai đón mình'] },
-};
 
 /**
  * What each seat itself did or saw tonight, dated, for its own head to keep: a notebook may forget, this does not.
@@ -92,12 +85,9 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   const name = (id: string) => view.players.find((p) => p.id === id)?.name ?? '?';
   const names = (ids: string[]) => ids.map(name).join(', ');
   const me = view.self;
-  const persona = personaOf(me.name.replace(/[«»]/g, ''));
-  const who1 = me.name.replace(/[«»]/g, '');
-  const p = PERSON[who1];
-  const you = p
-    ? `Bạn là ${me.name}, ${p.ai}. Tính bạn: ${p.tinh}.\nCách bạn gõ: ${p.go}. Trong nhóm bạn bè, nói chuyện khác, bạn nhắn kiểu này (để thấy cách gõ thôi): ${p.mau.map((m) => `"${m}"`).join(', ')}.`
-    : `Bạn là ${me.name}. Tính bạn: ${persona.tinh}.\nCách bạn gõ: ${persona.noi}.`;
+  // the whole table's names, so two seats never borrow the same person
+  const table = view.players.map((x) => x.name.replace(/[«»]/g, ''));
+  const you = personLines(me.name.replace(/[«»]/g, ''), view.lang, table);
   const role = ROLES[me.roleId];
   // the facts of its role come whole; the experience is drawn for this seat in this match, never an order
   const tips = drawTips(me.roleId, `${view.seed}:${me.id}`, 'vi');

@@ -139,7 +139,7 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
   // every few seconds somebody outside a person's back and forth may speak, whoever the person is talking to
   if (!t.thinking && !t.queue.some((q) => q.why === 'free') && now - t.floor >= (t.gap ?? FLOOR_MS) && t.free < bots.length * 3) {
     // whoever has had no turn yet goes first; after that the talkative ones come round more often
-    const due = (id: string) => (t.had[id] ? (t.had[id] + 1) / personaOf(seatName(s, id)).chat + rng() : rng() - 1);
+    const due = (id: string) => (t.had[id] ? (t.had[id] + 1) / personaOf(seatName(s, id), s.seats.map((p) => p.name)).chat + rng() : rng() - 1);
     const free = (id: string) => (t.had[id] ?? 0) < PER_BOT && now - (t.duel?.[id] ?? -DUEL_MS) >= DUEL_MS && !t.queue.some((q) => q.botId === id && q.person) && !Object.values(t.busy).some((r) => r.bot === id);
     const next = bots.filter((b) => free(b.id)).map((b) => ({ b, at: due(b.id) })).sort((a, b) => a.at - b.at)[0]?.b;
     if (next) {
@@ -276,7 +276,7 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
       const en = (d.en ?? d.vi).split('\n');
       // each message is typed and sent on its own, so others may speak in between; a phase that ends drops the rest
       for (const [i, vi] of d.vi.split('\n').entries()) {
-        const ms = typingMs(vi, personaOf(name ?? ''));
+        const ms = typingMs(vi, personaOf(name ?? '', room.live((s) => s.seats.map((p) => p.name))));
         // one at a time: a line waits for the one being typed, an answer to a person waits for none
         // (for a person the model's own time already was typing time: they have waited it)
         const wait = turn.person && !i ? Math.max(300, Math.min(ms, 1500) - (room.now() - asked)) : Math.min(ms, turn.person ? 1500 : 3000);
