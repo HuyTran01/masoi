@@ -158,7 +158,8 @@ test('Online: a pack reply casts no first ballot, which would show a Wolf voting
     (v, t) => {
       if (v.kind !== 'chat') return null;
       if (v.wolfChannel) return move ? { kind: 'chat', vi: 'ừ', vote: move } : { kind: 'chat', quiet: true };
-      if (v.facts?.phase === 'day_voting' && t.bots.some((b) => b.id === v.self.id)) return { kind: 'chat', vi: 'ừ', vote: t.prey()[0].id };
+      // its first ballot only: a later turn of its own that votes again would be its own change of mind
+      if (v.facts?.phase === 'day_voting' && !v.myVote && t.bots.some((b) => b.id === v.self.id)) return { kind: 'chat', vi: 'ừ', vote: t.prey()[0].id };
       return { kind: 'chat', quiet: true };
     },
     async (t) => {

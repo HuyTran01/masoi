@@ -110,7 +110,7 @@ test('it is told how a claim is weighed and how people chat, and what it told th
   assert.match(user, /Bạn đã nói với cả làng \(ngày 1\): tự nhận Tiên Tri, bảo «Mười Ớt» là Sói\./);
   assert.doesNotMatch(user, /«Minh Khôi» tự nhận là/);
   assert.match(user, /Tới lượt bạn bỏ phiếu luôn trong lượt này\./);
-  assert.match(user, /mỗi tin một dòng/);
+  assert.match(user, /một tin, nói trọn một ý/);
   assert.ok(user.indexOf('Cách người ta chat lúc chơi:') > user.indexOf('Chat cả làng') && user.indexOf('Cách người ta chat') < user.indexOf('thật hay dối, nói hay im'));
   assert.doesNotMatch(user, /3 tới 10 chữ|không văn vẻ|Bạn hay xưng/);
   // a ballot turn types nothing, so it is not told how people type

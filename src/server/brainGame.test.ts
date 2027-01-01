@@ -35,7 +35,7 @@ test('Online: twelve heads to day 3', async () => {
       const me = /^Bạn là «([^»]+)»/.exec(user)?.[1] ?? '?';
       prompts.push({ who: me, user });
       const [v1, v2, v3] = names('villager');
-      const round = Number(/đêm (\d)/.exec(user)?.[1] ?? 0);
+      const round = Number(/Đang là đêm (\d)/.exec(user)?.[1] ?? 0);
       const night = /Tới lượt bạn: (bầy Sói|soi|chọn người để che|ghim|ghép|Sói đang cắn)?/.exec(user)?.[1] ?? (user.includes('Sói đang cắn:') ? 'witch' : '');
       const pick: Record<string, unknown> = {};
       if (user.includes('bầy Sói chọn người để cắn')) pick.target = [v1, v2, v3][round - 1];
@@ -590,7 +590,7 @@ test('the time the model took counts as typing time when a person is waiting', a
   }
 });
 
-test('Solo, 20 seats on the default clock: every bot gets a turn to speak that day, for no more calls', async () => {
+test('Solo, 20 seats on the default clock: every bot is offered a line and votes by itself, for no more calls, and the lines can be read', async () => {
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async () => new Response(JSON.stringify({ solo: true }))) as typeof fetch;
   await refreshSoloAi(true);
@@ -653,10 +653,10 @@ test('Solo, 20 seats on the default clock: every bot gets a turn to speak that d
     assert.deepEqual(players.slice(1).filter((p) => !speakers.has(p.id)).map((p) => p.name), []);
     assert.equal(ballotCalls, 19);
     assert.equal(cast.size, 19);
-    for (const p of players.slice(1)) {
-      const line = messages.find((m) => m.senderId === p.id);
-      assert.ok(line, `${p.name} was given the turn but no line landed`);
-    }
+    // a big table hears each bot less often: never over twelve lines a minute, and a line beside a ballot only onto a
+    // free floor. Every bot still votes with its own head
+    assert.ok(messages.length >= 5 && messages.length <= 16, `${messages.length} lines in 80 s`);
+    for (const [i, m] of messages.entries()) if (i) assert.ok(m.timestamp - messages[i - 1].timestamp >= 4000, `${m.timestamp - messages[i - 1].timestamp} ms apart`);
     // a ballot never waits for its line to be typed (1.5 s at least): it is cast as soon as the model answers. Counted
     // from the answer, as a slot falling while the bot answers a talking turn rightly waits for that one first
     for (const [id, at] of cast) {

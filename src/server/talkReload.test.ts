@@ -135,8 +135,10 @@ test('Solo: reloaded while a quiet bot thinks about its ballot: one ballot, and 
     for (const id of thinking) {
       assert.deepEqual(next.state.votes.filter((v) => v.voterId === id).map((v) => v.targetId), ['p0'], id);
       assert.equal(next.asked.filter((x) => x === id).length, 1, `${id} asked again`);
-      assert.equal(linesOf(next, id), 1, id);
+      // its line goes only onto a free floor, and never twice
+      assert.ok(linesOf(next, id) <= 1, id);
     }
+    assert.ok(thinking.some((id) => linesOf(next, id) === 1), 'no line at all');
   });
 });
 

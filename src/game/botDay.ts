@@ -155,10 +155,10 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
       const i = words.indexOf(full);
       return i >= 0 ? i : words.indexOf(full.split(' ').at(-1)!);
     };
-    // a person who names bots is answered by them
-    const concerned = person ? (named.length ? named : [...new Set([...least(voting), ...asking])]) : [...named].sort((a, b) => where(a) - where(b));
+    // a person's line: the ones it names first, and one of those voting them always
+    const concerned = person ? [...new Set([...named, ...least(voting), ...asking])] : [...named].sort((a, b) => where(a) - where(b));
     const picked = concerned.length ? concerned.slice(0, person ? AT_ONCE : 1) : person ? least(others).slice(0, A_QUESTION.test(line.text) ? 2 : 1) : [];
-    if (!named.length && voting.length && !picked.some((b) => voting.includes(b))) picked[picked.length - 1] = least(voting)[0];
+    if (voting.length && !picked.some((b) => voting.includes(b))) picked[picked.length - 1] = least(voting)[0];
     for (const [i, b] of picked.entries()) {
       if (!person && (t.had[b.id] ?? 0) >= PER_BOT) continue;
       queue({ botId: b.id, why: 'line', from: plainName(speaker.name), text: line.text, ...(person ? { person: true } : {}), at: now + (person ? 200 + i * 1500 : 1500 + rng() * 3000) });
