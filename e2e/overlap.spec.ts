@@ -416,3 +416,32 @@ test('standing up on a wide low window: no seat card runs under a button beside 
     .toBe(0);
   await context.close();
 });
+
+// index.css gives every element a 0.01ms transition under reduced motion: a box that does not turn it off stands at
+// its old offset until the next frame, on a plate that has already jumped
+test('reduced motion: a line and its pointer are where they were put, at once', async ({ page }) => {
+  await page.setViewportSize({ width: 667, height: 375 });
+  await startSolo(page, 'villager', 12);
+  await toDay(page, 'talk', false);
+  await setPlayerAlive(page, true);
+  // any seat whose line finds a spot on this screen
+  const line = page.locator('[data-testid="character-speech-bubble"]').filter({ visible: true });
+  for (const bot of await page.locator('[data-testid="player-nameplate"][data-player-id^="bot_"][data-alive="true"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-player-id')!))) {
+    await page.evaluate((id) => (window as unknown as { __VILLAGE_DEBUG__: { say: (p: string, t: string) => void } }).__VILLAGE_DEBUG__.say(id, 'ừ, ba người đó là ai'), bot);
+    await page.waitForTimeout(300);
+    if (await line.count()) break;
+  }
+  await expect(line.first()).toBeVisible();
+  await page.waitForTimeout(500);
+  const moved = await line.first().evaluate((el) => {
+    const box = el.closest<HTMLElement>('[data-bubble]')!;
+    const tail = el.lastElementChild as HTMLElement;
+    const [x, tailX] = [box.getBoundingClientRect().x, tail.getBoundingClientRect().x - box.getBoundingClientRect().x];
+    const at = new DOMMatrix(getComputedStyle(box).transform);
+    box.style.transform = `translate(${at.m41 + 100}px, ${at.m42}px)`;
+    box.style.setProperty('--tail', `${parseFloat(box.style.getPropertyValue('--tail')) + 20}px`);
+    const now = box.getBoundingClientRect().x;
+    return { line: Math.round(now - x), pointer: Math.round(tail.getBoundingClientRect().x - now - tailX) };
+  });
+  expect(moved).toEqual({ line: 100, pointer: 20 });
+});
