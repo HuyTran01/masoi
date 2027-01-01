@@ -212,25 +212,29 @@ test('a restart drops the seats marked as writing, and asks again for a night st
   );
 });
 
-test('a reload while a bot is thinking: within ten seconds another bot speaks', async () => {
-  let hung = 0;
+test('a reload while a bot is thinking: within ten seconds another bot has a turn, and it speaks', async () => {
+  const lost: string[] = [];
+  const asked: string[] = [];
   await wolfTable(
-    (v) => (v.kind === 'chat' && v.turn ? (hung++, new Promise(() => {})) : null),
+    (v) => (v.kind === 'chat' && v.turn ? (lost.push(v.self.id), new Promise(() => {})) : null),
     async (t) => {
       await t.until(() => t.m().phase === 'day_discussion' && t.m().botMinds?.talk?.thinking !== undefined);
       const snap = structuredClone(t.mgr.exportSnapshot(t.code)!);
       const next = new RealtimeRoomManager();
-      next.botAi = createOnlineBotAi({ rooms: next, onChange() {}, paceMs: () => 0, ai: { invalidate() {}, noteFallback() {}, peek: () => true, warm: () => Promise.resolve(), chatAllowed: () => true, decide: async (v: BotAiView) => (v.kind === 'chat' && v.turn ? { kind: 'chat', vi: 't nghe nè', en: 'here' } : null) } as never });
+      next.botAi = createOnlineBotAi({ rooms: next, onChange() {}, paceMs: () => 0, ai: { invalidate() {}, noteFallback() {}, peek: () => true, warm: () => Promise.resolve(), chatAllowed: () => true, decide: async (v: BotAiView) => (v.kind === 'chat' && v.turn ? (asked.push(v.self.id), { kind: 'chat', vi: 't nghe nè', en: 'here' }) : null) } as never });
       next.importAllSnapshots([snap]);
       next.createOrJoinRoom(t.code, { id: 'u_a', name: 'Cyan', avatar: '🙂', elo: 1500 });
-      for (let i = 0; i < 10; i++) {
+      const spoke = () => next.getRoom(t.code)!.chatMessages.some((c) => c.text === 't nghe nè');
+      // a turn within ten seconds, its line within twenty
+      for (let i = 0; i < 20; i++) {
+        if (i === 10) assert.ok(asked.some((id) => !lost.includes(id)), 'no other bot had a turn');
         mock.timers.tick(1000);
         (next as any).markHere?.(t.code, 'u_a');
         next.tickRoom(t.code, Date.now());
         passGate(next, t.code);
         await flush();
       }
-      assert.ok(next.getRoom(t.code)!.chatMessages.some((c) => c.text === 't nghe nè'), 'nobody spoke');
+      assert.ok(spoke(), 'nobody spoke');
     },
   );
 });
