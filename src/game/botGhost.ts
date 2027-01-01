@@ -56,7 +56,7 @@ function aboutMe(view: BotAiView): string {
 }
 
 // as bo-nao/giong.mts has it for the living
-const CHAT = [
+export const CHAT = [
   'Cách người ta chat lúc chơi:',
   '- Đọc thấy gì thì bật ra phản ứng trước: ngạc nhiên, nghi, cười, bực. Nhiều tin chỉ hai ba chữ.',
   '- Không thuyết trình suy nghĩ của mình, không nhắc lại điều ai cũng vừa đọc, không lịch sự đều đều.',
@@ -112,7 +112,6 @@ export function buildGhostBrainPrompt(view: BotAiView): BotAiPrompt {
     `Vai của bạn lúc còn sống: ${roleName(me.roleId)}.`,
     ...(view.roles ? [`Người chết được xem hết vai: ${view.players.map((p) => `${p.name} là ${view.roles![p.id] ? roleName(view.roles![p.id]) : '?'}${p.alive ? '' : ' (đã chết)'}`).join('; ')}.`] : []),
     ...(wolves.length ? [`Sói ván này: ${wolves.map((p) => `${p.name}${p.alive ? '' : ' (đã chết)'}`).join(', ')}.`] : []),
-    'Ai trong kênh này cũng thấy hết vai y như bạn, kể cả vai của bạn: ở đây không còn gì phải giấu hay đoán.',
     ...(view.watch ?? []),
     `Còn sống: ${alive.map((p) => called(p.name)).join(', ')}.${dead.length ? ` Đã chết: ${dead.map((p) => p.name).join(', ')}.` : ''}${view.mayorId ? ` Thị Trưởng: ${name(view.mayorId)}.` : ''}`,
     ...(sex ? [sex] : []),
@@ -124,6 +123,8 @@ export function buildGhostBrainPrompt(view: BotAiView): BotAiPrompt {
     ...say('Kênh Hồn Ma, cũ trước mới sau', ghost),
     `Đang là ${f?.phase === 'night' ? 'đêm' : 'ngày'} ${view.round}. ${last && last.by !== me.id ? `${last.from} vừa nhắn trong kênh Hồn Ma.` : 'Kênh Hồn Ma đang yên.'} Muốn nói thì nói, không thì im.`,
     CHAT,
+    // last before the answer: higher up, among the facts, a small model went on asking what everybody there can see
+    'Ai trong kênh này cũng thấy hết vai y như bạn, kể cả vai của bạn: ở đây không còn gì phải giấu hay đoán.',
     'Nhắn thì ngắn như đang chat, không văn vẻ.',
     ...(en ? ['Bàn này nói tiếng Anh: "say" và "nghi" viết bằng tiếng Anh. "say" ngắn như người ta gõ lúc chơi, thường 3 tới 10 từ.'] : []),
     `Trả: {"nghi":"<bạn đang nghĩ gì, một hai câu ngắn>","say":"<câu bạn nhắn, để trống nếu im>"${english}}`,

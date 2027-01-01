@@ -1,5 +1,6 @@
 // Day-time prompts: one person's chat in their own words, written from their own head (botMind.ts).
 // The role rules live in botAi.ts: by the time a view gets here, a line the village reads carries no wolf knowledge.
+import { CHAT } from './botGhost.ts';
 import { escapeRe } from './escapeRe.ts';
 import { ROLES } from './roles.ts';
 import { oldTalkOnly } from './oldFriends.ts';
@@ -681,6 +682,7 @@ export function buildAfterPrompt(v: BotAiView): BotAiPrompt {
     `${vi ? 'Chuyện của bạn' : 'What happened to you'}: ${fact}`,
     ...(v.redo ? [vi ? `Câu "${v.redo}" sai so với bài đã lật ở trên, viết lại cho đúng.` : `"${v.redo}" is not what the cards show: write it again, truthfully.`] : []),
     ...(talkSoFar.length ? [`${vi ? 'Vừa nhắn' : 'Just typed'}: ${talkSoFar.map((c) => `${c.from}: "${c.text}"`).join(' | ')}`] : []),
+    ...(vi ? [CHAT] : []),
     `${vi ? 'Việc' : 'Task'} [AFTER]: ${task}${capNote(vi, drawn(v, 'closing', task))} ${vi ? 'Trả' : 'Reply'} {${jsonSay(both, vi, drawn(v, 'closing', task))}}`,
   ].join('\n');
   return { system: vi ? SYSTEM_VI : SYSTEM_EN, user, maxTokens: both ? 200 : 110, temperature: 1 };

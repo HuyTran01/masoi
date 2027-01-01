@@ -279,6 +279,7 @@ test('after the match: the bot is told no feeling and no day, and a Wolf never s
   for (const h of [{ t: 'wolf_caught', day: 1, by: ['p1'] }, { t: 'wolf_won', since: 2, feat: { k: 'hung', day: 1, who: 'p2' } }]) {
     const user = buildAfterPrompt(view(0, 'werewolf', h, h.t === 'wolf_won' ? 'werewolves' : 'villagers')).user;
     assert.doesNotMatch(user, /Cảm xúc|phải hiểu|Chỉ nói chuyện đó|đáng khoe/);
+    assert.ok(user.indexOf('Cách người ta chat') > 0 && user.indexOf('Cách người ta chat') < user.indexOf('[AFTER]'), user);
     assert.doesNotMatch(user, /(?:ngày|đêm) \d/);
   }
 });
