@@ -102,7 +102,7 @@ test('missing or broken data shows nothing, never an error', () => {
   const bad = [{ ...ok, playerId: 'nobody' }, { ...ok, when: 'later' }, { ...ok, day: 0 }, { ...ok, at: 'x' }, { ...ok, think: { a: 1 }, said: 5 }];
   assert.deepEqual(cleanThoughts(bad, players), []);
   const [t] = cleanThoughts([{ ...ok, think: `a\n\u202Eb ${'x'.repeat(900)}`, aboutId: 'nobody', extra: '<b>' }], players);
-  assert.equal(t.think.length, 200);
+  assert.equal(t.think.length, 240);
   assert.ok(t.think.startsWith('a b x'));
   assert.ok(!('aboutId' in t) && !('extra' in t));
   assert.equal(teaserThought({ ...table, thoughts: [] }), null);
