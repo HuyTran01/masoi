@@ -28,6 +28,9 @@ test('a wolf in its channel is told who it is, what happened and its own noteboo
   for (const line of personaOf('Bảo Châu').mau) assert.ok(!user.includes(`"${line}"`) && !user.includes(`'${line}'`), line);
   assert.doesNotMatch(user, /cảm tính|đừng đòi lý do/i);
   assert.equal(quick, 'low');
+  // asked for unseen thinking, the model refuses the turn: it is asked what it has in mind instead
+  assert.doesNotMatch(user, /nghĩ thầm|không ai thấy/);
+  assert.deepEqual(parseBotAiDecision(pack(), '{"nghi":"x","say":"ừ","book":"y"}'), { kind: 'chat', vi: 'ừ', en: 'ừ', book: 'y' });
 });
 
 test('what it says is its own line, nothing when it says nothing, and never what it thought', () => {

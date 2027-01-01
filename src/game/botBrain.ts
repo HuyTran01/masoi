@@ -135,7 +135,7 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
                       '"heal":"<tên>"|null,"poison":"<tên>"|null',
                     ];
     now = `Đang là đêm ${view.round}. Tới lượt bạn: ${what}`;
-    reply = `{"think":"<nghĩ thầm, không ai thấy>",${keys},"book":"<sổ tay mới>"}`;
+    reply = `{"nghi":"<bạn đang tính gì, một hai câu ngắn>",${keys},"book":"<sổ tay mới>"}`;
   } else if (view.turn) {
     const t = view.turn;
     const voting = f?.phase === 'day_voting';
@@ -147,14 +147,14 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
       t.why === 'line' ? `${t.from} vừa nhắn: "${t.text}".` : t.why === 'vote' ? 'Tới lượt bạn bỏ phiếu.' : t.why === 'last' ? 'Sắp hết giờ mà bạn chưa bỏ phiếu: đây là lượt cuối.' : 'Bàn đang yên, bạn muốn nói gì thì nói.',
       'Muốn nói thì nói, không thì im.',
     ].join('\n');
-    reply = `{"think":"<nghĩ thầm, không ai thấy>","say":"<câu bạn nhắn cho cả làng, để trống nếu im>"${view.lang === 'both' ? ',"say_en":"<câu đó bằng tiếng Anh>"' : ''}${voting ? ',"vote":"<tên người bạn bỏ phiếu treo | trắng | giữ nguyên>"' : ''},"book":"<sổ tay mới>"}`;
+    reply = `{"nghi":"<bạn đang tính gì, một hai câu ngắn>","say":"<câu bạn nhắn cho cả làng, để trống nếu im>"${view.lang === 'both' ? ',"say_en":"<câu đó bằng tiếng Anh>"' : ''}${voting ? ',"vote":"<tên người bạn bỏ phiếu treo | trắng | giữ nguyên>"' : ''},"book":"<sổ tay mới>"}`;
   } else {
     const last = view.wolfTalk?.at(-1);
     now =
       `Bạn đang ở kênh kín của bầy Sói, chỉ Sói đọc được. Bây giờ là ${f?.phase === 'night' ? `đêm ${view.round}` : `ban ngày, ngày ${view.round}`}. ` +
       (last && last.by !== me.id ? `${last.from} vừa nhắn.` : 'Chưa ai nhắn gì thêm.') +
       ' Muốn nói thì nói, không thì im.';
-    reply = `{"think":"<nghĩ thầm, không ai thấy>","say":"<câu bạn nhắn, để trống nếu im>"${view.lang === 'both' ? ',"say_en":"<câu đó bằng tiếng Anh>"' : ''},"book":"<sổ tay mới>"}`;
+    reply = `{"nghi":"<bạn đang tính gì, một hai câu ngắn>","say":"<câu bạn nhắn, để trống nếu im>"${view.lang === 'both' ? ',"say_en":"<câu đó bằng tiếng Anh>"' : ''},"book":"<sổ tay mới>"}`;
   }
 
   const user = [

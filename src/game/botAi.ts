@@ -1526,6 +1526,8 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
     s.replace(/\bP\d+\b/g, (m) => view.players.find((p) => p.id === byLabel.get(m))?.name ?? m).replace(/\bmayor\b/gi, (m) => (view.lang === 'en' ? m : 'Thị Trưởng'));
   // a villager's question answered by a seat with a secret holds no true thought of that seat's
   const blind = view.kind !== 'chat' && view.kind !== 'night' && writesForVillage(view) && hasSecret(view);
+  // its plan comes back as "nghi": named as unseen thinking, the model refuses the turn (botBrain.ts)
+  if (isBrainTurn(view) && typeof o.nghi === 'string') o.think = o.nghi;
   const think = !blind && typeof o.think === 'string' ? clean(seats(o.think), 120) : '';
   const thinkEn = think && typeof o.think_en === 'string' ? clean(seats(o.think_en), 120) : '';
 
