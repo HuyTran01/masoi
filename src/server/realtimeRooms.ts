@@ -297,6 +297,7 @@ export interface BotAiHooks {
   hear(code: string): void;
   onProp?(code: string, ev: RealtimePropEvent, warmed?: boolean): void;
   wantsChat(): boolean;
+  ownWords?(code: string): boolean;
   busy(code: string): boolean;
 }
 
@@ -553,6 +554,7 @@ export class RealtimeRoomManager {
       rng: () => this.rng(),
       deferBotDayLines: () => Boolean(this.botAi?.wantsChat()),
       tableSpeaks: () => Boolean(this.botAi),
+      ownWords: () => Boolean(this.botAi?.ownWords?.(room.code)),
       aiBusy: () => Boolean(this.botAi?.busy(room.code)),
       clearLivingPoses: () => {
         const poseMap = this.playerPoses.get(room.code);
@@ -908,8 +910,9 @@ export class RealtimeRoomManager {
       const code = normalizeRoomCode(snap.room.code);
       const room = this.rooms.get(code)!;
       // no bot call survives a restart: a seat left marked as writing would hold up its answer, and an early close
-      const table = this.matchStates.get(code)?.botMinds?.table;
-      if (table) tableReload(table);
+      const minds = this.matchStates.get(code)?.botMinds;
+      if (minds?.table) tableReload(minds.table);
+      if (minds?.talk) minds.talk.busy = {};
       const hadConnectedHuman = room.participants.some((p) => !p.isBot && p.connected !== false);
       for (const p of room.participants) {
         if (p.isBot) continue;

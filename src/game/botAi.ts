@@ -492,7 +492,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
     })).filter((c: { text: string; sys?: boolean }) => c.text && !(c.sys && PRIVATE_SYS.test(c.text)));
   }
   // Pack chat is wolf-only knowledge: ignored for every other role even if a client sends it.
-  if (isWolfRole(roleId) && (kind !== 'chat' || r.wolfChannel === true) && Array.isArray(r.wolfTalk)) {
+  if (isWolfRole(roleId) && (kind !== 'chat' || r.wolfChannel === true || r.turn) && Array.isArray(r.wolfTalk)) {
     const wt = r.wolfTalk
       .slice(Array.isArray(r.talk) ? -TALK_MAX : -6)
       .map((c: any) => ({ from: clean(stripBotTag(String(c?.from ?? '')), 24) || '?', text: clean(stripBotTag(String(c?.text ?? '')), 200), ...byOf(c) }))
@@ -1506,7 +1506,8 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
   const id = (v: unknown): string | null | undefined => {
     if (v === null) return null;
     if (typeof v !== 'string') return undefined;
-    const s = v.replace(/[«»]/g, '').trim();
+    // "Cyan (#5)" is how the Game Master writes a seat
+    const s = v.replace(/[«»]/g, '').normalize('NFC').trim().replace(/\s*\(#\d+\)$/, '');
     if (/^(null|none)$/i.test(s)) return null;
     const exact = byLabel.get(s.toUpperCase());
     if (exact) return exact;
@@ -1535,9 +1536,11 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
   const kept = book ? { book } : {};
 
   if (view.kind === 'chat' && isBrainTurn(view)) {
-    // the ballot is its own: any living seat but itself, blank, or left as it is
-    const picked = view.turn && view.facts?.phase === 'day_voting' ? id(o.vote) : undefined;
-    const blank = view.turn && view.facts?.phase === 'day_voting' && typeof o.vote === 'string' && /^(trắng|trang|bỏ trắng|phiếu trắng|abstain|skip)$/i.test(o.vote.trim());
+    // the ballot is its own: any living seat but itself, blank, or left as it is; a Wolf may move it from the pack's channel too
+    const voting = (view.turn || view.wolfChannel) && view.facts?.phase === 'day_voting';
+    const picked = voting ? id(o.vote) : undefined;
+    // "Lửa Trại (Phiếu Trắng)" is the Game Master's own name for a blank ballot
+    const blank = voting && typeof o.vote === 'string' && /^(?:(?:bỏ |bo )?(?:phiếu |phieu )?(?:trắng|trang|trống)|lửa trại(?: \(phiếu trắng\))?|bo_phieu_trang|skip_vote|blank|abstain|skip)\.?$/i.test(o.vote.normalize('NFC').trim());
     const alive = new Set(view.players.filter((p) => p.alive).map((p) => p.id));
     const ballot = picked && picked !== view.self.id && alive.has(picked) ? picked : !picked && blank ? ABSTAIN : undefined;
     const thought = view.turn ? clean(o.think, 120) : '';
