@@ -1042,6 +1042,7 @@ test('a reply is told what to say about a vote only when it was asked about one'
 
 withClock('Online: a bot saying it never did that gets no second bot denying something back', async () => {
   const t = day();
+  t.mgr.rng = () => 0.6; // a passing mention is answered: half of them are let go by otherwise, and every 0 below would prove nothing
   await run(2000);
   const after = async (text: string) => {
     t.m().botMinds!.table!.jobs = [];

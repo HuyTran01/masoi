@@ -878,6 +878,9 @@ const THREAD_GAP_MS = 20_000;
 /** How many threads the bots open by themselves in a day; each runs to its own size. */
 export const openCap = (bots: number): number => Math.round(bots * 0.2) + 1;
 
+/** A question or a demand, mark or no mark: silence there reads as dodging. */
+const WANTS_ANSWER = /(?<![\p{L}])(?:sao|gì|ai|nào)(?![\p{L}])|(?<![\p{L}])(?:không|ko|hông|chưa|hả|à|v|vậy|z|đi|coi|xem)(?:\s+(?:đó|á|vậy|v|z|ta|nè|đấy|thế))?[\s.!)=]*$/iu;
+
 /**
  * People talk in threads: a line opens one, and the next two to four belong to it. Whoever it names answers first;
  * with nobody named, or once they have, somebody else chips in, picked by what its head makes of the subject.
@@ -924,6 +927,8 @@ function follow(t: TableState, ctx: TableCtx, from: Seat, line: TableLine, named
     if (!next) return;
   }
   const part = put.find((a) => a.seat.id === next!.id)?.part;
+  // named in passing and asked nothing: half the time people just let it go by
+  if (toMe && !asks(line.text) && !WANTS_ANSWER.test(line.text) && ctx.rng() < 0.5) return;
   queue(t, { at: ctx.now + pause(ctx, 900 + ctx.rng() * 2100), botId: next.id, kind: 'talk', why: { t: 'answer', from: from.name, text: line.text, toMe, ...(part ? { asked: true, ...(part !== line.text.trim() ? { part } : {}) } : {}) } });
   t.nextTalk = Math.max(t.nextTalk, ctx.now + 9000);
 }

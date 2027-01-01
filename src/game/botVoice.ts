@@ -47,6 +47,23 @@ export function echoes(line: string, recent: string[]): boolean {
   return recent.slice(-4).some((r) => words(r).slice(0, 3).join(' ') === open);
 }
 
+const YES = /^(?:ừ|ừm|ừa|ờ|ờm|uh|um|uhm)(?:\s+(?:thì|mà))?\s*(?:[,.…!]+\s*|\s+)/iu;
+/** A line that is nothing but a nod: worth typing only to somebody waiting. */
+export const ONLY_YES = /^(?:ừ|ừm|ừa|ờ|ờm|uh|um|uhm|ok|oke|okie|okay)(?:\s+(?:nha|nhé|á|đó|v|vậy|luôn))?[\s.,!…=):(\p{Extended_Pictographic}]*$/iu;
+// ends the way a yes-or-no ends, and holds no question word
+const YES_NO = /(?<![\p{L}])(?:không|ko|k|hông|chưa|à|hả|chứ|hở)[\s?!.]*$/iu;
+const WH = /(?<![\p{L}])(?:sao|gì|ai|nào|đâu|bao giờ)(?![\p{L}])/iu;
+
+/**
+ * "ừ, cảm giác thôi" -> "cảm giác thôi": nobody types a nod in front of every line. Kept where it is the answer (a
+ * yes-or-no was asked) and where too little would be left to say anything.
+ */
+export function dropYes(line: string, asked?: string): string {
+  if (asked && YES_NO.test(asked) && !WH.test(asked)) return line;
+  const rest = line.replace(YES, '');
+  return rest === line || words(rest).length < 2 || /^(?:nha|nhé|đúng|á|đó|thôi)(?![\p{L}])/iu.test(rest) ? line : rest;
+}
+
 /** Filler, and who is speaking to whom: swapping these is all it takes to get a copied line past a word for word test. */
 const BONELESS = new Set('ủa ừ ờ ê ơ á à ạ nha nhé v vậy z dz thế đó đấy hả hở haha hihi hehe lol quá luôn thì mà là cũng còn vẫn đã đang sẽ rồi r nè nữa thôi hoài đúng t tui tôi mình tao tớ em anh chị ông bà ổng bả m mày cậu bạn ae mn mọi người nó con thằng bác cô chú'.split(' '));
 const SPELLED: Record<string, string> = { ko: 'không', k: 'không', hok: 'không', hông: 'không', chẳng: 'không', chả: 'không', j: 'gì', dc: 'được', đc: 'được' };

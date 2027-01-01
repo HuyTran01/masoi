@@ -8,7 +8,7 @@ import { ABSTAIN, hasSecret, mentionsName, namesDead, packVoteWish, covered, sai
 import { doomedMate, addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, pinDays, sway, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
 import { ROLES } from './roles.ts';
 import { personaOf, pushedOf, type Persona, type Pushed, honorific, wornHabits } from './botPersona.ts';
-import { isGrunt, isProof, sansProof, sansResult, offBook, ASK_WHOM, againstBallot, saysBlank, stillOn, asksBack, CONCEDE, type LineRules, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, inFull, mostly, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, scriptedAgain, shortNames, styleLine, trimTics, typingMs, type Intent, ownPronouns, restates, ballotLie, toSelf, offCourse, parroting, shortEcho, dropHabits, bareName } from './botVoice.ts';
+import { isGrunt, isProof, sansProof, sansResult, offBook, ASK_WHOM, againstBallot, saysBlank, stillOn, asksBack, CONCEDE, type LineRules, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, inFull, mostly, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, scriptedAgain, shortNames, styleLine, trimTics, typingMs, type Intent, ownPronouns, restates, ballotLie, toSelf, offCourse, parroting, shortEcho, dropHabits, bareName, dropYes, ONLY_YES } from './botVoice.ts';
 import { aboutNight, drawIntent, NIGHT_KINDS, NIGHT_LINES } from './botIntent.ts';
 import { namedSeats } from './autoGM.ts';
 import { ruleAsked } from './botRules.ts';
@@ -973,7 +973,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     Boolean(room.live((s) => s.table.claims.some((c) => c.by === job.botId && c.role === 'seer') && parroting(vi, s.chat.filter((c) => c.senderId === job.botId).map((c) => c.text), s.seats.map((p) => plainName(p.name)), 0.8)));
   // two bots asked at once never saw each other's draft: compared again with what went up since, as the line goes out
   let beaten: ((s: LiveTable, vi: string) => boolean) | undefined;
-  const spoken = (x: BotAiDecision | null) => (x?.kind === 'chat' && said(x) ? { ...said(x)!, vi: ownSelf(said(x)!.vi, prep.ready.persona.xung), act: x.act } : null);
+  const spoken = (x: BotAiDecision | null) => (x?.kind === 'chat' && said(x) ? { ...said(x)!, vi: dropYes(ownSelf(said(x)!.vi, prep.ready.persona.xung), why.t === 'answer' && why.toMe ? why.text : undefined), act: x.act } : null);
   /** Somebody is waiting and there is no line of its own: the name in its head if they asked whom, else a short word. */
   const shortLine = (s: LiveTable) => {
     const r = ready(s, job.botId, room.now());
@@ -988,6 +988,8 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   // with the very instruction a copied line gets: words of its own for a refused line would mark who got them
   if (redone) d = await askSoon(room, { ...prep.view, redo: redone, aped: true }, what, owed);
   let own = spoken(d);
+  // a bare "ừ" is worth typing only to somebody waiting for it
+  if (own && !owed && ONLY_YES.test(own.vi)) return;
   const night = prep.view.facts?.deaths.find((x) => x.how === 'night' && x.round === prep.view.round)?.id;
   const victim = prep.view.players.find((p) => p.id === night)?.name;
   // idle talk about the night is rationed, whoever starts it

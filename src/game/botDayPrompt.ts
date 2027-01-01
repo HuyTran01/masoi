@@ -410,6 +410,42 @@ function chatRoom(v: BotAiView): Room {
   return r.again || (r.toMe && ASKS_REASON.test(r.part ?? r.text)) ? 'reason' : 'short';
 }
 
+/** A line about the game's own business. */
+const GAME_TALK = /(?<![\p{L}])(?:vote|phiếu|treo|nghi|sói|bênh|cà|đổi|khai|soi|lạ|kỳ|láo|im|sus|wolf|suspect|claim)(?![\p{L}])/iu;
+
+/**
+ * A bot made to butt into a line with no view of it could only nod or say it back. So the code draws what it does: feel
+ * along, ask, tease or argue, in a few words. No ballot or deed from the record goes with it: every time one did, the
+ * pair grading lost, the line read like a charge sheet. The same words for every role.
+ */
+function butIn(v: BotAiView, vi: boolean, mentioned: boolean): string {
+  const r = v.replyTo!;
+  const nm = nameOf(v);
+  const me = v.self.id;
+  const from = v.players.find((p) => plainName(p.name) === plainName(r.from))?.id;
+  const lot = [...`${me}|${v.round}|${r.text}`].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261) >>> 0;
+  const line = r.text.normalize('NFC');
+  const names = v.players.map((p) => p.name.replace(/[«»]/g, ''));
+  const game = GAME_TALK.test(line);
+  // whom a line of game talk is about: somebody it names, else whoever said it
+  const about = game ? (v.players.find((p) => p.alive && p.id !== me && p.id !== from && mentionsName(line, plainName(p.name), names))?.id ?? from) : undefined;
+  const x = nm(from ?? me);
+  const ask = vi ? `hỏi ${x} một câu ngắn về đúng điều vừa nói.` : `ask ${x} one short question about what was just said.`;
+  const argue = vi ? `cãi lại ${x} một câu ngắn.` : `push back on ${x} in a few words.`;
+  const tease = vi ? `chọc ${x} một câu ngắn cho vui về đúng điều vừa nói.` : `tease ${x} in a few words about what was just said.`;
+  // what people do most at a table, and what was missing: going along with the feeling, with something of one's own
+  const feel = vi ? 'hùa theo đúng cảm xúc trong câu đó bằng chữ của bạn, thêm được một ý nhỏ của riêng mình thì thêm.' : 'go along with the feeling in that line in your own words, with a small thing of your own if it fits.';
+  const held = v.votes?.find((y) => y.voter === me)?.target;
+  const rally = v.facts?.phase === 'day_voting' && held && held !== ABSTAIN && held === about ? [vi ? `rủ mọi người vote ${nm(held)}.` : `call the others to vote ${nm(held)}.`] : [];
+  const moves = mentioned ? [ask, argue, tease, ...(game ? [] : [feel])] : [feel, feel, ask, ask, argue, tease, ...rally];
+  const picked = moves[(lot >>> 11) % moves.length];
+  const figures = rally.includes(picked) ? '' : vi ? ' Không đưa phiếu, ngày hay số liệu ra.' : ' No ballots, days or figures.';
+  const tone = (vi ? ' Không chỉ gật, không mở đầu bằng "ừ" hay "ờ", không chép lại câu đó, đừng bịa chuyện chưa xảy ra.' : ' Do not just nod, do not open with "yeah", do not copy that line, make nothing up.') + figures;
+  // its own view of whom the line is about comes with whatever it does
+  const stance = !mentioned && r.stance ? (r.stance.as === 'join' ? (vi ? `Bạn cũng đang ngờ ${nm(r.stance.about)}. ` : `You doubt ${nm(r.stance.about)} too. `) : vi ? `Bạn đang tin ${nm(r.stance.about)}. ` : `You trust ${nm(r.stance.about)}. `) : '';
+  return stance + picked + tone;
+}
+
 /** A table line: an answer, a defence, a comeback, or just something to say. */
 export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
   const vi = v.lang !== 'en';
@@ -478,7 +514,13 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
     const table = v.players.map((p) => plainName(p.name));
     const to = v.players.filter((p) => p.id !== v.self.id && plainName(p.name) !== r.from && mentionsName(r.text, plainName(p.name), table)).map((p) => plainName(p.name)).join(', ');
     const aside = lean || (vi ? ' Phản ứng theo kiểu bạn (đồng tình, chọc, cãi, hỏi lại).' : ' React your way (agree, tease, push back, ask).');
-    const ask = r.toMe && asked
+    // a bot's line nobody put to this one: it butts in with a move of its own, and no "ừ" to nod it through
+    const chime = r.bot && !asked;
+    const ask = chime && r.toMe
+      ? vi ? `${r.from} vừa nhắc tới bạn: \"${r.text}\". Không ai hỏi bạn. Đáp một câu, làm đúng việc này: ${butIn(v, vi, true)}` : `${r.from} just mentioned you: \"${r.text}\". Nobody asked you anything. One line back, doing this: ${butIn(v, vi, true)}`
+      : chime
+      ? vi ? `${r.from} vừa nói ${to ? `với ${to}` : 'với cả bàn'}: \"${r.text}\". Câu đó không nói riêng với bạn. Chen vào có ý của bạn, làm đúng một việc này: ${butIn(v, vi, false)}` : `${r.from} just said ${to ? `to ${to}` : 'to the table'}: \"${r.text}\". It was not said to you. Chime in with a point of your own, doing exactly this: ${butIn(v, vi, false)}`
+      : r.toMe && asked
       ? vi ? `${r.from} vừa nhắn cho bạn: \"${r.text}\". Trả lời ${r.from}, đúng vào điều đó: hỏi vì sao thì nói lý do, hỏi ai thì nói tên, hỏi có hay không thì nói có hay không.${lean}` : `${r.from} just said to you: \"${r.text}\". Answer ${r.from} on that very point: a why gets the reason, a who gets a name, a yes-or-no gets yes or no.${lean}`
       : r.toMe
       ? vi ? `${r.from} vừa nhắc tới bạn: \"${r.text}\". Không ai hỏi bạn: nói lại một câu đúng vào điều đó, đừng trả lời như bị hỏi.${lean}` : `${r.from} just mentioned you: \"${r.text}\". Nobody asked you anything: say one thing back on that very point, not an answer to a question.${lean}`
@@ -490,7 +532,7 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
       (vi ? ' Chuyện ngoài game thì cười một tiếng, chọc một câu hay ừ cho qua; đừng chúc mừng, động viên như trợ lý rồi lái về ván.' : ' Off-topic chat gets a laugh, a tease or an "ok", never a polite assistant reply that steers back to the game.');
     // a line with more than one thing in it: which of them is this bot's
     const mine = r.part ? (vi ? ` Cả câu có nhiều ý; ý hỏi bạn là: \"${r.part}\". Trả lời đúng ý đó.` : ` The line holds more than one thing; yours is: \"${r.part}\". Answer that one.`) : '';
-    const tail = r.again ? pressed(vi, r.again, true) : why;
+    const tail = r.again ? pressed(vi, r.again, true) : chime ? '' : why;
     task = ask + mine + (joke ? (vi ? ' Họ xin chuyện cười: kể một chuyện cực ngắn có đáp án.' : ' They want a joke: tell one very short one with a punchline.') : tail);
   } else {
     const what = v.intent ? markDead(v, vi ? v.intent.vi : v.intent.en) : vi ? 'Nói một điều về ván này.' : 'Say one thing about this match.';
