@@ -38,6 +38,7 @@ import { loadOldFriends, matchMemory, pickOldFriends, saveOldFriends } from './g
 import { useTypingFeed } from './utils/botTyping';
 import { ballotWords, recordVote, shoutsVote } from './game/botRun';
 import { createSoloTable } from './game/soloTable';
+import { fillBallots } from './game/botDay.ts';
 import { tableReload } from './game/botTable';
 import { nightBot } from './game/bigTable';
 import { doomedMate } from './game/botMind';
@@ -198,7 +199,7 @@ import {
 } from './game/smartAI';
 import { botEyes } from './game/soloAi';
 import { dealSoloDeck } from './game/soloDeal';
-import { buildNightMemory, packFor, inferAct, plainName, planBotVoteSlots, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, toWolfTalk, followsPack, apartLine, bareAgreement, breaksWord, keepsApart, packBallot, packDayWish, packHeld, packSwitchLine, packVoteWish, takeBackLine, type PackLine, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
+import { buildNightMemory, packFor, inferAct, plainName, planBotVoteSlots, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, toWolfTalk, TALK_MAX, followsPack, apartLine, bareAgreement, breaksWord, keepsApart, packBallot, packDayWish, packHeld, packSwitchLine, packVoteWish, takeBackLine, type PackLine, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
 import { matchNote } from './utils/serverText';
 import { GHOST_REPLIERS, isTalk, canSeeGhostChat, canSeeWolfChat, replyMayUseAi, scriptedAfterMatchReply, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedPackVoted, tabAtPhaseChange, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, joinChat, writeDraft, carryDraft, type ChatChannel, type ChatDrafts, lastPackLine } from './game/chatChannels';
 import { createReplyLane, REPLY_QUIET_MS, type ReplyLane } from './game/replyLane';
@@ -1198,6 +1199,7 @@ export default function App() {
   };
   const [soloTable] = useState(() =>
     createSoloTable({
+      hold: (botId) => void botVoteSlotsRef.current.pending.delete(botId),
       matchId: () => matchInstanceIdRef.current,
       round: () => aiCtxRef.current.round,
       lang: () => aiCtxRef.current.lang,
@@ -1873,7 +1875,7 @@ export default function App() {
   /** A view with what its bot's head plays from (botBrain.ts): its notebook, its night notes and what was claimed. */
   const withHead = (view: BotAiView): BotAiView => {
     const head = botMindsRef.current.minds[view.self.id];
-    return { ...view, book: head?.book, nights: head?.nights, pinned: botMindsRef.current.table?.claims };
+    return { ...view, book: head?.book, nights: head?.nights, pinned: botMindsRef.current.table?.claims, sealed: botMindsRef.current.table?.sealedDay, acts: botMindsRef.current.table?.acts };
   };
   const requestNightAi = (stepKey: string, view: BotAiView): Promise<BotAiDecision | null> => {
     const key = `${matchInstanceIdRef.current}:${round}`;
@@ -3027,7 +3029,8 @@ export default function App() {
     else {
       view = buildSoloView('chat', { ...factCtx(), lang: c.lang, round: c.round, bot, players: playersRef.current, messages: messagesRef.current, brain: aiBrainRef.current, mayorId: c.mayorId });
       view.wolfChannel = true;
-      view.wolfTalk = toWolfTalk(messagesRef.current, c.lang);
+      // (a bot's own head reads the whole channel, as Online; the scripted prompts its last lines)
+      view.wolfTalk = toWolfTalk(messagesRef.current, c.lang, brainOn() && c.lang !== 'en' ? TALK_MAX : undefined);
       view = withHead(view);
     }
     let d = await askBot(view, replyN);
@@ -4464,7 +4467,7 @@ export default function App() {
     });
     noteCursedBites(players, updatedPlayers, round);
     for (const [id, saw] of Object.entries(ghostNightLog(players, updatedPlayers, actions, round))) (mindOf(botMindsRef.current, id).nights ??= []).push(...saw);
-    for (const [id, did] of Object.entries(nightLog(players, updatedPlayers, actions, round, wolfPupFrenzy))) (mindOf(botMindsRef.current, id).nights ??= []).push(...did);
+    for (const [id, did] of Object.entries(nightLog(players, updatedPlayers, actions, round, wolfPupFrenzy, elderSealActive))) (mindOf(botMindsRef.current, id).nights ??= []).push(...did);
 
     // Only track bot Seer's inspections AFTER night deaths — dead Bot Seer NEVER leaks telepathy!
     // Only a bot that was the Seer BEFORE tonight: a Doppelganger who just inherited the role did no inspecting.
@@ -5052,9 +5055,10 @@ export default function App() {
         const turn = aiOn && !own ? soloTable.turn(botId) : { ask: false, head: undefined };
         if (own) {
           const picked = await Promise.race([soloTable.ballot(botId), new Promise<null>((r) => window.setTimeout(() => r(null), via === 'chot' ? CHOT_AI_WAIT_MS : 30_000))]);
+          // holding its ballot back took it out of `pending` (soloTable's hold)
           if (stale() || !botVoteSlotsRef.current.pending.has(botId)) return;
-          // it held its ballot back: the table gives it a last turn before time runs out
-          if (picked === undefined) return;
+          // the call gave nothing: a ballot it cast earlier stands, else the stock pick below
+          if (!picked && votesRef.current.some((v) => v.voterId === botId)) return void botVoteSlotsRef.current.pending.delete(botId);
           if (picked && (picked === CAMPFIRE_ABSTAIN_ID || playersRef.current.some((p) => p.id === picked && p.isAlive && p.id !== botId))) target = picked;
         }
         if (turn.ask) {
@@ -5217,7 +5221,7 @@ export default function App() {
           aiBrainRef.current,
           { currentVotes: activeVotes, mayorId, round, sideOf }
         );
-        activeVotes = [...activeVotes.filter((v) => !pendingIds.has(v.voterId)), ...botVotes.filter((v) => pendingIds.has(v.voterId) && !activeVotes.some((a) => a.voterId === v.voterId && a.targetId))];
+        activeVotes = fillBallots(activeVotes, pendingIds, botVotes);
         setVotes(activeVotes);
       }
       const tally = tallyVotesWithMayor(activeVotes, mayorId);

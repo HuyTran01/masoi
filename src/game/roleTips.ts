@@ -1,69 +1,196 @@
-// A handbook per role and one page for everybody: how a seasoned player reads what that seat knows. Experience to
-// reason from, not orders: no lines to say, no thresholds. Sources for each tip are listed in the task's nguon.md.
+// What a seat is told about playing: the facts of the rules it cannot do without, and a few pieces of other players'
+// experience drawn for this bot in this match, so that two seats with the same role do not think alike. Every tip
+// stands on its own and tells what is won and lost; none is an order or a line to say. Sources: the task's nguon.md.
 // Written to this game's rules (roles.ts, rules.ts).
 import type { RoleId } from '../types/game.ts';
 
-export interface Tips {
+export interface Tip {
   vi: string;
   en: string;
 }
+const t = (vi: string, en: string): Tip => ({ vi, en });
 
-export const TABLE_TIPS: Tips = {
-  vi: 'Đếm trước đã: bộ bài cho biết Sói có bao nhiêu lúc đầu, số người còn sống cho biết làng còn chịu được mấy lần treo nhầm. Lời nói dễ bịa, lá phiếu thì ai cũng thấy: ai mở đầu một đợt dồn, ai vào sau cùng, ai lảng, ai đổi ý mà không giải thích, ai cứ kéo phiếu khỏi một người. Lời khai đá nhau nghĩa là ít nhất một bên dối hoặc nhớ sai; so thứ tự kể, thời điểm lên tiếng, và kết quả nào kiểm được bằng chuyện đã xảy ra. Người chết đêm qua từng cản đường ai cũng đáng nghĩ, dù Sói biết cách giá họa. Đêm yên có nhiều nguyên nhân. Ai đó quá chắc chắn, hay phiếu dồn quá nhanh, là lúc dễ bị dắt. Im lặng hay run chưa nói được gì nhiều. Treo thì có thể trúng mà cũng có thể nhầm. Bỏ trắng thì Sói được thêm một lần cắn, vai có năng lực cũng thêm một đêm làm việc và làng có thêm chuyện để so.',
-  en: 'Count first: the deck says how many Wolves started, the living say how many wrong hangings the village can still take. Talk is cheap; ballots are on record: who opened a wagon, who joined last, who stayed away, who switched without saying why, who keeps pulling votes off one person. Clashing claims mean at least one side lies or misremembers; compare the order of the telling, when each spoke up, and which results the events can test. Whoever died last night was in somebody’s way, though Wolves know how to frame. A quiet night has several causes. Someone very sure and very eager to point, or a wagon that grows fast, is when people get led. Silence or nerves prove little. A hanging may hit or miss. A blank vote gives the Wolves one more bite, and also gives the powers one more night to work and the village more to compare.',
+/** Facts every seat needs. The brain's own prompt already carries the vote and win rules. */
+export const COMMON_RULES: Tip[] = [
+  t('Chết hay bị treo đều không lật vai; tới hết ván mới biết ai là gì.', 'No card is turned over when somebody dies or hangs; roles are known only when the game ends.'),
+  t('Đêm không ai chết có thể do người bị cắn được che, được cứu, là Già Làng chịu đòn đầu, hoặc là Bán Sói vừa hóa Sói.', 'A night without a death can mean the bitten one was shielded, healed, was the Elder taking a first bite, or was the Cursed turning Wolf.'),
+];
+
+const SEER_SEES = t('Tiên Tri chỉ thấy Sói và Sói Con là Sói; mọi vai khác, kể cả Kẻ Phản Bội và Bán Sói chưa bị cắn, đều hiện không phải Sói.', 'The Seer reads only Werewolves and the Wolf Pup as Wolf; every other role, the Traitor and an unbitten Cursed included, reads as not a Wolf.');
+
+/** The rules of each role: never drawn, always all of them. */
+export const ROLE_RULES: Record<RoleId, Tip[]> = {
+  villager: [t('Dân Làng không có năng lực ban đêm.', 'A Villager has no night power.')],
+  werewolf: [
+    t('Đêm cả bầy Sói cùng chọn người để cắn; Sói biết mặt nhau.', 'At night the pack chooses whom to bite together, and Wolves know one another.'),
+    t('Sói Con chết thì đêm kế tiếp bầy được cắn hai người.', 'When the Wolf Pup dies, the pack bites two the next night.'),
+    SEER_SEES,
+  ],
+  seer: [t('Mỗi đêm soi một người, biết người đó là Sói hay không, không biết vai.', 'Each night you check one player and learn Wolf or not, never the role.'), SEER_SEES],
+  bodyguard: [
+    t('Mỗi đêm che một người, kể cả chính mình, khỏi vết cắn; không che một người hai đêm liền.', 'Each night you shield one player, yourself allowed, from the bite; never the same player two nights running.'),
+    t('Khiên không chặn thuốc độc và đạn Thợ Săn.', 'The shield stops neither poison nor the Hunter’s bullet.'),
+  ],
+  witch: [
+    t('Có một bình cứu và một bình độc, mỗi bình dùng một lần; độc xuyên khiên. Bàn nhỏ thì đêm đầu chưa dùng được độc.', 'You hold one healing potion and one poison, each used once; poison passes the shield. At a small table there is no poison the first night.'),
+    t('Bạn chỉ được xem người sắp chết vì vết cắn: ai được che, Già Làng chịu đòn đầu và Bán Sói bị cắn đều không hiện ra.', 'You are shown only who is about to die of the bite: a shielded player, the Elder’s first bite and a bitten Cursed do not appear.'),
+  ],
+  hunter: [
+    t('Mỗi đêm được ghim một người hoặc không ghim ai. Súng chỉ nổ khi bạn chết ban đêm: bị cắn, trúng độc, hay chết theo tình nhân; bị làng treo thì không nổ.', 'Each night you mark one player or nobody. The gun fires only if you die at night: bitten, poisoned or following a lover; not if the village hangs you.'),
+    t('Đạn xuyên cả khiên và thuốc cứu.', 'The shot passes both the shield and the healing potion.'),
+  ],
+  cupid: [t('Đêm đầu ghép hai người thành đôi, có thể gồm chính mình; một người chết thì người kia chết theo. Đôi khác phe thắng riêng khi chỉ còn hai người họ.', 'On the first night you pair two players, yourself allowed; when one dies the other follows. A mixed pair wins on its own when only they are left.')],
+  wolf_pup: [
+    t('Bạn là Sói: đêm cắn cùng bầy, Tiên Tri soi ra Sói.', 'You are a Wolf: you bite with the pack, and the Seer reads you as Wolf.'),
+    t('Bạn chết, kể cả bị treo, thì đêm kế tiếp bầy được cắn hai người.', 'When you die, hanging included, the pack bites two the next night.'),
+  ],
+  tanner: [t('Bạn thắng một mình, và chỉ khi bị làng bỏ phiếu treo; chết cách khác là không thắng.', 'You win alone, and only when the village votes to hang you; dying any other way does not win.')],
+  elder: [
+    t('Bạn chịu được vết cắn đầu của Sói; thuốc độc và đạn vẫn giết.', 'You survive the first Wolf bite; poison and the bullet still kill.'),
+    t('Làng treo Già Làng thì mọi vai của phe Dân mất năng lực.', 'If the village hangs the Elder, every village role loses its power.'),
+  ],
+  doppelganger: [t('Đêm đầu chọn một người làm mẫu; người đó chết thì bạn nhận vai và phe của họ.', 'On the first night you pick a model; when that player dies you take their role and side.')],
+  cursed: [
+    t('Bạn là Dân cho tới khi bị Sói cắn mà không được che: khi đó không chết mà hóa Sói, theo bầy.', 'You are a Villager until the Wolves bite you with no shield on you: then you do not die but turn Wolf and join the pack.'),
+    SEER_SEES,
+  ],
+  traitor: [t('Bạn thuộc phe Sói nhưng không biết ai là Sói và không thức cùng bầy. Tiên Tri soi ra không phải Sói, và bạn không được đếm vào quân số Sói.', 'You are on the Wolves’ side but do not know who they are and do not wake with them. The Seer reads you as not a Wolf, and you are not counted among the Wolves.')],
 };
 
-export const ROLE_TIPS: Record<RoleId, Tips> = {
-  villager: {
-    vi: 'Không có thông tin riêng, nhưng cũng không có gì phải giấu nên hỏi thẳng được. Thứ trong tay là trí nhớ và lá phiếu. Hỏi cụ thể về một việc ai đó đã làm moi được nhiều hơn cảm giác chung chung. Khi một người lật ra là Sói hay lời khai bị bác, nhìn lại ai từng bênh, ai chần chừ. Nói sớm thì dẫn được làng nhưng cũng thành mục tiêu; nghe nhiều thì an toàn hơn mà dễ bị coi là núp. Xưng Dân quá sớm giúp Sói khoanh vùng người có năng lực. Có người liều nhận là vai quan trọng để Sói cắn mình thay người thật, đổi lại làng có thể rối và mình mất uy tín khi bị phát hiện nói dối.',
-    en: 'No private information, but nothing to hide either, so you can ask bluntly. Your tools are memory and a ballot. A pointed question about something a person actually did draws out more than a vague feeling. When somebody turns out to be a Wolf or a claim collapses, look back at who defended and who hesitated. Speaking early can lead the village and also makes you a target; listening is safer and can look like hiding. Calling yourself a plain Villager too soon helps the Wolves narrow down the powers. Some pose as a key role so the Wolves bite them instead, at the price of confusion and of their credit once caught.',
-  },
-  werewolf: {
-    vi: 'Mình biết cả bầy, còn lại là những người để đoán ai cầm năng lực. Cắn người suy luận giỏi hay vừa được minh oan làm làng yếu đi, nhưng cái chết chỉ thẳng về người có thù với nạn nhân. Đêm yên là có thứ đang chắn. Ban ngày dễ lọt khi nghi và hỏi như Dân thật, bám chuyện có thật. Bênh đồng đội giữ được quân số mà người ta dễ thấy hai người đi đôi; hết cứu thì bỏ phiếu treo nó được tin hơn, mà bầy bớt một con. Nhận vai giả có thể được làng nghe, đổi lại phải nhớ khớp từng đêm và có thể đụng người cầm vai thật. Phiếu luôn đi cùng nhau rất dễ bị soi ra.',
-    en: 'You know the pack, so everybody else is there to be guessed for powers. Biting a sharp reasoner or a freshly cleared player weakens the village, but a death can point straight at whoever had a quarrel with it. A quiet night says a shield, a potion or something else is in the way. By day you pass best by doubting and asking like a real Villager, about things that really happened. Defending a packmate keeps numbers and shows you two together; voting it out when it is lost earns trust but leaves the pack one short. A false claim can get the village to follow you, but every night has to add up and the real holder may answer. Ballots that match every time get noticed.',
-  },
-  seer: {
-    vi: 'Mỗi đêm mình có một sự thật: Sói hay không. Không phải Sói chưa chắc là người mình: Kẻ Phản Bội, Bán Sói chưa bị cắn, tình nhân của Sói đều qua được. Soi người được tin thì kết quả dùng được lâu; soi người bị dồn thì kịp cứu hoặc chốt. Lộ sớm thì làng có người để tin, Bảo Vệ biết chỗ che, còn Sói biết chỗ cắn hoặc cử người nhận giả. Giấu lâu thì gom được nhiều kết quả, nhưng chết là mang theo hết. Nói bóng gió lái được phiếu, song đổi thái độ với một người sau một đêm là dấu Sói hay đọc. Khoan kể một người đã soi sạch cũng là một cách bảo vệ người đó.',
-    en: 'Each night gives you one fact: Wolf or not. Not a Wolf is not the same as a friend: the Traitor, an unbitten Cursed and a Wolf’s lover all pass. Checking someone trusted and long-lived gives a result that stays useful; checking someone under pressure can save them or settle it in time. Coming out early gives the village someone to trust and the Bodyguard someone to guard, and tells the Wolves where to bite or where to send a rival claimant. Waiting gathers more results, which die with you. Hints can steer votes, though a sudden change of heart about someone after one night is what Wolves watch for. Not yet naming one cleared player also shields that person.',
-  },
-  bodyguard: {
-    vi: 'Mình đoán trước ý bầy Sói: hôm qua ai làm chúng khó chịu, ai vừa khai vai, ai đang kéo cả làng theo. Không che được một người hai đêm liền và Sói cũng biết luật đó, nên đêm sau khi khiên vừa đỡ là đêm người ấy hở. Tự che giữ được mình, che người khác giữ được thông tin cho làng. Đêm nào cũng che người ai cũng đoán ra thì Sói cắn người khác; che lệch đi có thể đỡ đúng, cũng có thể bỏ trống người quan trọng. Đêm yên chưa chắc do mình: thuốc cứu, Già Làng hay Bán Sói cũng cho kết quả đó. Khiên không chặn độc và đạn. Mừng ra mặt hay bênh một người quá chắc dễ làm lộ mình.',
-    en: 'You guess the pack’s mind: who annoyed them yesterday, who just claimed, who is leading the village. You cannot shield the same person two nights running and the Wolves know it, so the night after a save leaves that person open. Shielding yourself keeps you, shielding others keeps the village its information. Picking the obvious target every night lets the Wolves bite somebody else; guarding another may catch that or leave the key player bare. A quiet night may not be yours: the potion, the Elder or the Cursed give the same morning. The shield stops neither poison nor a bullet. Looking pleased, or vouching too firmly for one person, gives you away.',
-  },
-  witch: {
-    vi: 'Mình thấy ai sắp chết vì vết cắn, điều ngoài bầy Sói không ai biết. Chẳng thấy ai thì hoặc có thứ đã đỡ, hoặc người bị cắn là Bán Sói vừa hóa Sói; lời khai về đêm đó so được. Cứu sớm giữ được người mà có thể phí; để dành cho vai quan trọng thì lỡ mình chết là bình bỏ không. Thuốc độc giết thẳng, không qua bỏ phiếu: trúng Sói thì đổi thế trận, trúng Dân thì làng mất hai người một đêm. Bằng chứng kiểm được đáng tin hơn sự khó chịu với người hay cãi mình. Bàn nhỏ đêm đầu chưa dùng được độc. Nói ra mình đã cứu ai thì người đó dễ tin mình, mà Sói cũng biết Phù Thủy là ai.',
-    en: 'You see who is about to die of the bite, which nobody outside the pack knows. Being shown nobody means something stopped it, or the bitten one was the Cursed and has just turned Wolf; claims about that night can be checked. Healing early keeps numbers but may be wasted; waiting keeps it for a key role and risks dying with it unused. Poison kills without any vote: on a Wolf it turns the game, on a Villager the village loses two in a night. Evidence you can test beats irritation at whoever argues with you. At a small table there is no poison the first night. Saying whom you saved earns their trust and also tells the Wolves who the Witch is.',
-  },
-  hunter: {
-    vi: 'Súng chỉ nổ khi mình chết ban đêm: Sói cắn, trúng độc, hay đi theo tình nhân. Bị làng treo thì súng không bắn, nên Sói thích xúi làng treo mình hơn là cắn, và lời dọa bắn không cứu được ở đó. Đêm nào cũng được ghim lại: ghim người đáng ngờ nhất theo phiếu và lời khai mới, hoặc không ghim khi chưa có gì, vì đạn xuyên cả khiên lẫn thuốc và trúng Dân là tự hại phe mình. Người vừa cãi với mình chưa chắc là Sói; người cứ gợi cho mình nghi ai đó cũng đáng ngờ. Khai ra làm Sói ngại cắn và làng biết thêm một vai, đổi lại Sói dễ chuyển sang xúi làng treo.',
-    en: 'The gun fires only if you die at night: a bite, poison, or following a lover. Hanged by day it stays silent, so the Wolves would rather get you hanged than bite you, and a threat to shoot does not help you there. Every night you set the mark again: on the strongest suspect by the latest ballots and claims, or on nobody when there is nothing, since the shot passes shield and potion and a Villager hit hurts your own side. Whoever just quarrelled with you need not be a Wolf; whoever keeps feeding you a suspect deserves a look. Claiming makes Wolves wary of biting, and they may try to have you hanged instead.',
-  },
-  cupid: {
-    vi: 'Đêm đầu mình ghép mù, và là người duy nhất ngoài cặp đôi biết hai cái tên. Một người chết là người kia chết theo, nên mất một người thành mất hai. Ghép chính mình thì có một đồng minh chắc chắn và chung luôn một mạng. Cặp cùng phe Dân thì có hai người tin nhau; cặp lệch phe thành phe riêng, chỉ thắng khi sống sót sau tất cả, lúc đó lợi ích của cặp đi ngược lợi ích của mình. Vì thế cách hai người ấy bênh nhau, né nghi nhau, bỏ phiếu cùng nhau là thứ đáng theo dõi. Để lộ cặp thì Sói cắn một được hai, làng treo cũng vậy. Còn lại mình suy luận như một người Dân.',
-    en: 'On the first night you pair blind, and you alone besides the couple know both names. When one dies the other follows, so one loss becomes two. Pairing yourself buys an ally you can fully trust and a shared life. Two on the village side give you a trusting pair; a mixed pair becomes a side of its own that wins only by outliving everyone, and then their interest runs against yours. So how they defend each other, avoid doubting each other and vote together is worth watching. Once the couple is known, one bite or one hanging takes both. Otherwise you reason like any Villager.',
-  },
-  wolf_pup: {
-    vi: 'Mình đi săn như mọi con Sói, thêm một điều: mình chết thì đêm sau bầy được cắn hai người. Vì thế làng hoặc người cầm năng lực giết mình không hẳn là lỗ cho phe. Nhận lấy nghi ngờ để đồng đội thoát có thể đáng, nhất là khi một đêm cắn đôi đủ đưa Sói tới chỗ ngang quân. Đổi lại bầy mất một lá phiếu ban ngày, và lúc ít người thì lá phiếu đó có khi quyết định ván. Để bị treo dễ quá cũng làm người tinh ý sinh ngờ rồi lần sang những ai từng đi cùng mình. Còn sống thì vẫn chơi giấu mình: nghi và hỏi như Dân, phiếu đừng trùng khít với bầy.',
-    en: 'You hunt like any Wolf, with one extra: when you die, the pack bites two the next night. So being killed by the village or by a power is not a pure loss. Drawing suspicion so a packmate escapes can pay, above all when a double bite would bring the Wolves to even numbers. The price is a daytime ballot, which late in the game may decide it. Going to the gallows too willingly also makes sharp players wonder and trace who stood with you. While alive you still hide: doubt and ask like a Villager, and keep your ballot from matching the pack’s every time.',
-  },
-  tanner: {
-    vi: 'Mình thắng một mình, và chỉ khi bị làng treo ban ngày; chết đêm là thua, ván xong trước cũng là thua. Không ai biết điều đó, và việc cần làm là trông như một con Sói vụng: câu chuyện hơi lệch, phiếu khó hiểu, bênh nhầm chỗ. Lộ liễu quá thì người có kinh nghiệm nhận ra và để yên; kín quá thì chẳng ai buồn dồn phiếu. Tự nhận tội thẳng hầu như không ai tin. Chống đỡ vừa phải, cãi yếu dần thường thuyết phục hơn là xin người ta treo. Một lời khai vai dễ bị bác có thể đẩy làng về phía mình, nhưng cũng làm Sói chú ý và cắn vì tưởng là thật. Tiên Tri soi mình sẽ thấy không phải Sói.',
-    en: 'You win alone, and only if the village hangs you by day; dying at night loses, and so does the game ending first. Nobody knows that, and your work is to look like a clumsy Wolf: a story slightly off, odd ballots, a defence in the wrong place. Too obvious and experienced players see it and leave you be; too careful and nobody bothers. A plain confession is seldom believed. Putting up a fair fight that weakens convinces better than asking to be hanged. A claim that is easy to knock down can turn the village on you, though the Wolves may take it as real and bite. A Seer will read you as not a Wolf.',
-  },
-  elder: {
-    vi: 'Mình chịu được vết cắn đầu, nhưng độc và đạn vẫn giết. Điều nặng nhất: làng treo mình thì mọi vai của phe Dân mất phép. Vì thế lúc bị dồn, nói ra vai có giá thật để làng cân nhắc, dù ai cũng có thể mạo nhận và Sói sẽ biết phải cắn hai lần hoặc xúi làng treo. Còn chưa bị dồn thì cứ giấu thì Sói cắn mình là phí mất một đêm. Đêm yên có thể là do mình đỡ, mà làng không hay. Khó chết hơn nên ra mặt dẫn làng bớt rủi hơn người khác, nhưng dẫn hăng quá thì thành người bị nghi đầu tiên, đúng kiểu mất mát làng sợ nhất.',
-    en: 'You survive the first bite, though poison and a bullet still kill. The big risk: if the village hangs you, every village power is lost. So under pressure, saying your role gives the village a real reason to pause, though anyone can claim it and the Wolves learn to bite twice or to talk the village into hanging you. Unpressed, staying quiet means a Wolf bite on you is a wasted night. A quiet morning may be you holding out, unknown to the village. You can afford to lead more than others, but lead too hard and you become the first suspect, the very loss the village fears most.',
-  },
-  doppelganger: {
-    vi: 'Đêm đầu mình chọn một người; người đó chết thì mình thành vai và phe của họ. Trước lúc ấy mình chơi như Dân, nhưng tương lai chưa rõ, nên giữ được uy tín ở cả hai hướng là một lợi thế. Dấu vết về vai người mẫu qua lời nói, phiếu, cách họ phản ứng lúc trời sáng cho mình chuẩn bị sớm. Người mẫu giống phe Sói thì bênh hay đẩy họ đều để lại dấu mà sau này mình phải sống chung. Người mẫu giống vai có năng lực thì giữ họ sống là giữ thông tin, còn để họ chết thì mình được quyền đó. Khai vai giữa chừng dễ bị nghi, vì chuyện đổi vai khó kiểm chứng.',
-    en: 'On the first night you pick a model; when that player dies you take their role and side. Until then you play as a Villager, but your future is open, so keeping credit in both directions is an edge. Hints about the model’s role in their talk, ballots and reactions at dawn let you prepare. If the model seems to be a Wolf, both defending and pushing them leave a trail you may have to live with. If the model seems to hold a power, keeping them alive keeps information, while losing them gives that power to you. Claiming halfway draws doubt, since a change of role is hard to check.',
-  },
-  cursed: {
-    vi: 'Lúc đầu mình là Dân thật: suy luận và bỏ phiếu cho làng. Bị Sói cắn mà không có khiên đỡ thì mình không chết, hóa Sói, biết mặt bầy và đổi phe. Vì thế một đêm yên, nhất là khi mình nhận ra mình đã khác, làm mọi tính toán khác đi: những điều đã nói lúc còn là Dân giờ giúp che mình, và thay đổi thái độ đột ngột là dấu dễ lộ nhất. Tiên Tri soi trước đó thấy mình sạch, kết quả cũ vẫn che được cho tới khi bị soi lại. Chưa bị cắn thì không có lý do gì mong chờ vết cắn; làng thắng là mình thắng. Nói ra vai khiến cả hai phe nhìn mình khác đi.',
-    en: 'At the start you are a true Villager: reason and vote for the village. Bitten with no shield on you, you do not die; you become a Wolf, learn the pack and change sides. A quiet night where you find yourself changed changes what you had worked out: what you said as a Villager now helps hide you, and a sudden change of manner is what gives you away. A Seer who checked you before saw you clean, and that old result shields you until you are checked again. While unbitten there is no reason to hope for a bite; the village winning is you winning. Naming your role makes both sides look at you differently.',
-  },
-  traitor: {
-    vi: 'Mình thuộc phe Sói nhưng không biết ai là Sói, và bầy cũng không thức cùng mình. Tiên Tri soi mình ra sạch, và mình không được đếm khi tính quân số Sói. Phải đọc bầy như một người Dân đọc: ai bị dồn mà được che, ai lái phiếu khỏi ai, người chết đêm qua có lợi cho ai. Làm rối lời khai, dựng nghi ngờ lên người đang dẫn làng, hay hút phiếu về mình đều giúp phe, vì treo mình là làng phí một ngày. Đẩy nhầm chỗ thì có khi đánh trúng Sói mà mình chưa biết. Bênh quá lộ một người có thể chỉ điểm cho làng. Được Tiên Tri xác nhận sạch thì mình nói gì cũng dễ được nghe hơn.',
-    en: 'You are on the Wolves’ side but do not know who they are, and the pack does not wake with you. A Seer reads you as clean, and you are not counted in the Wolves’ numbers. Read the pack as a Villager would: who is shielded when pressed, who steers votes off whom, whom last night’s death serves. Muddling claims, casting doubt on whoever leads the village, or drawing ballots onto yourself all help your side, since hanging you wastes the village a day. Push in the wrong place and you may hit a Wolf without knowing it. Defending one person too openly can point them out. A clean Seer result makes people listen to you more.',
-  },
+export const TABLE_TIPS: Tip[] = [
+  t('Nhớ bộ bài lúc đầu và đếm người còn sống thì biết ván còn dài hay ngắn; còn dài thì chờ thêm được, mà mỗi đêm chờ lại mất người.', 'The opening deck and the number still alive say how long the game can run; a long one leaves room to wait, and every night of waiting costs somebody.'),
+  t('Lời dễ bịa, còn phiếu thì ai cũng thấy: ai vào trước, ai đứng ngoài, ai đổi giữa chừng. Đọc phiếu chắc hơn nghe, nhưng Sói cũng biết mà bỏ phiếu cho đẹp.', 'Words are easy to make up while ballots are seen by all: who came first, who stayed out, who switched. They tell more than talk, though Wolves know it and vote to look good.'),
+  t('Phiếu dồn rất nhanh về một người có thể vì làng thấy đúng, cũng có thể vì ai đó đang dắt. Đứng ngoài thì khỏi mắc bẫy mà mất tiếng nói trong lần treo đó.', 'A wagon that grows fast may be the village seeing right, or somebody leading it. Staying off avoids the trap and gives up your say in that hanging.'),
+  t('Hai lời kể đá nhau thì ít nhất một bên dối hoặc nhớ lầm. Xem ai nói lúc nào và được lợi gì; người nói trơn tru hơn chưa chắc là người thật.', 'When two accounts clash, at least one side lies or misremembers. Look at when each spoke and what they gain; the smoother teller need not be the true one.'),
+  t('Người chết đêm qua từng cản đường ai đó là một manh mối, mà cũng là chỗ Sói hay mượn để đổ tội cho người khác.', 'Whose way last night’s dead stood in is a lead, and also what Wolves borrow to frame somebody else.'),
+  t('Chuyện mấy ngày trước đáng xem lại: ai đổi giọng, ai bỗng thôi nhắc tới một người. Nhiều người đổi ý vì nghe ra điều mới, nên đổi ý chưa phải là dối.', 'Earlier days repay a second look: who changed tone, who suddenly stopped mentioning someone. Many change their minds on hearing something new, so a change is no proof of lying.'),
+  t('Người ít nói hay run dễ thành đích vì nghi họ chẳng tốn gì. Có người vốn vậy, có người đang giấu, nên so với cách chính họ chơi từ đầu ván.', 'The quiet or nervous are easy targets because doubting them costs nothing. Some are just like that and some are hiding, so compare them with how they played earlier.'),
+  t('Bỏ trắng thì không ai chết oan hôm đó, vai có năng lực thêm một đêm làm việc và làng thêm chuyện để so; đổi lại Sói cũng thêm một lần cắn.', 'A blank vote hangs nobody by mistake that day, gives the powers another night and the village more to compare; the Wolves also get another bite.'),
+  t('Nói nhiều thì dẫn được làng mà dễ bị Sói để mắt; nói ít thì yên thân mà ý mình chẳng tới được ai.', 'Talking much can lead the village and draws the Wolves’ eye; talking little keeps you safe and your view reaches nobody.'),
+  t('Có một người mình tin được thì hai cái đầu tính tốt hơn một, nhưng tin lầm thì bị dắt mà không hay.', 'Somebody you can trust makes two heads instead of one; trusting wrongly means being led without noticing.'),
+];
+
+export const ROLE_TIPS: Record<RoleId, Tip[]> = {
+  villager: [
+    t('Không có gì phải giấu nên được nói thẳng điều mình nghĩ, kể cả khi chưa chắc; đổi lại nói sai thì người ta nhớ.', 'With nothing to hide you may say what you think even unsure; people remember when you were wrong.'),
+    t('Giữ trong đầu ai từng bênh ai, ai lảng lúc nào, tới khi một lời khai bị bác thì đem ra so. Nói hết sớm quá thì Sói biết mà tránh.', 'Keeping track of who defended whom and who slipped away pays off when a claim falls. Laying it all out early lets the Wolves steer clear.'),
+    t('Xưng Dân thường sớm giúp Sói khoanh được chỗ có năng lực; để mập mờ thì Sói phải đoán, mà làng cũng khó tin mình hơn.', 'Calling yourself plain early helps the Wolves narrow down the powers; staying vague makes them guess and makes the village trust you less.'),
+    t('Có Dân ra vẻ biết nhiều để Sói để ý mình thay cho vai quan trọng. Được thì giữ được người có năng lực, hỏng thì làng rối và mình mất tin.', 'Some Villagers act as if they know a lot so the Wolves look at them instead of a key role. It may save that player, or muddle the village and cost your credit.'),
+    t('Đi theo người mình tin thì phiếu làng đỡ vỡ vụn, mà người đó là Sói thì mình thành tay giúp.', 'Following somebody you trust keeps the village’s ballots together, and makes you their helper when they turn out to be a Wolf.'),
+    t('Nghĩ khác cả làng có khi là người duy nhất thấy đúng, cũng có khi là người bị dồn tiếp theo.', 'Thinking unlike the whole village may make you the only one who sees it, or the next one cornered.'),
+  ],
+  werewolf: [
+    t('Con Sói dễ lọt là con thật sự nghĩ về chuyện đã xảy ra như đang đi tìm Sói; nhiệt tình quá thì phải nhớ kỹ mình đã nói gì.', 'The Wolf that slips through thinks about what happened as if hunting Wolves; too much zeal means much to keep straight.'),
+    t('Cắn người suy luận giỏi làm làng yếu đi, mà cái chết đó dễ chỉ ngược về ai từng cãi với họ.', 'Biting a sharp player weakens the village, and that death can point back at whoever argued with them.'),
+    t('Để sống người đang bị làng nghi thì làng còn chỗ treo nhầm; cắn họ là phí, trừ khi muốn làng mất hướng.', 'Leaving a suspected player alive gives the village somebody wrong to hang; biting them wastes that, unless you want the village to lose its bearings.'),
+    t('Bênh đồng bọn giữ được quân mà dễ lộ là đi đôi; hết cứu thì bỏ phiếu treo nó cho đỡ bị gắn, bầy bớt một con và làng không được xem vai.', 'Defending a packmate keeps numbers and ties you together; voting out a lost one loosens the tie, costs a fang, and no card shows you were right.'),
+    t('Nhận vai giả có thể được làng nghe, đổi lại đêm nào cũng phải kể khớp và người cầm vai thật có thể lên tiếng.', 'A false claim can get the village to follow you, but every night has to add up and the real holder may answer.'),
+    t('Bị chắn thì đổi mục tiêu cho chắc ăn, cắn lại đúng người đó thì có khi trúng lúc họ hở.', 'After a blocked bite, moving on is safer, while biting the same player again may catch them uncovered.'),
+    t('Phiếu cả bầy đi cùng nhau thì mạnh mà người chịu nhìn phiếu sẽ thấy; tản ra thì kín mà yếu.', 'A pack voting as one is strong and visible to anybody reading ballots; split votes hide you and weigh less.'),
+  ],
+  seer: [
+    t('Soi người được tin thì kết quả dùng được lâu; soi người đang bị dồn thì kịp cứu hoặc kịp chốt.', 'Checking somebody trusted gives a result that lasts; checking somebody cornered can save them or settle it in time.'),
+    t('Ra mặt sớm thì làng có người để tin và Bảo Vệ biết che ai, mà Sói cũng biết cắn ai hoặc cử con khác nhận giả.', 'Coming out early gives the village somebody to trust and the Bodyguard somebody to guard, and tells the Wolves whom to bite or to rival.'),
+    t('Giấu lâu thì gom được nhiều kết quả, nhưng chết là mang theo hết.', 'Waiting gathers more results, which all die with you.'),
+    t('Không xưng vai vẫn lái được phiếu bằng ý kiến của mình, song đổi thái độ với một người chỉ sau một đêm là dấu Sói hay đọc.', 'Without claiming you can still steer ballots by opinion, though a change of heart about someone after one night is what Wolves read.'),
+    t('Khoan kể một người đã soi sạch thì người đó đỡ bị cắn và mình còn thứ để đưa ra sau; chết trước thì làng mất luôn kết quả ấy.', 'Not yet naming a cleared player spares them a bite and leaves you something for later; die first and the village loses that result.'),
+    t('Gặp người nhận giả, cãi tay đôi dễ thành hai người như nhau; để các đêm sau kiểm thì chắc hơn, mà làng có thể treo nhầm trước đó.', 'Quarrelling with a rival claimant can make the two of you look alike; later nights test better, but the village may hang wrongly before then.'),
+  ],
+  bodyguard: [
+    t('Đoán ý bầy Sói: hôm qua ai làm chúng khó chịu, ai vừa khai vai, ai đang được cả làng nghe. Sói cũng đoán ngược lại mình.', 'Guess the pack: who annoyed them yesterday, who just claimed, who the village listens to. They are guessing you back.'),
+    t('Tự che thì giữ được mình; che người khác thì may ra giữ được người đang có thông tin cho làng.', 'Shielding yourself keeps you; shielding another may keep the one who holds information for the village.'),
+    t('Đêm nào cũng che người ai cũng đoán ra thì Sói cắn người khác; che lệch đi có thể đỡ đúng, cũng có thể bỏ trống người quan trọng.', 'Guarding the obvious player every night sends the Wolves elsewhere; guarding off it may catch them, or leave the key player bare.'),
+    t('Mừng ra mặt hay bênh một người quá chắc sau đêm yên thì Sói đoán được ai là Bảo Vệ.', 'Looking pleased, or vouching too firmly for someone after a quiet night, shows the Wolves who guards.'),
+    t('Sau đêm đỡ trúng, người đó đang hở và Sói biết; chúng có thể cắn lại, cũng có thể đoán mình tính tới mà đổi.', 'After a save that player is open and the Wolves know it; they may bite again, or expect you to expect it and move.'),
+    t('Lộ mình là Bảo Vệ thì lời mình nặng hơn, đổi lại Sói dễ cắn mình trước rồi mới tới người mình che.', 'Coming out as Bodyguard gives your words weight, and invites the Wolves to take you before the ones you guard.'),
+  ],
+  witch: [
+    t('Cứu sớm giữ được người mà có thể phí vào người ít việc; để dành cho vai quan trọng thì lỡ mình chết là bình bỏ không.', 'An early heal keeps somebody and may be spent on one who matters little; saved for a key role, it is lost if you die first.'),
+    t('Độc trúng Sói thì đổi thế trận, trúng Dân thì làng mất hai người một đêm; chờ thêm thì chắc hơn mà có thể không còn kịp.', 'Poison on a Wolf turns the game, on a Villager the village loses two in a night; waiting makes you surer and may make you late.'),
+    t('Khó chịu với người hay cãi mình và nghi người đó là hai chuyện; lẫn lộn thì bình độc đi lạc.', 'Being irritated by someone who argues with you is not the same as suspecting them; mix the two up and the poison goes astray.'),
+    t('Biết ai bị cắn thì thử được lời người khác kể về đêm đó, mà nói ra là Sói biết mình biết.', 'Knowing who was bitten lets you test what others say about that night, and saying so tells the Wolves what you know.'),
+    t('Nói ra mình đã cứu ai thì người đó dễ tin mình, mà Sói cũng biết Phù Thủy là ai.', 'Saying whom you saved earns their trust, and tells the Wolves who the Witch is.'),
+    t('Không thấy ai để cứu cũng là một tin: có thể làng vừa thêm một con Sói, cũng có thể chỉ là khiên đỡ đúng.', 'Being shown nobody is news too: the village may just have gained a Wolf, or the shield may simply have held.'),
+  ],
+  hunter: [
+    t('Ghim người đáng ngờ nhất thì chết cũng kéo theo được, mà trúng Dân là tự hại phe mình; không ghim thì khỏi bắn lầm mà cũng chẳng kéo được ai.', 'Marking your strongest suspect takes someone with you and hurts your side on a Villager; marking nobody avoids that and takes no one.'),
+    t('Người vừa cãi với mình chưa chắc là Sói; ghim theo cơn giận dễ mất phát đạn.', 'Whoever just quarrelled with you need not be a Wolf; a mark set in anger easily wastes the shot.'),
+    t('Ai cứ gợi cho mình nghi một người thì đáng để ý, vì Sói hay mượn súng; cũng có Dân nhiệt tình thật.', 'Whoever keeps feeding you a suspect deserves a look, since Wolves like to borrow a gun; some Villagers are simply keen.'),
+    t('Khai mình là Thợ Săn thì Sói ngại cắn, đổi lại chúng dễ xoay sang xúi làng treo.', 'Claiming Hunter makes the Wolves wary of biting, and they may turn to having you hanged.'),
+    t('Giấu vai thì Sói cắn có thể vướng súng, mà lúc bị dồn làng cũng không biết mình đáng giữ.', 'Hidden, you may catch a biting Wolf with the gun, and when cornered the village does not know you are worth keeping.'),
+    t('Phiếu và lời khai mới mỗi ngày đáng để ghim lại; giữ mãi một mục tiêu thì chắc tay mà dễ bỏ lỡ điều vừa lộ ra.', 'Each day’s ballots and claims are reason to set the mark again; holding one target is steady and may miss what just came out.'),
+  ],
+  cupid: [
+    t('Ghép chính mình thì có một đồng minh chắc chắn, mà chung luôn một mạng.', 'Pairing yourself buys a sure ally and one shared life.'),
+    t('Ghép người giỏi với người ít nói thì người giỏi có lý do giữ người kia, mà mất một là mất hai.', 'Pairing a strong player with a quiet one gives the strong one a reason to protect, and one loss takes both.'),
+    t('Bênh đôi thì giữ được họ, bênh lộ quá thì Sói hay làng nhìn ra và một đòn ăn hai.', 'Backing the pair keeps them; back them too plainly and one bite or one vote takes both.'),
+    t('Đôi lệch phe sẽ đi ngược lợi ích của mình; xem họ né nghi nhau thì đoán được, mà nói ra là mất cả hai.', 'A mixed pair works against your interest; how they avoid doubting each other gives it away, and exposing it costs both.'),
+    t('Giữ kín việc mình biết thì yên thân, mà cũng để phí một manh mối chỉ mình có.', 'Keeping what you know to yourself keeps you safe and wastes a clue only you hold.'),
+  ],
+  wolf_pup: [
+    t('Bị làng treo không hẳn là lỗ vì bầy được cắn đôi; đổi lại mất một lá phiếu ban ngày, mà về cuối lá đó có khi quyết định.', 'Being hanged is no pure loss since the pack bites twice; it costs a daytime ballot, which late in the game may decide it.'),
+    t('Hút nghi ngờ về mình cho đồng bọn thoát có thể đáng, nhưng để bị treo dễ quá thì người tinh ý lần sang ai từng đi cùng mình.', 'Drawing suspicion so a packmate escapes can pay, but going too willingly sends sharp players after those who stood with you.'),
+    t('Chơi kín để sống lâu thì bầy thêm phiếu, chết đúng lúc thì bầy thêm một nạn nhân.', 'Staying hidden gives the pack another vote; dying at the right moment gives it another victim.'),
+  ],
+  tanner: [
+    t('Trông như một con Sói vụng thì dễ bị dồn; lộ liễu quá thì người có kinh nghiệm nhận ra và để yên.', 'Looking like a clumsy Wolf draws the vote; too obvious and experienced players see it and leave you be.'),
+    t('Tự nhận tội thẳng ít ai tin; chống đỡ vừa phải rồi đuối dần thường được việc hơn, mà đuối quá sớm thì lộ ý.', 'A plain confession is seldom believed; a fair fight that slowly fails works better, though failing too soon shows the aim.'),
+    t('Kín quá thì chẳng ai buồn dồn phiếu, ồn quá thì Sói cũng để mắt mà cắn mất.', 'Too quiet and nobody bothers voting for you; too loud and the Wolves may bite you first.'),
+    t('Khai một vai dễ bị bác có thể kéo làng về phía mình, mà Sói có thể tin thật rồi cắn.', 'A claim that is easy to knock down can turn the village on you, and the Wolves may believe it and bite.'),
+    t('Phiếu khó hiểu khiến người ta nhớ tới mình, làm quá thì thành trò đùa và không ai tính nữa.', 'Odd ballots make people remember you; overdo it and you become a joke nobody counts.'),
+  ],
+  elder: [
+    t('Bị dồn thì nói ra vai cho làng lý do để ngừng tay, mà ai cũng mạo nhận được và Sói biết phải làm gì tiếp.', 'Cornered, naming your role gives the village a reason to stop, though anybody can claim it and the Wolves learn what to do next.'),
+    t('Giấu kín thì Sói cắn mình là phí một đêm, mà làng lại dễ treo nhầm mình.', 'Hidden, you turn a bite on you into a wasted night, and the village may more easily hang you.'),
+    t('Khó chết hơn nên ra mặt dẫn làng bớt rủi, nhưng dẫn hăng quá thì thành đích đầu tiên.', 'Being harder to kill makes leading less risky, but leading too hard makes you the first target.'),
+    t('Biết mình vừa đỡ một vết cắn thì hiểu Sói đang nhắm ai, mà nói ra là lộ.', 'Knowing you took a bite shows whom the Wolves went for, and saying so gives you away.'),
+  ],
+  doppelganger: [
+    t('Chưa đổi vai thì chơi như Dân; giữ được lòng tin ở cả hai hướng là vốn cho sau này, mà lưng chừng quá thì chẳng ai tin.', 'Before the change you play as a Villager; credit in both directions is capital for later, and too much fence-sitting earns none.'),
+    t('Để ý người mẫu thì đoán được vai mà chuẩn bị, nhìn chằm chằm một người thì người khác cũng để ý mình.', 'Watching your model lets you guess the role and prepare; watching too closely gets you watched.'),
+    t('Người mẫu có vẻ giữ năng lực thì họ sống là làng còn thông tin, họ chết thì quyền đó sang mình.', 'When your model seems to hold a power, their life keeps information in the village and their death passes the power to you.'),
+    t('Người mẫu có vẻ là Sói thì bênh hay đẩy họ đều để lại dấu mà sau này mình phải sống chung.', 'When your model seems a Wolf, defending or pushing them leaves a trail you may have to live with.'),
+    t('Khai chuyện mình đã đổi vai có thể giúp làng, mà khó kiểm nên dễ bị nghi.', 'Telling that your role changed may help the village, and being hard to check it draws doubt.'),
+  ],
+  cursed: [
+    t('Lúc còn là Dân mà hết lòng cho làng thì được tin, và lòng tin đó còn dùng được dù chuyện gì xảy ra sau này.', 'Working hard for the village while you are a Villager earns trust that stays useful whatever happens later.'),
+    t('Hóa Sói rồi thì lời đã nói lúc còn là Dân giúp che mình; đổi thái độ đột ngột là chỗ dễ lộ nhất.', 'Once turned, what you said as a Villager helps hide you; a sudden change of manner is what gives you away.'),
+    t('Kết quả soi sạch từ trước vẫn che được cho tới khi bị soi lại; ỷ vào nó quá thì lộ khi Tiên Tri quay lại.', 'An old clean check shields you until you are checked again; lean on it too much and the Seer’s return exposes you.'),
+    t('Nói ra vai khiến làng phải tính thêm khả năng mình đã đổi phe, mà cũng có khi được tin vì dám nói.', 'Naming your role makes the village weigh that you may have changed sides, and may also earn trust for saying it.'),
+    t('Mong được cắn để đổi phe là bỏ mất phe đang đứng; đêm cắn chọn ai không nằm trong tay mình.', 'Hoping for the bite means giving up the side you are on, and whom they bite is not in your hands.'),
+  ],
+  traitor: [
+    t('Không biết ai là Sói thì phải đọc như Dân: ai bị dồn mà được che, ai lái phiếu khỏi ai; đoán sai thì có khi giúp nhầm làng.', 'Not knowing the pack, you read it as a Villager would: who is shielded, who steers votes away; guess wrong and you help the village.'),
+    t('Hút phiếu về mình giúp phe vì làng phí một ngày, đổi lại bầy mất một người nói giúp.', 'Drawing ballots onto yourself wastes the village a day, and costs the pack a voice.'),
+    t('Làm rối lời khai và dựng nghi ngờ lên người đang dẫn làng có lợi cho phe, làm lộ quá thì làng nhìn ra mình đứng bên nào.', 'Muddling claims and casting doubt on the village’s leader helps your side; overdone, it shows which side that is.'),
+    t('Được Tiên Tri soi sạch thì lời mình dễ được nghe, dùng quá tay thì người ta nhớ ra soi không phân biệt được Kẻ Phản Bội.', 'A clean check makes people listen to you; push it too far and they remember a check cannot tell a Traitor.'),
+    t('Bênh một người quá lộ có thể chỉ cho làng đúng con Sói.', 'Defending somebody too openly can point the village straight at a Wolf.'),
+    t('Đẩy nhầm chỗ có khi trúng Sói mà mình chưa biết, ngồi yên thì chẳng giúp được ai.', 'Pushing in the wrong place may hit a Wolf you do not know, and sitting still helps nobody.'),
+  ],
 };
+
+const ROLE_DRAW = 3;
+const TABLE_DRAW = 2;
+
+// FNV-1a with a last mix, so that keys differing in one character do not sort alike
+const hash = (s: string): number => {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  return (h ^ (h >>> 13)) >>> 0;
+};
+const draw = (list: Tip[], n: number, seed: string): Tip[] => {
+  const picked = new Set(list.map((_, i) => [hash(`${i}/${seed}`), i]).sort((a, b) => a[0] - b[0]).slice(0, n).map(([, i]) => i));
+  return list.filter((_, i) => picked.has(i));
+};
+
+/**
+ * What one seat is told: every rule of its role, and a handful of tips that are its own for the match. `seed` names the
+ * match and the bot (`${matchKey}:${botId}`): the same pair always draws the same set. A Wolf Pup also draws from the
+ * Werewolf's tips.
+ */
+export function drawTips(role: RoleId, seed: string, lang: 'vi' | 'en'): { rules: string[]; role: string[]; table: string[] } {
+  const own = role === 'wolf_pup' ? [...ROLE_TIPS.wolf_pup, ...ROLE_TIPS.werewolf] : ROLE_TIPS[role];
+  const say = (list: Tip[]) => list.map((x) => x[lang]);
+  return { rules: say([...ROLE_RULES[role], ...COMMON_RULES]), role: say(draw(own, ROLE_DRAW, `${role}:${seed}`)), table: say(draw(TABLE_TIPS, TABLE_DRAW, seed)) };
+}

@@ -148,9 +148,10 @@ export function buildSoloView(kind: BotAiView['kind'], i: SoloViewInput, step?: 
     view.witch = {
       healLeft: !i.bot.hasUsedHeal,
       poisonLeft: !i.bot.hasUsedPoison,
-      victims: getDyingWolfVictimsForWitch(i.players, i.actions ?? {}, Boolean(i.wolfPupFrenzy)),
+      victims: i.bot.hasUsedHeal ? [] : getDyingWolfVictimsForWitch(i.players, i.actions ?? {}, Boolean(i.wolfPupFrenzy)),
     };
   }
+  if (i.bot.roleId === 'elder') view.lives = i.bot.elderLives ?? 2;
   if (step === 'bodyguard') view.banned = i.players.filter((p) => p.protectedLastNight).map((p) => p.id);
   if (i.wolfPupFrenzy) view.frenzy = true;
   if (kind === 'vote' && i.votes) view.votes = i.votes.map((v) => ({ voter: v.voterId, target: v.targetId }));
