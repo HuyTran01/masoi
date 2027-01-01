@@ -125,6 +125,18 @@ test('the Cupid head\'s pair stands, even where the script would have put me in 
   expect(paired.sort()).toEqual([...chosen].sort());
 });
 
+test('a bot ghost still speaks up by itself when the Ghost channel stays quiet', async ({ page }) => {
+  await page.route('**/api/ai/status', (r) => r.fulfill({ json: { ok: true, solo: true, online: true } }));
+  await page.route('**/api/ai/solo', (r) => {
+    const v = r.request().postDataJSON().view;
+    return r.fulfill({ json: v.ghostChannel ? { ok: true, decision: { kind: 'chat', vi: 'chết lãng xẹt', en: 'what a way to go' } } : { ok: false } });
+  });
+  // me and one bot are already dead; nobody types anything
+  await table(page, ['villager', 'werewolf', ...villagers(6)], { phase: 'day_discussion', round: 2, dead: [0, 3] });
+  const ghosts = async () => ((await page.evaluate(() => JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!).messages ?? [])) as { isGhost?: boolean; text: string }[]).filter((m) => m.isGhost).map((m) => m.text);
+  await expect.poll(ghosts, { timeout: 75_000, intervals: [2000] }).toEqual(['chết lãng xẹt']);
+});
+
 test('no bot throws anything its head did not choose', async ({ page }) => {
   const acts: string[] = [];
   let turns = 0;
