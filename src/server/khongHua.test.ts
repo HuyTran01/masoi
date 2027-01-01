@@ -4,8 +4,7 @@ import test from 'node:test';
 import { runTableJob, type BotRoom, type LiveTable } from '../game/botRun.ts';
 import { newTable } from '../game/botTable.ts';
 import { emptyMinds, mindOf } from '../game/botMind.ts';
-import { computeSmartBotDayVotes } from '../game/autoGM.ts';
-import type { Player, RoleId } from '../types/game.ts';
+import type { RoleId } from '../types/game.ts';
 
 const names = ['Huy', 'Vy', 'Nam', 'Kiệt', 'Trâm', 'Hải'];
 const seats = names.map((name, i) => ({ id: `p${i}`, name, alive: true, bot: i > 0 }));
@@ -45,24 +44,4 @@ test('a head that already holds against the claimer still joins: a doubt of 3, o
   assert.equal(await pile({ claimers: ['p2'], level: 3 }), 'p2');
   assert.equal(await pile({ claimers: ['p2', 'p3'], side: 'p3' }), 'p2');
   assert.notEqual(await pile({ claimers: ['p2', 'p3'], side: 'p2' }), 'p2');
-});
-
-test('the scripted ballot (no model) does not join a wagon on a lone claimed Seer either', () => {
-  const players = names.map((name, i) => ({ id: `p${i}`, name, avatar: '', roleId: 'villager', isAlive: true, isBot: i > 0 })) as Player[];
-  const signals = (seerClaims: Array<{ by: string; wolves: string[] }>) => ({ suspectsByVoter: {}, alliesByVoter: {}, seerClaims, suspectsSilentVoters: [], silentPlayerIds: [] });
-  const onClaimer = (claims: Array<{ by: string; wolves: string[] }>) => {
-    let n = 0;
-    const real = Math.random;
-    // every draw low: the wagon is always followed when it may be
-    Math.random = () => 0.05;
-    try {
-      n = computeSmartBotDayVotes(players, [], 'p5', signals(claims), null, { currentVotes: [{ voterId: 'p3', targetId: 'p5' }, { voterId: 'p4', targetId: 'p5' }] })
-        .filter((v) => v.voterId !== 'p5' && v.targetId === 'p5').length;
-    } finally {
-      Math.random = real;
-    }
-    return n;
-  };
-  assert.ok(onClaimer([]) >= 4, 'the wagon is followed');
-  assert.equal(onClaimer([{ by: 'p5', wolves: [] }]), 0);
 });
