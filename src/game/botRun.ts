@@ -499,8 +499,10 @@ const ruleLine = (why: Why, persona: Persona, rng: () => number): BotSay | undef
 /** The canned line for a reason to speak, from this bot's own head. */
 function fallbackLine(s: LiveTable, botId: string, why: Why, r: Ready, rng: () => number, victim?: string): BotSay | null {
   const mind = mindOf(s.minds, botId);
+  // somebody is waiting on it: asked by a person, named, or up on the gallows
+  const owed = why.t === 'defend' || why.t === 'accused' || (why.t === 'answer' && why.human);
   const say = (intent: Intent, about?: string, reason?: string) =>
-    scriptedLine(intent, { persona: r.persona, name: about, why: reason ? { vi: reason, en: reason } : undefined, recent: r.rules.recent, rng, used: s.table.used ?? [], ...moment(s, botId, why), told: !!reason && s.chat.some((c) => c.senderId === botId && c.text.includes(reason)) });
+    (owed ? scriptedAgain : scriptedLine)(intent, { persona: r.persona, name: about, why: reason ? { vi: reason, en: reason } : undefined, recent: r.rules.recent, rng, used: s.table.used ?? [], ...moment(s, botId, why), told: !!reason && s.chat.some((c) => c.senderId === botId && c.text.includes(reason)) });
   const vote = s.votes.find((v) => v.voterId === botId)?.targetId;
   const top = mind.suspects.find((x) => s.seats.some((p) => p.id === x.id && p.alive));
   switch (why.t) {
@@ -979,7 +981,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
       const named = fallbackLine(s, job.botId, why, r, () => room.rng(), victim);
       if (named && clean(named.vi, r.rules)) return named;
     }
-    return scriptedLine(why.t === 'defend' ? 'defend' : (pushed() ?? shortWord(why)), { persona: prep.ready.persona, recent: r.rules.recent, rng: () => room.rng(), used: s.table.used ?? [], ...moment(s, job.botId, why) });
+    return scriptedAgain(why.t === 'defend' ? 'defend' : (pushed() ?? shortWord(why)), { persona: prep.ready.persona, recent: r.rules.recent, rng: () => room.rng(), used: s.table.used ?? [], ...moment(s, job.botId, why) });
   };
   // it called for a packmate's rope and somebody is waiting: written again once, the second draft judged as usual
   const redone = d?.kind === 'chat' && d.refused && what === 'owed' ? d.refused : undefined;
@@ -1154,7 +1156,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
 /** The small answer of whoever is left, after dark or for a speaker who died: it claims nothing. */
 export function lateLine(names: string[], recent: string[], rng: () => number, used: string[] = []): { at: number; line: BotSay } | null {
   const at = Math.floor(rng() * names.length) % names.length;
-  const line = scriptedLine('answer', { persona: personaOf(plainName(names[at])), recent, rng, used, asked: true });
+  const line = scriptedAgain('answer', { persona: personaOf(plainName(names[at])), recent, rng, used, asked: true });
   return line && { at, line };
 }
 
