@@ -105,16 +105,28 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   const bare = (n: string) => n.replace(/[«»]/g, '');
   const short = shortNames(view.players.map((p) => bare(p.name)), false, true);
   const called = (n: string) => (short.get(bare(n)) === bare(n) ? n : `${n} (hay gọi ${short.get(bare(n))})`);
+  // the numbers over the heads: people call each other by them ("vote số 7")
+  const seated = (p: { id: string; name: string }) => {
+    const at = `${p.name} (#${view.players.findIndex((x) => x.id === p.id) + 1})`;
+    return called(p.name).replace(p.name, at);
+  };
   const inOrder = (ids: string[]) => seats.filter((p) => ids.includes(p.id)).map((p) => p.id);
 
   const known: string[] = [];
   const mates = view.pack?.filter((id) => id !== me.id) ?? [];
-  if (view.pack) known.push(mates.length ? `Đồng bọn Sói của bạn: ${names(mates)}.` : 'Bạn là Sói duy nhất còn lại.');
+  const mate = (id: string) => `${name(id)}${view.pups?.includes(id) ? ' (Sói Con)' : ''}`;
+  if (view.pack) known.push(mates.length ? `Đồng bọn Sói của bạn: ${mates.map(mate).join(', ')}.` : 'Bạn là Sói duy nhất còn lại.');
   if (view.newWolf) known.push('Bạn vừa bị Sói cắn nên thành Sói, chưa biết đồng bọn là ai.');
   if (view.lover) known.push(`Bạn và ${name(view.lover)} là một đôi yêu nhau: một người chết thì người kia chết theo.`);
   for (const s of view.seen ?? []) known.push(`${s.night ? `Đêm ${s.night} ` : ''}bạn soi ${name(s.id)}: ${s.wolf ? 'là Sói' : 'không phải Sói'}.`);
   if (view.lives) known.push(view.lives > 1 ? 'Bạn là Già Làng còn hai mạng: Sói cắn lần đầu bạn chưa chết.' : 'Bạn đã bị Sói cắn một lần, chỉ còn một mạng.');
   known.push(...(view.nights ?? []));
+  // what a person's own screen keeps showing, read off this seat's own record
+  const own = (view.nights ?? []).join(' ');
+  if (me.roleId !== 'doppelganger' && own.includes('bạn chép vai của')) known.push('Bạn vốn là Nhân Bản: người bạn chép đã chết nên giờ bạn mang vai và phe của họ.');
+  // its night turn says this itself
+  if (me.roleId === 'witch' && view.step !== 'witch' && !view.sealed)
+    known.push(`Bình cứu ${own.includes('bạn dùng bình cứu') ? 'đã dùng' : 'còn'}, bình độc ${own.includes('bạn dùng bình độc') ? 'đã dùng' : 'còn'}.`);
 
   const past: string[] = [];
   const f = view.facts;
@@ -241,7 +253,7 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
     ...known,
     ...(view.acts?.length ? [`Cả làng vừa thấy: ${view.acts.join('; ')}.`] : []),
     ...memory,
-    `Còn sống: ${alive.map((p) => called(p.name)).join(', ')}.${dead.length ? ` Đã chết: ${dead.map((p) => p.name).join(', ')}.` : ''}${view.mayorId ? ` Thị Trưởng: ${name(view.mayorId)}.` : ''}`,
+    `Còn sống: ${alive.map(seated).join(', ')}.${dead.length ? ` Đã chết: ${dead.map(seated).join(', ')}.` : ''}${view.mayorId ? ` Thị Trưởng: ${name(view.mayorId)}${view.mayorId === me.id ? ' (chính bạn)' : ''}.` : ''}`,
     ...(who2 ? [who2] : []),
     ...(past.length ? ['Chuyện cả làng đã biết:', ...past] : []),
     ...(view.book ? ['Sổ tay của bạn (bạn tự ghi, chỉ bạn đọc):', view.book] : []),

@@ -39,6 +39,8 @@ export interface BotAiView {
   worn?: string[];
   /** Living wolf pack (incl. self) when the bot is a wolf: lets one call decide for the whole pack. */
   pack?: string[];
+  /** Which of the pack are the Wolf Pup: a person of the pack sees each mate's card. */
+  pups?: string[];
   /** A Cursed bitten last night: already a Wolf, but has not yet woken with the pack, so it knows no teammates until next night. */
   newWolf?: boolean;
   /** Ballot: names a claim pointed at whose word this head does not take. */
@@ -449,6 +451,8 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
     if (pack.length > 0) view.pack = pack.includes(selfId) ? pack : [selfId, ...pack];
     else if (r.newWolf === true) view.newWolf = true;
     else view.pack = [selfId];
+    const pups = idList(r.pups).filter((id) => view.pack!.includes(id));
+    if (pups.length) view.pups = pups;
   }
   if (Array.isArray(r.deck)) view.deck = (r.deck.filter((x: unknown) => typeof x === 'string' && Object.hasOwn(ROLES, x)) as RoleId[]).slice(0, MAX_PLAYERS);
   if (r.lover && ids.has(String(r.lover))) view.lover = String(r.lover);

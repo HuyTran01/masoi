@@ -138,6 +138,7 @@ export function buildSoloView(kind: BotAiView['kind'], i: SoloViewInput, step?: 
   view.deck = i.deck?.length ? [...i.deck] : i.players.map((p) => (p.targetPlayerId && p.roleId !== 'doppelganger' ? 'doppelganger' : cursedWolfSince.has(p.id) ? 'cursed' : p.roleId));
   const wolfSince = i.wolfSince ?? cursedWolfSince.get(i.bot.id);
   view.pack = packFor(i.bot, botEyes(i.players, i.round), wolfSince, i.round);
+  view.pups = view.pack?.filter((id) => i.players.some((p) => p.id === id && p.roleId === 'wolf_pup'));
   if (!view.pack && wolfSince !== undefined && (i.bot.roleId === 'werewolf' || i.bot.roleId === 'wolf_pup')) view.newWolf = true;
   if (i.bot.loverId) view.lover = i.bot.loverId;
   const checks = i.brain?.seerChecksByBot[i.bot.id];

@@ -55,6 +55,7 @@ export function buildGhostBrainPrompt(view: BotAiView): BotAiPrompt {
   const roleName = (r: RoleId) => `${ROLES[r].name.vi}${en ? ` (tiếng Anh: ${ROLES[r].name.en})` : ''}`;
   const bare = (n: string) => n.replace(/[«»]/g, '');
   const short = shortNames(view.players.map((p) => bare(p.name)), false, true);
+  const seated = (p: { id: string; name: string }) => `${p.name} (#${view.players.findIndex((x) => x.id === p.id) + 1})`;
   const called = (n: string) => (short.get(bare(n)) === bare(n) ? n : `${n} (hay gọi ${short.get(bare(n))})`);
   const alive = view.players.filter((p) => p.alive);
   const dead = view.players.filter((p) => !p.alive);
@@ -93,7 +94,7 @@ export function buildGhostBrainPrompt(view: BotAiView): BotAiPrompt {
     ...(view.roles ? [`Người chết được xem hết vai: ${view.players.map((p) => `${p.name} là ${view.roles![p.id] ? roleName(view.roles![p.id]) : '?'}${p.alive ? '' : ' (đã chết)'}`).join('; ')}.`] : []),
     ...(wolves.length ? [`Sói ván này: ${wolves.map((p) => `${p.name}${p.alive ? '' : ' (đã chết)'}`).join(', ')}.`] : []),
     ...(view.watch ?? []),
-    `Còn sống: ${alive.map((p) => called(p.name)).join(', ')}.${dead.length ? ` Đã chết: ${dead.map((p) => p.name).join(', ')}.` : ''}${view.mayorId ? ` Thị Trưởng: ${name(view.mayorId)}.` : ''}`,
+    `Còn sống: ${alive.map((p) => called(p.name).replace(p.name, seated(p))).join(', ')}.${dead.length ? ` Đã chết: ${dead.map(seated).join(', ')}.` : ''}${view.mayorId ? ` Thị Trưởng: ${name(view.mayorId)}.` : ''}`,
     ...(sex ? [sex] : []),
     ...(past.length ? ['Chuyện cả làng đã biết:', ...past] : []),
     ...(view.votes?.length ? [`Phiếu đang bỏ hôm nay: ${view.votes.map((v) => `${name(v.voter)} → ${who(v.target)}`).join('; ')}.`] : []),
