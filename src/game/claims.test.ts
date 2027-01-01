@@ -188,3 +188,15 @@ test('a hint at a look is a look: who has claimed nothing may not make it', () =
   for (const line of ['để tui coi ai nói trước', 'đêm qua Bảo soi ai vậy, nói luôn đi', 'tui coi nãy giờ thấy Khôi lạ', 'đêm qua tui ngủ có biết gì đâu', 'ủa hỏi Bảo mà, tui đâu có soi được', 'tui check lại chat cái đã', 'soi ai thì tui biết sao được', 'ai soi ai thì tui đâu biết'])
     assert.ok(!saysItChecked(line, 'p2', table), line);
 });
+
+test('a name of two letters is accused like any other', () => {
+  for (const [full, call] of [['Thảo Vy', 'Vy'], ['Thảo Vy', 'Thảo Vy'], ['Vy', 'Vy'], ['Mỹ An', 'An'], ['Hà My', 'My'], ['Văn Tú', 'Tú']]) {
+    const seats = [{ id: 'me', name: 'Huy' }, { id: 'x', name: full }, { id: 'k', name: 'Minh Khôi' }];
+    for (const line of ['tui là tiên tri, X là sói', 'tui tiên tri nè, X là sói', 'tiên tri đây, X sói', 'tui tiên tri, đêm qua ra X sói', 'im the seer. X is a wolf'])
+      assert.deepEqual(parseClaim(line.replace('X', call), 'me', seats), { role: 'seer', wolves: ['x'], goods: [] }, `${full}: ${line.replace('X', call)}`);
+    assert.deepEqual(parseClaim(`${call} là sói đó`, 'me', seats, 'seer').wolves, ['x'], full);
+  }
+  // the same letters as a word are still a word
+  const seats = [{ id: 'me', name: 'Huy' }, { id: 'x', name: 'Mỹ An' }, { id: 'k', name: 'Minh Khôi' }];
+  assert.deepEqual(parseClaim('tui là tiên tri. An toàn nhất là treo Khôi, sói đó', 'me', seats).wolves.includes('x'), false);
+});

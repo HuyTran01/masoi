@@ -692,10 +692,11 @@ test('Online: a night call that keeps failing is tried three times, and the seat
 test('Online: a ballot the machine casts after one bot\'s calls failed follows what it said, and the seat is told', async () => {
   let spoke = '';
   const st = await onlineMatch((user) => {
-    if (!user.includes('Đang là ngày')) return held(user);
+    // nobody bites the one the speaker will name: a ballot for the dead is blank
+    if (!user.includes('Đang là ngày')) return held(user.replace(/«Cu Tèo»,? ?/g, ''));
     const me = /^Bạn là «([^»]+)»/.exec(user)![1];
-    // one or two calls failing is not the model being gone: only the speaker's ballot calls fail
-    if (me === spoke && user.includes('đang bỏ phiếu')) return new Response('down', { status: 500 });
+    // answers nobody can read: the model is there (calls that fail in a row switch it off), the speaker has no ballot
+    if (me === spoke && user.includes('đang bỏ phiếu')) return new Response(JSON.stringify({ choices: [{ message: { content: 'ờ' } }] }), { status: 200, headers: { 'content-type': 'application/json' } });
     spoke ||= me;
     return answer({ nghi: 'x', say: me === spoke ? 't vote Cu Tèo' : '', vote: 'giữ', book: 'x' });
   }, 2000, 1);

@@ -176,7 +176,14 @@ export function parseClaim(text: string, senderId: string, players: Array<{ id: 
   });
   const r = reader(players);
   const typed = text.normalize('NFC').replace(/@/g, ' ');
-  const line = typed.toLowerCase();
+  // lower-casing also loses the capital that tells "Vy" or "An" from a word: an @ stands in for it (namedSeats, BEFORE_NAME)
+  const short = players.flatMap((p) => {
+    const words = (p.name ?? '').replace(/\s*\(bot\)\s*$/i, '').trim().normalize('NFC').split(/\s+/);
+    const last = words.pop()!;
+    // not inside the full name, which is matched whole
+    return /^\p{L}{2}$/u.test(last) ? [`${words.length ? `(?<!${escapeRe(words.at(-1)!)}\\s)` : ''}${last[0].toUpperCase()}${last[1].toLowerCase()}`] : [];
+  });
+  const line = (short.length ? typed.replace(new RegExp(`(?<![\\p{L}\\p{N}])(?:${short.join('|')})(?![\\p{L}\\p{N}])`, 'gu'), '@$&') : typed).toLowerCase();
   // the same line, for what the speaker says of themselves
   const mine = selfOnly(typed, senderId, players).toLowerCase();
   // names are often the one part typed with tones ("t la tien tri, soi Đức Anh ra soi"): they do not count
