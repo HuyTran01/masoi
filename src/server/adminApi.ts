@@ -207,8 +207,11 @@ export function createAdminApi(o: {
         return json({ ok: false, code: 'CHAT_LIMIT' });
       }
       // Per-network daily ceiling: one client must not be able to burn the shared daily AI budget alone.
-      const seen = await o.aiSource.countSolo(aiNetHash(ip, await o.getSessionSecret()));
-      if (s.soloIpDailyLimit > 0 && seen > s.soloIpDailyLimit) {
+      // The lines after a match have a purse of their own on top (a tenth of it): a network that has played all day
+      // still hears them.
+      const after = Boolean((body?.view as { after?: unknown } | undefined)?.after);
+      const seen = await o.aiSource.countSolo(`${after ? 'after:' : ''}${aiNetHash(ip, await o.getSessionSecret())}`);
+      if (s.soloIpDailyLimit > 0 && seen > (after ? Math.ceil(s.soloIpDailyLimit / 10) : s.soloIpDailyLimit)) {
         if (on) o.ai.noteCap('solo', 'ip');
         return json({ ok: false, code: 'RATE_LIMITED' }, 429);
       }
@@ -220,7 +223,9 @@ export function createAdminApi(o: {
       if (!view) return json({ ok: false, code: 'BAD_INPUT' }, 400);
       // Near the day's ceiling idle talk gives way first: ballots, night moves and answers to the player go on.
       const idle = view.kind === 'think' || (view.kind === 'chat' && typeof body?.replyN !== 'number');
-      if (on && idle && s.soloIpDailyLimit > 0 && seen > s.soloIpDailyLimit * 0.8) return json({ ok: false, code: 'CHAT_LIMIT' });
+      if (on && idle && !after && s.soloIpDailyLimit > 0 && seen > s.soloIpDailyLimit * 0.8) return json({ ok: false, code: 'CHAT_LIMIT' });
+      // only a view that really is of a finished match may use that purse
+      if (after && !view.after) return json({ ok: false, code: 'BAD_INPUT' }, 400);
       const decision = await o.ai.decide(view, 'solo');
       return decision ? json({ ok: true, decision }) : json({ ok: false, code: 'AI_UNAVAILABLE' });
     }

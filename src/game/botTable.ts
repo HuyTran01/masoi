@@ -97,6 +97,8 @@ export interface TableState {
   spoke: Record<string, number>;
   rethought: Record<string, number>;
   pend: Record<string, NonNullable<TableJob['args']>>;
+  /** The last line a person typed today while bots' ballots were on them. */
+  answered?: Record<string, string>;
   dayAt: number;
   lineAt: number;
   /** Bots whose morning thought is still out: they start nothing of their own, but a person is still answered. */
@@ -182,6 +184,12 @@ export const newTable = (): TableState => ({
   dayAt: 0, lineAt: 0, nextTalk: 0, own: 0, nudges: 0, total: {}, today: {}, quiet: false, demanded: false, acts: [], intents: { drawn: [], aimed: {} }, defended: [], argued: [], switched: [], wavered: [], stood: [], conceded: 0,
   claims: [], asides: {}, voteAt: 0, piled: false, allIn: false, hurried: false, shout: {}, cast: [], claimAt: {}, cap: 0, held: false,
 });
+
+/**
+ * What a new day of the same match keeps. Everything else starts over: newTable() names no optional field, so laying
+ * it over the old table alone left yesterday's in place (two lines about the first night silenced every later death).
+ */
+const CARRIED = ['total', 'argued', 'backed', 'switched', 'seen', 'claims', 'cast', 'claimAt', 'sealedDay', 'newbie', 'taught', 'used', 'spent', 'waited', 'noted', 'ends', 'known'] as const;
 
 /** A table read back from storage has no call running for it: what it waited on went with the page or the server. */
 export function tableReload(t: TableState): void {
@@ -532,10 +540,11 @@ const ASKS_ANY = new RegExp(`[?？]|${w('ai|sao|hả|gì|nào|không|who|why|wha
 const offTopic = (text: string, seats: Seat[]): boolean => !ABOUT_GAME.test(text) && !ASKS_ANY.test(text) && !namedIn(text, seats).length && !saysOf(text) && !isNewToIt(text);
 
 function rethinkSoon(t: TableState, ctx: TableCtx, botId: string, lead: boolean, human: boolean): void {
-  const gap = lead ? LEAD_GAP_MS : RETHINK_GAP_MS;
+  // a person arguing is heard while there is still time to act on it
+  const gap = lead || human ? LEAD_GAP_MS : RETHINK_GAP_MS;
   // a short vote leaves no time for a long think
   const short = Boolean(ctx.endsAt) && ctx.endsAt - ctx.now < 30_000;
-  const wait = pause(ctx, short ? 2500 + ctx.rng() * 1500 : lead ? 900 + ctx.rng() * 700 : 2500 + ctx.rng() * 5000);
+  const wait = pause(ctx, human ? (lead ? 700 + ctx.rng() * 500 : 1200 + ctx.rng() * 1500) : short ? 2500 + ctx.rng() * 1500 : lead ? 900 + ctx.rng() * 700 : 2500 + ctx.rng() * 5000);
   let at = Math.max(ctx.now + wait, (t.rethought[botId] ?? -Infinity) + gap);
   // every argument is weighed before the vote closes
   if (ctx.endsAt) at = Math.max(ctx.now + pause(ctx, 800), Math.min(at, ctx.endsAt - (lead ? 4000 : 6000)));
@@ -755,6 +764,7 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
     // whoever is asked by name answers, not another voter in their place
     const asked = human ? askedBots(line.text, ctx.seats, from).map((a) => a.seat) : [];
     const lead = !human && !plea ? undefined : asked.length ? rested.find((s) => asked.includes(s)) : (rested.find((s) => named.includes(s)) ?? [...rested].sort((a, b) => (t.rethought[a.id] ?? 0) - (t.rethought[b.id] ?? 0) || ctx.rng() - 0.5)[0]);
+    if (human && voters.length) (t.answered ??= {})[from.id] = now;
     for (const s of [...voters, ...rally]) {
       (t.pend[s.id] ??= []).push({ from: from.name, text: now, ...(wish || SKIP_RALLY.test(said) ? { rally: true } : {}), ...(plea ? { plea } : {}) });
       t.pend[s.id] = t.pend[s.id].slice(-6);
@@ -904,7 +914,11 @@ export function tableSync(t: TableState, ctx: TableCtx): boolean {
   const key = `${ctx.matchKey}:${ctx.day}`;
   if (t.key !== key) {
     const newMatch = t.key.split(':')[0] !== ctx.matchKey;
-    Object.assign(t, newTable(), newMatch ? {} : { total: t.total, argued: t.argued, backed: t.backed, switched: t.switched, seen: t.seen, claims: t.claims, cast: t.cast, claimAt: t.claimAt, sealedDay: t.sealedDay, newbie: t.newbie, taught: t.taught, used: t.used, spent: t.spent, waited: t.waited, intents: { drawn: [], aimed: t.intents?.aimed ?? {}, angles: t.intents?.angles } }, { key, day: ctx.day, dayAt: ctx.now, lineAt: ctx.now });
+    // (a table not looked at yet belongs to this match: what was counted on it before its first day stays)
+    const kept = newMatch && t.key ? {} : Object.fromEntries(CARRIED.filter((k) => t[k] !== undefined).map((k) => [k, t[k]]));
+    const intents = newMatch ? newTable().intents : { drawn: [], aimed: t.intents?.aimed ?? {}, angles: t.intents?.angles };
+    for (const k of Object.keys(t)) delete (t as Partial<TableState>)[k as keyof TableState];
+    Object.assign(t, newTable(), kept, { intents, key, day: ctx.day, dayAt: ctx.now, lineAt: ctx.now });
     ctx.seats.filter((s) => s.bot && s.alive).forEach((s, i) => t.jobs.push({ at: ctx.now + i * 120, botId: s.id, kind: 'think' }));
     t.nextTalk = ctx.now + 2500 + ctx.rng() * 2000;
     if (ctx.sealed && !newMatch) t.sealedDay ??= ctx.day;
@@ -915,6 +929,7 @@ export function tableSync(t: TableState, ctx: TableCtx): boolean {
   if (ctx.phase === 'day_voting' && !t.voting) {
     t.voting = true;
     t.voteAt = ctx.now;
+    delete t.answered;
     t.piled = t.hurried = false;
     t.shout = {};
     t.pend = {};

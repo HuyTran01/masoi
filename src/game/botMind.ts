@@ -32,6 +32,8 @@ export interface BotSuspect {
   /** 1 (a feeling) to 5 (sure). */
   level: number;
   why: string;
+  /** Put there by a role claim alone: worked out again each time, and no ground for choosing between claimers. */
+  claim?: true;
 }
 
 export interface BotVoteReason {
@@ -88,6 +90,9 @@ const SWAY = {
   xin: { easy: 0.65, normal: 0.26, stubborn: 0.07 },
 } as const;
 
+/** Something did happen behind the ballot: it gives way less than one on a feeling (and less the surer it is). */
+const BACKED = 0.8;
+
 /** The same on a clock too short to be worn down: likelier, and still not certain. */
 const QUICK_SWAY = {
   ly: { easy: 0.9, normal: 0.7, stubborn: 0.4 },
@@ -101,7 +106,7 @@ const QUICK_SWAY = {
  * reason (unset: it hit nobody's in particular).
  * ponytail: the rates are fitted to the target table (31/12); tune here and measure with cham/ep.sh.
  */
-export function sway(vote: BotVoteReason, texts: string[], kind: string | undefined, lay: keyof typeof SWAY.ly, rng: () => number, hit?: boolean, quick?: boolean, from?: string): boolean {
+export function sway(vote: BotVoteReason, texts: string[], kind: string | undefined, lay: keyof typeof SWAY.ly, rng: () => number, hit?: boolean, quick?: boolean, from?: string, on?: 'hunch' | 'fact'): boolean {
   const said = (s: string) => s.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const fresh = [...new Set(texts.map(said))].filter((x) => x && !vote.lines?.includes(x));
   const before = new Set((vote.lines ?? []).flatMap((x) => x.split(' ')));
@@ -111,7 +116,8 @@ export function sway(vote: BotVoteReason, texts: string[], kind: string | undefi
   const push = from === undefined ? undefined : `${from}:${kind}`;
   const worn = push !== undefined && vote.pushed?.includes(push) && !(kind === 'ly' && fresh.some((x) => x.split(' ').filter((w) => !before.has(w)).length * 2 > x.split(' ').length));
   if (push !== undefined) vote.pushed = [...new Set([...(vote.pushed ?? []), push])];
-  const firm = vote.sure >= 4 ? 0.4 : vote.sure === 3 ? 0.7 : 1;
+  // (the model says how sure it is, but a hunch it is sure of is still a hunch)
+  const firm = on === 'hunch' ? 0.75 : (vote.sure >= 4 ? 0.4 : vote.sure === 3 ? 0.7 : 1) * (on === 'fact' ? BACKED : 1);
   const aimed = hit === undefined ? 1 : hit ? 1.2 : 0.85;
   vote.doubt = 1 - (1 - (vote.doubt ?? 0)) * (1 - Math.min(0.95, (quick ? QUICK_SWAY : SWAY)[kind][lay] * firm * aimed) * (worn ? 0.5 : 1));
   vote.hold ??= rng();
@@ -156,6 +162,95 @@ function holdsOut(mind: BotMind, key: string, x: string, claimer: string, stubbo
 }
 
 /**
+ * Two claim the one Seer and nothing public tells them apart: each head picks whom to believe, or neither (about one
+ * in ten), and keeps it until another claim or check is heard. Weighed on what it already held for reasons of its own,
+ * its temper, who spoke first and who claimed only after being named. Never on any role.
+ * ponytail: the deck is taken to hold one Seer (the standard deals do); a custom deck with two would need the count.
+ */
+function takeSide(mind: BotMind, botId: string, seers: Claim[], o: { stubborn: boolean; seed?: string }): string | null {
+  const by = [...new Set(seers.map((c) => c.by))];
+  const key = `${by.join()}:${seers.reduce((n, c) => n + c.wolves.length + c.goods.length, 0)}`;
+  if (mind.side?.key === key) return mind.side.by;
+  const doubts = (id: string) => mind.suspects.some((s) => s.id === id && !s.claim);
+  const named = (who: string) => seers.filter((c) => c.by === who).flatMap((c) => c.wolves);
+  const weights = by.map((who, i) => {
+    // whoever named this bot is not believed by it
+    if (named(who).includes(botId)) return 0;
+    let w = 1;
+    if (i === 0) w += o.stubborn ? 0.1 : 0.25;
+    if (by.slice(0, i).some((earlier) => named(earlier).includes(who))) w -= 0.35;
+    if (mind.trusts.includes(who)) w += 0.9;
+    if (doubts(who)) w -= 0.45;
+    if (named(who).some(doubts)) w += 0.4;
+    if (named(who).some((x) => mind.trusts.includes(x))) w -= 0.4;
+    return Math.max(0.1, w);
+  });
+  const who = `${o.seed ?? ''}:${botId}:${by.join()}`;
+  let roll = (lot(`side:${who}`) / 100) * weights.reduce((a, b) => a + b, 0);
+  const picked = lot(`neither:${who}`) < (o.stubborn ? 18 : 8) ? null : (by.find((_, i) => (roll -= weights[i]) < 0) ?? null);
+  mind.side = { key, by: picked };
+  return picked;
+}
+
+/** One head between two claimed Seers: it doubts the one it does not believe and whom the one it believes named. */
+function splitHead(
+  mind: BotMind,
+  botId: string,
+  seers: Claim[],
+  o: { stubborn: boolean; name(id: string): string; seed?: string; en?: boolean; bump(id: string, level: number, why: string): void }
+): void {
+  const by = [...new Set(seers.map((c) => c.by))];
+  // what the claims alone had put there is worked out afresh: a lone claim's near certainty does not outlive a second
+  const own = mind.suspects.filter((s) => !s.claim || s.level >= 5);
+  const picked = by.includes(botId) ? null : takeSide({ ...mind, suspects: own }, botId, seers, o);
+  if (!by.includes(botId)) mind.side = { key: `${by.join()}:${seers.reduce((n, c) => n + c.wolves.length + c.goods.length, 0)}`, by: picked };
+  mind.suspects = own.filter((s) => s.id !== picked || s.level >= 5);
+  const say = (key: string, lines: Array<[string, string]>) => lines[lot(`why:${o.seed ?? ''}:${botId}:${key}`) % lines.length][o.en ? 1 : 0];
+  for (const c of seers) {
+    for (const x of c.wolves) {
+      if (botId === x) {
+        o.bump(c.by, 4, o.en ? `${o.name(c.by)} made that up about me` : `${o.name(c.by)} chỉ bậy t`);
+        mind.mood = o.en ? 'accused, has to fight back' : 'bị chỉ mặt, phải cãi';
+      } else if (botId === c.by) o.bump(x, 5, o.en ? 'I checked' : 't soi ra');
+    }
+    // a claimer knows the other is not who it says: its own word against theirs
+    if (by.includes(botId) && c.by !== botId) o.bump(c.by, 4, o.en ? `${o.name(c.by)} claims my role` : `${o.name(c.by)} nhận bậy vai t`);
+  }
+  if (!picked) return;
+  const a = o.name(picked);
+  const theirs = () => {
+    for (const other of by) {
+      if (other === picked || mind.suspects.some((s) => s.id === other && s.level >= 4)) continue;
+      const b = o.name(other);
+      o.bump(other, mind.trusts.includes(other) ? 2 : 3, say(other, by.indexOf(other) > by.indexOf(picked) ? [
+        [`${b} nhảy vô nhận theo ${a}, nghe sai sai`, `${b} only claimed after ${a}, sounds off`],
+        [`tin ${a} hơn, nên ${b} nhận bậy`, `I believe ${a}, so ${b} is faking`],
+        [`${a} khai trước rồi ${b} mới nhận, thấy xạo`, `${a} claimed first and ${b} jumped in`],
+      ] : [
+        [`tin ${a} hơn, ${b} chắc nhận bậy`, `I believe ${a} more, ${b} is faking`],
+        [`${b} khai nghe không khớp bằng ${a}`, `${b}'s claim adds up less than ${a}'s`],
+        [`giữa hai đứa t tin ${a}`, `between the two I go with ${a}`],
+      ]));
+    }
+  };
+  const named = () => {
+    for (const x of new Set(seers.filter((c) => c.by === picked).flatMap((c) => c.wolves))) {
+      if (x === botId || mind.eased?.includes(x)) continue;
+      if (mind.trusts.includes(x)) continue;
+      const level = holdsOut(mind, `hold:${o.seed}:${botId}:${x}`, x, picked, o.stubborn) ? 2 : 3;
+      o.bump(x, level, say(x, [
+        [`${a} nhận tiên tri soi ra nó, t tin ${a}`, `${a} claims Seer and named them, I believe ${a}`],
+        [`theo ${a} thì nó là sói`, `going by ${a}, they are a Wolf`],
+        [`${a} soi nó mà, t nghe ${a}`, `${a} checked them, I am with ${a}`],
+      ]));
+    }
+  };
+  // which of the two is uppermost differs from head to head: the last one put in leads among equals
+  if (lot(`lead:${o.seed ?? ''}:${botId}`) < 50) (named(), theirs());
+  else (theirs(), named());
+}
+
+/**
  * What the pinned claims do to one head, at once and by temperament. Safe to run again: it is run after every new claim
  * and after every new head, so a model that forgot the claim cannot lose it.
  */
@@ -170,11 +265,14 @@ export function claimHead(
     if (id === botId || !o.living.includes(id)) return;
     const had = mind.suspects.find((s) => s.id === id);
     if (had && had.level > level) return;
-    mind.suspects = [{ id, level, why }, ...mind.suspects.filter((s) => s.id !== id)].sort((a, b) => b.level - a.level).slice(0, 3);
+    mind.suspects = [{ id, level, why, claim: true as const }, ...mind.suspects.filter((s) => s.id !== id)].sort((a, b) => b.level - a.level).slice(0, 3);
   };
   const clear = (id: string) => {
     mind.suspects = mind.suspects.filter((s) => s.id !== id);
   };
+  // one of two claimed Seers bitten for it: whoever else claimed is almost surely lying
+  const real = seers.find((c) => claimProven(c, o.deaths));
+  if (!real && new Set(seers.map((c) => c.by)).size > 1) return splitHead(mind, botId, seers, { ...o, bump });
   for (const c of seers) {
     const proven = claimProven(c, o.deaths);
     const contested = seers.length > 1 && !proven;
@@ -192,8 +290,6 @@ export function claimHead(
       else bump(x, o.seed !== undefined && holdsOut(mind, `hold:${o.seed}:${botId}:${x}`, x, c.by, o.stubborn) ? 2 : contested || o.stubborn ? 3 : 4, o.en ? `${o.name(c.by)} claims Seer and named them` : `${o.name(c.by)} soi nó ra sói mà`);
     }
   }
-  // one of two claimed Seers bitten for it: whoever else claimed is almost surely lying
-  const real = seers.find((c) => claimProven(c, o.deaths));
   if (real)
     for (const c of seers)
       if (c !== real) bump(c.by, 4, o.en ? `${o.name(real.by)} claimed Seer and got bitten, so ${o.name(c.by)} is surely lying` : `${o.name(real.by)} khai tiên tri xong bị cắn, ${o.name(c.by)} cũng nhận thì chắc là xạo`);
@@ -221,6 +317,8 @@ export interface BotMind {
   eased?: string[];
   /** Names a claim pointed at, and whether this head refused to take its word. */
   holds?: Record<string, boolean>;
+  /** Between two claimed Seers: whom this head believes (null: neither), and for which state of the claims. */
+  side?: { key: string; by: string | null };
   /** Names it was asked to vote and made up its mind about today: the last call does not ask again. */
   weighed?: string[];
 }

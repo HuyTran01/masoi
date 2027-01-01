@@ -32,15 +32,9 @@ const run = async (ms: number) => {
 const withClock = (name: string, fn: () => Promise<void>) =>
   test(name, async () => {
     mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
-    // Node 22: reset() drops the pending timers but leaves each its place in the queue, so an older test's table that
-    // clears one later removes a timer of the test then running, and a bot never gets its turn. Clear them ourselves.
-    const made: Array<ReturnType<typeof setTimeout>> = [];
-    const set = globalThis.setTimeout;
-    globalThis.setTimeout = ((...a: Parameters<typeof set>) => (made.push(set(...a)), made[made.length - 1])) as typeof set;
     try {
       await fn();
     } finally {
-      made.forEach(clearTimeout);
       mock.timers.reset();
     }
   });
@@ -343,7 +337,7 @@ withClock('Online: a claim from the gallows does not wait long for a slow model'
 });
 
 withClock('Online: a Wolf on the gallows now and then claims the Seer the same way', async () => {
-  for (const [draw, claims] of [[0.05, 1], [0.95, 0]] as const) {
+  for (const [draw, claims] of [[0.01, 1], [0.95, 0]] as const) {
     const t = day(() => null, false);
     t.mgr.rng = () => draw;
     await cornered(t, 'Minh Khôi');
@@ -900,8 +894,9 @@ test('two claimed Seers, one bitten that night: the other is all but surely lyin
     claimHead(mind, 'p4', g.claims(), { living: ['p1', 'p2', 'p3', 'p4'], deaths, stubborn: false, name: (id) => g.seats.find((p) => p.id === id)!.name });
     return mind.suspects.find((x) => x.id === 'p3');
   };
-  assert.equal(read([]), undefined, 'nothing is proven yet');
-  assert.deepEqual(read([{ id: 'p0', how: 'night', round: 2 }]), { id: 'p3', level: 4, why: 'Tùng khai tiên tri xong bị cắn, Gia Bảo cũng nhận thì chắc là xạo' });
+  // nothing is proven yet: a head may side against him, never near-surely
+  assert.ok((read([])?.level ?? 0) <= 3, String(read([])?.level));
+  assert.deepEqual(read([{ id: 'p0', how: 'night', round: 2 }]), { id: 'p3', level: 4, why: 'Tùng khai tiên tri xong bị cắn, Gia Bảo cũng nhận thì chắc là xạo', claim: true });
 });
 
 test('who a line goes at and who it stands by: typed without tones, a check that hit, an English report', () => {

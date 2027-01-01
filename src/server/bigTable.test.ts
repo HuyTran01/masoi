@@ -206,7 +206,18 @@ test('twenty seats in Solo: the table and the person have a purse each, and an e
   assert.ok(askedOut.person[2] === 0 && askedOut.own[2] >= 8, `person ${askedOut.person[2]}, table ${askedOut.own[2]}`);
 });
 
-async function soloTalk(o: { days: number; quietFrom: number; at2?: { spent: number; waited: number } }): Promise<{ own: number[]; person: number[] }> {
+test('twenty seats: from day 2 five bots think of a morning, so the day is left for talking', async () => {
+  const { thoughts } = await soloTalk({ days: 3, quietFrom: 3 });
+  // ten a morning read 14 and 10 here; a wolf's own thought beside its line is counted too
+  assert.ok(thoughts[2] >= 5 && thoughts[2] <= 9 && thoughts[3] >= 1 && thoughts[3] <= 5, thoughts.slice(1).join(' '));
+});
+
+test('a big table is planned over six days: what day 6 may spend no longer waits for a seventh', () => {
+  assert.equal(dayLimit({ cap: 360, seats: 20, day: 6, what: 'owed', ballotsDue: 0 }), 360 - 24);
+  assert.equal(dayLimit({ cap: 360, seats: 20, day: 1, what: 'owed', ballotsDue: 0 }), 360 - 4 * 5 - 24);
+});
+
+async function soloTalk(o: { days: number; quietFrom: number; at2?: { spent: number; waited: number } }): Promise<{ own: number[]; person: number[]; thoughts: number[] }> {
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async () => new Response(JSON.stringify({ solo: true }))) as typeof fetch;
   await refreshSoloAi(true);
@@ -224,6 +235,7 @@ async function soloTalk(o: { days: number; quietFrom: number; at2?: { spent: num
     let said = 0;
     const own: number[] = [];
     const person: number[] = [];
+    const thoughts: number[] = [];
     const table = createSoloTable({
       matchId: () => 1,
       round: () => round,
@@ -241,6 +253,7 @@ async function soloTalk(o: { days: number; quietFrom: number; at2?: { spent: num
       post: (msg) => void messages.push(msg),
       vote: (voterId, targetId) => ((votes = [...votes.filter((v) => v.voterId !== voterId), { voterId, targetId }]), true),
       ask: async (view) => {
+        if (view.kind === 'think') thoughts[round]++;
         if (view.kind !== 'chat') return null;
         if (view.replyTo?.from === names[0]) person[round]++;
         else if (!view.defend) own[round]++;
@@ -253,7 +266,7 @@ async function soloTalk(o: { days: number; quietFrom: number; at2?: { spent: num
       sleep: (ms) => new Promise<void>((r) => setTimeout(r, ms)),
     });
     for (round = 1; round <= o.days; round++) {
-      own[round] = person[round] = 0;
+      own[round] = person[round] = thoughts[round] = 0;
       if (round === 2 && o.at2) Object.assign(minds.table!, o.at2);
       started = Date.now();
       votes = [];
@@ -272,7 +285,7 @@ async function soloTalk(o: { days: number; quietFrom: number; at2?: { spent: num
       table.tick();
       players[20 - round].isAlive = false;
     }
-    return { own, person };
+    return { own, person, thoughts };
   } finally {
     mock.timers.reset();
   }
