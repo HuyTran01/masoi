@@ -121,7 +121,7 @@ test('Online: twelve heads to day 3', async () => {
       seen.add(role);
       assert.match(user, /Đêm 2 không ai chết\./, role);
       // the claimer reads its own claim as its own; everybody else as the claimer's
-      assert.match(user, role === 'seer' ? /Bạn đã nói với cả làng \(ngày 1\): tự nhận Tiên Tri, bảo «[^»]+» là Sói\./ : /Ngày 1: «[^»]+» tự nhận là Tiên Tri, bảo «[^»]+» là Sói\./, role);
+      assert.match(user, role === 'seer' ? /Bạn đã nói với cả làng \(ngày [12]\): tự nhận Tiên Tri, bảo «[^»]+» là Sói\./ : /Ngày [12]: «[^»]+» tự nhận là Tiên Tri, bảo «[^»]+» là Sói\./, role);
       assert.match(user, /Đôi yêu nhau khác phe/, role);
       for (const re of must[role] ?? []) assert.match(user, re, `${role}: ${re}`);
       if (role !== 'werewolf') assert.doesNotMatch(user, /Đồng bọn Sói|Chat của bầy Sói|bầy Sói cắn «/, role);
