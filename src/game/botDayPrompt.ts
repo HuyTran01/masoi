@@ -121,14 +121,29 @@ function claimLines(v: BotAiView, vi: boolean): string[] {
   // a rule about a case that has not happened gets told back as if it had: give only the ones that apply
   const claims = v.pinned ?? [];
   const twice = claims.some((c, i) => claims.some((d, j) => j > i && d.role === c.role && d.by !== c.by));
-  const proven = claims.some((c) => c.role === 'seer' && /ngay đêm đó|that very night/.test(c.dead ?? ''));
+  // what a Seer said is told for what it was: a name pointed at and a name cleared are opposite news
+  const alive = new Set(v.players.filter((p) => p.alive).map((p) => p.id));
+  const clean = provenClean(v);
+  const listed = (ids: string[]) => [...new Set(ids)].filter((id) => alive.has(id) && id !== me).map(nm).join(', ');
+  const seers = claims.filter((c) => c.role === 'seer');
+  const named = listed(seers.flatMap((c) => c.wolves).filter((id) => !clean.includes(id)));
+  const pointed = listed(seers.filter(provenClaim).flatMap((c) => c.wolves).filter((id) => !clean.includes(id)));
+  const sure = listed(clean);
+  const told = listed(seers.flatMap((c) => c.goods).filter((id) => !clean.includes(id)));
   const tips = [
-    vi ? 'Ai chơi cũng biết: bị Tiên Tri chỉ mặt là chuyện lớn nhất bàn, tin hay cãi cũng phải nói.' : 'Every player knows: a Seer naming somebody is the biggest thing at the table, believe it or fight it but speak.',
+    ...(named ? [vi ? `Ai chơi cũng biết: bị Tiên Tri chỉ mặt (${named}) là chuyện lớn nhất bàn, tin hay cãi cũng phải nói.` : `Every player knows: a Seer naming somebody (${named}) is the biggest thing at the table, believe it or fight it but speak.`] : []),
     ...(twice ? [vi ? 'Hai người cùng nhận một vai thì có một đứa láo.' : 'Two people claiming one role means one lies.'] : []),
-    ...(proven ? [vi ? 'Đứa khai Tiên Tri đã bị cắn chết ngay đêm đó nên gần như chắc là thật, người bị họ chỉ rất đáng nghi.' : 'The claimed Seer died that very night, so was almost surely real: whoever they named is very suspect.'] : []),
+    ...(pointed ? [vi ? `Đứa khai Tiên Tri đã bị cắn chết ngay đêm đó nên gần như chắc là thật, người bị họ chỉ (${pointed}) rất đáng nghi.` : `The claimed Seer died that very night, so was almost surely real: whoever they named (${pointed}) is very suspect.`] : []),
+    ...(told ? [vi ? `${told} được soi ra dân.` : `${told} was checked and is a villager.`] : []),
+    ...(sure ? [vi ? `${sure} được soi ra dân, người soi đã bị cắn ngay đêm đó: gần như chắc là dân, đừng nghi, đừng vote họ.` : `${sure} was checked and is a villager, by a Seer bitten that very night: almost surely true, do not suspect or vote them.`] : []),
   ].join(' ');
   return [vi ? 'Lời khai đã nói trước làng (nhớ suốt ván, có thể láo):' : 'Claims made to the village (remembered all match, may be lies):', ...lines, tips];
 }
+
+/** Died the night right after claiming Seer (claimProven): all but surely the real one. */
+const provenClaim = (c: { role: string; dead?: string }) => c.role === 'seer' && /ngay đêm đó|that very night/.test(c.dead ?? '');
+/** Whom a proven Seer cleared. A seat whose own check says otherwise still votes them: the parser moves its ballot. */
+const provenClean = (v: BotAiView): string[] => (v.pinned ?? []).filter(provenClaim).flatMap((c) => c.goods);
 
 /** What happened and who stands where. Everything here is public. */
 function table(v: BotAiView, vi: boolean): string[] {
@@ -709,7 +724,10 @@ export function buildVotePrompt(v: BotAiView, cands: string[]): BotAiPrompt {
     const q = v.plea?.find((x) => x.id === id)?.text.replace(/"/g, "'");
     return q ? (vi ? ` (vừa cãi: "${q}")` : ` (just answered back: "${q}")`) : '';
   };
-  const names = seatOrder(v).filter((x) => cands.includes(x.id)).map((x) => nm(x.id) + said(x.id)).join(', ');
+  // nobody a proven Seer cleared is offered (unless that leaves no one)
+  const cleared = provenClean(v);
+  const open = cands.filter((id) => !cleared.includes(id));
+  const names = seatOrder(v).filter((x) => (open.length ? open : cands).includes(x.id)).map((x) => nm(x.id) + said(x.id)).join(', ');
   const heard = v.plea?.some((x) => cands.includes(x.id)) ? (vi ? ' Định chọn người vừa cãi thì lý do phải trả lời được câu đó, đừng làm như chưa nghe.' : ' If you pick somebody who just answered back, your reason has to answer that line, not ignore it.') : '';
   // a word nobody can be called: a player named "Trang" is not a blank ballot
   const skip = vi ? 'bo_phieu_trang' : 'skip_vote';
