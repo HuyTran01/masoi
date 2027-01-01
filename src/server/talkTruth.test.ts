@@ -1,7 +1,7 @@
 import type { RoleId } from '../types/game.ts';
 // Five things three real matches showed wrong (cham-b3): what a line is taken to mean, what a bot may say of
 // its own ballot, the pack after the match, off-topic talk, and ready-made lines at the reunion.
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { newTable, stances, tableSync, type TableCtx } from '../game/botTable.ts';
 import { falseAccount, type LineRules } from '../game/botVoice.ts';
@@ -17,6 +17,13 @@ const read = (line: string) => {
   const s = stances(line, SEATS);
   return { against: s.against.map((x) => x.name), backed: s.backed.map((x) => x.name) };
 };
+
+/** This one test runs on the old scripted table (MASOI_BRAIN=old), whatever the file's other tests run on. */
+function scripted(t: TestContext): void {
+  const was = process.env.MASOI_BRAIN;
+  process.env.MASOI_BRAIN = 'old';
+  t.after(() => (was === undefined ? delete process.env.MASOI_BRAIN : (process.env.MASOI_BRAIN = was)));
+}
 
 test('asking and passing on are neither a charge nor a defence', () => {
   for (const line of [
@@ -156,7 +163,8 @@ test('after the match a line that the cards say is not so is caught', () => {
   assert.equal(afterFault('tụi mình thắng rồi nè', after(4, 'villagers')), true);
 });
 
-test('a false after-match line is written again once; still false, the ready line for its hook goes out', async () => {
+test('a false after-match line is written again once; still false, the ready line for its hook goes out', async (t) => {
+  scripted(t); // the ready-made line belongs to the table without the brain
   const run = async (answers: string[]) => {
     const view = { kind: 'chat', lang: 'vi', round: 2, chat: [], ...after(4, 'villagers') } as unknown as BotAiView;
     const asked: Array<string | undefined> = [];
@@ -246,7 +254,8 @@ test('after the match: blank ballots, who hanged whom and the Tanner are held to
   assert.equal(afterFault(`t vote ${NAMES[2]} ngày 1 mà`, view('villager', 'villagers')), true, 'no day numbers');
 });
 
-test('after the match: the Tanner that won always speaks, and counts and "vote t" are held to the ballots', async () => {
+test('after the match: the Tanner that won always speaks, and counts and "vote t" are held to the ballots', async (t) => {
+  scripted(t); // the ready-made line belongs to the table without the brain
   const players = ['tanner', 'villager', 'villager'].map((roleId, i) => ({ id: `p${i}`, roleId: roleId as RoleId, isBot: true }));
   const story = { v: 1 as const, ch: [{ k: 'day' as const, r: 1, roles: [], ev: [{ t: 'lynch' as const, to: 0, votes: 2 }], votes: [[1, 0], [2, 0]] as Array<[number, number]> }] };
   const picks = pickReactors({ players, story, winner: 'tanner', trusts: {} }, () => 0.5);
@@ -289,7 +298,8 @@ test('after the match: a name outside the speaker\'s own story is written again'
   assert.equal(strays(`đã bảo mà, ${NAMES[1]} cứ cãi`, view), true);
 });
 
-test('after the match: no swearing, and the hanged Seer was no fake', async () => {
+test('after the match: no swearing, and the hanged Seer was no fake', async (t) => {
+  scripted(t); // the ready-made line belongs to the table without the brain
   const view = { kind: 'chat', lang: 'vi', round: 2, chat: [], self: { id: 'p0', name: NAMES[0], roleId: 'werewolf' }, players: NAMES.slice(0, 3).map((name, i) => ({ id: `p${i}`, name })),
     after: { hook: { t: 'wolf_won', feat: { k: 'hung', day: 1, who: 'p2' } }, winner: 'werewolves', roles: { p0: 'werewolf', p1: 'villager', p2: 'seer' } } } as unknown as BotAiView;
   assert.equal(afterFault('ai biểu làm tiên tri giả', view), true);
@@ -299,7 +309,8 @@ test('after the match: no swearing, and the hanged Seer was no fake', async () =
   assert.doesNotMatch(posted[0], /đéo/);
 });
 
-test('after the match, second reading: a Wolf is not sorry for an act, "hoài" is a count, true lines stand, and each keeps its own word for itself', async () => {
+test('after the match, second reading: a Wolf is not sorry for an act, "hoài" is a count, true lines stand, and each keeps its own word for itself', async (t) => {
+  scripted(t); // the ready-made line belongs to the table without the brain
   const names = ['Bảo Trâm', 'Tuấn Kiệt', 'Ngọc Hân', 'Quốc Huy', 'Minh Khôi'];
   const roles: RoleId[] = ['werewolf', 'villager', 'villager', 'villager', 'werewolf'];
   const ballots: Array<[number, string, string]> = [[1, 'p0', 'p2'], [1, 'p1', 'p0'], [1, 'p2', 'p3'], [1, 'p4', 'p2'], [2, 'p1', 'p4']];
