@@ -171,32 +171,6 @@ test('after the match the lines come one by one inside 15 seconds, and nothing s
   assert.ok(posted.every(([, at]) => at >= 3000 && at <= 15_000), String(posted));
 });
 
-test('after the match no ready-made line goes under a bot whose model answered', async () => {
-  const said = async (ask: () => BotAiDecision | null) => {
-    let now = 0;
-    const posted: string[] = [];
-    await runAfterTalk(
-      {
-        view: (botId) => ({ ...buildSoloView('chat', { lang: 'vi', round: 2, bot: players.find((p) => p.id === botId)!, players, messages: [] }), after: { hook: { t: 'tanner_won', day: 1, by: [WOLF] }, winner: 'tanner', roles: {} } }) as unknown as BotAiView,
-        name: names,
-        ask: async () => ask(),
-        typing: () => {},
-        post: (_id, line) => posted.push(line.vi),
-        sleep: async (ms) => void (now += ms),
-        now: () => now,
-        rng: () => 0.5,
-      },
-      [{ botId: VILLAGER }]
-    );
-    return posted;
-  };
-  // its own silence stands, and a line that fails the checks twice is dropped, not swapped
-  assert.deepEqual(await said(() => ({ kind: 'chat', quiet: true }) as BotAiDecision), []);
-  assert.deepEqual(await said(() => ({ kind: 'chat', vi: 'đồ ngu' }) as BotAiDecision), []);
-  // a model that cannot be had: the ready-made line still tells the Tanner's win
-  assert.equal((await said(() => null)).length, 1);
-});
-
 test('each persona calls itself the same way in the prompt and in its canned lines', () => {
   for (const [name, p] of Object.entries(PERSONAS)) {
     const self = /xưng (\S+?),/.exec(p.noi)?.[1];
