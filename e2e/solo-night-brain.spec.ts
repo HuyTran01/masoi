@@ -125,24 +125,24 @@ test('the Cupid head\'s pair stands, even where the script would have put me in 
   expect(paired.sort()).toEqual([...chosen].sort());
 });
 
-test('AI on and the calls spent: a dead human who writes gets silence, not a ready-made line', async ({ page }) => {
+test('AI on and the calls spent: a Wolf who writes in the pack gets silence, not a ready-made line', async ({ page }) => {
   await page.route('**/api/ai/status', (r) => r.fulfill({ json: { ok: true, solo: true, online: true } }));
   let asked = 0;
   await page.route('**/api/ai/solo', (r) => {
-    if (r.request().postDataJSON().view.ghostChannel) asked++;
+    if (r.request().postDataJSON().view.wolfChannel) asked++;
     return r.fulfill({ json: { ok: false, left: { idle: 0, all: 0 } } });
   });
-  await table(page, ['villager', 'werewolf', ...villagers(6)], { phase: 'day_discussion', round: 2, dead: [0, 3] });
+  await table(page, ['werewolf', 'werewolf', ...villagers(6)], { phase: 'day_discussion', round: 2 });
   await page.getByTestId('hud-chat-btn').click();
-  // the dead only read the village's tab: they write in their own
-  await page.getByTestId('chat-drawer').getByRole('tab', { name: 'Hồn Ma' }).click();
+  await page.getByTestId('chat-wolf-tab-btn').click();
   const box = page.getByTestId('chat-drawer').locator('input, textarea').first();
-  await box.fill('chết oan quá');
+  await box.fill('cắn ai đây');
   await box.press('Enter');
-  await expect.poll(() => asked, { timeout: 15_000 }).toBeGreaterThan(0);
-  await page.waitForTimeout(6000);
-  const ghosts = ((await page.evaluate(() => JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!).messages)) as { isGhost?: boolean; text: string }[]).filter((m) => m.isGhost).map((m) => m.text);
-  expect(ghosts).toEqual(['chết oan quá']);
+  await expect.poll(() => asked, { timeout: 20_000 }).toBeGreaterThan(0);
+  // past the pack's opening line too, which is due 6 to 12 s into the day
+  await page.waitForTimeout(13_000);
+  const pack = ((await page.evaluate(() => JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!).messages)) as { isWolf?: boolean; text: string }[]).filter((m) => m.isWolf).map((m) => m.text);
+  expect(pack).toEqual(['cắn ai đây']);
 });
 
 test('a bot ghost still speaks up by itself when the Ghost channel stays quiet', async ({ page }) => {
