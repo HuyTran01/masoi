@@ -51,9 +51,9 @@ export interface SoloHost {
 }
 
 /** Calls a Solo match on a big table gives its own talk: ballots, night moves and what the bots say unasked. */
-const SOLO_CAP = 360;
+export const SOLO_CAP = 450;
 /** And what it gives the person for what they are waiting for: a purse of its own, so neither can empty the other. */
-const PERSON_CAP = 160;
+export const PERSON_CAP = 160;
 const isDay = (p: Phase) => p === 'day_discussion' || p === 'day_voting';
 /** How long the line about an earlier match waits for the model before the ready one is said. */
 const GREET_WAIT_MS = 9000;

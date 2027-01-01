@@ -5,7 +5,7 @@ import { MORNING_ASKERS, askers, ballotAsks, dayLimit, headBallot, leftOut, nigh
 import { newTable } from '../game/botTable.ts';
 import { addThought, emptyMinds, type BotThought } from '../game/botMind.ts';
 import { readFileSync } from 'node:fs';
-import { createSoloTable } from '../game/soloTable.ts';
+import { createSoloTable, PERSON_CAP, SOLO_CAP } from '../game/soloTable.ts';
 import { runTableJob, type BotRoom, type LiveTable } from '../game/botRun.ts';
 import { askSoloAi, refreshSoloAi } from '../game/soloAi.ts';
 import { RealtimeRoomManager } from './realtimeRooms.ts';
@@ -220,8 +220,8 @@ test('twenty seats: from day 2 five bots think of a morning, so the day is left 
 });
 
 test('a big table is planned over six days: what day 6 may spend no longer waits for a seventh', () => {
-  assert.equal(dayLimit({ cap: 360, seats: 20, day: 6, what: 'owed', ballotsDue: 0 }), 360 - 24);
-  assert.equal(dayLimit({ cap: 360, seats: 20, day: 1, what: 'owed', ballotsDue: 0 }), 360 - 4 * 5 - 24);
+  assert.equal(dayLimit({ cap: SOLO_CAP, seats: 20, day: 6, what: 'owed', ballotsDue: 0 }), SOLO_CAP - 24);
+  assert.equal(dayLimit({ cap: SOLO_CAP, seats: 20, day: 1, what: 'owed', ballotsDue: 0 }), SOLO_CAP - 4 * 5 - 24);
 });
 
 test('twenty seats in Solo: a network nearly at its ceiling keeps what is left for the person', async () => {
@@ -375,7 +375,7 @@ test('twenty seats in Solo: a ten-day match stays under its two caps, night move
       table.tick();
       if (round < 9) players[20 - round].isAlive = false;
     }
-    assert.ok(calls + 4 * 10 + 3 <= 360 + 160, `${calls} calls outside the nights`);
+    assert.ok(calls + 4 * 10 + 3 <= SOLO_CAP + PERSON_CAP, `${calls} calls outside the nights`);
     assert.ok(ballotsByDay.every((n) => n <= 10) && ballotsByDay[0] >= 8 && ballotsByDay[4] >= 8, ballotsByDay.join());
   } finally {
     mock.timers.reset();
