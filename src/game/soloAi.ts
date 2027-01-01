@@ -199,7 +199,8 @@ export function buildSoloView(kind: BotAiView['kind'], i: SoloViewInput, step?: 
   view.facts = soloFacts(i);
   if (brainOn()) {
     view.talk = toViewChat(i.messages.filter((m) => m.timestamp >= (i.since ?? 0)), i.lang, TALK_MAX, TALK_MAX);
-    view.past = toPastTalk(i.messages, i.since ?? 0, i.lang);
+    const past = toPastTalk(i.messages, i.since ?? 0, i.lang);
+    if (past.length) view.past = past;
     if (view.pack) view.wolfTalk = toWolfTalk(i.messages, i.lang, TALK_MAX);
   }
   if (kind !== 'night' && i.phase === 'day_voting' && i.votes) view.myVote = i.votes.find((v) => v.voterId === i.bot.id && v.targetId)?.targetId ?? null;

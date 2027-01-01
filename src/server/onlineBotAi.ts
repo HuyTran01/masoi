@@ -127,7 +127,8 @@ export function buildOnlineBotView(
   view.nights = match.botMinds?.minds[bot.id]?.nights;
   if (brainOn()) {
     view.talk = toViewChat(room.chatMessages.filter((c) => c.timestamp >= (match.dayStartedAt ?? 0)), only, TALK_MAX, TALK_MAX);
-    view.past = toPastTalk(room.chatMessages, match.dayStartedAt ?? 0, only, match.matchId);
+    const past = toPastTalk(room.chatMessages, match.dayStartedAt ?? 0, only, match.matchId);
+    if (past.length) view.past = past;
     // a Wolf's head keeps hearing its own channel, by day too
     if (view.pack) view.wolfTalk = toWolfTalk(room.chatMessages, only, TALK_MAX);
   }
