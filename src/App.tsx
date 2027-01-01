@@ -257,6 +257,7 @@ interface SavedAIMatchSnapshot {
   elderSealActive?: boolean;
   votes: VoteRecord[];
   hasVoted: boolean;
+  voteLocked?: boolean;
   messages: ChatMessage[];
   notebook: AgrouNotebookState;
   suspectTags: Record<string, 'wolf_suspect' | 'trusted' | undefined>;
@@ -6093,7 +6094,16 @@ export default function App() {
 
   // Persist active AI Practice match snapshot to sessionStorage so F5 reload can offer instant resume (BUG-09)
   const lastSnapshotPhaseKeyRef = useRef('');
+  const flushSnapshotRef = useRef<(() => void) | null>(null);
+  // A phone closes or hides a tab with no warning: write what the debounce below still holds.
   useEffect(() => {
+    const flush = (e: Event) => void ((e.type === 'pagehide' || document.hidden) && flushSnapshotRef.current?.());
+    addEventListener('pagehide', flush);
+    addEventListener('visibilitychange', flush);
+    return () => (removeEventListener('pagehide', flush), removeEventListener('visibilitychange', flush));
+  }, []);
+  useEffect(() => {
+    if (shellState !== 'paused') flushSnapshotRef.current = null; // a finished or abandoned match is not written back
     // Recorded: drop the snapshot. This effect runs in the same commit as finishGame and may have just rewritten it.
     if (gameMode === 'ai_practice' && phase === 'game_over') return clearSavedAIMatchSnapshot();
     if (
@@ -6124,6 +6134,7 @@ export default function App() {
         elderSealActive,
         votes,
         hasVoted,
+        voteLocked: voteLockKey === `${matchInstanceId}:${round}` || undefined,
         messages: messages.slice(-60),
         notebook,
         suspectTags,
@@ -6160,9 +6171,10 @@ export default function App() {
       // ignore quota errors
     }
     };
+    flushSnapshotRef.current = save;
     // Phase/round/step changes, every ballot and a verdict are saved right away; other state changes are debounced.
     const nightKey = [tonightWolfVictimId, secondWolfTargetId, guardTargetTonightId, hunterTargetTonightId, witchHealTargetTonightId, witchPoisonTargetId, seerTargetTonightId, hasInspectedTonight, nightConfirmedRound, doppelgangerTargetId, cupidLovers].join();
-    const phaseKey = `${nightKey}|${phase}|${round}|${nightStepIndex}|${pendingNightTransition ? 'verdict' : ''}|${pendingSoloFinish ? 'finished' : ''}|${isRoleCardInitialOpen}|${(gmAnnouncement ?? pendingDawnAfterDeath)?.id}|${votes.map((v) => v.voterId + v.targetId).join()}`;
+    const phaseKey = `${nightKey}|${phase}|${round}|${nightStepIndex}|${pendingNightTransition ? 'verdict' : ''}|${pendingSoloFinish ? 'finished' : ''}|${isRoleCardInitialOpen}|${(gmAnnouncement ?? pendingDawnAfterDeath)?.id}|${voteLockKey}|${votes.map((v) => v.voterId + v.targetId).join()}`;
     if (phaseKey !== lastSnapshotPhaseKeyRef.current) {
       lastSnapshotPhaseKeyRef.current = phaseKey;
       save();
@@ -6209,14 +6221,16 @@ export default function App() {
     preferredRole,
     preferredStoryline,
     eventBanner,
+    voteLockKey,
   ]);
 
-  const resumeVoteRef = useRef<{ mayorId: string | null; wolfIds: string[] } | null>(null);
+  const resumeVoteRef = useRef<{ mayorId: string | null; wolfIds: string[]; locked?: boolean } | null>(null);
   useEffect(() => {
     const resume = resumeVoteRef.current;
     if (!resume) return;
     resumeVoteRef.current = null;
     scheduleBotDayVotes(resume.mayorId, resume.wolfIds);
+    if (resume.locked) void handleConfirmVoteEarly();
   });
   const handleResumeSavedMatch = useCallback(() => {
     if (!savedMatchSnapshot) return;
@@ -6277,6 +6291,7 @@ export default function App() {
     setElderSealActive(Boolean(savedMatchSnapshot.elderSealActive));
     setVotes(savedMatchSnapshot.votes);
     setHasVoted(savedMatchSnapshot.hasVoted);
+    setVoteLockKey(savedMatchSnapshot.voteLocked ? `${matchInstanceIdRef.current}:${savedMatchSnapshot.round}` : '');
     setMessages(savedMatchSnapshot.messages);
     setNotebook(savedMatchSnapshot.notebook || createInitialNotebook());
     setSuspectTags(savedMatchSnapshot.suspectTags || {});
@@ -6324,7 +6339,7 @@ export default function App() {
       setGmAnnouncement(savedMatchSnapshot.verdict ?? null);
     } else if (savedMatchSnapshot.phase === 'day_voting') {
       // Armed after the restored players/round/votes have rendered: this closure still sees the boot-time village.
-      resumeVoteRef.current = { mayorId: savedMatchSnapshot.mayorId, wolfIds: savedMatchSnapshot.knownWolfIds ?? [] };
+      resumeVoteRef.current = { mayorId: savedMatchSnapshot.mayorId, wolfIds: savedMatchSnapshot.knownWolfIds ?? [], locked: savedMatchSnapshot.voteLocked };
     }
     // A day resumed mid-talk needs nothing lined up: the bots' table starts talking again by itself.
   }, [savedMatchSnapshot, preferredStoryline, currentUser.id, scheduleBotDayVotes, lang]);

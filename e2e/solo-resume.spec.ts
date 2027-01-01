@@ -138,6 +138,36 @@ test('reload during the vote keeps my vote selected', async ({ page }) => {
   await expect(page.getByTestId(target!)).toHaveAttribute('aria-pressed', 'true');
 });
 
+// A phone drops or reloads a tab with no warning: both used to lose whatever the 3 s save debounce still held.
+test('a line typed a second before a reload is still there, and a bot still answers', async ({ page }) => {
+  await startSolo(page);
+  await clickThrough(page, () => seen(page, 'day-discussion-console'));
+  await page.waitForTimeout(4000); // the morning is saved; only the line below is new
+  await page.getByTestId('hud-chat-btn').click();
+  await page.getByTestId('chat-message-input').fill('ai đáng nghi nhất vậy mọi người?');
+  await page.getByTestId('chat-send-btn').click();
+  await page.waitForTimeout(1000);
+  await resume(page);
+  const lines = () => page.evaluate(() => (JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!).messages as { senderId: string; text: string; isSystem?: boolean }[]).filter((m) => !m.isSystem));
+  const mine = async () => (await lines()).findIndex((m) => m.text === 'ai đáng nghi nhất vậy mọi người?');
+  expect(await mine()).toBeGreaterThanOrEqual(0);
+  await expect.poll(async () => (await lines()).slice((await mine()) + 1).some((m) => m.senderId.startsWith('bot_')), { timeout: 45_000 }).toBe(true);
+});
+
+test('a locked ballot is still locked after a reload', async ({ page }) => {
+  await startSolo(page);
+  await toVote(page);
+  await print(page).click();
+  const lock = page.getByTestId('voting-console-confirm-btn');
+  await lock.click();
+  await expect(lock).toBeDisabled();
+  await resume(page); // while the bots are still voting
+  await expect(lock).toBeDisabled();
+  await expect(lock).toContainText('Đã chốt');
+  // and the day still ends by itself
+  await expect(page.getByTestId('gm-announcement-continue-btn')).toBeVisible({ timeout: 45_000 });
+});
+
 test('reload on the dusk board never holds the decided vote again', async ({ page: first }) => {
   test.setTimeout(600_000);
   // About one Solo day in ten ends the match (a lynched Tanner): deal again until a night 2 is left to go to.
