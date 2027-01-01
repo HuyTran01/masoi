@@ -49,6 +49,8 @@ export interface DayState {
   spoke: number;
   said?: string;
   landed?: number[];
+  /** The last answer to a person since they typed: whatever comes next waits until it has been read. */
+  answered?: { at: number; text: string };
   free: number;
   /** The floor has its own clock: when it was last handed to somebody, and how long until the next. */
   floor?: number;
@@ -69,6 +71,8 @@ const PER_MINUTE = 12;
 const THINK_MS = 9000;
 /** A line that would wait longer than this for the floor is old news: it is dropped. */
 const STALE_LINE_MS = 12_000;
+/** An answer to a person waits for nobody, but does not come up on top of a line that has only just landed. */
+const JUST_MS = 2500;
 const floorAt = (t: DayState): number => Math.max(t.spoke + readMs(t.said), t.landed && t.landed.length >= PER_MINUTE ? t.landed[0] + 60_000 : 0);
 /** Seconds an answer may take: with less left, a failed call is not asked again. */
 const ANSWER_S = 12;
@@ -139,6 +143,7 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
     const others = bots.filter((b) => b.id !== speaker.id);
     const named = others.filter((b) => mentionsName(line.text, plainName(b.name), table));
     const person = !speaker.bot;
+    if (person) delete t.answered;
     // Nobody guesses whom a person's words are for: everybody they may concern hears them and decides for itself (named,
     // voting the speaker, or lately talking to them); when that is nobody, somebody or other picks it up
     const before = s.chat.slice(0, s.chat.indexOf(line)).slice(-6);
@@ -359,16 +364,18 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
         const sent = room.live((s) => stateOf(s).typed?.some((l) => l.by === turn.botId && l.text === vi) || s.chat.some((c) => c.senderId === turn.botId && c.at >= s.dayStartedAt && (c.text === vi || c.text === en[i])));
         if (sent) continue;
         const ms = typingMs(vi, personaOf(name ?? '', room.live((s) => s.seats.map((p) => p.name))));
-        // an answer to a person waits for nobody (for them the model's own time already was typing time). A line
-        // beside a ballot goes out only onto a free floor; any other waits until the last one has been read
+        // the first answer to what a person typed waits for nobody (the model's own time already was typing time), the
+        // next one until that has been read. A line beside a ballot goes out only onto a free floor; any other waits
+        // until the last one has been read
         const wait = turn.person && !i ? Math.max(300, Math.min(ms, 1500) - (room.now() - asked)) : Math.min(ms, turn.person ? 1500 : 3000);
         const start = room.live((s) => {
           if (s.phase !== phase) return;
           const t = stateOf(s);
           const now = room.now();
-          const free = floorAt(t);
+          const free = !turn.person ? floorAt(t) : t.answered ? t.answered.at + readMs(t.answered.text) : t.spoke <= now ? t.spoke + JUST_MS : 0;
           if (!turn.person && (ballot ? free > now + wait : free - now > STALE_LINE_MS)) return;
-          const lands = Math.max(now + wait, turn.person ? 0 : free);
+          const lands = Math.max(now + wait, free);
+          if (turn.person) t.answered = { at: lands, text: vi };
           (t.typed ??= []).push({ by: turn.botId, text: vi, ...(turn.person ? { person: true as const } : {}) });
           t.landed = [...(t.landed ?? []), lands].sort((a, b) => a - b).slice(-PER_MINUTE);
           if (lands >= t.spoke) (t.spoke = lands), (t.said = vi);
@@ -378,6 +385,13 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
         room.typing({ playerId: turn.botId, channel: 'main', ms });
         let dropped = false;
         await room.sleep(start - room.now() + (room.pace?.(wait) ?? wait));
+        // an answer to a person went in front of it meanwhile: it waits until that has been read, or is old news
+        const due = room.now();
+        const behind = () => (turn.person ? 0 : room.live((s) => { const a = stateOf(s).answered; return a ? a.at + readMs(a.text) - room.now() : 0; }) ?? 0);
+        for (let ms = behind(); ms > 0; ms = behind()) {
+          if (room.now() + ms - due > STALE_LINE_MS) return void room.live((s) => { const t = stateOf(s); t.typed = t.typed?.filter((l) => l.by !== turn.botId || l.text !== vi); });
+          await room.sleep(ms);
+        }
         room.live((s) => {
           const typed = stateOf(s).typed;
           const mine = typed?.findIndex((l) => l.by === turn.botId && l.text === vi) ?? -1;
@@ -387,6 +401,8 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
           s.post(turn.botId, { vi, en: en[i] ?? vi }, `bot_${turn.person ? 'reply' : 'talk'}_${s.matchKey}_${s.day}_${room.now().toString(36)}${i || ''}_${turn.botId}`);
           addSaid(s.minds, filed, vi);
           posted = true;
+          const t = stateOf(s);
+          if (room.now() > t.spoke) (t.spoke = room.now()), (t.said = vi);
           // the person has had words: a reload from here on does not ask for the answer again
           const run = stateOf(s).busy[turn.key!];
           if (run && !turn.takesBallot) delete run.turn;

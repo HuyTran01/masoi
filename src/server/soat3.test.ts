@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { buildBaseView, buildBotAiPrompt, sanitizeBotAiView, type BotAiView } from '../game/botAi.ts';
 import { buildAfterPrompt } from '../game/botDayPrompt.ts';
 import { nightLog } from '../game/botBrain.ts';
+import { addThought, emptyMinds } from '../game/botMind.ts';
 import type { NightActions, Player, RoleId } from '../types/game.ts';
 
 const players = (['werewolf', 'cursed', 'seer', 'villager', 'villager'] as RoleId[]).map((roleId, i) => ({ id: `p${i}`, name: ['Cu Tèo', 'Bảo Trâm', 'Lan Anh', 'Minh Khôi', 'Ngọc Hân'][i], avatar: '', roleId, isAlive: true, isBot: i > 0 })) as unknown as Player[];
@@ -54,4 +55,24 @@ test('a Solo client carries which of the pack is the Pup, and nothing of it outs
 test('after the match the cards of the whole table are there to read', () => {
   const view = { ...buildBaseView('chat', 'vi', 3, players[3], players, []), after: { hook: { t: 'hanged_wrong', by: [] }, winner: 'villagers', roles: Object.fromEntries(players.map((p) => [p.id, p.roleId])) } } as unknown as BotAiView;
   assert.match(buildAfterPrompt(view).user, /Bài của mọi người: «Tèo» là Ma Sói; «Trâm» là Bán Sói/);
+});
+
+test('after the match, lines typed before the cards turned are not "just typed"', () => {
+  const chat = [
+    { from: 'Bảo Trâm', text: 'tui đâu có sói' },
+    { from: 'GM', text: 'Cu Tèo bị treo cổ!', sys: true },
+  ];
+  const after = { hook: { t: 'hanged_wrong', by: [] }, winner: 'villagers', roles: Object.fromEntries(players.map((p) => [p.id, p.roleId])) };
+  const ask = (lines: unknown[]) => buildAfterPrompt({ ...buildBaseView('chat', 'vi', 3, players[3], players, []), chat: lines, after } as unknown as BotAiView).user;
+  assert.match(ask(chat), /lúc còn đang chơi, chưa lật bài: [^\n]*tui đâu có sói/);
+  assert.doesNotMatch(ask(chat), /[Vv]ừa nhắn/);
+  const later = ask([...chat, { from: 'Lan Anh', text: 'thắng rồi nha' }]);
+  assert.match(later, /Sau khi lật bài, vừa nhắn: [^\n]*thắng rồi nha/);
+  assert.doesNotMatch(later, /vừa nhắn: [^\n]*tui đâu có sói/);
+});
+
+test('a thought is kept to its last word', () => {
+  const think = 'Mía là TT thật và đang dẫn cả làng, cắn Mía trước khi nó soi thêm. Mía sống qua 2 lần cắn nên có thể đang được che, nhưng đêm này Bảo Vệ khó che liên tiếp. Còn Huy thì để sau, nó chưa nghi mình.';
+  const store = emptyMinds();
+  assert.equal(addThought(store, { playerId: 'p0', day: 3, when: 'night', think })!.think, think);
 });

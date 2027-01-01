@@ -98,6 +98,69 @@ test('a person calls a bot whose own line still waits for the floor: the answer 
   }
 });
 
+/** Seats, a chat and a clock: runs the day's turns with the given heads, each `think` ms slow. */
+async function floorOf(heads: Record<string, Array<{ vi?: string; think: number }>>, script: (t: { say: (text: string) => void; pass: (ms: number) => Promise<void>; chat: Array<{ senderId: string; text: string; at: number }> }) => Promise<void>) {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 });
+  try {
+    const minds = emptyMinds();
+    const chat: Array<{ id: string; senderId: string; text: string; at: number }> = [];
+    const s = {
+      day: 1, phase: 'day_discussion', endsAt: Date.now() + 120_000, dayStartedAt: 0, minds, seats: seats(5), chat, table: { claims: [], acts: [] }, votes: [],
+      view: (_: string, id: string) => ({ players: [], self: { id }, chat: [] }),
+      post: (by: string, line: { vi: string }, id: string) => void chat.push({ id, senderId: by, text: line.vi, at: Date.now() }),
+      vote: () => true,
+    } as unknown as LiveTable;
+    const room = {
+      live: (fn: (s: LiveTable) => unknown) => fn(s),
+      ask: async (view: { self: { id: string } }) => {
+        const head = heads[view.self.id]?.shift();
+        if (!head) return { kind: 'chat', quiet: true };
+        await new Promise((r) => setTimeout(r, head.think));
+        return { kind: 'chat', vi: head.vi, en: head.vi };
+      },
+      typing: () => {}, keep: () => {}, sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, Math.max(0, ms))), now: () => Date.now(), rng: () => 0, hold: () => {},
+    } as unknown as BotRoom;
+    const pass = async (ms: number) => {
+      for (let i = 0; i < ms / 250; i++) {
+        for (const turn of dueTurns(s, Date.now(), () => 0)) void runDayTurn(room, turn);
+        mock.timers.tick(250);
+        await flush();
+      }
+    };
+    await script({ say: (text) => void chat.push({ id: `q${chat.length}`, senderId: 'p0', text, at: Date.now() }), pass, chat });
+    return chat.filter((c) => c.senderId !== 'p0');
+  } finally {
+    mock.timers.reset();
+  }
+}
+
+test('two bots answer a person: the second answer waits until the first has been read', async () => {
+  const names = seats(5).map((p) => p.name);
+  const lines = await floorOf({ p1: [{ vi: 'tui nghi Ngân á, nó hối mọi người chốt từ đầu ngày tới giờ', think: 3000 }], p2: [{ vi: 'tui chưa nghi ai hết', think: 3250 }] }, async (t) => {
+    t.say(`${names[1]} với ${names[2]} nghi ai`);
+    await t.pass(25_000);
+  });
+  const mine = lines.filter((c) => c.text.startsWith('tui '));
+  assert.equal(mine.length, 2, JSON.stringify(lines));
+  // (this clock steps by 250 ms)
+  assert.ok(mine[1].at - mine[0].at + 250 >= readMs(mine[0].text), `${mine[1].at - mine[0].at} ms apart`);
+});
+
+test('an answer that goes in front of a waiting line is read before that line lands', async () => {
+  const names = seats(5).map((p) => p.name);
+  // p1 speaks of its own accord and waits for the floor; p2 is called meanwhile and answers first
+  const lines = await floorOf({ p1: [{ vi: 'mở hàng một câu cho có không khí nè mấy bà', think: 500 }, { vi: 'câu thứ hai của tui còn chờ', think: 500 }], p3: [{ vi: 'chen vô đợi sàn đó nha cả nhà', think: 500 }], p4: [{ vi: 'tui cũng đợi sàn nè', think: 500 }], p2: [{ vi: 'tui đáp nè, tui nghi người hối chốt phiếu sớm nhất', think: 2000 }] }, async (t) => {
+    await t.pass(12_500);
+    t.say(`${names[2]} nghi ai`);
+    await t.pass(30_000);
+  });
+  const at = lines.findIndex((c) => c.text.startsWith('tui đáp nè'));
+  assert.ok(at >= 0, JSON.stringify(lines));
+  const next = lines[at + 1];
+  assert.ok(next, JSON.stringify(lines));
+  assert.ok(next.at - lines[at].at + 250 >= readMs(lines[at].text), `${next.at - lines[at].at} ms after the answer`);
+});
+
 test('a ballot does not wait out a slow thought, and nothing of that thought is said or counted afterwards', async () => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 });
   try {

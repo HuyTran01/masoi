@@ -670,7 +670,10 @@ export function buildAfterPrompt(v: BotAiView): BotAiPrompt {
               : vi ? `Bạn vote đúng, ${nm(h.who)} bị treo và đúng là Sói.` : `You voted right: ${nm(h.who)} hanged and was a Werewolf.`;
   const winner =
     a.winner === 'werewolves' ? (vi ? 'Phe Sói thắng' : 'The Werewolves won') : a.winner === 'villagers' ? (vi ? 'Phe Dân thắng' : 'The village won') : a.winner === 'draw' ? (vi ? 'Ván hòa' : 'A draw') : a.winner === 'lovers' ? (vi ? 'Cặp đôi thắng' : 'The lovers won') : vi ? 'Kẻ Chán Đời thắng' : 'The Tanner won';
-  const talkSoFar = v.chat.filter((c) => !c.sys).slice(-4);
+  // typed while the match was still on, it is no answer to what the cards show: a bot went on playing
+  const end = v.chat.map((c) => Boolean(c.sys)).lastIndexOf(true);
+  const typed = (list: typeof v.chat) => list.filter((c) => !c.sys).slice(-4).map((c) => `${c.from}: "${c.text}"`).join(' | ');
+  const [inPlay, cardsUp] = end < 0 ? ['', typed(v.chat)] : [typed(v.chat.slice(0, end)), typed(v.chat.slice(end))];
   const task = vi
     ? 'Muốn nói gì thì nói, theo tính của bạn: một câu ngắn như đang chat, dưới 14 chữ. Nhắc tới chuyện ván thì đúng như bài đã lật ở trên.'
     : 'Say whatever you like, the way your temper would: one short line as typed in a chat, under 14 words. What you say about the match has to fit the cards above.';
@@ -707,7 +710,8 @@ export function buildAfterPrompt(v: BotAiView): BotAiPrompt {
     ...whole,
     `${brain ? (vi ? 'Một chuyện của riêng bạn trong ván' : 'One thing that happened to you') : vi ? 'Chuyện của bạn' : 'What happened to you'}: ${fact}`,
     ...(v.redo ? [vi ? `Câu "${v.redo}" sai so với bài đã lật ở trên, viết lại cho đúng.` : `"${v.redo}" is not what the cards show: write it again, truthfully.`] : []),
-    ...(talkSoFar.length ? [`${vi ? 'Vừa nhắn' : 'Just typed'}: ${talkSoFar.map((c) => `${c.from}: "${c.text}"`).join(' | ')}`] : []),
+    ...(inPlay ? [`${vi ? 'Mấy tin cuối lúc còn đang chơi, chưa lật bài' : 'The last lines while the match was still on, before the cards turned'}: ${inPlay}`] : []),
+    ...(cardsUp ? [`${vi ? 'Sau khi lật bài, vừa nhắn' : 'Just typed, now that the cards are up'}: ${cardsUp}`] : []),
     ...(vi ? [CHAT] : []),
     // its own head is given no word count to keep to, and may say nothing
     brain
