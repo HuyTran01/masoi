@@ -813,7 +813,7 @@ export function buildSayPrompt(v: BotAiView): BotAiPrompt {
         why: `${s.from} hỏi sao bạn chỉ ${cur}. Trả lời đúng lý do trong đầu: «${s.why || 'vote bừa'}».${same}`,
         snap: `${s.from} vừa chửi hoặc cà khịa bạn. Đáp một câu bực hoặc chọc lại, đừng nhắc chuyện treo ai.`,
         banter: `${s.from} nói chuyện ngoài lề. Đáp một câu phiếm, đừng nhắc chuyện treo ai.`,
-        torn: `${heard} Câu đó trúng chỗ bạn chưa chắc, nhưng phiếu vẫn ở ${cur}. Nhắn một câu để lộ là đang phân vân về đúng ý vừa nghe, theo tính bạn: đứa nóng thì gắt lên vì phân vân, đứa nhát thì xót, đứa lì thì bực vì bị nói trúng, đứa hay đùa thì cười trừ.${stock} Không tha, không rút phiếu.${s.why ? ` Lý do trong đầu: ${s.why}. Họ hỏi vì sao thì nói luôn lý do đó.` : ''}`,
+        torn: `${heard} Câu đó trúng chỗ bạn chưa chắc, nhưng phiếu vẫn ở ${cur}. Nhắn một câu để lộ là đang phân vân về đúng ý vừa nghe, theo tính bạn: đứa nóng thì gắt lên vì phân vân, đứa nhát thì xót, đứa lì thì bực vì bị nói trúng, đứa hay đùa thì cười trừ.${stock} Không tha, không rút phiếu.${s.why ? ` Lý do trong đầu: ${s.why}. ${askedWhy(v) ? 'Họ đang hỏi vì sao: câu của bạn phải có lý do đó.' : 'Họ hỏi vì sao thì nói luôn lý do đó.'}` : ''}`,
       }[s.act]
     : {
         drop: `${where(`${cur} is not who you point at any more, and you point at nobody else yet.`)}${gone}${yours}${open}`,
@@ -822,7 +822,7 @@ export function buildSayPrompt(v: BotAiView): BotAiPrompt {
         why: `${s.from} asks why you point at ${cur}. Answer with the reason in your head: «${s.why || 'a blind pick'}».${same}`,
         snap: `${s.from} just insulted or jabbed you. One annoyed or teasing line back, nothing about hanging anybody.`,
         banter: `${s.from} said something off topic. One small-talk line back, nothing about hanging anybody.`,
-        torn: `${heard} That one got to you, but your vote stays on ${cur}. One line that shows you are torn about that very point, in your own temper: a hot one snaps at being unsure, a timid one feels sorry, a stubborn one is annoyed that it landed, a joker laughs it off.${stock} Do not let them off or pull your vote.${s.why ? ` Your reason: ${s.why}. If they ask why, give it.` : ''}`,
+        torn: `${heard} That one got to you, but your vote stays on ${cur}. One line that shows you are torn about that very point, in your own temper: a hot one snaps at being unsure, a timid one feels sorry, a stubborn one is annoyed that it landed, a joker laughs it off.${stock} Do not let them off or pull your vote.${s.why ? ` Your reason: ${s.why}. ${askedWhy(v) ? 'They are asking why: your line has to give it.' : 'If they ask why, give it.'}` : ''}`,
       }[s.act];
   // said last so it is the freshest thing: a line that lets go has to take it up
   const last = (s.act === 'drop' || s.act === 'move') && s.y ? (vi ? `\nCâu của bạn phải dính vào ý này: ${s.y}.` : `\nYour line has to take up this point: ${s.y}.`) : '';

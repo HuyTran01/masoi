@@ -33,7 +33,7 @@ test('torn about a line that asks why, the reason in the head is in the prompt a
   const say = { from: 'Hải Đăng', y: 'Đăng bảo Lam không có lý do để vote Đăng', act: 'torn', cur: 'Đăng', why: 'dồn phiếu cho chắc' };
   for (let seed = 0; seed < 60; seed++) {
     const line = task(view({ kind: 'chat', say }, seed));
-    assert.match(line, /Lý do trong đầu: dồn phiếu cho chắc\. Họ hỏi vì sao thì nói luôn/);
+    assert.match(line, /Lý do trong đầu: dồn phiếu cho chắc\. Họ đang hỏi vì sao: câu của bạn phải có lý do đó/);
     assert.doesNotMatch(line, BAN);
     assert.equal(task(view({ kind: 'chat', say }, seed, 'werewolf')), line);
   }
