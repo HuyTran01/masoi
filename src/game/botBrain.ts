@@ -124,6 +124,20 @@ export function saidBallot(chat: Array<{ senderId: string; text: string; timesta
 export const standInNote = (day: number, target: string, players: Player[]): string =>
   `Ngày ${day}: bạn chưa kịp bỏ phiếu, hệ thống bỏ thay: ${target === CAMPFIRE_ABSTAIN_ID ? 'phiếu trắng' : `bạn vote ${plainName(players.find((p) => p.id === target)?.name ?? '?')}`}.`;
 
+/** Rules of the game itself that new players get wrong. Facts only; a power is named only when the deck holds it. */
+function tableFacts(deck: RoleId[]): string[] {
+  const has = (r: RoleId) => deck.includes(r);
+  const some = (list: Array<[RoleId, string]>) => list.filter(([r]) => has(r)).map(([, words]) => words);
+  const deaths = some([['witch', 'bình độc'], ['hunter', 'đạn Thợ Săn'], ['cupid', 'chết theo tình nhân'], ['wolf_pup', 'bầy cắn hai sau khi Sói Con chết']]);
+  const untold = some([['seer', 'bị soi'], ['bodyguard', 'được che'], ['witch', 'được cứu']]);
+  return [
+    'Người đã chết không nói và không bỏ phiếu được nữa, nên hỏi họ cũng không ai trả lời.',
+    `Không ai đưa ra được bằng chứng về vai mình, lời khai chỉ là lời nói${has('seer') ? '; kết quả soi chỉ người soi thấy' : ''}.`,
+    ...(deaths.length ? [`Sáng ra quản trò chỉ báo ai chết, không nói chết vì gì; một đêm có thể chết hơn một người (${deaths.join(', ')}).`] : []),
+    ...(untold.length ? [`Người ${untold.join(', ')} không được báo.`] : []),
+  ];
+}
+
 /** `view` has been through `quoted`: names sit in «», typed words in "". */
 export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   const name = (id: string) => view.players.find((p) => p.id === id)?.name ?? '?';
@@ -204,6 +218,7 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
     ...(deck.includes('tanner') ? ['Kẻ Chán Đời bị làng bỏ phiếu treo thì thắng một mình.'] : []),
     ...(view.mayorId ? ['Phiếu của Thị Trưởng tính bằng hai.'] : []),
     'Ba ngày đêm liền không ai chết thì ván hòa.',
+    ...tableFacts(deck),
   ].join(' ');
 
   if (view.sealed) {
