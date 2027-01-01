@@ -7,7 +7,7 @@ import { createOnlineBotAi } from './onlineBotAi.ts';
 import { passGate } from './testGate.ts';
 import { plainName } from '../game/botAi.ts';
 import { bareCall } from '../game/botAsked.ts';
-import { lineFault, shortNames, type LineRules } from '../game/botVoice.ts';
+import { lineFault, samePhrase, shortNames, type LineRules } from '../game/botVoice.ts';
 import { PERSONAS } from '../game/botPersona.ts';
 
 const names = ['Long', 'Tuấn Kiệt', 'Lan Anh', 'Bảo Trâm'];
@@ -73,6 +73,18 @@ test('a person calling one bot by name at a real table is answered by that bot, 
     Math.random = real;
     mock.timers.reset();
   }
+});
+
+test('a point somebody else just made is not made again unless somebody waits for it', async () => {
+  // the other line goes up while this bot is still typing, which is how the three got past the echo nets
+  const again = { who: 'Đức Huy', asker: 'Bảo Trâm', asked: 'ai nói một câu coi', meanwhile: ['Bảo Trâm', 'ờ, chết hồi nào v'] as [string, string], write: ['ủa chết hồi nào v trời, ai ngủ quên vậy ta'] };
+  assert.equal((await turn({ ...again, why: { t: 'chat' } })).line, '');
+  // asked by name: answered all the same
+  assert.match((await turn({ ...again, asked: 'Huy đêm qua thấy gì', write: ['tui ngủ, chết hồi nào đâu có hay'] })).line, /chết hồi nào/);
+  const names = ['Đức Huy', 'Bảo Trâm'];
+  assert.ok(samePhrase('ai biết chết hồi nào không ta', ['ờ, chết hồi nào v'], names));
+  assert.ok(!samePhrase('chốt Trâm đi mn ơi', ['thôi chốt Trâm đi mn'], names), 'a call to close the ballot is not one');
+  assert.ok(!samePhrase('t nghi Huy', ['t nghi Trâm'], names), 'two words are nothing');
 });
 
 test('a line saying its speaker is not in the group is never posted', () => {

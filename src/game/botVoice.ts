@@ -34,6 +34,23 @@ export const isSilenceTalk = (line: string): boolean => SILENCE.test(line);
 
 const words = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
+// particles: a phrase is the same point with or without them
+const PARTICLES = new Set('ờ ừ ủa ơ hả á à v vậy thế ta trời nha nè đó đấy ạ luôn chứ nhỉ hen ha dữ z zậy'.split(' '));
+/** A call onto a name, or to close the ballot: many mouths saying it at once is what a table does. */
+const CALLS = /(?<![\p{L}])(?:chốt|dồn|vote|treo|bỏ)(?![\p{L}])/iu;
+
+/** Three words of meaning in a row (names aside) that one of these lines already has: the same point put again. */
+export function samePhrase(line: string, others: string[], names: string[]): boolean {
+  const named = new Set(names.flatMap(words));
+  if (CALLS.test(line) && (words(line).some((w) => named.has(w)) || /(?<![\p{L}])(?:chốt|đi|nha|mn)(?![\p{L}])/iu.test(line))) return false;
+  const runs = (s: string) => {
+    const w = words(s).filter((x) => !PARTICLES.has(x) && !named.has(x));
+    return w.slice(2).map((_, i) => w.slice(i, i + 3).join(' '));
+  };
+  const mine = runs(line);
+  return mine.length > 0 && others.some((o) => runs(o).some((r) => mine.includes(r)));
+}
+
 /** Four words in a row already said at the table lately. */
 export function echoes(line: string, recent: string[]): boolean {
   const gram = (w: string[]) => w.slice(0, Math.max(0, w.length - 3)).map((_, i) => w.slice(i, i + 4).join(' '));

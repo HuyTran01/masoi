@@ -8,7 +8,7 @@ import { ABSTAIN, hasSecret, mentionsName, namesDead, packVoteWish, covered, sai
 import { doomedMate, addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, pinDays, sway, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
 import { ROLES } from './roles.ts';
 import { personaOf, pushedOf, type Persona, type Pushed, honorific, wornHabits } from './botPersona.ts';
-import { isGrunt, isProof, sansProof, sansResult, offBook, ASK_WHOM, againstBallot, saysBlank, stillOn, asksBack, CONCEDE, type LineRules, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, inFull, mostly, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, scriptedAgain, shortNames, styleLine, trimTics, typingMs, type Intent, ownPronouns, restates, ballotLie, toSelf, offCourse, parroting, shortEcho, dropHabits, bareName } from './botVoice.ts';
+import { samePhrase, isGrunt, isProof, sansProof, sansResult, offBook, ASK_WHOM, againstBallot, saysBlank, stillOn, asksBack, CONCEDE, type LineRules, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, inFull, mostly, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, scriptedAgain, shortNames, styleLine, trimTics, typingMs, type Intent, ownPronouns, restates, ballotLie, toSelf, offCourse, parroting, shortEcho, dropHabits, bareName } from './botVoice.ts';
 import { aboutNight, drawIntent, NIGHT_KINDS, NIGHT_LINES } from './botIntent.ts';
 import { namedSeats } from './autoGM.ts';
 import { ruleAsked } from './botRules.ts';
@@ -564,6 +564,8 @@ function fallbackLine(s: LiveTable, botId: string, why: Why, r: Ready, rng: () =
 const RUSHED_MS = 3000;
 /** Between two lines on the table. */
 const LINE_GAP_MS = 2500;
+/** How long another's point is too fresh to be made again. */
+const SAID_NOW_MS = 20_000;
 const OWED_LINE = /^bot_(reply|follow|claim|seed|defend|accused|rv_said|rv_moved)/;
 /** A ready-made line that is no answer to a person is not said this soon after one of theirs: silence beats it. */
 const AFTER_PERSON_MS = 4000;
@@ -588,7 +590,7 @@ function honest(s: LiveTable, botId: string, line: { vi: string; en: string | un
   return { vi: styleLine(vi, persona, said), en: s.en ? en : styleLine(vi, persona, said) };
 }
 
-async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, opts: { when: 'dawn' | 'vote' | 'revote'; along?: (s: LiveTable) => void; apart?: boolean; crowded?: () => void; beaten?: (s: LiveTable, vi: string) => boolean }): Promise<boolean> {
+async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, opts: { when: 'dawn' | 'vote' | 'revote'; along?: (s: LiveTable) => void; apart?: boolean; crowded?: () => void; beaten?: (s: LiveTable, vi: string) => boolean; /** Somebody asked this bot: it is said even if the point was just made. */ waited?: boolean }): Promise<boolean> {
   const plan = room.live((s) => {
     if (!s.seats.some((p) => p.id === botId && p.alive && p.bot)) return null;
     const persona = personaIn(s, botId);
@@ -651,6 +653,11 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
       // (a word or two is what anybody types: only right on top of it)
       if (s.chat.slice(plan.line.vi.trim().split(/\s+/).length <= 2 ? -1 : -3).some((c) => c.text === plan.line.vi)) return false;
       if (opts.beaten?.(s, plan.line.vi)) return false;
+      // the same point in other words a moment after somebody else made it: nobody waits for that
+      if (!opts.waited && !OWED_LINE.test(idHead) && !/^bot_(rally|voted|rv_)/.test(idHead) && !s.table.claims.some((c) => c.by === botId && c.role === 'seer')) {
+        const justNow = s.chat.filter((c) => c.senderId !== botId && room.now() - c.at < SAID_NOW_MS && s.seats.some((p) => p.id === c.senderId)).map((c) => c.text);
+        if (samePhrase(plan.line.vi, justNow, s.seats.map((p) => plainName(p.name)))) return false;
+      }
       // the count is the match's own: the same match gives the same ids
       // a ballot that goes with a line moves in the same step as the line
       opts.along?.(s);
@@ -1148,7 +1155,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   const when = room.live((s) => (s.phase === 'day_voting' ? ('vote' as const) : ('dawn' as const))) ?? 'dawn';
   // "_can": a line of its own argues nothing, so nobody spends a call weighing it
   // "_dead": a ready-made word on a death waits its turn where other ready-made openers are dropped
-  if (line && (await send(room, job.botId, line, `bot_${why.t === 'answer' && why.follow ? 'follow' : owed ? 'reply' : why.t}${opener ? '_dead' : ''}${own ? '' : '_can'}`, { when, beaten: own ? beaten : undefined }))) {
+  if (line && (await send(room, job.botId, line, `bot_${why.t === 'answer' && why.follow ? 'follow' : owed ? 'reply' : why.t}${opener ? '_dead' : ''}${own ? '' : '_can'}`, { when, beaten: own ? beaten : undefined, waited: why.t === 'answer' && why.toMe }))) {
     if (own) room.act?.(job.botId, own.act, line.vi);
     answered(line);
     // the model that wrote the reaction is the one that read the answer; a ready-made line has read nothing
