@@ -3,9 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildBaseView, buildBotAiPrompt, packFor, parseBotAiDecision, sanitizeBotAiView, type BotAiView } from '../game/botAi.ts';
 import { ROLES } from '../game/roles.ts';
-import { ROLE_TIPS, TABLE_TIPS } from '../game/roleTips.ts';
+import { drawTips } from '../game/roleTips.ts';
 import { personaOf } from '../game/botPersona.ts';
-import type { Player, RoleId } from '../types/game.ts';
+import type { NightActions, Player, RoleId } from '../types/game.ts';
+import { nightLog } from '../game/botBrain.ts';
 
 const NAMES = ['Mười Ớt', 'Bảo Châu', 'Thảo Vy', 'Minh Khôi', 'Quốc Huy', 'Đức Anh'];
 const players = NAMES.map((name, i) => ({ id: `p${i}`, name, avatar: '', roleId: i < 2 ? 'werewolf' : i === 2 ? 'seer' : 'villager', isAlive: i !== 5, isBot: i > 0 })) as unknown as Player[];
@@ -66,12 +67,34 @@ test('every role, every turn: a head is told only what its seat may know', () =>
   }
 });
 
-test('it reads the page of the role it holds now, and of no other', () => {
+test('it reads the facts of the role it holds now and the experience drawn for its seat', () => {
   for (const roleId of ['seer', 'werewolf'] as const) {
     const seats = players.map((p, i) => ({ ...p, roleId: i === 1 ? roleId : 'villager' })) as Player[];
-    const { user } = buildBotAiPrompt({ ...buildBaseView('night', 'vi', 2, seats[1], seats, []), step: 'seer' });
-    assert.ok(user.includes(ROLE_TIPS[roleId].vi) && user.includes(TABLE_TIPS.vi), roleId);
-    assert.ok(!user.includes(ROLE_TIPS[roleId === 'seer' ? 'werewolf' : 'seer'].vi), roleId);
+    const { user } = buildBotAiPrompt({ ...buildBaseView('night', 'vi', 2, seats[1], seats, []), step: 'seer', seed: 'van-1' });
+    const tips = drawTips(roleId, `van-1:${seats[1].id}`, 'vi');
+    for (const x of [...tips.rules, ...tips.role, ...tips.table]) assert.ok(user.includes(x), x);
+    for (const x of drawTips(roleId === 'seer' ? 'werewolf' : 'seer', `van-1:${seats[1].id}`, 'vi').role) assert.ok(!user.includes(x), x);
     assert.match(user, /vai không có tên ở đây thì ván này không có/);
   }
+});
+
+test('it is told what a person at the table would see: its own order of names, men and women, no card turned over', () => {
+  const view: BotAiView = { ...buildBaseView('chat', 'vi', 2, players[1], players, []), seed: 'van-1', turn: { why: 'hit', from: 'Mười Ớt', text: 'ném cà chua' }, sealed: 2, acts: ['Mười Ớt ném trứng Thảo Vy'] };
+  const { user } = buildBotAiPrompt(view);
+  for (const must of ['không lật vai', 'Người chơi, không rõ nam hay nữ: «Mười Ớt»', '«Mười Ớt» vừa ném cà chua vào bạn', 'Từ đêm 2: quản trò đã báo cả làng là Già Làng', 'Cả làng vừa thấy:']) assert.ok(user.includes(must), must);
+  // each head its own order of the living: the person is not the first name for every one of them
+  const firsts = new Set(players.filter((p) => p.isAlive).map((p) => /Còn sống: «([^»]+)»/.exec(buildBotAiPrompt({ ...view, self: { id: p.id, name: p.name, roleId: p.roleId } }).user)![1]));
+  assert.ok(firsts.size > 1, [...firsts].join());
+});
+
+test('a Witch without her healing potion is shown no bite; an Elder knows the lives it has left', () => {
+  const witch = players.map((p, i) => ({ ...p, roleId: i === 1 ? 'witch' : i === 0 ? 'werewolf' : 'villager' })) as Player[];
+  const view: BotAiView = { ...buildBaseView('night', 'vi', 2, witch[1], witch, []), step: 'witch', witch: { healLeft: false, poisonLeft: true, victims: [] } };
+  assert.match(buildBotAiPrompt(view).user, /không được xem Sói cắn ai/);
+  assert.doesNotMatch(buildBotAiPrompt(view).user, /Sói đang cắn:/);
+  const night = { wolfTargetId: witch[2].id } as NightActions;
+  const used = witch.map((p, i) => (i === 1 ? { ...p, hasUsedHeal: true } : p));
+  assert.ok(!nightLog(used, used, night, 2)[used[1].id]?.some((l) => l.includes('Sói cắn')));
+  assert.match(nightLog(witch, witch, night, 2)[witch[1].id].join(' '), /bạn thấy Sói cắn/);
+  assert.match(buildBotAiPrompt({ ...view, step: undefined, kind: 'chat', turn: { why: 'free' }, lives: 1 }).user, /chỉ còn một mạng/);
 });
