@@ -149,6 +149,8 @@ export function askedSeats<S extends { name: string }>(text: string, seats: S[])
 
 // what may go with a name and still only call somebody, marks off
 const CALLING = new Set('oi e alo nay ne o a ha hey yo hi ong ba anh chi ban em cau m may dau'.split(' '));
+// the same, as typed with marks: "né", "bắn", "đau" and "may" only look like them with the marks off
+const CALLING_MARKED = new Set('ơi oi ê e alo này nè ơ à ạ hả ha hey yo hi ông bà anh chị bạn em cậu m mày đâu'.split(' '));
 
 /** "Kiệt", "Kiệt ơi", "ê Kiệt", "@Kiệt", "kiet oi": this name and a call, nothing asked or said about them. */
 export function bareCall(text: string, name: string, names: string[]): boolean {
@@ -157,7 +159,10 @@ export function bareCall(text: string, name: string, names: string[]): boolean {
   let called = false;
   for (const form of [name, shortNames(names).get(name) ?? name].map(plain))
     while (rest.includes(` ${form} `)) (rest = rest.replace(` ${form} `, ' ')), (called = true);
-  return called && rest.split(' ').every((w) => !w || CALLING.has(w));
+  if (!called || !rest.split(' ').every((w) => !w || CALLING.has(w))) return false;
+  const low = text.normalize('NFC').toLowerCase().replace(/(\p{L})\1{2,}/gu, '$1');
+  const named = new Set(plain(name).split(' '));
+  return unaccented(low) === low || (low.match(/[\p{L}\p{N}]+/gu) ?? []).every((w) => named.has(unaccented(w)) || CALLING_MARKED.has(w));
 }
 
 /** A name in a line is not a question ("… dân hay sói đó Vy."): it has to ask, or tell them to speak up. */
