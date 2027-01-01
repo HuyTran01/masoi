@@ -15,7 +15,7 @@ import type { Says } from './botTable.ts';
 import { cleanOldFriend, type OldFriend } from './oldFriends.ts';
 import { cleanAfter, type AfterView } from './afterMatch.ts';
 import { buildAfterPrompt, buildGhostPrompt, buildHearPrompt, buildPackPrompt, buildSayPrompt, buildTalkPrompt, buildThinkPrompt, buildVotePrompt, seatOrder, asSaid } from './botDayPrompt.ts';
-import type { BotMind, HeadIn } from './botMind.ts';
+import { MEMO_MAX, type BotMind, type HeadIn } from './botMind.ts';
 import { CAMPFIRE_ABSTAIN_ID } from './agrouMechanics.ts';
 import type { AgrouEmoteId } from './agrouMechanics.ts';
 import type { Language, NightActions, Player, RoleId } from '../types/game.ts';
@@ -356,7 +356,7 @@ function cleanMind(raw: unknown, ids: Set<string>): BotMind | undefined {
       .map((x) => ({ id: String(x.id), level: Math.max(1, Math.min(5, Math.floor(Number(x.level) || 2))), why: clean(x.why, 100) })),
     trusts: list(m.trusts, 2).map(String).filter((x) => ids.has(x)),
     vote: target === ABSTAIN || ids.has(target) ? { target, why: clean(m.vote.why, 100), sure: Math.max(1, Math.min(5, Math.floor(Number(m.vote.sure) || 2))) } : null,
-    memo: list(m.memo, 4).map((x) => clean(x, 80)).filter(Boolean),
+    memo: list(m.memo, 4).map((x) => clean(x, MEMO_MAX)).filter(Boolean),
     hunches: list(m.hunches, 2)
       .filter((x) => ids.has(String(x?.id)))
       .map((x) => ({ id: String(x.id), why: clean(x.why, 60) })),
@@ -528,7 +528,8 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   }
   if (Array.isArray(r.pinned)) {
     const dayNo = (v: unknown): number | undefined => (Number(v) >= 1 ? Math.min(99, Math.floor(Number(v))) : undefined);
-    const known = (v: unknown): string[] => (Array.isArray(v) ? v.map(String).filter((x) => ids.has(x)).slice(0, 4) : []);
+    // as many as there are seats: a Seer clears one a day, and a list cut here reads differently from the browser's
+    const known = (v: unknown): string[] => (Array.isArray(v) ? v.map(String).filter((x) => ids.has(x)).slice(0, ids.size) : []);
     view.pinned = r.pinned
       .filter((c: any) => ids.has(String(c?.by)) && Object.hasOwn(ROLES, c?.role))
       .slice(-4)
