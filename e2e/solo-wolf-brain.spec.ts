@@ -6,7 +6,7 @@ const snap = (page: Page) => page.evaluate(() => JSON.parse(sessionStorage.getIt
 
 for (const lang of ['vi', 'en'])
 test(`${lang}: a Wolf who picks nothing is covered by a bot head, and the pack speaks and votes only as it chose`, async ({ page }) => {
-  test.setTimeout(200_000);
+  test.setTimeout(240_000);
   page.setDefaultTimeout(8000);
   let prey = '';
   let moveTo = '';
@@ -33,7 +33,7 @@ test(`${lang}: a Wolf who picks nothing is covered by a bot head, and the pack s
     localStorage.setItem('werewolf_pref_role', 'werewolf');
     localStorage.setItem('werewolf_pref_village_size', '8');
     localStorage.setItem('werewolf_pref_role_pool', JSON.stringify(['werewolf', 'werewolf', 'werewolf', 'villager', 'villager', 'villager', 'villager', 'villager']));
-    localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 20, botStepSec: 3, dayDiscussSec: 90, dayVoteSec: 60 }));
+    localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 20, botStepSec: 3, dayDiscussSec: 90, dayVoteSec: 120 }));
   }, lang);
   await page.addInitScript({ path: 'e2e/quiet-audio.js' });
   await page.goto('/');
@@ -64,7 +64,8 @@ test(`${lang}: a Wolf who picks nothing is covered by a bot head, and the pack s
   const mates = dawn.players.filter((p: { id: string; roleId: string; isAlive: boolean }) => p.isAlive && p.id.startsWith('bot_') && p.roleId === 'werewolf').map((p: { id: string }) => p.id);
   expect(mates.length).toBeGreaterThan(0);
   const ballots = async () => Object.fromEntries(((await snap(page)).votes ?? []).map((v: { voterId: string; targetId: string }) => [v.voterId, v.targetId]));
-  await expect.poll(async () => Object.keys(await ballots()).filter((id) => mates.includes(id)).length, { timeout: 30_000 }).toBe(mates.length);
+  // a bot's ballot falls at its own slot, up to 53 s into the vote (planBotVoteSlots, plus the wait for the model)
+  await expect.poll(async () => Object.keys(await ballots()).filter((id) => mates.includes(id)).length, { timeout: 60_000 }).toBe(mates.length);
   const before = await ballots();
   moveTo = dawn.players.find((p: { id: string; roleId: string; isAlive: boolean }) => p.isAlive && p.id.startsWith('bot_') && p.roleId !== 'werewolf' && p.id !== before[mates[0]]).id;
   const name = dawn.players.find((p: { id: string }) => p.id === moveTo).name.replace(/\s*\(.*\)/, '');
