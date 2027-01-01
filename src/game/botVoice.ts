@@ -925,19 +925,31 @@ export function casualNames(line: string, names: string[], sex?: (name: string) 
   return sex ? rightHonorifics(s, names, sex) : s;
 }
 
-// "ông", "bà", "anh", "chị" say who they are, which a person's name does not (botPersona.ts)
-const ANYBODY = new Set(['m', 'mày', 'bạn', 'cậu', 'em']);
+// words for somebody that guess nothing about them (botPersona.ts: a name says nothing about it)
+const ANYBODY = new Set(['m', 'mày', 'cậu', 'em']);
+const VOCATIVE = '(?:ơi|à|hả|nè|nha|nhé|ạ|đó)';
 
 /**
- * A person answered is spoken to: "tại Lan Anh làm bộ" said to Lan Anh is "tại m làm bộ". A name called out ("Lan Anh
- * ơi", "…, Lan Anh") stays, and so does the name where the only word for them guesses at them.
+ * A person answered is spoken to, not about. Leading its clause the name just goes, as people drop a subject ("tại Lan
+ * Anh làm bộ" → "tại làm bộ"). Elsewhere it is "m", "mày", "cậu" or "em" for a seat that says so, else "bạn" — but a
+ * seat calling itself "em" or "anh" keeps the name. A name called out ("Lan Anh ơi", "…, Lan Anh") stays.
  */
-export function toYou(line: string, person: string, goi: string, names: string[]): string {
-  if (!ANYBODY.has(goi)) return line;
+export function toYou(line: string, person: string, me: { goi: string; xung: string }, names: string[]): string {
   const called = [person, shortNames(names, false).get(person)].filter((n): n is string => Boolean(n));
-  const name = `(?:(?<![\\p{L}])(?:ông|bà|con|thằng|cô|anh|chị|bạn|nhỏ|bé)\\s+)?(?<![\\p{L}])(?:${called.map(escapeRe).join('|')})(?![\\p{L}])`;
-  const about = new RegExp(`${name}(?=\\s+(?!(?:ơi|à|hả|nè|nha|nhé|ạ|đó)(?![\\p{L}]))[\\p{L}])|(?<=(?<![\\p{L}])(?:nghi|ngờ|vote|treo|tại|vì|thấy|soi|bênh|tin|chọn|của|với)\\s)${name}`, 'giu');
-  return line.normalize('NFC').replace(about, goi);
+  const name = `(?:(?<![\\p{L}])(?:ông|bà|anh|chị|con|thằng|cô|bạn|nhỏ|bé)\\s+)?(?<![\\p{L}])(?:${called.map(escapeRe).join('|')})(?![\\p{L}])`;
+  const leading = new RegExp(`(^|[,.!?;…]\\s*|(?<![\\p{L}])(?:tại|vì|do|thấy)\\s+)${name}\\s+(?!${VOCATIVE}(?![\\p{L}]))(?=\\p{L})`, 'giu');
+  const cut = line.normalize('NFC').replace(leading, '$1');
+  if (me.xung === 'em' || me.xung === 'anh') return cut;
+  const you = ANYBODY.has(me.goi) ? me.goi : 'bạn';
+  return cut.replace(new RegExp(name, 'giu'), (found: string, at: number, all: string) => {
+    const before = all.slice(0, at);
+    const after = all.slice(at + found.length);
+    const calledOut =
+      new RegExp(`^\\s*${VOCATIVE}(?![\\p{L}])`, 'iu').test(after) ||
+      (/^\s*(?:[,!]|$)/.test(after) && (/(?:^|[,.!?…]\s*)$/.test(before) || /(?<![\p{L}])(?:mà|vậy|nha|nhé|à|á|ơi|đó|chứ)\s+$/iu.test(before))) ||
+      (/^[\s.!?…]*$/.test(after) && /,\s*$/.test(before));
+    return calledOut ? found : you;
+  });
 }
 
 /** An answer to "TrầnVăn Huy" that says just "Huy" means him, though another Huy sits at the table. */

@@ -105,8 +105,6 @@ export interface BotAiView {
   hushed?: boolean;
   /** Chat only: the line just written read as canned or copied; write another. */
   redo?: string;
-  /** With `redo`: the draft was asked why and said nothing of this, the reason held. */
-  lack?: string;
   /** The draft in `redo` said somebody's line, or this bot's own, over again. */
   aped?: boolean;
   /** With `redo`: the draft denied what this bot did; this is the line or ballot it denied. */
@@ -550,7 +548,6 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   if (ev && ['accused', 'claim', 'rally', 'mustClaim', 'voted', 'moved'].includes(ev.t)) view.event = { t: ev.t, by: clean(ev.by, 24), at: clean(ev.at, 24), ...(ev.clean ? { clean: true } : {}) };
   if (Array.isArray(r.acts)) view.acts = r.acts.slice(-4).map((x: unknown) => clean(x, 80)).filter(Boolean);
   if (kind === 'chat' && r.redo) view.redo = clean(r.redo, 200) || undefined;
-  if (view.redo && typeof r.lack === 'string') view.lack = clean(r.lack, 200) || undefined;
   if (view.redo && r.aped === true) view.aped = true;
   if (view.redo && typeof r.denied === 'string') view.denied = clean(r.denied, 200) || undefined;
   // what the game drew for an unprompted line: it goes into the task, so one bounded line in each language
@@ -1104,7 +1101,6 @@ function quoted(v: BotAiView): BotAiView {
       ? { say: { ...v.say, from: named(v.say.from), cur: v.say.cur && named(v.say.cur), y: unquote(v.say.y), ...(v.say.to ? { to: named(v.say.to) } : {}), ...(v.say.why ? { why: unquote(v.say.why) } : {}), ...(v.say.end?.z ? { end: { ...v.say.end, z: named(v.say.end.z) } } : {}), ...(v.say.again ? { again: { ...v.say.again, said: v.say.again.said.map(unquote) } } : {}) } }
       : {}),
     ...(v.redo ? { redo: unquote(v.redo) } : {}),
-    ...(v.lack ? { lack: unquote(v.lack) } : {}),
     ...(v.denied ? { denied: unquote(v.denied) } : {}),
     ...(v.aside ? { aside: unquote(v.aside) } : {}),
     ...(v.acts ? { acts: v.acts.map(unquote) } : {}),

@@ -474,7 +474,7 @@ function ready(s: LiveTable, botId: string, now: number, casts?: string): Ready 
 const ASKS_WHY = /sao|vì|vi sao|why|how come|lý do|ly do/i;
 
 // words that say nothing of why: "t vote ông, k đổi" has none of any reason
-const NO_REASON = /(?<![\p{L}])(?:t|tui|tao|m|mày|bạn|tại|vote|nghi|k|ko|không|đổi|chưa|chắc|lắm|đâu)(?![\p{L}])/giu;
+const NO_REASON = /(?<![\p{L}])(?:t|tui|tao|m|mày|bạn|tại|vote|nghi|ngờ|ngợ|thấy|lạ|cấn|k|ko|không|đổi|chưa|chắc|lắm|đâu)(?![\p{L}])/giu;
 /** Whether the line takes up anything of the reason. */
 const carries = (line: string, reason: string, names: string[]) => touches(line.replace(NO_REASON, ' '), reason.replace(NO_REASON, ' '), [...names, ...shortNames(names).values()]);
 
@@ -617,7 +617,7 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
       const person = [...s.chat].reverse().map((c) => s.seats.find((p) => p.id === c.senderId)).find((p) => p && !p.bot);
       if (person) typed = meant(typed, plainName(person.name), names);
     }
-    if (opts.you && !s.en) typed = toYou(typed, plainName(opts.you), persona.goi, names);
+    if (opts.you && !s.en) typed = toYou(typed, plainName(opts.you), persona, names);
     const before = s.chat[s.chat.length - 1]?.text ?? '';
     const worn = wornHabits(persona, own);
     const vi = styleLine(dropHabits(trimTics(typed, own, before), worn), persona, said);
@@ -863,9 +863,8 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
           if (!vote?.why || !asker || !asksWhyVote(why.text, [plainName(s.seats.find((p) => p.id === job.botId)?.name ?? '')]) || vote.target !== asker.id || !s.votes.some((v) => v.voterId === job.botId && v.targetId === asker.id)) return undefined;
           const names = s.seats.map((p) => plainName(p.name));
           // one about their keeping quiet is not to be read out at all
-          // the same reason a third time is no answer: nothing is asked of that one
-          const told = toldTimes(s, job.botId, vote.why);
-          return isSilenceTalk(vote.why) || !carries(vote.why, vote.why, names) || told >= 2 ? undefined : { why: vote.why, names, again: told > 0 };
+          // owed the first time only: asked again, the model's own words are the answer
+          return isSilenceTalk(vote.why) || !carries(vote.why, vote.why, names) ? undefined : { why: vote.why, names, told: toldTimes(s, job.botId, vote.why) };
         })
       : undefined;
   // somebody asking this bot: what it answers is remembered, so that pushing on it is known for what it is
@@ -1083,8 +1082,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     // asked for a reason, its own again is what a person says
     const again_why = why.t === 'answer' && ASKS_WHY.test(why.text);
     const parrot = (vi: string) => apes(vi, rules, !again_why);
-    let fault: import('./botVoice.ts').LineFault | 'parrot' | 'denial' | 'reason' | null = (readOut && copies(sansResult(own.vi, rules), readOut)) || aped(sansProof(own.vi, rules)) ? 'echo' : (lineFault(own.vi, rules) ?? (nameOnly(own.vi) ? 'who' : stale(own.vi) ? 'repeat' : null));
-    if (!fault && held && !carries(own.vi, held.why, held.names)) fault = 'reason';
+    let fault: import('./botVoice.ts').LineFault | 'parrot' | 'denial' | null = (readOut && copies(sansResult(own.vi, rules), readOut)) || aped(sansProof(own.vi, rules)) ? 'echo' : (lineFault(own.vi, rules) ?? (nameOnly(own.vi) ? 'who' : stale(own.vi) ? 'repeat' : null));
     const near = fault;
     if ((!fault || fault === 'echo' || fault === 'repeat') && parrot(own.vi)) fault = 'parrot';
     // when only the bones of it match somebody's, a line waited or called for is said as written: in 45 blind pairs
@@ -1123,7 +1121,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
         if (!called || anew) return;
         own = null;
       } else {
-        if (!redone) d = await askSoon(room, { ...prep.view, redo: own.vi, ...(aping ? { aped: true } : {}), ...(denied ? { denied } : {}), ...(fault === 'reason' ? { lack: held!.why } : {}) }, what, owed);
+        if (!redone) d = await askSoon(room, { ...prep.view, redo: own.vi, ...(aping ? { aped: true } : {}), ...(denied ? { denied } : {}) }, what, owed);
         own = spoken(d);
         // bots among themselves can simply keep quiet
         if (own && what !== 'owed' && (parrot(own.vi) || denies(own.vi) || nods(own.vi))) return;
@@ -1137,7 +1135,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
         // chatter nobody waits for is dropped; a bot the table is on still says something
         if (!own && what !== 'owed' && !called) return;
         // nothing usable: a short word instead (whom it looked at has its own true answer, below)
-        if (!own && !held && !(askedLook && room.live((s) => bookOf(s, job.botId)))) {
+        if (!own && !(held && !held.told) && !(askedLook && room.live((s) => bookOf(s, job.botId)))) {
           const short = ruleLine(why, prep.ready.persona, () => room.rng()) ?? room.live(shortLine);
           if (short && (await send(room, job.botId, short, why.t === 'answer' && why.follow ? 'bot_follow_can' : owed ? 'bot_reply' : 'bot_ack', { when: 'dawn' }))) answered(short);
           else if (owed) room.late();
@@ -1183,12 +1181,15 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   if (!own && !owed && line && why.t !== 'rally' && why.t !== 'accused' && room.live((s) => lineFault(line!.vi, ready(s, job.botId, room.now()).rules))) return;
   // somebody is waiting: they still get an answer, never one that would not pass as a written line
   if (!own && !looked && owed && line && room.live((s) => !clean(line!.vi, ready(s, job.botId, room.now()).rules))) line = ruleLine(why, prep.ready.persona, () => room.rng()) ?? room.live(shortLine);
- // asked twice and still nothing of it: the reason itself is the answer
-  if (held && !looked && !(line && carries(line.vi, held.why, held.names))) {
-    // (the very line over again reads as a stuck bot, and is not sent)
-    const en = prep.view.lang === 'en';
-    const said = /^(?:tại|vì|do)\s/iu.test(held.why) || en ? held.why : `tại ${held.why}`;
-    const vi = held.again ? `${en ? 'like i said,' : 't nói rồi,'} ${said}` : said;
+  // asked again and it is the very line over: a short word instead of the same one
+  const bare = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  if (held?.told && line && room.live((s) => s.chat.some((c) => c.senderId === job.botId && bare(c.text) === bare(line!.vi)))) {
+    line = ruleLine(why, prep.ready.persona, () => room.rng()) ?? room.live(shortLine);
+    own = null;
+  }
+  // nothing of the reason in what was written: the reason itself is the answer, with no second call
+  if (held && !held.told && !looked && !(line && carries(line.vi, held.why, held.names))) {
+    const vi = /^(?:tại|vì|do)\s/iu.test(held.why) || prep.view.lang === 'en' ? held.why : `tại ${held.why}`;
     // a reason the cards show to be untrue is not read out for it
     const fault = room.live((s) => lineFault(vi, { ...ready(s, job.botId, room.now()).rules, recent: [], said: undefined, looks: undefined }));
     if (fault !== 'false' && fault !== 'vulgar') {

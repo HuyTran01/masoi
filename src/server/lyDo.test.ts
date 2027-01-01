@@ -69,17 +69,18 @@ async function asked(drafts: string[], question = 'sao vote t', reason = REASON,
 
 const shows = (said: string[], words: RegExp) => assert.match(said.join(' | ').toLowerCase(), words);
 
-test('an answer with nothing of the reason held is asked for once more, then given the reason', async () => {
+test('the first answer with nothing of the reason held is given the reason at once, with no second call', async () => {
   for (const question of ['sao vote t', 'ủa vote t chi v']) {
-    const second = await asked(['t vote ông, k đổi', 'thấy m ngây thơ kiểu giả'], question);
-    assert.equal(second.views.length, 2, question);
-    assert.equal(second.views[1].lack, REASON);
-    shows(second.said, /ngây thơ kiểu giả/);
-    const never = await asked(['k chắc', 't cấn m lắm đó'], question);
-    assert.equal(never.views.length, 2, question);
-    shows(never.said, /làm bộ ngây thơ/);
-    assert.equal(never.said.length, 1);
+    const r = await asked(['k chắc'], question);
+    assert.equal(r.views.length, 1, question);
+    assert.equal(r.said.length, 1, question);
+    shows(r.said, /làm bộ ngây thơ/);
   }
+});
+
+test('words any reason has ("ngờ", "thấy", "lạ", "cấn") do not count as giving it', async () => {
+  const reason = 'Đức Huy cứ đẩy người khác, mình thấy ngờ ngợ';
+  for (const draft of ['ngờ m', 'thấy lạ, cấn', 't nghi, vote thôi']) shows((await asked([draft], 'sao vote t', reason)).said, /đẩy người khác/);
 });
 
 test('a person is never told they are the quiet one', async () => {
@@ -94,14 +95,20 @@ test('an answer that has the reason is said as written, and the person asking is
   assert.equal(r.said.length, 1);
   assert.doesNotMatch(r.said[0], /lan anh/i);
   shows(r.said, /làm bộ ngây thơ/);
-  assert.equal(toYou('tại Lan Anh làm bộ ngây thơ quá', 'Lan Anh', 'm', NAMES), 'tại m làm bộ ngây thơ quá');
-  assert.equal(toYou('ông Long cứ hỏi dồn t hoài', 'Long', 'm', NAMES), 'm cứ hỏi dồn t hoài');
-  // "ông", "bà", "anh", "chị" say who they are, and a name says nothing about that: the name stays
-  for (const goi of ['ông', 'bà', 'anh', 'chị', 'mn'])
-    assert.equal(toYou('tại Lan Anh làm bộ ngây thơ', 'Lan Anh', goi, NAMES), 'tại Lan Anh làm bộ ngây thơ', goi);
-  assert.equal(toYou('t nghi Lan Anh', 'Lan Anh', 'bạn', NAMES), 't nghi bạn');
-  for (const line of ['Lan Anh ơi bình tĩnh', 'Lan Anh, t thấy lạ', 'thôi mà Lan Anh', 'Long lạ á'])
-    assert.equal(toYou(line, 'Lan Anh', 'm', NAMES), line);
+  const you = (line: string, person: string, goi: string, xung = 't') => toYou(line, person, { goi, xung }, NAMES);
+  // first in its clause the name just goes, whatever the seat calls people: nothing is guessed
+  for (const goi of ['m', 'ông', 'bà', 'anh', 'chị', 'mn']) {
+    assert.equal(you('tại Lan Anh làm bộ ngây thơ quá', 'Lan Anh', goi), 'tại làm bộ ngây thơ quá', goi);
+    assert.equal(you('ông Long cứ hỏi dồn t hoài', 'Long', goi), 'cứ hỏi dồn t hoài', goi);
+    assert.equal(you('ừ, bà Long né hoài', 'Long', goi), 'ừ, né hoài', goi);
+  }
+  // elsewhere it takes a word that guesses nothing
+  for (const [goi, word] of [['m', 'm'], ['mày', 'mày'], ['cậu', 'cậu'], ['em', 'em'], ['ông', 'bạn'], ['bà', 'bạn'], ['anh', 'bạn'], ['mn', 'bạn']])
+    assert.equal(you('t ngờ Lan Anh á', 'Lan Anh', goi), `t ngờ ${word} á`, goi);
+  assert.equal(you('tại ngờ ngợ Long, giác quan mách vậy', 'Long', 'bà'), 'tại ngờ ngợ bạn, giác quan mách vậy');
+  for (const xung of ['em', 'anh']) assert.equal(you('em ngờ Lan Anh á', 'Lan Anh', 'anh', xung), 'em ngờ Lan Anh á', xung);
+  for (const line of ['Lan Anh ơi bình tĩnh', 'Lan Anh, t thấy lạ', 'thôi mà Lan Anh', 'thôi, Lan Anh', 'Long lạ á'])
+    assert.equal(you(line, 'Lan Anh', 'm'), line);
 });
 
 test('being quiet is never why a person is suspected', () => {
@@ -117,9 +124,9 @@ test('a held reason about their keeping quiet is not read to a person either', a
   assert.doesNotMatch(r.said.join(' '), /im re|ít nói|im im/);
 });
 
-test('asked a third time, the reason is not read out again', async () => {
+test('asked again, the model is taken at its word unless it says what it said before', async () => {
   const r = await asked(['k chắc'], 'sao vote t', REASON, 3);
   assert.equal(r.said.length, 3, r.said.join(' | '));
-  assert.ok(r.said[2] !== r.said[0] && r.said[2] !== r.said[1], r.said.join(' | '));
-  assert.doesNotMatch(r.said[2], /ngây thơ/);
+  assert.equal(new Set(r.said).size, 3, r.said.join(' | '));
+  assert.match(r.said[1], /k chắc/);
 });
