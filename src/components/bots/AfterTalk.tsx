@@ -82,22 +82,21 @@ export function ThoughtPeek({ held, reading, peek, onUp }: { held: boolean; read
       setNext(null);
     };
     let timer = 0;
+    let frame = 0;
     let gone = false;
+    // it follows its card for as long as it is up: the panel goes on laying itself out after the first look
     const place = () => {
       if (gone) return;
       const picture = card?.firstElementChild?.getBoundingClientRect();
       const box = scroller?.getBoundingClientRect();
-      const visible = picture && picture.height >= 36 && (!box || (picture.top >= box.top - 1 && picture.bottom <= box.bottom + 1));
-      if (visible) {
-        const { left, width } = card!.getBoundingClientRect();
-        // it may take what the picture can hold: two lines cut a real sentence before its point
-        const rows = Math.max(2, Math.min(4, Math.floor((picture.height - 12) / LINE_PX)));
-        setAt({ ...next, left, width, bottom: window.innerHeight - picture.bottom + 4, rows });
-      }
-      timer = window.setTimeout(done, visible ? PEEK_MS : 0);
-      // it is pinned to where the card was
-      scroller?.addEventListener('scroll', done, { once: true });
-      window.addEventListener('resize', done, { once: true });
+      if (!picture || picture.height < 36 || (box && (picture.top < box.top - 1 || picture.bottom > box.bottom + 1))) return done();
+      const { left, width } = card!.getBoundingClientRect();
+      // it may take what the picture can hold: two lines cut a real sentence before its point
+      const rows = Math.max(2, Math.min(4, Math.floor((picture.height - 12) / LINE_PX)));
+      const bottom = window.innerHeight - picture.bottom + 4;
+      setAt((a) => (a?.left === left && a.width === width && a.bottom === bottom && a.rows === rows ? a : { ...next, left, width, bottom, rows }));
+      timer ||= window.setTimeout(done, PEEK_MS);
+      frame = requestAnimationFrame(place);
     };
     // the panel may still be sliding in: measured then, the bubble is left off the screen
     const moving = document.getAnimations().filter((a) => card && (a.effect as KeyframeEffect | null)?.target?.contains(card) && a.effect!.getTiming().iterations !== Infinity);
@@ -106,8 +105,7 @@ export function ThoughtPeek({ held, reading, peek, onUp }: { held: boolean; read
     return () => {
       gone = true;
       window.clearTimeout(timer);
-      scroller?.removeEventListener('scroll', done);
-      window.removeEventListener('resize', done);
+      cancelAnimationFrame(frame);
     };
   }, [next?.playerId, held, reading]);
 

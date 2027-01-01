@@ -208,6 +208,27 @@ test('no teaser line (12 seats on a phone): the card grows the thought for a whi
   await expect(peek).toHaveCount(0); // read once, not offered again
 });
 
+// the panel goes on laying itself out after the bubble is placed (a line of the story comes in, one goes): it follows
+for (const [width, height] of [[390, 844], [360, 640], [844, 390]]) {
+  test(`the card moves up under the thought: the bubble stays off the name (${width}x${height})`, async ({ browser }) => {
+    const page = await open(browser, { width, height }, fixtureFinishedSolo(12));
+    await page.goto('/');
+    const peek = page.getByTestId('mind-peek');
+    await expect(peek).toBeVisible({ timeout: 30_000 });
+    await page.waitForTimeout(500); // grown to full size
+    const card = page.locator('[data-seat-card="bot_10"]');
+    await card.evaluate((el) => (el.parentElement!.style.translate = '0 -40px'));
+    await page.waitForTimeout(200);
+    if (width === 390) await expect(peek).toBeVisible();
+    // gone is fine (its card left the panel's view); up, it ends above the picture's foot, where the name starts
+    const over = await card.evaluate((el) => {
+      const bubble = document.querySelector('[data-testid="mind-peek"]');
+      return bubble ? bubble.getBoundingClientRect().bottom - el.firstElementChild!.getBoundingClientRect().bottom : 0;
+    });
+    expect(over).toBeLessThanOrEqual(1);
+  });
+}
+
 test('reduced motion: the thought just appears and goes', async ({ browser }) => {
   const page = await open(browser, PHONE, fixtureFinishedSolo(12));
   await page.emulateMedia({ reducedMotion: 'reduce' });
