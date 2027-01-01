@@ -242,7 +242,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
   function ownWords(code: string): boolean {
     const room = rooms.getRoom(code);
     const match = rooms.getMatchState(code);
-    return Boolean(room && match && brainOn() && oneLang(room) !== 'en' && ai.peek('online') === true && ai.chatAllowed?.(budgetOf(code, match.matchId), 0, 1) !== false);
+    return Boolean(room && match && brainOn() && ai.peek('online') === true && ai.chatAllowed?.(budgetOf(code, match.matchId), 0, 1) !== false);
   }
 
   function launchNight(code: string, match: OnlineMatchState, room: RealtimeRoomState): void {

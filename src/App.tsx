@@ -2911,7 +2911,7 @@ export default function App() {
     aiCtxRef.current.lang === 'vi' ? inVoice(text, plainName(playersRef.current.find((p) => p.id === botId)?.name ?? '')) : text;
 
   /** With the brain playing and calls left, every line under a bot's name is its own and its ballot its own choice. */
-  const ownWords = () => soloAiOn() && brainOn() && aiCtxRef.current.lang !== 'en' && soloLeft()?.all !== 0;
+  const ownWords = () => soloAiOn() && brainOn() && soloLeft()?.all !== 0;
 
   /** One bot answer in a hidden channel: the AI's words, or a canned line unlike the channel's last one. */
   const answerHidden = (channel: 'wolf' | 'ghost', text: string, mid: number) => {
@@ -2999,7 +2999,7 @@ export default function App() {
   };
   const sayHidden = (channel: 'wolf' | 'ghost', bot: Player, line: string, id: string, own = false) => {
     // the brain's own words stand: nothing rewrites them to follow the pack
-    const text = channel === 'wolf' && !(own && brainOn() && aiCtxRef.current.lang !== 'en') ? soloPackSay(bot.id, line) : line;
+    const text = channel === 'wolf' && !(own && brainOn()) ? soloPackSay(bot.id, line) : line;
     const msg = {
       id,
       senderId: bot.id,
