@@ -29,7 +29,7 @@ export interface DayState {
    * Running turns, by the turn's own key: a bot can be typing one line while answering another, and each turn only
    * ever clears what it set itself.
    */
-  busy: Record<string, { bot: string; at: number; asking?: true }>;
+  busy: Record<string, { bot: string; at: number; asking?: true; person?: boolean }>;
   /** The key of the ordinary turn a model is answering: one head thinks at a time. */
   thinking?: string;
   seq?: number;
@@ -160,7 +160,7 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
     t.queue.splice(t.queue.indexOf(turn), 1);
     if (turn.person) (t.duel ??= {})[turn.botId] = now;
     turn.key = `${turn.botId}:${(t.seq = (t.seq ?? 0) + 1)}`;
-    t.busy[turn.key] = { bot: turn.botId, at: now, asking: true };
+    t.busy[turn.key] = { bot: turn.botId, at: now, asking: true, ...(turn.person ? { person: true } : {}) };
     if (ordinary) t.thinking = turn.key;
     t.had[turn.botId] = (t.had[turn.botId] ?? 0) + 1;
     due.push(turn);
@@ -181,8 +181,8 @@ export const fillBallots = <V extends { voterId: string; targetId: string }>(vot
   ...picks.filter((v) => pending.has(v.voterId) && !votes.some((a) => a.voterId === v.voterId && a.targetId)),
 ];
 
-/** Somebody's turn is still running or a person is still waiting for one. */
-export const dayPending = (s: Pick<LiveTable, 'minds'>): boolean => Boolean(s.minds.talk && (Object.keys(s.minds.talk.busy).length || s.minds.talk.queue.some((q) => q.person)));
+/** A person is still waiting for words: only that holds a finished vote open, never the bots' own chatter. */
+export const dayPending = (s: Pick<LiveTable, 'minds'>): boolean => Boolean(s.minds.talk && [...Object.values(s.minds.talk.busy), ...s.minds.talk.queue].some((r) => r.person));
 
 /** What this bot is shown on its turn: its own seat's view, the whole chat, the board, the clock and its notebook. */
 export function dayView(s: LiveTable, turn: Pick<DayTurn, 'botId' | 'why' | 'from' | 'text'>, now: number): BotAiView | null {

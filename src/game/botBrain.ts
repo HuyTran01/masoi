@@ -76,7 +76,8 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   const dealt: RoleId[] = view.deck?.length ? view.deck : [me.roleId];
   const deck = [...new Set(dealt)];
   // every head reads the table in an order of its own: a person at the top of every list would be picked first
-  const seats = seatOrder(view);
+  // (the reader's id goes ahead of the seed too: at the very end alone, short ids gave every bot one order)
+  const seats = seatOrder({ ...view, seed: view.seed && `${me.id}:${view.seed}` });
   const alive = seats.filter((p) => p.alive);
   const dead = seats.filter((p) => !p.alive);
   // the short name the table uses for somebody, where only one answers to it

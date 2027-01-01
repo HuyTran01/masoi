@@ -17,10 +17,7 @@ export function seatOrder(view: Pick<BotAiView, 'players' | 'self' | 'seed'>): B
     // the id goes first: `bot_1`..`bot_N` differ in the last character only, and hashed last they bunch up, so a
     // person's id came first or last nearly every time
     for (const c of `${id}:${view.seed}:${view.self.id}`) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
-    // mixed once more: short ids differing in their last character gave every bot the same order
-    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
-    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
-    return (h ^ (h >>> 16)) >>> 0;
+    return h >>> 0;
   };
   return [...view.players].sort((a, b) => key(a.id) - key(b.id));
 }
