@@ -9,7 +9,7 @@ const known = { names: NAMES.map((n, i): [string, string] => [`p${i}`, n]), roun
   // day 1: Lan Anh voted Kiệt, Linh voted Trang, a tie that hanged nobody is not in this match
   { d: 1, v: [['p2', 'p1'], ['p0', 'p5'], ['p1', 'p4'], ['p7', 'p1']] as Array<[string, string]>, out: 'p5' },
   { d: 2, v: [['p4', 'p1'], ['p6', 'p4'], ['p0', 'p1']] as Array<[string, string]>, out: 'p1' },
-] };
+], died: [['p5', 1, 'lynch'], ['p1', 2, 'lynch'], ['p7', 3, 'night']] as Array<[string, number, string]> };
 const recall = (self: string, day = 3, extra: Parameters<typeof recallOf>[4] = {}, claims: Array<{ by: string; role: string; wolves: string[]; goods: string[] }> = []): Recall =>
   recallOf({ known, claims }, self, day, (n) => shortNames(n, false, true), extra)!;
 
@@ -65,4 +65,33 @@ test('a ballot pulled back that never moved is not explained', () => {
   assert.equal(misremembers('thôi tui đổi phiếu vì Kiệt đây', lan), false);
   const moved = recallOf({ known, switched: [{ day: 2, by: 'p2', from: 'p1', to: 'p4' }] }, 'p2', 3, shortNames)!;
   assert.equal(misremembers('em rút vì nghe Kiệt đổi ý thôi chớ', moved), false);
+});
+
+test('a reason held against somebody may leave them out', () => {
+  const lan = recall('p2');
+  // about Linh (p0): she voted Trang on day 1, Kiệt on day 2, never moved, never claimed, is alive
+  for (const lie of ['vote t hôm qua mà giờ giả bộ', 'nó vote t hoài', 'đổi phiếu hoài', 'khai tiên tri mà kỳ', 'chết đêm đó rồi còn gì']) {
+    assert.equal(misremembers(lie, lan), lie === 'vote t hôm qua mà giờ giả bộ', `said at large: ${lie}`);
+    assert.equal(misremembers(lie, lan, 'p0'), true, lie);
+  }
+  assert.equal(keepTrue('đổi phiếu hoài, nghe giả', lan, 'p0'), 'nghe giả');
+  for (const fine of ['ngày 1 vote Trang mà giờ im', 'vote cho chắc', 'vote Trâm luôn', 'hôm qua vote Kiệt rồi giờ chối', 'hiền quá đâm nghi']) assert.equal(misremembers(fine, lan, 'p0'), false, fine);
+  // the speaker's own ballot, told without "t"
+  assert.equal(misremembers('hôm qua vote Gia Bảo mà sai', recall('p6'), 'p0'), false);
+});
+
+test('a death and a claim are told as they were; English too', () => {
+  const lan = recall('p2', 4);
+  assert.equal(misremembers('Trâm nhận tiên tri ngày 1 rồi chết đêm đó', recall('p2', 4, {}, [{ by: 'p7', role: 'seer', wolves: [], goods: [] }])), true);
+  assert.equal(misremembers('Trâm nói hay mà, rồi ông ấy chết đêm đó ngày 1', lan), true);
+  assert.equal(misremembers('Trâm bị cắn đêm ngày 2', lan), false);
+  assert.equal(misremembers('Kiệt chết đêm qua', lan), true, 'hanged, not bitten');
+  assert.equal(misremembers('Linh khai tiên tri rồi mà', lan), true);
+  assert.equal(misremembers('Nam voted for Gia Bảo on day 2', lan), false);
+  assert.equal(misremembers('Nam voted for Kiệt on day 2', lan), true);
+  assert.equal(misremembers('Linh voted Kiệt twice', lan), true);
+  assert.equal(misremembers("Linh didn't vote me on day 1", lan), false);
+  assert.equal(misremembers('Linh claimed to be the seer', lan), true);
+  const told = recall('p2', 4, { said: [{ senderId: 'p2', text: 'i really think nam is a wolf here' }] });
+  assert.equal(misremembers('Nam said i really think nam is a wolf here', told), true);
 });

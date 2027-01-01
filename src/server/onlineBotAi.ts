@@ -3,7 +3,7 @@
 // overrides it. Any failure just leaves the rule-based decision in place (the game never waits on the LLM).
 // Each call carries one bot's perspective only (the wolf pack shares one call). See game/botAi.ts.
 // Day talk and second thoughts are decided by game/botTable.ts, the same module Solo uses.
-import { ASKERS, askers, ballotAsks, dayLimit, isBigTable } from '../game/bigTable.ts';
+import { ASKERS, askers, ballotAsks, dayLimit, isBigTable, rankOf, shortOf } from '../game/bigTable.ts';
 import { getDyingWolfVictimsForWitch } from '../game/rules.ts';
 import { ROLES } from '../game/roles.ts';
 import { buildBaseView, buildPublicFacts, followsPack, hideNewWolves, inferAct, mentionsName, packFor, packVoteWish, plainName, replyFrom, toGhostTalk, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
@@ -33,7 +33,7 @@ import {
 } from './onlineMatchEngine.ts';
 import { extractChatVoteSignals } from '../game/autoGM.ts';
 import type { BotAiHooks, RealtimeChatMessage, RealtimeEmoteEvent, RealtimePropEvent, RealtimeRoomManager, RealtimeRoomState } from './realtimeRooms.ts';
-import type { AiService } from './aiService.ts';
+import { AFTER_KEPT, type AiService } from './aiService.ts';
 
 /** Past this part of the match's call limit, that kind of asking stops (ballots and night moves run to the limit). */
 // the morning's private turn is the one nobody hears: it gives way first, the code writes that head instead
@@ -252,10 +252,11 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       return;
     }
     const expect = { matchId: match.matchId, round: match.round };
-    if (isBigTable(match.players.length)) {
+    const use = ai.matchUse?.(budgetOf(code, match.matchId));
+    const short = Boolean(use && shortOf(use.cap, match.players.length));
+    if (isBigTable(match.players.length) || short) {
       const table = ((match.botMinds ??= emptyMinds()).table ??= newTable());
-      const use = ai.matchUse?.(budgetOf(code, match.matchId));
-      const n = use?.cap ? ballotAsks(use.cap, match.players.length, match.round, use.spent) : ASKERS;
+      const n = use?.cap ? ballotAsks(use.cap - AFTER_KEPT, match.players.length, match.round, use.spent) : ASKERS;
       const asked = askers({ matchKey: `${match.matchId}`, day: match.round, seats: seatsOf(match), votes: match.dayVotes, chat: publicLines(room), table }, 'vote', n);
       // the others vote their own heads, at the moment their slot would have asked
       for (const e of match.botVotePlan) if (!e.asked && !asked.includes(e.botId)) Object.assign(e, { asked: true, head: true, at: e.askAt });
@@ -376,8 +377,9 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     if (!m) return 0;
     const alive = m.players.filter((p) => p.isAlive).length;
     const bots = m.players.filter((p) => p.isAlive && isAuto(m, p)).length;
-    const use = isBigTable(m.players.length) ? ai.matchUse?.(budgetOf(code, m.matchId)) : undefined;
-    if (use?.cap) return use.cap - dayLimit({ cap: use.cap, seats: m.players.length, day: m.round, what, ballotsDue: m.phase === 'day_discussion' ? Math.min(ASKERS, bots) : 0 });
+    const use = ai.matchUse?.(budgetOf(code, m.matchId));
+    if (use && shortOf(use.cap, m.players.length))
+      return use.cap - dayLimit({ cap: use.cap - AFTER_KEPT, seats: m.players.length, day: m.round, what, ballotsDue: m.phase === 'day_discussion' ? Math.min(ASKERS, bots) : 0 });
     // about two seats leave the table a day. A big table cannot pay for the whole match anyway (its ballots alone pass
     // the usual cap), and planning as if it could leaves a person's question unanswered on day 1: look two days ahead
     const days = Math.min(Math.max(1, Math.ceil((alive - 2) / 2)), alive > 12 ? 2 : Infinity);
@@ -388,11 +390,10 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     const rethinks = 3 * days;
     const talk = 4 * days;
     const rank = what === 'think' && m.round > 3 ? 'rethink' : what;
-    if (rank === 'owed') return ballots;
-    // today's mornings are what is being asked for: only the days above come first
-    if (rank === 'think') return ballots + answers;
     const base = ballots + answers + mornings;
-    return rank === 'rethink' ? base : rank === 'chatter' ? base + rethinks : base + rethinks + talk;
+    // today's mornings are what is being asked for: only the days above come first
+    // (the calls after the match are kept by the claim itself)
+    return rank === 'owed' ? ballots : rank === 'think' ? ballots + answers : rank === 'rethink' ? base : rank === 'chatter' ? base + rethinks : base + rethinks + talk;
   }
 
   /** The room as one job of one match and day sees it. */
@@ -421,14 +422,17 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       act: (botId, act, text) => doAct(code, expect, botId, act, text),
       late: () => answerLate(code, expect.matchId),
       dry: (what) => ai.peek('online') === true && ai.chatAllowed?.(budgetOf(code, expect.matchId), 0, 1, reserve(code, what)) === false,
-      ask: async (view, what) => {
+      ask: async (view, what, person) => {
         // a cold start (DO wake-up): read the settings rather than answer with a canned line
         if (ai.peek('online') === undefined) await ai.warm();
         if (ai.peek('online') !== true) return null;
         // one budget for the whole match: idle talk gives way first, so votes and night moves still have a model
         const m = rooms.getMatchState(code);
         const n = what === 'owed' && m?.botReply?.round === expect.round ? m.botReply.n : 0;
-        if (ai.chatAllowed?.(budgetOf(code, expect.matchId), n, 1, reserve(code, what)) === false) return null;
+        // short of calls, what waits on a person goes first and what only bots wait on goes last (bigTable.ts)
+        const use = ai.matchUse?.(budgetOf(code, expect.matchId));
+        const rank = m && use && !isBigTable(m.players.length) && shortOf(use.cap, m.players.length) ? rankOf(what, view, person, new Set(m.players.filter((p) => !isAuto(m, p)).map((p) => plainName(p.name)))) : what;
+        if (ai.chatAllowed?.(budgetOf(code, expect.matchId), n, 1, reserve(code, rank)) === false) return null;
         if (m && what === 'owed') m.botReply = { round: expect.round, n: n + 1, lastId: m.botReply?.lastId };
         return decide(code, view, expect.matchId);
       },
@@ -516,7 +520,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           const bots = new Set(rooms.getMatchState(code)?.players.filter((p) => p.isBot).map((p) => p.id));
           return (rooms.getRoom(code)?.chatMessages ?? []).filter((c) => !c.isSystem && !bots.has(c.senderId)).map((c) => c.text);
         },
-        ask: (view) => (ai.peek('online') === true && ai.chatAllowed?.(budgetOf(code, matchId), 0, 0.98) !== false ? decide(code, view, matchId) : Promise.resolve(null)),
+        ask: (view) => (ai.peek('online') === true && ai.chatAllowed?.(budgetOf(code, matchId), 0, 1) !== false ? decide(code, view, matchId) : Promise.resolve(null)),
         typing: (playerId, ms) => o.onChange(code, { typing: { playerId, channel: 'main', ms } }),
         post: (botId, line) => {
           let posted: RealtimeChatMessage | null = null;

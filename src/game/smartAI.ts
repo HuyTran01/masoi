@@ -1364,10 +1364,6 @@ function personaTagline(
         vi: `Xâu chuỗi các dữ kiện từ đầu đến giờ, biểu hiện của ${targetName} có điểm vênh rất rõ — mọi người nên kiểm tra kỹ.`,
         en: `Connecting the clues so far, ${targetName}’s story doesn’t quite add up — let’s press them.`,
       },
-      {
-        vi: `Mình ghi chép lại nhịp bàn luận và thấy ${targetName} đang né trả lời trực diện.`,
-        en: `Tracking the timeline carefully, ${targetName} has been dodging direct questions.`,
-      },
     ],
     prosecutor: [
       {
@@ -2452,8 +2448,8 @@ export function generateHumanChatResponses(
           responder,
           [
             tr(lang, {
-              vi: `Đêm qua mất ${list} rồi. Mọi người xem ai đang né nhắc tới vụ này nhé.`,
-              en: `We lost ${list} last night. Pay attention to who’s dodging the discussion.`,
+              vi: `Đêm qua mất ${list} rồi. Mọi người nghĩ sao về vụ này?`,
+              en: `We lost ${list} last night. What does everyone make of it?`,
             }),
             tr(lang, {
               vi: `Sáng nay ${list} đã thiệt mạng — mình cần xâu chuỗi xem ai hưởng lợi nhất.`,
@@ -2477,8 +2473,8 @@ export function generateHumanChatResponses(
         responder,
         [
           tr(lang, {
-            vi: 'Số Sói thì tôi không chắc — chỉ biết vẫn còn Sói đang ẩn mình, cứ theo dõi lời nói và phiếu bầu của mọi người.',
-            en: 'I can’t say how many Wolves are left — only that some are still hiding, so watch the talk and the votes.',
+            vi: 'Số Sói thì tôi không chắc — chỉ biết làng vẫn còn Sói, cứ theo dõi lời nói và phiếu bầu của mọi người.',
+            en: 'I can’t say how many Wolves are left — only that some are still among us, so watch the talk and the votes.',
           }),
         ],
         1500
@@ -2729,7 +2725,7 @@ export function generateHumanChatResponses(
           }),
           tr(lang, {
             vi: 'Cảm ơn bạn — mình cũng đang cố giữ nhịp cho phe Dân, giờ tập trung tìm ghế lệch nhịp thôi.',
-            en: 'Thanks for backing me — now let’s narrow down whoever’s actually hiding.',
+            en: 'Thanks for backing me — now let’s narrow down whose story is off.',
           }),
         ],
         replies.length === 0 ? 1500 : 2300

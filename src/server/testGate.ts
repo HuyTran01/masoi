@@ -1,3 +1,4 @@
+import './testClock.ts';
 import type { RealtimeRoomManager } from './realtimeRooms.ts';
 
 /** Every person presses on at once, for tests that are not about the gates themselves. */

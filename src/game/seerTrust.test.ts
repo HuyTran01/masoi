@@ -50,8 +50,9 @@ test('two claimers: most believe the first; a claim made after being named is we
   const answering = share([{ by: 'a', wolves: ['x'] }, { by: 'b', wolves: ['a'] }]);
   // an accusation the first claimer only makes later does not count against the second one
   const later = share([{ by: 'a', wolves: ['x'] }, { by: 'b', wolves: ['y'] }, { by: 'a', wolves: ['b'] }]);
-  assert.ok(even > 0.5 && even < 0.6, String(even));
-  assert.ok(named > 0.8 && named < 0.9, String(named)); // still not everybody
+  // of 1 in 10 who believe neither, none falls to the first claimer
+  assert.ok(even > 0.47 && even < 0.55, String(even));
+  assert.ok(named > 0.54 && named < 0.65, String(named)); // a little more, never the whole village
   assert.ok(Math.abs(answering - even) < 0.02 && Math.abs(later - even) < 0.02, `${answering} ${later}`);
 });
 

@@ -77,6 +77,8 @@ export interface BotAiView {
   /** `claimed`: who, as the only Seer claimant, named the one voted. */
   /** What a first ballot or a turn to hear is about: see `hear`. */
   revote?: { current: string };
+  /** First ballot: what a person being pointed at just typed back. */
+  plea?: Array<{ id: string; text: string }>;
   /** Set with `revote`: the ones voting that seat and why. The turn only sorts what was heard. */
   hear?: Array<{ id: string; why: string }>;
   say?: SayTask;
@@ -491,6 +493,12 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
     const cur = String(r.revote.current ?? '');
     if (cur === ABSTAIN || ids.has(cur)) view.revote = { current: cur };
   }
+  if (kind === 'vote' && Array.isArray(r.plea))
+    view.plea = r.plea
+      .filter((q: any) => ids.has(String(q?.id)))
+      .slice(0, 3)
+      .map((q: any) => ({ id: String(q.id), text: clean(q.text, 120) }))
+      .filter((q: { text: string }) => q.text);
   if (kind === 'vote' && Array.isArray(r.args)) {
     view.args = r.args
       .slice(-6)
