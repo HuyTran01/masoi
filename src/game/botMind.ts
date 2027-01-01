@@ -556,6 +556,14 @@ export function addThought(store: BotMinds, t: Omit<BotThought, 'at'>): BotThoug
   return entry;
 }
 
+/** A line that has landed in the chat goes under the thought it was written with (`at`). */
+export function addSaid(store: BotMinds, at: number | undefined, said: string): void {
+  const t = store.thoughts.find((x) => x.at === at);
+  if (!t) return;
+  t.said = oneLine(t.said ? `${t.said} ${said}` : said);
+  fit(store);
+}
+
 /** A night move's reason, once per bot and night. */
 export function nightThought(store: BotMinds, botId: string, day: number, d: { think?: string; thinkEn?: string; target?: string | null }): void {
   if (!d.think || store.thoughts.some((t) => t.playerId === botId && t.day === day && t.when === 'night')) return;

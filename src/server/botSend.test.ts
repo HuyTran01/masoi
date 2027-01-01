@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createSoloTable } from '../game/soloTable.ts';
 import { refreshSoloAi } from '../game/soloAi.ts';
 import type { BotAiDecision, BotAiView } from '../game/botAi.ts';
-import { emptyMinds } from '../game/botMind.ts';
+import { emptyMinds, type BotMinds } from '../game/botMind.ts';
 import type { ChatMessage, Player } from '../types/game.ts';
 
 const flush = async () => {
@@ -43,12 +43,13 @@ async function solo(first: 'day_discussion' | 'day_voting', answer: (v: BotAiVie
       }
     };
     const say = (text: string) => void messages.push({ id: `h${messages.length}`, senderId: 'p0', senderName: 'Cu Tèo', text, timestamp: Date.now() });
-    await fn({ messages, votes, asked, run, say, table, close: () => void (phase = 'dusk') });
+    await fn({ minds, messages, votes, asked, run, say, table, close: () => void (phase = 'dusk') });
   } finally {
     mock.timers.reset();
   }
 }
 type Harness = {
+  minds: BotMinds;
   messages: ChatMessage[];
   votes: Array<{ voterId: string; targetId: string; at: number }>;
   asked: string[];
@@ -100,5 +101,38 @@ test('a bot does not send the very line it already sent today', async () => {
     const mine = t.messages.filter((m) => m.senderId === 'p1').map((m) => m.text);
     assert.ok(t.asked.filter((x) => x === 'p1').length > 1, 'it was asked only once');
     assert.deepEqual(mine, [LINE]);
+  });
+});
+
+test('inside their heads, "said" is what the chat shows: a line dropped on its way was never said', async () => {
+  const shown = (t: Harness) => t.messages.filter((m) => m.senderId === 'p1').map((m) => m.text);
+  const filed = (t: Harness) => t.minds.thoughts.filter((x) => x.playerId === 'p1');
+  const same = (t: Harness, why: string) => assert.deepEqual(filed(t).flatMap((x) => x.said ?? []).join(' '), shown(t).join(' '), why);
+  const only = (d: object) => (v: BotAiView) => (v.self.id === 'p1' ? { kind: 'chat', think: 'nghĩ vậy thôi', ...d } : { kind: 'chat', quiet: true }) as never;
+  // the same line twice: the second is not sent
+  await solo('day_discussion', only({ vi: 'chưa nghi ai hết' }), async (t) => {
+    for (let i = 0; i < 3; i++) t.say('Lan Anh nghi ai?'), await t.run(12);
+    assert.ok(filed(t).length > 1, 'asked only once');
+    assert.equal(shown(t).length, 1);
+    same(t, 'a repeat');
+  });
+  // the vote closes between two messages
+  await solo('day_voting', only({ vi: 'khoan đã mấy bà\nđể tui nghĩ lại cái đã nha\nthôi tui đổi qua Cu Tèo', vote: 'p0' }), async (t) => {
+    t.say('Lan Anh sao chưa vote?');
+    for (let i = 0; i < 60 && !shown(t).length; i++) await t.run(0.25);
+    t.close();
+    await t.run(12);
+    assert.ok(shown(t).length >= 1 && shown(t).length < 3, `${shown(t)}`);
+    same(t, 'the vote closed');
+  });
+  // a ballot-only turn sends nothing, whatever came with the answer
+  let n = 0;
+  await solo('day_voting', (v) => only(n++ ? { vi: 'câu này không ai thấy', vote: 'p0' } : { vi: 'từ từ coi' })(v), async (t) => {
+    t.say('Lan Anh nghĩ sao?');
+    await t.run(8);
+    const ballot = t.table.ballot('p1');
+    await t.run(8);
+    assert.deepEqual([await ballot, shown(t)], ['p0', ['từ từ coi']]);
+    same(t, 'a ballot-only turn');
   });
 });

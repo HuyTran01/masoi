@@ -1,7 +1,7 @@
 // The day when each bot has its own head (botBrain.ts). The code is only the referee: who gets a turn and when, one
 // line at a time, the clock and the budget. What to say, whether to say anything and whom to vote is the bot's.
 import { plainName, mentionsName, BOOK_MAX, type BotAiView, type BotAiDecision } from './botAi.ts';
-import { addThought, mindOf } from './botMind.ts';
+import { addSaid, addThought, mindOf } from './botMind.ts';
 import { typingMs } from './botVoice.ts';
 import { personaOf } from './botPersona.ts';
 import { brainOn } from './botBrain.ts';
@@ -299,7 +299,9 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
     if (!d.vote && (ballot || (turn.takesBallot && !room.live((s) => s.votes.some((v) => v.voterId === turn.botId))))) room.hold?.(turn.botId);
     if (d.book) room.keep((m) => (mindOf(m, turn.botId).book = d.book!.slice(0, BOOK_MAX)));
     const voting = room.live((s) => s.phase === 'day_voting');
-    if (d.think) room.keep((m) => addThought(m, { playerId: turn.botId, day: m.talk?.day ?? 1, when: voting ? 'vote' : 'dawn', think: d.think!, ...(d.vi ? { said: d.vi.replace(/\n/g, ' ') } : {}) }));
+    // what it said is filed line by line as each one lands: one dropped on the way was never said
+    let filed: number | undefined;
+    if (d.think) room.keep((m) => void (filed = addThought(m, { playerId: turn.botId, day: m.talk?.day ?? 1, when: voting ? 'vote' : 'dawn', think: d.think! })?.at));
     // a ballot is pressed, not spoken: only a bot's first word of the day goes out with it
     const text = speaks ? (ballot ? d.vi?.replace(/\n/g, ' ') : d.vi) : undefined;
     const send = async (said: string) => {
@@ -333,6 +335,7 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
           if (mine >= 0) typed!.splice(mine, 1);
           if (((i || ballot) && s.phase !== phase) || !s.seats.some((p) => p.id === turn.botId && p.alive)) return;
           s.post(turn.botId, { vi, en: en[i] ?? vi }, `bot_${turn.person ? 'reply' : 'talk'}_${s.matchKey}_${s.day}_${room.now().toString(36)}${i || ''}_${turn.botId}`);
+          addSaid(s.minds, filed, vi);
           // the person has had words: a reload from here on does not ask for the answer again
           const run = stateOf(s).busy[turn.key!];
           if (run && !turn.takesBallot) delete run.turn;
