@@ -179,6 +179,8 @@ export interface AiClaim {
   cap?: number;
   /** Which of the three sets `cap`: the number the owner has to raise. */
   bound?: AiCap;
+  /** Left of the day's ceiling, all modes together. Unset = no ceiling. */
+  today?: number;
 }
 export interface AiBudgetSource {
   claim(want: number, tokens: { in: number; out: number }, who?: AiWho): Promise<AiClaim>;
@@ -252,7 +254,7 @@ export function createLocalAiSource(store: StateStore, now: () => number = Date.
       // the narrowest after this grant (the match's on a tie); never 0 while a limit is on: 0 reads as "no limit"
       const tight = left().sort((a, b) => a[1] - b[1])[0];
       const ceiling = tight ? Math.max(1, used().match + Math.max(0, tight[1])) : 0;
-      return { settings: s, granted, used: used(), stop: want > 0 && granted === 0 ? room.find(([, n]) => n <= 0)?.[0] : undefined, ...(who?.key ? { cap: ceiling, bound: tight?.[0] } : {}) };
+      return { settings: s, granted, used: used(), stop: want > 0 && granted === 0 ? room.find(([, n]) => n <= 0)?.[0] : undefined, ...(who?.key ? { cap: ceiling, bound: tight?.[0] } : {}), ...(s.dailyLimit > 0 ? { today: Math.max(0, s.dailyLimit - u.count) } : {}) };
     },
     /** One more Solo request from this network today; kept by whatever writes the usage row next. */
     async countSolo(net: string): Promise<number> {

@@ -215,9 +215,11 @@ export function createAdminApi(o: {
         if (on) o.ai.noteCap('solo', 'ip');
         return json({ ok: false, code: 'RATE_LIMITED' }, 429);
       }
-      // what the network has left today, so that a big table can hand it out by day (soloTable.ts)
-      const day = s.soloIpDailyLimit;
-      const left = day > 0 && !after ? { idle: Math.max(0, Math.floor(day * 0.8) - seen), all: Math.max(0, day - seen) } : undefined;
+      // what this network may still ask today, so that a big table can hand it out by day (soloTable.ts)
+      const day = s.soloIpDailyLimit || Infinity;
+      const today = (await o.aiSource.claim(0, { in: 0, out: 0 })).today ?? Infinity; // the whole day's ceiling, every network
+      const over = (n: number) => Math.max(0, Math.min(n - seen, today));
+      const left = !after && Number.isFinite(over(day)) ? { idle: over(Math.floor(day * 0.8)), all: over(day) } : undefined;
       // a value that cannot even be read as text ({"toString": 1}) throws inside: that is bad input, not our fault
       let view = null;
       try {
