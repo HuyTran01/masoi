@@ -319,3 +319,11 @@ test('a number that must stand away has a line, and stands over nobody else', ()
   assert.equal(own.leader, true, JSON.stringify(own));
   assert.ok(!overlaps(own, { x: 25, y: 442, w: 21, h: 28 }, -4), `it stands on seat 6: ${JSON.stringify(own)}`);
 });
+
+// 568x320, 6 seats: the string of lanterns crosses the place over the talker's head; there is room between the two.
+test('a talker whose place the lantern string crosses stays under it, not far above on a line', () => {
+  const cord = { x: 127, y: 55, w: 315, h: 19 };
+  const talker: PlateItem = { id: '2', x: 158, y: 92, footY: 156, w: 101, h: 28, mode: 'focus', selected: false, speaking: true, mayor: false, hovered: false, depth: 10, seat: 1 };
+  const { placed } = layoutNameplates([talker], { w: 568, h: 320 }, [cord], new Map(), [], [{ id: '2', x: 152, y: 106, w: 12, h: 12 }], cord);
+  assert.deepEqual([placed[0].y, placed[0].leader], [74, false]);
+});
