@@ -508,9 +508,11 @@ for (const roleId of ['seer'] as const) {
 withClock('Online: the line a moved bot writes may quote the speaker back, and it is the line posted', async () => {
   const bit = 'treo mình là mất một dân đó mọi người';
   const t = day((v) => (v.hear ? { kind: 'hear', loai: 'ly', trung: [], y: 'Cyan bảo treo Cyan là mất một dân' } : v.say ? { kind: 'chat', vi: `treo Cyan là mất một dân ha, thôi ${v.say.act === 'move' ? v.say.to : 'tha'}` } : null));
-  t.mgr.rng = () => 0;
+  // no cornered Wolf may make a Seer's claim up before the scene is set: it can name Cyan, and Lan Anh then holds
+  t.mgr.rng = () => 0.5;
   t.toVote(600_000);
   await t.wait(30_000);
+  t.mgr.rng = () => 0;
   for (const v of t.m().dayVotes) v.targetId = v.voterId === t.id['Lan Anh'] ? t.id.Cyan : ABSTAIN;
   t.say('Cyan', bit);
   await t.wait(30_000);

@@ -1247,9 +1247,10 @@ async function claimLine(room: BotRoom, job: TableJob, prep: { view: BotAiView; 
 
 /**
  * How often a cornered Wolf makes the Seer's claim up. If only the true one ever spoke up from the gallows, the claim
- * would be proof. 0.2 put a lying Wolf in 24 more Online matches in 100. ponytail: one rate for every table and mode.
+ * would be proof. At 0.1, over 2,000 matches a rate, the village wins as often and such a claim is true 61% of the
+ * time: worth hearing, no proof. ponytail: one rate for every table and mode.
  */
-const WOLF_PLEA = 0.03;
+const WOLF_PLEA = 0.1;
 
 /** Leading the gallows vote: a Seer says what it has looked at, and now and then a Wolf says the same kind of thing. */
 async function plead(room: BotRoom, job: TableJob): Promise<void> {

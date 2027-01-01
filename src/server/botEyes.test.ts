@@ -81,7 +81,7 @@ test('a seat with a secret is asked word for word what a villager in it would be
     const messages: ChatMessage[] = [];
     let ballot = 'p2';
     const live: LiveTable = {
-      matchKey: 'm', day: 2, phase: 'day_discussion', endsAt: 0, dayStartedAt: 0, minds, table: newTable(),
+      matchKey: 'm3', day: 2, phase: 'day_discussion', endsAt: 0, dayStartedAt: 0, minds, table: newTable(),
       seats: players.map((p) => ({ id: p.id, name: p.name, alive: true, bot: Boolean(p.isBot) })),
       votes: [], chat: [],
       view: (kind, botId) =>

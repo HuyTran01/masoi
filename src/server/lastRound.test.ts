@@ -253,7 +253,7 @@ test('a person cannot put words in a bot\'s mouth, however obliging the model is
 });
 
 /** A person pleads with a table that is voting them; the model sorts it as a plea and writes what it is asked for. */
-async function pleadAtVote(seed: number, silent = false, paced = true, o: { say?: (bots: Array<{ id: string; name: string }>) => string; kind?: 'xin' | 'hoi'; told?: boolean; says?: Array<boolean>; old?: boolean; left?: number; doubt?: string; role?: 'werewolf' | 'villager' | 'bodyguard' | 'witch' | 'hunter'; line?: string; planted?: string[]; closes?: (say: { cur: string; to?: string }) => string } = {}) {
+async function pleadAtVote(seed: number, silent = false, paced = true, o: { say?: (bots: Array<{ id: string; name: string }>) => string; kind?: 'xin' | 'hoi'; told?: boolean; loose?: boolean; says?: Array<boolean>; old?: boolean; left?: number; doubt?: string; role?: 'werewolf' | 'villager' | 'bodyguard' | 'witch' | 'hunter'; line?: string; planted?: string[]; closes?: (say: { cur: string; to?: string }) => string } = {}) {
   const real = Math.random;
   let x = seed * 7919 + 1;
   Math.random = () => (x = (x * 48271) % 2147483647) / 2147483647;
@@ -291,6 +291,8 @@ async function pleadAtVote(seed: number, silent = false, paced = true, o: { say?
     if (o.left) Object.assign(m(), { phaseEndsAt: Date.now() + o.left, dayVotingBaseEndsAt: Date.now() + o.left, voteExtensions: 99 });
     // every ballot's reason has been said aloud already
     if (o.told) for (const p of bots) mindOf(m().botMinds!, p.id).vote = { target: 'u_t', why: 'im quá', sure: 2, told: true };
+    // ballots on a feeling whose draw holds against nothing: any doubt at all moves them
+    if (o.loose) for (const p of bots) mindOf(m().botMinds!, p.id).vote = { target: 'u_t', why: 'linh cảm', sure: 1, hold: 0 };
     const t0 = Date.now();
     const events: Array<{ at: number; who: string; what: string }> = [];
     const held = new Map(m().dayVotes.map((v) => [v.voterId, v.targetId]));
@@ -345,7 +347,7 @@ test('a ballot let go is seen to be let go: doubt first, then ballot and line to
 });
 
 test('a slow or silent model still gets the ballot in, with a ready-made line', async () => {
-  const { events, table } = await pleadAtVote(3, true);
+  const { events, table } = await pleadAtVote(3, true, true, { loose: true });
   const moved = events.filter((x) => x.what.startsWith('to:'));
   assert.ok(moved.length);
   for (const e of moved) assert.ok(events.some((x) => x.who === e.who && x.what === 'moved' && Math.abs(x.at - e.at) <= 3000), 'no line with it');

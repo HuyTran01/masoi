@@ -185,8 +185,8 @@ test('scripted reply agrees with a named victim; a human wolf wish steers bot wo
 });
 
 test('toWolfTalk only returns wolf-flagged lines', () => {
-  const t = toWolfTalk([{ senderName: 'A', text: 'x' }, { senderName: 'B (Bot)', text: MARK, isWolf: true }]);
-  assert.deepEqual(t, [{ from: 'B', text: MARK }]);
+  const t = toWolfTalk([{ senderId: 'a', senderName: 'A', text: 'x' }, { senderId: 'b', senderName: 'B (Bot)', text: MARK, isWolf: true }]);
+  assert.deepEqual(t, [{ from: 'B', text: MARK, by: 'b' }]);
 });
 
 test('WS fan-out: wolf chat frames go to living wolves only; room:state / reconnect snapshots never carry the mark to others', async () => {
