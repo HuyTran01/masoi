@@ -264,7 +264,13 @@ withClock('in the game, a cornered Seer\'s own words reach the table with the ch
     return { kind: 'chat', vi: own[i] };
   });
   const before = t.told().length;
+  // five asks take 70 s after the 40 s already spent: past the end of a 90 s day a line waiting its turn is not typed,
+  // so the later asks counted for nothing and the total hung on how much idle chatter broke up the pair's thread
+  t.m().phaseEndsAt = Date.now() + asks.length * 14_000 + 20_000;
   for (const line of asks) {
+    // each ask is its own exchange: how much two seats may trade and how soon a seat may type again are other rules,
+    // and what idle chatter had left behind of them decided, by chance, whether the Seer answered at all
+    Object.assign(t.m().botMinds!.table!, { thread: undefined, spoke: {} });
     t.say('Lan Anh', line);
     await run(14_000);
   }
