@@ -5,7 +5,8 @@ import { buildBaseView, buildBotAiPrompt, packFor, parseBotAiDecision, sanitizeB
 import { ROLES } from '../game/roles.ts';
 import { drawTips } from '../game/roleTips.ts';
 import { personaOf } from '../game/botPersona.ts';
-import type { Player, RoleId } from '../types/game.ts';
+import type { NightActions, Player, RoleId } from '../types/game.ts';
+import { nightLog } from '../game/botBrain.ts';
 
 const NAMES = ['Mười Ớt', 'Bảo Châu', 'Thảo Vy', 'Minh Khôi', 'Quốc Huy', 'Đức Anh'];
 const players = NAMES.map((name, i) => ({ id: `p${i}`, name, avatar: '', roleId: i < 2 ? 'werewolf' : i === 2 ? 'seer' : 'villager', isAlive: i !== 5, isBot: i > 0 })) as unknown as Player[];
@@ -84,4 +85,16 @@ test('it is told what a person at the table would see: its own order of names, m
   // each head its own order of the living: the person is not the first name for every one of them
   const firsts = new Set(players.filter((p) => p.isAlive).map((p) => /Còn sống: «([^»]+)»/.exec(buildBotAiPrompt({ ...view, self: { id: p.id, name: p.name, roleId: p.roleId } }).user)![1]));
   assert.ok(firsts.size > 1, [...firsts].join());
+});
+
+test('a Witch without her healing potion is shown no bite; an Elder knows the lives it has left', () => {
+  const witch = players.map((p, i) => ({ ...p, roleId: i === 1 ? 'witch' : i === 0 ? 'werewolf' : 'villager' })) as Player[];
+  const view: BotAiView = { ...buildBaseView('night', 'vi', 2, witch[1], witch, []), step: 'witch', witch: { healLeft: false, poisonLeft: true, victims: [] } };
+  assert.match(buildBotAiPrompt(view).user, /không được xem Sói cắn ai/);
+  assert.doesNotMatch(buildBotAiPrompt(view).user, /Sói đang cắn:/);
+  const night = { wolfTargetId: witch[2].id } as NightActions;
+  const used = witch.map((p, i) => (i === 1 ? { ...p, hasUsedHeal: true } : p));
+  assert.ok(!nightLog(used, used, night, 2)[used[1].id]?.some((l) => l.includes('Sói cắn')));
+  assert.match(nightLog(witch, witch, night, 2)[witch[1].id].join(' '), /bạn thấy Sói cắn/);
+  assert.match(buildBotAiPrompt({ ...view, step: undefined, kind: 'chat', turn: { why: 'free' }, lives: 1 }).user, /chỉ còn một mạng/);
 });
