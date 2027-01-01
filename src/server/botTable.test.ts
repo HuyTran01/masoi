@@ -560,6 +560,25 @@ withClock('Online: a line nobody asked for carries one drawn intent, and the nig
   assert.ok(table.intents.drawn.length > 0 && !('topics' in table));
 });
 
+test('a tie at the last call is drawn: an account, whose id sorts before every bot, is not always the name called', () => {
+  // three seats level on two ballots each; whichever the draw favours, not the one whose id comes first
+  const called = (draws: number[]) => {
+    const t = newTable();
+    const minds = emptyMinds();
+    const seats = ['acc_3f9c', 'bot_1', 'bot_2', 'bot_3', 'bot_4', 'bot_5', 'bot_6'].map((id) => ({ id, name: id.toUpperCase(), alive: true, bot: id !== 'acc_3f9c' }));
+    let n = 0;
+    const ctx = { matchKey: 'm', day: 2, phase: 'day_voting', endsAt: 100_000, dayStartedAt: 0, seats, votes: [] as Array<{ voterId: string; targetId: string }>, chat: [], minds, rng: () => draws[n++ % draws.length] };
+    tableSync(t, { ...ctx, now: 1000 });
+    const votes = [['bot_1', 'acc_3f9c'], ['bot_2', 'acc_3f9c'], ['bot_3', 'bot_1'], ['bot_4', 'bot_1'], ['bot_5', 'bot_2'], ['bot_6', 'bot_2']].map(([voterId, targetId]) => ({ voterId, targetId }));
+    tableSync(t, { ...ctx, now: 95_000, votes });
+    return t.jobs.find((j) => j.kind === 'pile' && j.targets!.length === 2)!.targets!;
+  };
+  const seen = new Set<string>();
+  let x = 7;
+  for (let i = 0; i < 60; i++) called(Array.from({ length: 50 }, () => (x = (x * 48271) % 2147483647) / 2147483647)).forEach((id) => seen.add(id));
+  assert.deepEqual([...seen].sort(), ['acc_3f9c', 'bot_1', 'bot_2']);
+});
+
 test('a ballot that lands after the last call is still moved onto what its bot holds as proof', () => {
   const t = newTable();
   const minds = emptyMinds();
