@@ -449,7 +449,7 @@ const humanAnswer = (j: TableJob) => j.kind === 'talk' && j.why?.t === 'answer' 
 const A_QUESTION = /\?|(?<![\p{L}])(?:sao|hả|ha|chi|ai|why|who|giải thích|giai thich|bằng chứng|bang chung|gì mà|gi ma)(?![\p{L}])/iu;
 const OF_BALLOT = /(?<![\p{L}])(?:vote|voted|phiếu|phieu|nghi|treo)(?![\p{L}])/iu;
 // the question itself, fillers and words for the ballot, typed with the marks or without
-const ASK_FILLER = /(?<![\p{L}])(?:t|tao|tui|tớ|tôi|toi|mình|minh|em|m|mày|may|bạn|ban|ông|ong|bà|ba|cậu|cau|b|á|à|a|ạ|ơ|o|ủa|ua|ê|e|hả|ha|hở|hử|hu|là|la|sao|gì|gi|thế|vậy|vay|v|z|zậy|zay|cơ|co|chứ|chu|đâu|dau|nha|nhỉ|nhi|ta|đi|di|what|huh|why|who|me|i|you|so|vote|voted|nghi|treo|phiếu|phieu|bỏ|bo|chi|lại|lai|giải|giai|thích|thich|vì|vi|tại|tai|ai|đứa|dua|nào|nao)(?![\p{L}])/giu;
+const ASK_FILLER = /(?<![\p{L}])(?:t|tao|tui|tớ|tôi|toi|mình|minh|em|m|mày|may|bạn|ban|ông|ong|bà|ba|cậu|cau|b|á|à|a|ạ|ơ|o|ủa|ua|ê|e|hả|ha|hở|hử|hu|là|la|sao|gì|gi|thế|vậy|vay|v|z|zậy|zay|cơ|co|chứ|chu|đâu|dau|nha|nhỉ|nhi|ta|đi|di|what|huh|why|who|me|i|you|so|vote|voted|nghi|treo|phiếu|phieu|chi|lại|lai|giải|giai|thích|thich|vì|vi|tại|tai|ai|đứa|dua|nào|nao)(?![\p{L}])/giu;
 /** "sao vote t", "ai vote t vậy": asked and nothing else, no word to weigh. `names`: who may be addressed. */
 const bareWhy = (text: string, names: string[]): boolean =>
   A_QUESTION.test(text) && !/\p{L}/u.test(names.flatMap((n) => n.split(' ')).reduce((s, part) => s.replace(new RegExp(`(?<![\\p{L}])${escapeRe(part)}(?![\\p{L}])`, 'giu'), ' '), text.normalize('NFC')).replace(ASK_FILLER, ' '));

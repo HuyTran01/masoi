@@ -145,7 +145,7 @@ test('an answer to the person is never said from a ballot the bot has just left'
 
 // asked and nothing else: answered, nothing to weigh. One word of its own and it is answered, then weighed.
 const BARE = ['Lan Anh sao vote t', 'ủa vote t chi v ông', 'sao lại nghi t', 'ai vote t vậy', 'giải thích đi'];
-const ARGUES = ['đoán mò mà vote t hả', 'vote bừa hả', 'sao vote t, t có nói gì đâu', 'có bằng chứng gì mà vote t', 'sao vote t, t dân mà'];
+const ARGUES = ['đoán mò mà vote t hả', 'vote bừa hả', 'sao vote t, t có nói gì đâu', 'có bằng chứng gì mà vote t', 'sao vote t, t dân mà', 'sao vote t, bỏ đi', 'sao vote t, bỏ phiếu lại đi'];
 const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
 
 test('a bare question about the ballot is only answered; one with anything of its own is answered and then weighed', async () => {
