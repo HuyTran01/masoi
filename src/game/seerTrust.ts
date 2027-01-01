@@ -18,16 +18,20 @@ const NEITHER = 0.1;
  * The claimer one villager sides with, everybody that claimer accuses and the claimers it takes for liars. Public reasons
  * only: speaking first counts a little, claiming after somebody had already named you a Wolf counts a little against you. Answering a claimer by naming him
  * does not (that is what a real Seer does with a liar). A weighted draw: every bot has its own opinion.
+ *
+ * `mine`: the side its head has already picked (botMind.ts `side`), null for neither. Only an undecided head is drawn
+ * for: a second draw sent ballots onto the very claimer the bot had just said it believed.
  */
-export function believedClaim(said: SeerClaim[], rng: () => number = Math.random): (SeerClaim & { contested: boolean; liars?: string[] }) | null {
+export function believedClaim(said: SeerClaim[], rng: () => number = Math.random, mine?: string | null): (SeerClaim & { contested: boolean; liars?: string[] }) | null {
+  if (mine === null) return null;
   const claimers = [...new Set(said.map((s) => s.by))];
   const weights = claimers.map((by, i) => {
     const named = said.slice(0, said.findIndex((s) => s.by === by)).some((s) => s.wolves.includes(by));
     return 1 + (i === 0 ? 0.15 : 0) - (named ? NAMED_DOUBT : 0);
   });
-  const contested = claimers.length > 1;
+  const contested = claimers.length > 1 || Boolean(mine && claimers.some((c) => c !== mine));
   let roll = (rng() * weights.reduce((a, b) => a + b, 0)) / (contested ? 1 - NEITHER : 1);
-  const by = claimers.find((_, i) => (roll -= weights[i]) < 0) ?? (contested ? undefined : claimers[0]);
+  const by = mine ?? claimers.find((_, i) => (roll -= weights[i]) < 0) ?? (contested ? undefined : claimers[0]);
   if (!by) return null;
   return { by, wolves: said.flatMap((s) => (s.by === by ? s.wolves : [])), contested, ...(contested ? { liars: claimers.filter((c) => c !== by) } : {}) };
 }

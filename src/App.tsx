@@ -1182,6 +1182,8 @@ export default function App() {
   const soloTableRef = useRef<ReturnType<typeof createSoloTable> | null>(null);
   const soloHeard = useRef<{ chat: ChatMessage[]; players: Player[]; signals: ReturnType<typeof extractChatVoteSignals> } | null>(null);
   /** The chat read once however often a morning asks whom a bot leans to. */
+  /** Between two claimed Seers, whom a bot's head believes: its scripted ballot follows that, never the other way. */
+  const sideOf = (botId: string) => botMindsRef.current.minds[botId]?.side?.by;
   const soloSignals = () => {
     const chat = messagesRef.current;
     const players = playersRef.current;
@@ -1204,6 +1206,7 @@ export default function App() {
           currentVotes: [],
           mayorId: aiCtxRef.current.mayorId,
           round: aiCtxRef.current.round,
+          sideOf,
         }).find((v) => v.voterId === botId)?.targetId,
       mem: (botId) => (botNightMemRef.current.round === aiCtxRef.current.round ? botNightMemRef.current.byBot[botId] : undefined),
       dayStartedAt: () => dayStartedAtRef.current,
@@ -4957,7 +4960,7 @@ export default function App() {
         const currentPlayers = playersRef.current;
         const existing = votesRef.current;
         const humanVoteTarget = existing.find((v) => v.voterId === me.id)?.targetId ?? null;
-        const picks = computeSmartBotDayVotes(botEyes(currentPlayers, round), wolfIds, humanVoteTarget, extractChatVoteSignals(messagesRef.current, currentPlayers), aiBrainRef.current, { currentVotes: existing, mayorId: mayor, round });
+        const picks = computeSmartBotDayVotes(botEyes(currentPlayers, round), wolfIds, humanVoteTarget, extractChatVoteSignals(messagesRef.current, currentPlayers), aiBrainRef.current, { currentVotes: existing, mayorId: mayor, round, sideOf });
         const pick = picks.find((v) => v.voterId === botId)?.targetId ?? null;
         // A pack bot takes into account what I asked the pack for today.
         return pick && soloPack().some((p) => p.id === botId) ? soloPackVote(botId, pick, mayor, existing) : pick;
@@ -5155,7 +5158,7 @@ export default function App() {
           humanVoteTarget,
           chatSignals,
           aiBrainRef.current,
-          { currentVotes: activeVotes, mayorId, round }
+          { currentVotes: activeVotes, mayorId, round, sideOf }
         );
         activeVotes = [...activeVotes.filter((v) => !pendingIds.has(v.voterId)), ...botVotes.filter((v) => pendingIds.has(v.voterId) && !activeVotes.some((a) => a.voterId === v.voterId && a.targetId))];
         setVotes(activeVotes);

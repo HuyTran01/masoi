@@ -2000,7 +2000,7 @@ export function scriptedBallot(match: OnlineMatchState, chatSignals: ReturnType<
     null,
     chatSignals,
     null,
-    { currentVotes, mayorId: match.mayorId, cleared: seen.checked.filter((id) => !seen.wolves.includes(id)) }
+    { currentVotes, mayorId: match.mayorId, cleared: seen.checked.filter((id) => !seen.wolves.includes(id)), sideOf: (id) => match.botMinds?.minds[id]?.side?.by }
   ).find((v) => v.voterId === botId)?.targetId;
 }
 
