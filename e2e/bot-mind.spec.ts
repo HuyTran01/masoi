@@ -155,8 +155,10 @@ const above = async (page: Page, testid: string) =>
       return page.getByTestId(testid).evaluate((bubble) => {
         const b = bubble.getBoundingClientRect();
         const p = bubble.closest('[data-testid="player-nameplate"]')!.getBoundingClientRect();
-        const centre = p.left + p.width / 2;
-        const points = (centre >= b.left + 8 && centre <= b.right - 8) || b.left <= 7 || b.right >= innerWidth - 7;
+        // placeTalk's rule: a line may stand beside what is in its way, while its pointer still aims within its owner's plate
+        const tip = bubble.lastElementChild!.getBoundingClientRect();
+        const aim = tip.left + tip.width / 2;
+        const points = aim >= p.left + 5 && aim <= p.right - 5;
         const gap = p.top - b.bottom;
         return points && gap >= 2 && gap <= 32;
       });
@@ -261,6 +263,45 @@ test('a frame that comes as its time runs out does not put the thought back for 
   await page.waitForTimeout(6000);
   await expect(peek).toHaveCount(0);
 });
+
+// the story button wears a 7px frame outside its box: the paper beside it starts clear of that
+for (const [width, height] of [[1440, 900], [390, 844], [360, 640]]) {
+  test(`the word and the tale buttons do not touch (${width}x${height})`, async ({ browser }) => {
+    const phone = width < 500;
+    const page = await open(browser, { viewport: { width, height }, isMobile: phone, hasTouch: phone }, fixtureFinishedSolo(12));
+    await page.goto('/');
+    const tale = page.getByTestId('gameover-story-btn');
+    const word = page.getByTestId('gift-word-btn');
+    await expect(word).toBeVisible({ timeout: 30_000 });
+    await page.waitForTimeout(2500); // the paper's one shake is over
+    const a = (await tale.boundingBox())!;
+    const b = (await word.boundingBox())!;
+    expect(b.x - (a.x + a.width)).toBeGreaterThanOrEqual(9);
+    expect(Math.abs(a.y + a.height / 2 - (b.y + b.height / 2))).toBeLessThanOrEqual(4); // one row
+  });
+}
+
+// on a low picture there is no room for two full lines under the seat number: two small ones, ending on a whole word
+for (const [width, height] of [[390, 844], [360, 640], [844, 390]]) {
+  test(`the thought on a card leaves the seat number and the name clear (${width}x${height})`, async ({ browser }) => {
+    const page = await open(browser, { viewport: { width, height }, isMobile: true, hasTouch: true }, fixtureFinishedSolo(12));
+    await page.goto('/');
+    const peek = page.getByTestId('mind-peek');
+    await expect(peek).toBeVisible({ timeout: 30_000 });
+    await page.waitForTimeout(900); // grown to full size
+    const card = page.locator('[data-seat-card="bot_10"]');
+    const bubble = (await peek.boundingBox())!;
+    const seal = (await card.locator(':scope > span').first().locator(':scope > :nth-child(2)').boundingBox())!;
+    const name = (await card.locator('[data-card-name]').boundingBox())!;
+    expect(bubble.y).toBeGreaterThanOrEqual(seal.y + seal.height);
+    expect(bubble.y + bubble.height).toBeLessThanOrEqual(name.y);
+    await inCard(page, 'mind-peek', 'bot_10');
+    const shown = (await peek.locator('span').first().textContent())!;
+    const whole = (await peek.getAttribute('aria-label'))!.split(': ').slice(1).join(': ');
+    expect(shown.length).toBeGreaterThanOrEqual(12);
+    if (shown !== whole) expect(whole.startsWith(`${shown.slice(0, -1)} `)).toBe(true);
+  });
+}
 
 test('reduced motion: the thought just appears and goes', async ({ browser }) => {
   const page = await open(browser, PHONE, fixtureFinishedSolo(12));
