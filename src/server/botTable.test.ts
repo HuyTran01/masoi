@@ -1184,6 +1184,8 @@ test('a Seer who named a Wolf is still the biggest thing at the table, and the n
   assert.match(p.user, /bị Tiên Tri chỉ mặt \(«(Lan )?Anh»\) là chuyện lớn nhất bàn/);
   assert.match(p.user, /người bị họ chỉ \(«(Lan )?Anh»\) rất đáng nghi/);
   assert.match(p.user, /«Tùng» được soi ra dân/);
+  // the reader is the one named
+  assert.match(seerPrompts({ wolves: ['p1'], goods: [], dead: BITTEN }).user, /người bị họ chỉ \(bạn\) rất đáng nghi/);
 });
 
 test('the first word of a Seer claim gets one answer even when it accuses nobody, and later reports none', () => {

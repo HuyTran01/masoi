@@ -126,8 +126,13 @@ function claimLines(v: BotAiView, vi: boolean): string[] {
   const clean = provenClean(v);
   const listed = (ids: string[]) => [...new Set(ids)].filter((id) => alive.has(id) && id !== me).map(nm).join(', ');
   const seers = claims.filter((c) => c.role === 'seer');
-  const named = listed(seers.flatMap((c) => c.wolves).filter((id) => !clean.includes(id)));
-  const pointed = listed(seers.filter(provenClaim).flatMap((c) => c.wolves).filter((id) => !clean.includes(id)));
+  // the reader pointed at is told so too
+  const wolves = (from: typeof seers) => {
+    const ids = from.flatMap((c) => c.wolves).filter((id) => !clean.includes(id));
+    return [...(ids.includes(me) ? [vi ? 'bạn' : 'you'] : []), listed(ids)].filter(Boolean).join(', ');
+  };
+  const named = wolves(seers);
+  const pointed = wolves(seers.filter(provenClaim));
   const sure = listed(clean);
   const told = listed(seers.flatMap((c) => c.goods).filter((id) => !clean.includes(id)));
   const tips = [
