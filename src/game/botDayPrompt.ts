@@ -147,8 +147,12 @@ function claimLines(v: BotAiView, vi: boolean): string[] {
 
 /** Died the night right after claiming Seer (claimProven): all but surely the real one. */
 const provenClaim = (c: { role: string; dead?: string }) => c.role === 'seer' && /ngay đêm đó|that very night/.test(c.dead ?? '');
-/** Whom a proven Seer cleared. A seat whose own check says otherwise still votes them: the parser moves its ballot. */
-const provenClean = (v: BotAiView): string[] => (v.pinned ?? []).filter(provenClaim).flatMap((c) => c.goods);
+/**
+ * Whom a proven Seer cleared, unless another Seer claim calls them Wolf: a poisoned liar dies at night too, so the two
+ * are told and left to the reader. A seat whose own check says otherwise still votes them: the parser moves its ballot.
+ */
+const provenClean = (v: BotAiView): string[] =>
+  (v.pinned ?? []).filter(provenClaim).flatMap((c) => c.goods.filter((id) => !v.pinned!.some((d) => d.role === 'seer' && d.by !== c.by && d.wolves.includes(id))));
 
 /** What happened and who stands where. Everything here is public. */
 function table(v: BotAiView, vi: boolean): string[] {

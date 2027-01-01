@@ -1197,3 +1197,15 @@ test('the first word of a Seer claim gets one answer even when it accuses nobody
     assert.ok(g.reactions().length <= 1, line);
   }
 });
+
+// a poisoned liar dies at night too: its clearing proves nothing against another Seer's finding
+test('a cleared seat another claimed Seer calls Wolf stays on the ballot and is still named', () => {
+  const players = ['Minh Hoàng', 'Ngọc Ánh', 'Tùng', 'Hải Đăng'].map((name, i) => ({ id: `p${i}`, name, alive: i > 0 }));
+  const claim = (by: string, o: object) => ({ by, role: 'seer', day: 2, replies: [], wolves: [], goods: [], ...o });
+  const view = { kind: 'vote', lang: 'vi', round: 3, seed: '1', self: { id: 'p1', name: 'Ngọc Ánh', roleId: 'villager' }, players, chat: [], pinned: [claim('p0', { goods: ['p2'], dead: 'bị cắn chết ngay đêm đó' }), claim('p3', { wolves: ['p2'] })] } as unknown as BotAiView;
+  const user = buildBotAiPrompt(view).user;
+  assert.ok(user.slice(user.indexOf('[VOTE]')).split(' hoặc ')[0].includes('«Tùng»'), user);
+  assert.match(user, /bị Tiên Tri chỉ mặt \(«Tùng»\)/);
+  assert.match(user, /«Tùng» được soi ra dân\./);
+  assert.doesNotMatch(user, /đừng vote họ/);
+});
