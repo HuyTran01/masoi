@@ -7,7 +7,7 @@ import { addThought, emptyMinds, type BotThought } from '../game/botMind.ts';
 import { readFileSync } from 'node:fs';
 import { createSoloTable } from '../game/soloTable.ts';
 import { runTableJob, type BotRoom, type LiveTable } from '../game/botRun.ts';
-import { refreshSoloAi } from '../game/soloAi.ts';
+import { askSoloAi, refreshSoloAi } from '../game/soloAi.ts';
 import { RealtimeRoomManager } from './realtimeRooms.ts';
 import { createOnlineBotAi } from './onlineBotAi.ts';
 import { startPast } from './testGate.ts';
@@ -217,10 +217,19 @@ test('a big table is planned over six days: what day 6 may spend no longer waits
   assert.equal(dayLimit({ cap: 360, seats: 20, day: 1, what: 'owed', ballotsDue: 0 }), 360 - 4 * 5 - 24);
 });
 
-async function soloTalk(o: { days: number; quietFrom: number; at2?: { spent: number; waited: number } }): Promise<{ own: number[]; person: number[]; thoughts: number[] }> {
+test('twenty seats in Solo: a network nearly at its ceiling keeps what is left for the person', async () => {
+  const low = await soloTalk({ days: 2, quietFrom: 3, left: { idle: 0, all: 60 } });
+  assert.ok(low.own[2] === 0 && low.person[2] >= 4, `table ${low.own[2]}, person ${low.person[2]}`);
+});
+
+async function soloTalk(o: { days: number; quietFrom: number; at2?: { spent: number; waited: number }; left?: { idle: number; all: number } }): Promise<{ own: number[]; person: number[]; thoughts: number[] }> {
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async () => new Response(JSON.stringify({ solo: true }))) as typeof fetch;
   await refreshSoloAi(true);
+  if (o.left) {
+    globalThis.fetch = (async () => new Response(JSON.stringify({ ok: false, left: o.left }))) as typeof fetch;
+    await askSoloAi({} as never);
+  }
   globalThis.fetch = realFetch;
   mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.now() });
   try {

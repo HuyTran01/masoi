@@ -215,6 +215,9 @@ export function createAdminApi(o: {
         if (on) o.ai.noteCap('solo', 'ip');
         return json({ ok: false, code: 'RATE_LIMITED' }, 429);
       }
+      // what the network has left today, so that a big table can hand it out by day (soloTable.ts)
+      const day = s.soloIpDailyLimit;
+      const left = day > 0 && !after ? { idle: Math.max(0, Math.floor(day * 0.8) - seen), all: Math.max(0, day - seen) } : undefined;
       // a value that cannot even be read as text ({"toString": 1}) throws inside: that is bad input, not our fault
       let view = null;
       try {
@@ -223,11 +226,11 @@ export function createAdminApi(o: {
       if (!view) return json({ ok: false, code: 'BAD_INPUT' }, 400);
       // Near the day's ceiling idle talk gives way first: ballots, night moves and answers to the player go on.
       const idle = view.kind === 'think' || (view.kind === 'chat' && typeof body?.replyN !== 'number');
-      if (on && idle && !after && s.soloIpDailyLimit > 0 && seen > s.soloIpDailyLimit * 0.8) return json({ ok: false, code: 'CHAT_LIMIT' });
+      if (on && idle && !after && s.soloIpDailyLimit > 0 && seen > s.soloIpDailyLimit * 0.8) return json({ ok: false, code: 'CHAT_LIMIT', left });
       // only a view that really is of a finished match may use that purse
       if (after && !view.after) return json({ ok: false, code: 'BAD_INPUT' }, 400);
       const decision = await o.ai.decide(view, 'solo');
-      return decision ? json({ ok: true, decision }) : json({ ok: false, code: 'AI_UNAVAILABLE' });
+      return decision ? json({ ok: true, decision, left }) : json({ ok: false, code: 'AI_UNAVAILABLE', left });
     }
 
     if (!pathname.startsWith('/api/admin/')) return null;

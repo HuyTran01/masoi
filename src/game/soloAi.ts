@@ -23,11 +23,16 @@ const CALL_TIMEOUT_MS = 16_000;
 let status = { at: 0, on: false };
 let inflight: Promise<boolean> | null = null;
 
+/** What this network may still ask today, as the last answer said it: in idle talk, and in all. */
+let left: { idle: number; all: number } | undefined;
+export const soloLeft = (): typeof left => left;
+
 /** Sync read of the last known server flag (false until the first refresh answers). */
 export const soloAiOn = (): boolean => status.on;
 
 /** Asks the server whether Solo bots may use the LLM (cached 15s; force = a new match, always ask). Any error = off. */
 export function refreshSoloAi(force = false): Promise<boolean> {
+  if (force) left = undefined;
   if (!force && Date.now() - status.at < STATUS_TTL_MS) return Promise.resolve(status.on);
   inflight ??= fetch('/api/ai/status', { cache: 'no-store' })
     .then((r) => (r.ok ? r.json() : null))
@@ -58,6 +63,7 @@ export async function askSoloAi(view: BotAiView, replyN?: number): Promise<BotAi
     });
     if (!res.ok) return null;
     const j = await res.json();
+    if (j?.left) left = j.left;
     return j?.ok && j.decision ? (j.decision as BotAiDecision) : null;
   } catch {
     return null;
