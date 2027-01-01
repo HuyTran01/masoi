@@ -354,7 +354,6 @@ export interface BotMinds {
 export function dropLostCalls({ talk }: Pick<BotMinds, 'talk'>): void {
   if (!talk) return;
   talk.busy = {};
-  delete talk.asking;
   delete talk.thinking;
   delete talk.typed;
 }
@@ -409,13 +408,78 @@ const THINK_MAX = 120;
 /** The whole list travels with every room:state after the match, so it stays well under 40 KB. */
 const THOUGHT_BYTES = 36_000;
 
+/**
+ * How long the texts of a bot's view may be. The Solo server reads the browser's view again with these
+ * (sanitizeBotAiView), so whoever builds a view cuts at the same number or less: a shorter limit on one side and a
+ * Solo bot remembers less than an Online one. A limit all the same: that door takes whatever a browser sends.
+ */
+export const VIEW_MAX = {
+  /** A display name (apiRouter.ts lets one be this long). */
+  name: 40,
+  /** A line in the chat slice and the pack's talk. */
+  line: 200,
+  /** A GM announcement: the dusk one lists every ballot, twenty seats of names. */
+  notice: 2000,
+  /** What a person typed, kept whole where it is answered or weighed. */
+  typed: 500,
+  /** A reason in a bot's head, or behind a ballot. */
+  why: 200,
+  memo: 160,
+  reply: 100,
+  plea: 120,
+  plan: 80,
+  mood: 40,
+  /** Something the yard saw: two display names and a verb. */
+  act: 120,
+  intent: 500,
+  /** One day of "earlier days": twenty seats of ballots, moves and quarrels. */
+  history: 2000,
+  /** The brain's whole day: 80 lines said, as many announcements (buildSoloView), and what is still being typed, one a
+   * bot (botDay.ts). It is cut at the head only: `fresh` counts from the end. */
+  talk: 180,
+  /** The Elder's lives, and the last day a power can have been lost. */
+  lives: 2,
+  day: 99,
+  /** The pack's channel, and the dead's, for the scripted prompts (the brain's pack channel is `talk` long or less). */
+  wolfTalk: 6,
+  ghost: 6,
+  /** What a seat did or saw at night, a line each: a Witch can have four a night. */
+  nights: 80,
+  night: 160,
+  /** Claims pinned for the match (botTable.ts), and the answers kept under each. */
+  claims: 4,
+  replies: 2,
+  /** Days of ballots and of "earlier days". */
+  days: 3,
+  /** A rejected draft, and what it is held against. */
+  draft: 200,
+  seed: 64,
+  /** "bị cắn chết ngay đêm đó" and the like. */
+  dead: 30,
+  habit: 30,
+  worn: 12,
+  mems: 4,
+  pleas: 3,
+  args: 6,
+  acts: 4,
+  /** Seconds. */
+  left: 600,
+  /**
+   * Bytes the Solo endpoint takes in one request, as much as the Worker lets through (edgeGate.ts). A Wolf's own head
+   * late in a twenty-seat match carries the day's talk and the pack's whole channel: past 64 KB at the fullest.
+   */
+  body: 100_000,
+} as const;
+
 export const oneLine = (s: unknown, max = THINK_MAX): string =>
   String(s ?? '')
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f\u007f]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, max);
+    .slice(0, max)
+    // (a cut that ends on a space would be one shorter when read again)
+    .trimEnd();
 
 const bytes = (v: unknown): number => new TextEncoder().encode(JSON.stringify(v)).length;
 
@@ -506,12 +570,12 @@ export function applyHead(mind: BotMind, day: number, head: HeadIn, living: stri
     mind.suspects = head.suspects
       .filter((s, i, all) => ok(s.id) && all.findIndex((x) => x.id === s.id) === i)
       .slice(0, 3)
-      .map((s) => ({ id: s.id, level: Math.max(1, Math.min(5, Math.round(s.level) || 2)), why: oneLine(s.why, 100) }));
+      .map((s) => ({ id: s.id, level: Math.max(1, Math.min(5, Math.round(s.level) || 2)), why: oneLine(s.why, VIEW_MAX.why) }));
   }
   if (head.trusts) mind.trusts = head.trusts.filter(ok).slice(0, 2);
   if (head.vote !== undefined) mind.vote = head.vote;
-  if (head.plan) mind.plan = oneLine(head.plan, 80);
-  if (head.mood) mind.mood = oneLine(head.mood, 40);
+  if (head.plan) mind.plan = oneLine(head.plan, VIEW_MAX.plan);
+  if (head.mood) mind.mood = oneLine(head.mood, VIEW_MAX.mood);
   if (head.memo) {
     const line = oneLine(head.memo, 80);
     if (line && !mind.memo.includes(line)) mind.memo = [...mind.memo, line].slice(-4);

@@ -12,6 +12,8 @@ export interface DayTurn {
   botId: string;
   /** line: somebody said something that reaches it; hit: a person threw something at it; free: a quiet table; vote: its slot to vote; last: time is nearly up. */
   why: 'line' | 'free' | 'vote' | 'last' | 'hit';
+  /** Set when the turn is handed out, for it to clear its own marks. */
+  key?: string;
   from?: string;
   text?: string;
   /** A person is waiting for it. */
@@ -23,11 +25,14 @@ export interface DayState {
   day: number;
   seen: string[];
   queue: DayTurn[];
-  /** Bot -> when its running turn started. */
-  busy: Record<string, number>;
-  /** Bots whose model is answering right now, and the ordinary turn among them: one head thinks at a time. */
-  asking?: Record<string, true>;
+  /**
+   * Running turns, by the turn's own key: a bot can be typing one line while answering another, and each turn only
+   * ever clears what it set itself.
+   */
+  busy: Record<string, { bot: string; at: number; asking?: true }>;
+  /** The key of the ordinary turn a model is answering: one head thinks at a time. */
   thinking?: string;
+  seq?: number;
   /** Lines written and still being typed: the next head reads them too. */
   typed?: Array<{ by: string; text: string }>;
   /** The last chat line each bot has read today. */
@@ -37,12 +42,19 @@ export interface DayState {
   /** When the last line landed, and until when somebody is typing. */
   spoke: number;
   free: number;
+  /** The floor has its own clock: when it was last handed to somebody, and how long until the next. */
+  floor?: number;
+  gap?: number;
+  /** Bot -> when a person's words last gave it a turn. */
+  duel?: Record<string, number>;
   last: string[];
 }
 
 // ponytail: rough numbers for how often a table talks; tune them from real matches
 const PER_BOT = 8;
-const QUIET_MS = 7000;
+const FLOOR_MS = 7000;
+/** A bot that answered a person this lately leaves the floor to the others. */
+const DUEL_MS = 15_000;
 const LAST_MS = 14_000;
 const GIVE_UP_MS = 30_000;
 
@@ -67,11 +79,11 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
   const t = stateOf(s);
   const bots = s.seats.filter((p) => p.bot && p.alive);
   if (!t.spoke) t.spoke = now;
-  for (const [id, at] of Object.entries(t.busy))
-    if (now - at > GIVE_UP_MS) {
-      delete t.busy[id];
-      delete t.asking?.[id];
-      if (t.thinking === id) delete t.thinking;
+  t.floor ??= now;
+  for (const [key, run] of Object.entries(t.busy))
+    if (now - run.at > GIVE_UP_MS) {
+      delete t.busy[key];
+      if (t.thinking === key) delete t.thinking;
     }
   const least = (list: typeof bots) => [...list].sort((a, b) => (t.had[a.id] ?? 0) - (t.had[b.id] ?? 0) || rng() - 0.5);
   const queue = (turn: DayTurn) => {
@@ -104,9 +116,9 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
     const asked = person ? [...before].reverse().find((c) => A_QUESTION.test(c.text) && mentionsName(c.text, plainName(speaker.name), table)) : undefined;
     const asking = others.filter((b) => b.id === asked?.senderId);
     // the ones named first, then those voting the speaker, then the one asking; one of the voters always.
-    // A person's line that names nobody and asks nothing brings in no more heads than a bot's would
+    // A person's line that names nobody still moves somebody at once: two when it asks, else one
     const concerned = [...new Set([...named, ...least(voting), ...asking])];
-    const picked = concerned.length ? concerned.slice(0, person ? AT_ONCE : 2) : person && A_QUESTION.test(line.text) ? least(others).slice(0, 2) : [];
+    const picked = concerned.length ? concerned.slice(0, person ? AT_ONCE : 2) : person ? least(others).slice(0, A_QUESTION.test(line.text) ? 2 : 1) : [];
     if (voting.length && !picked.some((b) => voting.includes(b))) picked[picked.length - 1] = least(voting)[0];
     for (const [i, b] of picked.entries()) {
       if (!person && (t.had[b.id] ?? 0) >= PER_BOT) continue;
@@ -121,11 +133,16 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
       queue({ botId: b.id, why: 'last', at: now });
     }
 
-  if (!t.queue.length && !Object.keys(t.busy).length && now - t.spoke >= QUIET_MS && t.free < bots.length * 2) {
-    const next = least(bots.filter((b) => (t.had[b.id] ?? 0) < PER_BOT))[0];
+  // every few seconds somebody outside a person's back and forth may speak, whoever the person is talking to
+  if (!t.thinking && !t.queue.some((q) => !q.person) && now - t.floor >= (t.gap ?? FLOOR_MS) && t.free < bots.length * 3) {
+    // the talkative ones come round more often
+    const due = (id: string) => ((t.had[id] ?? 0) + 1) / personaOf(seatName(s, id)).chat + rng();
+    const free = (id: string) => (t.had[id] ?? 0) < PER_BOT && now - (t.duel?.[id] ?? -DUEL_MS) >= DUEL_MS && !t.queue.some((q) => q.botId === id) && !Object.values(t.busy).some((r) => r.bot === id);
+    const next = bots.filter((b) => free(b.id)).map((b) => ({ b, at: due(b.id) })).sort((a, b) => a.at - b.at)[0]?.b;
     if (next) {
       t.free++;
-      t.spoke = now;
+      t.floor = now;
+      t.gap = FLOOR_MS + rng() * 3000;
       queue({ botId: next.id, why: 'free', at: now });
     }
   }
@@ -134,16 +151,17 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
   for (const turn of [...t.queue].sort((a, b) => Number(Boolean(b.person)) - Number(Boolean(a.person)) || a.at - b.at)) {
     const ordinary = !turn.person && turn.why !== 'last';
     // a person never waits for a line still being typed, only for an answer that bot is already writing
-    if (turn.at > now || (turn.person ? t.asking?.[turn.botId] : t.busy[turn.botId])) continue;
+    if (turn.at > now || Object.values(t.busy).some((r) => r.bot === turn.botId && (r.asking || !turn.person))) continue;
     if (ordinary && t.thinking) continue;
     if (!bots.some((b) => b.id === turn.botId)) {
       t.queue.splice(t.queue.indexOf(turn), 1);
       continue;
     }
     t.queue.splice(t.queue.indexOf(turn), 1);
-    t.busy[turn.botId] = now;
-    (t.asking ??= {})[turn.botId] = true;
-    if (ordinary) t.thinking = turn.botId;
+    if (turn.person) (t.duel ??= {})[turn.botId] = now;
+    turn.key = `${turn.botId}:${(t.seq = (t.seq ?? 0) + 1)}`;
+    t.busy[turn.key] = { bot: turn.botId, at: now, asking: true };
+    if (ordinary) t.thinking = turn.key;
     t.had[turn.botId] = (t.had[turn.botId] ?? 0) + 1;
     due.push(turn);
   }
@@ -153,7 +171,7 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
 /** When to look at the table again. */
 export const nextTurnAt = (s: LiveTable, now: number): number => {
   const t = stateOf(s);
-  const soonest = Math.min(...t.queue.map((q) => q.at), t.spoke + QUIET_MS, s.phase === 'day_voting' && s.endsAt ? s.endsAt - LAST_MS : Infinity);
+  const soonest = Math.min(...t.queue.map((q) => q.at), (t.floor ?? now) + (t.gap ?? FLOOR_MS), s.phase === 'day_voting' && s.endsAt ? s.endsAt - LAST_MS : Infinity);
   return Math.max(now + 500, Number.isFinite(soonest) && soonest > now ? soonest : now + 1000);
 };
 
@@ -208,10 +226,12 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
     const ask = () => room.ask(view, ballot ? 'vote' : turn.person ? 'owed' : 'chatter', turn.person).catch(() => null) as Promise<Extract<BotAiDecision, { kind: 'chat' }> | null>;
     // one more try while there is time, then silence: no stock line ever stands in for its head
     const d = (await ask()) ?? ((view.left ?? 60) > 10 ? await ask() : null);
+    // a voting slot comes from the engine with no key: it set nothing, so it clears nothing
     room.live((s) => {
       const t = stateOf(s);
-      delete t.asking?.[turn.botId];
-      if (t.thinking === turn.botId) delete t.thinking;
+      if (!turn.key) return;
+      delete t.busy[turn.key]?.asking;
+      if (t.thinking === turn.key) delete t.thinking;
     });
     if (!d || d.kind !== 'chat') return;
     // it answered and cast nothing on a voting turn: its own choice, no stock pick stands in for it
@@ -249,10 +269,9 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
   } finally {
     room.live((s) => {
       const t = s.minds.talk;
-      if (!t) return;
-      if (t.thinking === turn.botId) delete t.thinking;
-      delete t.asking?.[turn.botId];
-      delete t.busy[turn.botId];
+      if (!t || !turn.key) return;
+      if (t.thinking === turn.key) delete t.thinking;
+      delete t.busy[turn.key];
     });
   }
 }

@@ -374,6 +374,8 @@ export function createSoloTable(h: SoloHost) {
     });
     if (byBrain()) {
       // the table is only read for what was claimed out loud and thrown: dueTurns takes those, no prepared line is said
+      // (what was thrown waits in the tab's own list: handed to the table first, or it never reaches a head)
+      for (const w of due()) if (w.round === s.day && w.why.t === 'hit') tableAsk(s.table, w.botId, w.why, w.at);
       s.minds.due = [];
       const own = room(h.matchId(), h.round());
       for (const turn of dueTurns(s, now)) void runDayTurn(own, turn);

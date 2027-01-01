@@ -141,7 +141,7 @@ test('sanitizeBotAiView drops smuggled roles/packs and enforces bounds (Solo end
   const v = sanitizeBotAiView(raw)!;
   assert.ok(v);
   assert.equal(v.pack, undefined);
-  assert.ok(v.chat.length <= 16 && v.chat.every((c) => c.text.length <= 200 && c.from.length <= 24));
+  assert.ok(v.chat.length <= 16 && v.chat.every((c) => c.text.length <= 200 && c.from.length <= 40));
   assert.ok(v.players.every((p) => !('roleId' in p) && !p.name.includes('\n')));
   const { user } = buildBotAiPrompt(v);
   assert.ok(!/werewolf/i.test(user.replace(/Role ability:.*\n/, '').replace(/Goal:[^\n]*/, '')), 'smuggled role not in prompt');

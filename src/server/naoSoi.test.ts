@@ -152,7 +152,7 @@ test('a restart drops the seats marked as writing, and asks again for a night st
     },
     async (t) => {
       await t.until(() => asked.length > 0);
-      (t.m().botMinds!.talk as unknown) = { day: 1, seen: [], queue: [], busy: { x: Date.now() }, had: {}, spoke: 0, free: 0, last: [] };
+      (t.m().botMinds!.talk as unknown) = { day: 1, seen: [], queue: [], busy: { x: { bot: 'x', at: Date.now() } }, had: {}, spoke: 0, free: 0, last: [] };
       const snap = structuredClone(t.mgr.exportSnapshot(t.code)!);
       const next = new RealtimeRoomManager();
       const again: string[] = [];
