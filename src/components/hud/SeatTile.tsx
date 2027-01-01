@@ -120,7 +120,7 @@ export interface SeatTileProps {
 }
 
 export function SeatTile({
-  player, seat, name, label, variant, row, width, height, face, named, compact, tight, isMe, selected, selectable,
+  player, seat, name, label, variant, row, width, height, face: roomyFace, named, compact, tight, isMe, selected, selectable,
   disabled, dimmed, bot, away, cover, badge, strip, seal, locked, faded, dropDelay, nameBand, oneLine, stripAt = 'full', cornerTaken, seals, side, children, onClick, onContextMenu,
 }: SeatTileProps) {
   const print = variant === 'print';
@@ -128,6 +128,9 @@ export function SeatTile({
   // ends in an ellipsis (each word is its own box, so the browser measures it). ponytail: 0.66em per letter is a guess.
   const longest = Math.max(1, ...name.split(/\s+/).map((w) => w.length));
   const single = Boolean(nameBand && oneLine);
+  // Two lines of Vietnamese need 15px each, or the marks of one line run into the other; the portrait gives up the
+  // room, so the card and the dock stay as tall as they were.
+  const face = nameBand && !single ? roomyFace - 6 : roomyFace;
   const nameSize = single ? Math.max(10, Math.min(12, (width - 6) / (name.length * 0.7))) : Math.max(10, Math.min(width >= 100 ? 15 : 12, (width - 6) / (longest * 0.66)));
   const pill = compact ? 18 : 22;
   // no lift on short phones: the rows are packed and the raised card would cover the name above
@@ -190,15 +193,15 @@ export function SeatTile({
   const nameLine = (named || nameBand) && (
     <span
       data-seat-name
-      className={`block ${bleed} overflow-hidden text-center font-semibold ${single ? 'truncate' : 'line-clamp-2'} ${row && badge ? 'px-2.5' : width >= 80 ? 'px-0.5' : width < 66 ? 'tracking-[-0.07em]' : 'tracking-tight'} ${nameBand && !single ? 'pt-0.5 pb-px -mt-0.5 -mb-px' : ''} ${!player.isAlive ? 'line-through' : ''}`}
+      className={`block ${bleed} overflow-hidden text-center font-semibold ${single ? 'truncate' : 'line-clamp-2'} ${row && badge ? 'px-2.5' : width >= 80 ? 'px-0.5' : width < 66 ? 'tracking-[-0.07em]' : 'tracking-tight'} ${nameBand && !single ? 'pt-px -mt-px' : ''} ${!player.isAlive ? 'line-through' : ''}`}
       // under a phone card the name has a fixed two lines, so marks never move it
-      style={row ? { fontSize: rowSize, lineHeight: '14px' } : { fontSize: nameSize, lineHeight: `${single ? 15 : nameBand ? 12 : width >= 100 ? 18 : 14}px`, height: single ? 15 : nameBand ? 27 : undefined, marginTop: single ? -1 : undefined }}
+      style={row ? { fontSize: rowSize, lineHeight: '14px' } : { fontSize: nameSize, lineHeight: `${single || nameBand ? 15 : width >= 100 ? 18 : 14}px`, height: single ? 15 : nameBand ? 31 : undefined, marginTop: single ? -1 : undefined }}
     >
       {single ? name : name.split(' ').map((word, i) => (
         <React.Fragment key={i}>
           {i > 0 && ' '}
-          {/* room above (2px) and below (1px) the 12px line, taken back by the margin: Vietnamese marks reach past it */}
-          <span className="inline-block max-w-full overflow-hidden text-ellipsis whitespace-nowrap align-bottom pt-0.5 pb-px -mt-0.5 -mb-px [text-decoration:inherit]">{word}</span>
+          {/* 1px of room round the line, taken back by the margin: a stacked mark can reach just past it */}
+          <span className="inline-block max-w-full overflow-hidden text-ellipsis whitespace-nowrap align-bottom py-px -my-px [text-decoration:inherit]">{word}</span>
         </React.Fragment>
       ))}
     </span>

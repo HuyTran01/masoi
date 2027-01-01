@@ -582,7 +582,10 @@ for (const [size, w, h] of [[20, 390, 844], [20, 360, 640], [12, 568, 320], [12,
           const ink = document.createElement('canvas').getContext('2d')!;
           return [...document.querySelectorAll<HTMLElement>('[data-testid^="dock-player-"] [data-seat-name]')].flatMap((name) => {
             const words = name.querySelectorAll<HTMLElement>('span').length ? [...name.querySelectorAll<HTMLElement>('span')] : [name];
-            return words.flatMap((word) => {
+            const seen: Array<{ top: number; bottom: number }> = [];
+            const clear = name.closest('button')!;
+            const floor = clear.getBoundingClientRect().bottom - parseFloat(getComputedStyle(clear).borderBottomWidth);
+            const found = words.flatMap((word) => {
               ink.font = getComputedStyle(word).font;
               const m = ink.measureText(word.textContent!);
               const mark = document.createElement('span');
@@ -590,12 +593,19 @@ for (const [size, w, h] of [[20, 390, 844], [20, 360, 640], [12, 568, 320], [12,
               word.prepend(mark);
               const base = mark.getBoundingClientRect().bottom;
               mark.remove();
+              seen.push({ top: base - m.actualBoundingBoxAscent, bottom: base + m.actualBoundingBoxDescent });
               return [word, name].flatMap((box) => {
                 const r = box.getBoundingClientRect();
                 const over = Math.max(r.top - (base - m.actualBoundingBoxAscent), base + m.actualBoundingBoxDescent - r.bottom);
                 return over > 0.4 ? [`${word.textContent} by ${over.toFixed(1)}px`] : [];
               });
             });
+            // nor may the marks of one line run into the other, or the last dot sit on the card's rim
+            seen.slice(1).forEach((line, i) => {
+              if (line.top > seen[i].top + 4 && line.top - seen[i].bottom < -0.2) found.push(`${name.textContent} lines collide by ${(seen[i].bottom - line.top).toFixed(1)}px`);
+            });
+            if (seen.at(-1)!.bottom > floor + 0.2) found.push(`${name.textContent} on the rim by ${(seen.at(-1)!.bottom - floor).toFixed(1)}px`);
+            return found;
           });
         });
         expect.soft(cut, 'marks cut off a name').toEqual([]);
