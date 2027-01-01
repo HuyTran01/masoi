@@ -203,7 +203,8 @@ function splitHead(
   // what the claims alone had put there is worked out afresh: a lone claim's near certainty does not outlive a second
   const own = mind.suspects.filter((s) => !s.claim || s.level >= 5);
   const picked = by.includes(botId) ? null : takeSide({ ...mind, suspects: own }, botId, seers, o);
-  if (!by.includes(botId)) mind.side = { key: `${by.join()}:${seers.reduce((n, c) => n + c.wolves.length + c.goods.length, 0)}`, by: picked };
+  // (a claimer believes itself: its scripted ballot must not be drawn onto the other one's word)
+  mind.side = { key: `${by.join()}:${seers.reduce((n, c) => n + c.wolves.length + c.goods.length, 0)}`, by: by.includes(botId) ? botId : picked };
   mind.suspects = own.filter((s) => s.id !== picked || s.level >= 5);
   const say = (key: string, lines: Array<[string, string]>) => lines[lot(`why:${o.seed ?? ''}:${botId}:${key}`) % lines.length][o.en ? 1 : 0];
   for (const c of seers) {
@@ -272,7 +273,10 @@ export function claimHead(
   };
   // one of two claimed Seers bitten for it: whoever else claimed is almost surely lying
   const real = seers.find((c) => claimProven(c, o.deaths));
-  if (!real && new Set(seers.map((c) => c.by)).size > 1) return splitHead(mind, botId, seers, { ...o, bump });
+  const claimers = new Set(seers.map((c) => c.by));
+  if (!real && claimers.size > 1) return splitHead(mind, botId, seers, { ...o, bump });
+  // one claim alone is no side; one proven among several is everybody's
+  mind.side = real && claimers.size > 1 ? { key: 'proven', by: claimers.has(botId) ? botId : real.by } : undefined;
   for (const c of seers) {
     const proven = claimProven(c, o.deaths);
     const contested = seers.length > 1 && !proven;

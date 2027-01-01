@@ -972,6 +972,7 @@ export function computeSmartBotVotes(
     mayorId?: string | null;
     round?: number;
     rng?: () => number;
+    sideOf?: (botId: string) => string | null | undefined;
   } = {}
 ): VoteRecord[] {
   const rng = options.rng ?? Math.random;
@@ -1053,7 +1054,9 @@ export function computeSmartBotVotes(
   return aliveBots.map((bot) => {
     // a Seer never votes whom it looked at and found clean
     const found = bot.roleId === 'seer' ? brain.seerChecksByBot[bot.id] : undefined;
-    const validOthers = alive.filter((p) => p.id !== bot.id && p.id !== bot.loverId && found?.[p.id] !== 'good');
+    // (the claimer its head believes is not voted either; the Seer goes by its checks)
+    const mine = bot.roleId === 'seer' ? undefined : options.sideOf?.(bot.id);
+    const validOthers = alive.filter((p) => p.id !== bot.id && p.id !== bot.loverId && p.id !== mine && found?.[p.id] !== 'good');
     const fallbackOthers = alive.filter((p) => p.id !== bot.id);
     const pool = validOthers.length > 0 ? validOthers : fallbackOthers;
 
@@ -1221,7 +1224,7 @@ export function computeSmartBotVotes(
       bot.roleId === 'witch' ? new Set(brain.witchHealedByBot[bot.id] || []) : new Set<string>();
     const persona = brain.personas[bot.id] || 'observer';
     // Which Seer claim this bot sides with today, and whether it goes along with it or argues.
-    const side = believedClaim(said, rng);
+    const side = believedClaim(said, rng, mine);
     const convinced = !side || side.contested || rng() < FOLLOW_CLAIM;
     const cleared = new Set(heardClaims(brain).flatMap((c) => (c.speakerId === side?.by && c.checkResult === 'good' && c.targetId ? [c.targetId] : [])));
 

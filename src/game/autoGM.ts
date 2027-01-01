@@ -992,7 +992,7 @@ export function computeSmartBotDayVotes(
   humanTargetId?: string | null,
   chatSignals?: BotChatVoteSignals | null,
   brain?: AIMatchBrain | null,
-  voteContext?: { currentVotes?: VoteRecord[]; mayorId?: string | null; round?: number; /** Whom the Seer bot found clean: it never votes them. */ cleared?: string[] }
+  voteContext?: { currentVotes?: VoteRecord[]; mayorId?: string | null; round?: number; /** Whom the Seer bot found clean: it never votes them. */ cleared?: string[]; /** Between two claimed Seers: whom a bot's head believes (see believedClaim). */ sideOf?: (botId: string) => string | null | undefined }
 ): VoteRecord[] {
   if (brain) {
     return computeSmartBotVotes(brain, players, {
@@ -1001,6 +1001,7 @@ export function computeSmartBotDayVotes(
       currentVotes: voteContext?.currentVotes,
       mayorId: voteContext?.mayorId,
       round: voteContext?.round,
+      sideOf: voteContext?.sideOf,
     });
   }
 
@@ -1010,8 +1011,10 @@ export function computeSmartBotDayVotes(
   const seerClaims = chatSignals?.seerClaims ?? [];
 
   return aliveBots.map((bot) => {
+    // its own checks rule the Seer; everyone else never votes the claimer their head believes, wagon or not
+    const mine = bot.roleId === 'seer' ? undefined : voteContext?.sideOf?.(bot.id);
     const validOthers = alive.filter(
-      (p) => p.id !== bot.id && p.id !== bot.loverId && !(bot.roleId === 'seer' && voteContext?.cleared?.includes(p.id))
+      (p) => p.id !== bot.id && p.id !== bot.loverId && p.id !== mine && !(bot.roleId === 'seer' && voteContext?.cleared?.includes(p.id))
     );
     const fallbackOthers = alive.filter((p) => p.id !== bot.id);
     const basePool = validOthers.length > 0 ? validOthers : fallbackOthers;
@@ -1063,7 +1066,7 @@ export function computeSmartBotDayVotes(
       return { voterId: bot.id, targetId: pick.id };
     } else {
       // 1. The Seer acts on its own results; everyone else only on what was claimed out loud.
-      const side = bot.roleId === 'seer' ? null : believedClaim(seerClaims);
+      const side = bot.roleId === 'seer' ? null : believedClaim(seerClaims, Math.random, mine);
       const knownWolvesAlive = preferredPool.filter((p) => (bot.roleId === 'seer' ? knownSet.has(p.id) : side?.wolves.includes(p.id) || side?.liars?.includes(p.id)));
       if (knownWolvesAlive.length > 0 && (bot.roleId === 'seer' || side?.contested || Math.random() < FOLLOW_CLAIM)) {
         return { voterId: bot.id, targetId: knownWolvesAlive[Math.floor(Math.random() * knownWolvesAlive.length)].id };

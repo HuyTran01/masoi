@@ -1093,6 +1093,7 @@ function quoted(v: BotAiView): BotAiView {
     ...(v.replyTo ? { replyTo: { ...v.replyTo, ...line(v.replyTo), ...(v.replyTo.part ? { part: unquote(v.replyTo.part) } : {}), ...(v.replyTo.again ? { again: { ...v.replyTo.again, said: v.replyTo.again.said.map(unquote) } } : {}), ...(v.replyTo.follow ? { follow: { ...v.replyTo.follow, q: unquote(v.replyTo.follow.q) } } : {}) } } : {}),
     ...(v.hitBy ? { hitBy: { ...v.hitBy, from: named(v.hitBy.from) } } : {}),
     ...(v.args ? { args: v.args.map(line) } : {}),
+    ...(v.plea ? { plea: v.plea.map((q) => ({ ...q, text: unquote(q.text) })) } : {}),
     ...(v.hear ? { hear: v.hear.map(why) } : {}),
     ...(v.record ? { record: v.record.map((x) => (x.last ? { ...x, last: unquote(x.last) } : x)) } : {}),
     ...(v.say

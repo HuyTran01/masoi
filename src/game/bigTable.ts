@@ -132,6 +132,7 @@ export const leftOut = (table: TableState, day: number, botId: string): boolean 
 /** The ballot of a bot nobody asks: the name it doubts most. `off`: whom it never votes. */
 export function headBallot(mind: BotMind | undefined, me: string, alive: string[], off: string[] = []): string | undefined {
   if (!mind) return;
-  const may = (id: string) => id !== me && alive.includes(id) && !off.includes(id) && !mind.holds?.[id];
+  // (between two claimed Seers, not the one it believes either)
+  const may = (id: string) => id !== me && alive.includes(id) && !off.includes(id) && !mind.holds?.[id] && id !== mind.side?.by;
   return [...[...mind.suspects].sort((a, b) => b.level - a.level), ...mind.hunches].find((x) => may(x.id))?.id;
 }
