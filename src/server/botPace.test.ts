@@ -124,6 +124,7 @@ test('a bot line calls one bot, the first it names; a person is answered by the 
   const chat: LiveTable['chat'] = [];
   const s = lined(600_000, chat);
   dueTurns(s, 1000, () => 0);
+  s.minds.talk!.floor = 20_000; // no turn of the floor's own in the way
   chat.push({ id: 'b', senderId: 'p2', text: 'Huy với Kiệt sao im vậy', at: 20_000 });
   dueTurns(s, 20_000, () => 0);
   assert.deepEqual(s.minds.talk!.queue.filter((q) => q.why === 'line').map((q) => q.botId), ['p3']);
