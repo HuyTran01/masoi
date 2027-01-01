@@ -387,9 +387,10 @@ const held = (at: number | undefined, now: number) => now - (at ?? -Infinity) < 
 const talking = (t: TableState, id: string, now: number) => held(t.busy[id], now);
 const busy = (t: TableState, id: string, now: number) => talking(t, id, now) || held(t.weighing?.[id], now) || held(t.musing?.[id], now);
 /** A thought and a line are held apart, so one finishing does not free the other. */
+const writes = (kind: TableJob['kind']) => kind === 'talk' || kind === 'claim';
 const hold = (t: TableState, j: TableJob, now: number) => {
   if (j.kind === 'think') (t.musing ??= {})[j.botId] = now;
-  else if (j.kind === 'talk') t.busy[j.botId] = now;
+  else if (writes(j.kind)) t.busy[j.botId] = now;
   else (t.weighing ??= {})[j.botId] = now;
 };
 /** Whether this job has to wait: an answer to a person waits only for a line already under way. */
@@ -449,14 +450,19 @@ const humanAnswer = (j: TableJob) => j.kind === 'talk' && j.why?.t === 'answer' 
 const A_QUESTION = /\?|(?<![\p{L}])(?:sao|hả|ha|chi|ai|why|who|giải thích|giai thich|bằng chứng|bang chung|gì mà|gi ma)(?![\p{L}])/iu;
 const OF_BALLOT = /(?<![\p{L}])(?:vote|voted|phiếu|phieu|nghi|treo)(?![\p{L}])/iu;
 // the question itself, fillers and words for the ballot, typed with the marks or without
-const ASK_FILLER = /(?<![\p{L}])(?:t|tao|tui|tớ|tôi|toi|mình|minh|em|m|mày|may|bạn|ban|ông|ong|bà|ba|cậu|cau|b|á|à|a|ạ|ơ|o|ủa|ua|ê|e|hả|ha|hở|hử|hu|là|la|sao|gì|gi|thế|vậy|vay|v|z|zậy|zay|cơ|co|chứ|chu|đâu|dau|nha|nhỉ|nhi|ta|đi|di|what|huh|why|who|me|i|you|so|vote|voted|nghi|treo|phiếu|phieu|bỏ|bo|chi|lại|lai|giải|giai|thích|thich|vì|vi|tại|tai|ai|đứa|dua|nào|nao)(?![\p{L}])/giu;
+const ASK_FILLER = /(?<![\p{L}])(?:t|tao|tui|tớ|tôi|toi|mình|minh|em|m|mày|may|bạn|ban|ông|ong|bà|ba|cậu|cau|b|á|à|a|ạ|ơ|o|ủa|ua|ê|e|hả|ha|hở|hử|hu|là|la|sao|gì|gi|thế|vậy|vay|v|z|zậy|zay|cơ|co|chứ|chu|đâu|dau|nha|nhỉ|nhi|ta|đi|di|what|huh|why|who|me|i|you|so|vote|voted|nghi|treo|phiếu|phieu|chi|lại|lai|giải|giai|thích|thich|vì|vi|tại|tai|ai|đứa|dua|nào|nao)(?![\p{L}])/giu;
+// "không sao", "ai cũng…", "sao cũng được" and "vote nhanh ha" hold a question's words and ask nothing
+const NOT_ASKING = /(?<![\p{L}])(?:(?:không|khong|ko|k|hông|hong|chả|cha|chẳng|chang|có|co)\s+sao|(?:ai|sao)\s+(?:cũng|cung|chả)|(?:vote|bỏ phiếu|bo phieu)\s+(?:nhanh|lẹ|le|mau|gấp|gap|đi|di)(?:\s+(?:lên|len|thôi|thoi))?\s+ha)(?![\p{L}])/giu;
+const asksSomething = (text: string): boolean => A_QUESTION.test(text.normalize('NFC').replace(NOT_ASKING, ' '));
+// "t vote đâu", "t có vote ông đâu", "t đâu có vote": a denial, something to weigh
+const DENIES_VOTE = /(?<![\p{L}])(?:t|tui|tao|mình|minh|tớ|tôi|toi|em)\s+(?:(?:có|co|đã|da)\s+)?(?:(?:vote|bầu|bau)(?![\p{L}])[^,.?!]{0,20}(?<![\p{L}])(?:đâu|dau)|(?:đâu|dau)\s+(?:(?:có|co)\s+)?(?:vote|bầu|bau))(?![\p{L}])/iu;
 /** "sao vote t", "ai vote t vậy": asked and nothing else, no word to weigh. `names`: who may be addressed. */
 const bareWhy = (text: string, names: string[]): boolean =>
-  A_QUESTION.test(text) && !/\p{L}/u.test(names.flatMap((n) => n.split(' ')).reduce((s, part) => s.replace(new RegExp(`(?<![\\p{L}])${escapeRe(part)}(?![\\p{L}])`, 'giu'), ' '), text.normalize('NFC')).replace(ASK_FILLER, ' '));
+  asksSomething(text) && !DENIES_VOTE.test(text) && !/\p{L}/u.test(names.flatMap((n) => n.split(' ')).reduce((s, part) => s.replace(new RegExp(`(?<![\\p{L}])${escapeRe(part)}(?![\\p{L}])`, 'giu'), ' '), text.normalize('NFC')).replace(ASK_FILLER, ' '));
 /** \"sao vote t\", \"ai vote tui\": the one to answer is one that did. */
 const ASKS_VOTERS = /(?:sao|vì sao|vi sao|tại sao|tai sao|why)[^?.!]{0,30}(?:vote|phiếu|phieu|nghi|treo)|(?:ai|đứa nào|dua nao|who)[^?.!]{0,15}(?:vote|voted|phiếu|phieu)|(?:vote|bỏ phiếu|bo phieu) (?:t|tui|tôi|toi|mình|minh|tao|em|anh|me)\b/i;
 /** Asked why the ballot is on them: "sao vote t", "vote t chi v", or a bare "giải thích đi". `names`: who is addressed. */
-export const asksWhyVote = (text: string, names: string[]): boolean => ASKS_VOTERS.test(text) || bareWhy(text, names);
+export const asksWhyVote = (text: string, names: string[]): boolean => asksSomething(text) && (ASKS_VOTERS.test(text) || bareWhy(text, names));
 
 /** The line starts by calling this seat, by its full name or the one friends use. */
 function opensWith(text: string, name: string, all: string[]): boolean {
@@ -515,7 +521,7 @@ function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: 
   const call = named.length === 1 && bareCall(all, named[0].name, ctx.seats.map((x) => x.name));
   if (call) count = 1;
   const onThem = ctx.votes.filter((v) => v.targetId === from.id).map((v) => ctx.seats.find((s) => s.id === v.voterId)?.name ?? '');
-  if (!to && (ASKS_VOTERS.test(text) || (t.voting && (bareAsk(text, '') || (A_QUESTION.test(text) && (OF_BALLOT.test(text) || bareWhy(text, onThem))))))) {
+  if (!to && (ASKS_VOTERS.test(text) || (t.voting && (bareAsk(text, '') || (asksSomething(text) && (OF_BALLOT.test(text) || bareWhy(text, onThem))))))) {
     const voters = ctx.seats.filter((s) => s.bot && s.alive && ctx.votes.some((v) => v.voterId === s.id && v.targetId === from.id));
     if (voters.length) {
       const asked = named.filter((s) => voters.includes(s));
@@ -829,7 +835,7 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
     // a person asking a voter why is answered like any question, not at the end of a re-think; one that argues too is
     // weighed after the answer, and a bare "sao vote t" has nothing to weigh
     const empty = bareWhy(line.text, voters.map((s) => s.name));
-    const asksWhy = human && voters.length > 0 && A_QUESTION.test(line.text) && (ASKS_VOTERS.test(line.text) || (!wish && (empty || OF_BALLOT.test(line.text))));
+    const asksWhy = human && voters.length > 0 && asksSomething(line.text) && (ASKS_VOTERS.test(line.text) || (!wish && (empty || OF_BALLOT.test(line.text))));
     const bare = asksWhy && empty && !wish && !rally.length;
     for (const s of bare ? [] : [...voters, ...rally]) {
       (t.pend[s.id] ??= []).push({ from: from.name, text: now, ...(wish || SKIP_RALLY.test(said) ? { rally: true } : {}), ...(plea ? { plea } : {}) });
@@ -1156,8 +1162,8 @@ export function tableDue(t: TableState, now: number): TableJob[] {
 export function tableDone(t: TableState, botId: string, kind?: TableJob['kind']): void {
   if (kind === 'think' || !kind) delete t.musing?.[botId];
   if (kind === 'think') return;
-  if (!kind || kind === 'talk') delete t.busy[botId];
-  if (kind !== 'talk') delete t.weighing?.[botId];
+  if (!kind || writes(kind)) delete t.busy[botId];
+  if (!kind || !writes(kind)) delete t.weighing?.[botId];
   if (!t.busy[botId] && !t.weighing?.[botId]) delete t.owed[botId];
 }
 
