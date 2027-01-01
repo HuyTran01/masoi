@@ -2,7 +2,7 @@
 // The API key lives only in this module's settings object and never leaves the server (see adminApi toPublic).
 import crypto from 'node:crypto';
 import { buildBotAiPrompt, hasNightChoice, LOW_WAIT_MS, parseBotAiDecision, type BotAiDecision, type BotAiView } from '../game/botAi.ts';
-import { isBrainTurn } from '../game/botBrain.ts';
+import { brainOn, isBrainTurn } from '../game/botBrain.ts';
 import { isGhostTurn } from '../game/botGhost.ts';
 import type { StateStore } from './stateStore.ts';
 
@@ -701,7 +701,7 @@ export function createAiService(o: {
         const p = buildBotAiPrompt(view);
         // a bot's own head reads a long prompt: it is waited for longer than a scripted line, whatever /admin says,
         // and one that reasons longer still and with more room (2 in 30 spent 2,748 tokens without an answer)
-        const head = isBrainTurn(view) || isGhostTurn(view);
+        const head = isBrainTurn(view) || isGhostTurn(view) || (view.kind === 'chat' && Boolean(view.after) && brainOn());
         const reasons = head && p.quick === 'low';
         const c = head ? { ...got.c, timeoutMs: Math.max(got.c.timeoutMs, reasons ? LOW_WAIT_MS : 12_000) } : got.c;
         const r = await complete(c, p.system, p.user, reasons ? LOW_MAX_TOKENS - THINK_HEADROOM : p.maxTokens, p.temperature, p.quick).catch((err) => {

@@ -33,9 +33,9 @@ export interface DayState {
    * Running turns, by the turn's own key: a bot can be typing one line while answering another, and each turn only
    * ever clears what it set itself.
    */
-  /** `ballot`: a turn only asked for a vote; `taken`: a person's line took that vote over, its answer is dropped. */
+  /** `ballot`: a turn only asked for a vote; `taken`: a person's line or the bot's own ballot went ahead of it, its answer is dropped. */
   /** `turn`: what is being run, asked again after a reload if a person or the count is still waiting for it. */
-  busy: Record<string, { bot: string; at: number; asking?: true; person?: boolean; ballot?: boolean; taken?: true; overtaken?: true; turn?: DayTurn }>;
+  busy: Record<string, { bot: string; at: number; asking?: true; person?: boolean; ballot?: boolean; taken?: true; turn?: DayTurn }>;
   seq?: number;
   /** Bots that have had a turn with something to type today; another's first ballot carries one. */
   talked?: Record<string, true>;
@@ -269,8 +269,9 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
       room.live((s) => {
         const run = stateOf(s).busy[turn.key!];
         if (run) (run.asking = true), (run.at = room.now());
-        // the ballot went ahead of a thought still running: its words stand, its vote does not
-        if (run) for (const [, r] of others(s)) r.overtaken = true;
+        // the ballot goes ahead of a thought still running, and that one is dropped whole: words said after the ballot
+        // could name somebody else
+        if (run) for (const [, r] of others(s)) r.taken = true;
       });
     }
     const asked = room.now();
@@ -292,12 +293,10 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
     let d = await ask();
     // asked again while there is time for an answer, three tries at most (out of calls, each comes back at once)
     for (let i = 1; !d && i < 3 && (view.left ?? 60) - (room.now() - asked) / 1000 > ANSWER_S; i++) d = await ask();
-    let overtaken = false;
     const taken = room.live((s) => {
       const t = stateOf(s);
       const run = turn.key ? t.busy[turn.key] : undefined;
       if (run) delete run.asking;
-      overtaken = Boolean(run?.overtaken);
       return run?.taken;
     });
     if (taken) {
@@ -307,7 +306,6 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
       return;
     }
     if (!d || d.kind !== 'chat') return;
-    if (overtaken) d = { ...d, vote: undefined };
     // too late to be used: nothing of the turn is kept, or its notebook would tell of a choice never made
     if (!room.live((s) => !ballot || (s.phase === 'day_voting' && !s.votes.some((v) => v.voterId === turn.botId)))) return;
     // it answered and cast nothing on a voting turn: its own choice, no stock pick stands in for it

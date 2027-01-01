@@ -142,6 +142,50 @@ test('the bite I locked in stands while the Witch head thinks, and the night is 
   expect(nights.map((n) => n.phase)).toEqual(nights.map(() => 'night'));
 });
 
+/** A table of AI heads whose `step` takes `ms` to answer. */
+async function slowNight(page: Page, step: string, ms: number, decide: (view: { witch?: { victims: string[] } }) => object) {
+  await page.route('**/api/ai/status', (r) => r.fulfill({ json: { ok: true, solo: true, online: true } }));
+  const asked: string[] = [];
+  await page.route('**/api/ai/solo', async (r) => {
+    const v = r.request().postDataJSON().view;
+    if (v.kind !== 'night' || v.step !== step) return r.fulfill({ json: { ok: false } });
+    asked.push(v.step);
+    await new Promise((res) => setTimeout(res, ms));
+    await r.fulfill({ json: { ok: true, decision: { kind: 'night', step, ...decide(v) } } });
+  });
+  return asked;
+}
+
+test('a skipped night does not wait out a slow head: 7 seconds, then the machine picks', async ({ page }) => {
+  const asked = await slowNight(page, 'werewolf', 16_000, () => ({ target: null }));
+  await table(page, ['villager', 'werewolf', ...villagers(6)], { phase: 'night', round: 2, nightStepIndex: 0 });
+  await expect.poll(() => asked.length, { timeout: 30_000 }).toBeGreaterThan(0);
+  const pressed = Date.now();
+  await page.getByTestId('blindfold-skip-night-btn').click();
+  await dawn(page);
+  expect(Date.now() - pressed).toBeLessThan(13_000);
+});
+
+test('a night turn I decide waits for the Witch head, slow as it is', async ({ page }) => {
+  const asked = await slowNight(page, 'witch', 12_000, (v) => ({ heal: v.witch!.victims[0], poison: null }));
+  await table(page, ['werewolf', 'witch', ...villagers(6)], { phase: 'night', round: 2, nightStepIndex: 0 });
+  const prey = (await seats(page)).find((p) => p.roleId === 'villager' && p.id.startsWith('bot_'))!;
+  await page.getByTestId(`dock-player-${prey.id}`).click();
+  await page.getByTestId('role-console-confirm-btn').click();
+  await expect
+    .poll(
+      async () => {
+        const skip = page.getByTestId('skip-skill-cutscene-btn').first();
+        if (await skip.isVisible()) await skip.click({ timeout: 800 }).catch(() => {});
+        return asked.length;
+      },
+      { timeout: 30_000 }
+    )
+    .toBeGreaterThan(0);
+  await dawn(page);
+  expect((await seats(page)).find((p) => p.id === prey.id)!.isAlive).toBe(true);
+});
+
 test('the Cupid head\'s pair stands, even where the script would have put me in it', async ({ page }) => {
   // every shuffle leaves the order as it is: the scripted pair is the first two seats, me included
   await page.addInitScript(() => (Math.random = () => 0.99));

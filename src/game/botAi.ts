@@ -1208,8 +1208,8 @@ function promptFor(raw: BotAiView): BotAiPrompt {
   if (isBrainTurn(raw)) return buildBrainPrompt(typed);
   const view = asSaid(writesForVillage(typed) ? villagerEyes(typed) : typed);
   if (view.kind === 'chat') {
-    // a blurted line as the cards turn: nothing to think over
-    if (view.after) return { ...buildAfterPrompt(view), quick: true };
+    // the cards turn and it says who did what: without a thought it gets that wrong, and nobody is waiting
+    if (view.after) return { ...buildAfterPrompt(view), quick: brainOn() ? 'low' : true };
     if (isGhostTurn(raw)) return buildGhostBrainPrompt(typed);
     if (view.ghostChannel) return { ...buildGhostPrompt(view), quick: true };
     if (view.wolfChannel) return buildPackPrompt(view);

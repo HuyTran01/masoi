@@ -302,6 +302,12 @@ test("a head is waited for at least 20 s when it reasons; only an answer a perso
     waiting.turn.waiting = true;
     await ask(waiting as never);
     assert.deepEqual(efforts, ['low', 'low', 'low', 'low', 'none']);
+    // the talk after the match is reasoned over too, and waited for as long
+    const over = turn('free') as unknown as { turn?: unknown; facts?: unknown; after?: unknown };
+    delete over.turn;
+    over.after = { hook: { t: 'found_out', who: 'p1' }, winner: 'villagers', roles: { p0: 'villager', p1: 'werewolf', p2: 'villager' } };
+    assert.ok(await ask(over as never), 'the after-match line was dropped');
+    assert.equal(efforts.at(-1), 'low');
   } finally {
     mock.timers.reset();
   }

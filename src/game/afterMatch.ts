@@ -2,7 +2,7 @@
 // The code picks who and hands over the fact as ids; the model only finds the words. Shared by Solo and Online.
 import { brainOn } from './botBrain.ts';
 import { escapeRe } from './escapeRe.ts';
-import { ABSTAIN, plainName, type BotAiDecision, type BotAiView } from './botAi.ts';
+import { ABSTAIN, LOW_WAIT_MS, plainName, type BotAiDecision, type BotAiView } from './botAi.ts';
 import { personaOf, honorific } from './botPersona.ts';
 import type { MatchStory } from './matchStory.ts';
 import { ROLES } from './roles.ts';
@@ -402,6 +402,8 @@ const TOO_LATE_MS = 15_000;
 /** Asks them all at once, so nobody waits on a model, then lets them speak one after another. Canned only in place of a line the cards deny. */
 export async function runAfterTalk(room: AfterRoom, picks: ReadonlyArray<{ botId: string }>): Promise<void> {
   const start = room.now();
+  // (a head reasons over its line, and may be asked once more for it)
+  const tooLate = brainOn() ? 2 * LOW_WAIT_MS + 5000 : TOO_LATE_MS;
   const answers = picks.map((p) => {
     const view = room.view(p.botId);
     return view ? room.ask(view).catch(() => null) : Promise.resolve(null);
@@ -409,7 +411,7 @@ export async function runAfterTalk(room: AfterRoom, picks: ReadonlyArray<{ botId
   const said: string[] = [];
   for (let i = 0; i < picks.length; i++) {
     let d = await answers[i]; // the AI service has its own time limit
-    if (room.now() - start > TOO_LATE_MS) return;
+    if (room.now() - start > tooLate) return;
     const { botId } = picks[i];
     const view = room.view(botId);
     if (!view) return;
@@ -431,7 +433,7 @@ export async function runAfterTalk(room: AfterRoom, picks: ReadonlyArray<{ botId
     const wrong = (l: { vi: string; en: string }) => foul(l.vi) || foul(l.en) || afterFault(l.vi, view) || afterFault(l.en, view) || (!brainOn() && (strays(l.vi, view) || strays(l.en, view)));
     if (line && wrong(line)) {
       d = await room.ask({ ...view, redo: line.vi }).catch(() => null);
-      if (room.now() - start > TOO_LATE_MS) return;
+      if (room.now() - start > tooLate) return;
       line = style(d);
       if (!line || wrong(line)) {
         if (brainOn()) continue;

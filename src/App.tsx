@@ -1872,7 +1872,10 @@ export default function App() {
   }, [shellState, gameMode, phase]);
 
   // ---- Solo night LLM decisions: asked up front, used even when the player skips / fast-forwards the night ----
-  const NIGHT_AI_SKIP_WAIT_MS = LOW_WAIT_MS + 2000;
+  /** Skipped or fast-forwarded: the player wants it over, what has not answered by then is the machine's to pick. */
+  const NIGHT_AI_SKIP_WAIT_MS = 7000;
+  /** Decided by the player's own turn, or run out by itself: the heads are waited for. */
+  const NIGHT_AI_WAIT_MS = LOW_WAIT_MS + 2000;
   /** A bot's reason for its night move, as it answers: only while that night is still the one being played. */
   /** A view with what its bot's head plays from (botBrain.ts): its notebook, its night notes and what was claimed. */
   const withHead = (view: BotAiView): BotAiView => {
@@ -1934,10 +1937,10 @@ export default function App() {
     }
   };
   /**
-   * Called when the player skips / fast-forwards: if LLM answers are still on their way, wait a bounded time (NIGHT_AI_SKIP_WAIT_MS)
+   * Called when the night is about to move on: if LLM answers are still on their way, wait a bounded time (`waitMs`)
    * for them, then run `resume`. Returns true when it is waiting (the caller must stop); a second call after the wait goes straight through.
    */
-  const waitForNightAi = (resume: () => void): boolean => {
+  const waitForNightAi = (resume: () => void, waitMs: number): boolean => {
     if (!soloAiOn() || gameMode === 'online') return false;
     if (nightAiWaitingRef.current) return true; // already waiting (the player pressed skip again): ignore until the wait is over
     if (nightAiWaitedRef.current) return false;
@@ -1956,7 +1959,7 @@ export default function App() {
     nightAiWaitingRef.current = true;
     setNightAiWaiting(true);
     const waitId = ++nightAiWaitIdRef.current;
-    void Promise.race([Promise.allSettled(pending), new Promise((r) => window.setTimeout(r, NIGHT_AI_SKIP_WAIT_MS))]).then(async () => {
+    void Promise.race([Promise.allSettled(pending), new Promise((r) => window.setTimeout(r, waitMs))]).then(async () => {
       if (isPaused()) await whenResumed();
       if (waitId !== nightAiWaitIdRef.current) return;
       nightAiWaitingRef.current = false;
@@ -1973,7 +1976,7 @@ export default function App() {
     nightAiWaitingRef.current = false;
     setNightAiWaiting(false);
   }, [nightStepIndex, round]); // eslint-disable-line react-hooks/exhaustive-deps -- only a new step: a wait begun on my own confirm stays
-  const handleResolveNightRef = useRef<(o?: { hunterTargetId?: string | null }) => void>(() => undefined);
+  const handleResolveNightRef = useRef<(o?: { hunterTargetId?: string | null; skip?: boolean }) => void>(() => undefined);
   const handleJumpToMyNightTurnRef = useRef<() => void>(() => undefined);
 
   // Automated Game Master ("Quản Trò Máy") sequential night step orchestrator
@@ -4310,8 +4313,8 @@ export default function App() {
   useEffect(() => countdown.subscribe(() => askPackBiteRef.current()), [countdown]);
 
   // Resolve Night Actions -> Transition to Day with Authentic Real-Life GM Morning Briefing
-  const handleResolveNight = useCallback((overrides?: { hunterTargetId?: string | null }) => {
-    if (waitForNightAi(() => handleResolveNightRef.current(overrides))) return;
+  const handleResolveNight = useCallback((overrides?: { hunterTargetId?: string | null; skip?: boolean }) => {
+    if (waitForNightAi(() => handleResolveNightRef.current(overrides), overrides?.skip ? NIGHT_AI_SKIP_WAIT_MS : NIGHT_AI_WAIT_MS)) return;
     const beforeNightPlayers = players;
     const livingWitches = players.filter(
       (p) => p.roleId === 'witch' && p.isAlive && !p.hasUsedPower
@@ -4776,7 +4779,7 @@ export default function App() {
   ]);
 
   // Step-by-step Night Progression moderated by Quản Trò Máy (Online mode is server-paced; no Host skip)
-  const handleAdvanceNightStep = useCallback((overrides?: { hunterTargetId?: string | null }) => {
+  const handleAdvanceNightStep = useCallback((overrides?: { hunterTargetId?: string | null; skip?: boolean }) => {
     if (phase !== 'night') return;
     if (gameMode === 'online') return;
     if (nightSchedule[nightStepIndex]?.key === 'werewolf' && me.isAlive && isPackRole(me.roleId)) {
@@ -4934,7 +4937,7 @@ export default function App() {
   // Jump directly to the human player's waking night step (AI Practice only — never skips other humans in Online mode!)
   const handleJumpToMyNightTurn = useCallback(() => {
     if (phase !== 'night' || gameMode === 'online') return;
-    if (waitForNightAi(() => handleJumpToMyNightTurnRef.current())) return;
+    if (waitForNightAi(() => handleJumpToMyNightTurnRef.current(), NIGHT_AI_SKIP_WAIT_MS)) return;
     sound.playCardFlip();
     if (myNightStepIdx > nightStepIndex) {
       // Simulate any intermediate bot steps so Witch/Seer/etc. have accurate wolfTargetId
@@ -5012,7 +5015,7 @@ export default function App() {
       setNightStepIndex(myNightStepIdx);
     } else if (myNightStepIdx === nightStepIndex) {
     } else {
-      handleResolveNight();
+      handleResolveNight({ skip: true });
     }
   }, [
     phase,
@@ -6022,7 +6025,7 @@ export default function App() {
       if (myNightStepIdx !== -1 && nightStepIndex < myNightStepIdx) {
         handleJumpToMyNightTurn();
       } else {
-        handleResolveNight();
+        handleResolveNight({ skip: true });
       }
     } else if (phase === 'day_discussion') {
       handleStartDayVoting();
@@ -8008,7 +8011,7 @@ export default function App() {
                 onShutEyes={isPlayerAwakeAtNight ? shutEyes : undefined}
                 onSkipStepFast={() => {
                   clearSkillCutscenes();
-                  handleAdvanceNightStep();
+                  handleAdvanceNightStep({ skip: true });
                 }}
                 onSelectWitchHealTarget={(victimId) => {
                   if (nightLocked) return;
