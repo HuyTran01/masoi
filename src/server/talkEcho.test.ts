@@ -80,6 +80,10 @@ test('a few words of another handed back: written again for a person, else not s
   // a person waits and the rewrite brings nothing: the bot's own words stand
   const none = await turn({ who: 'Đức Huy', asker: 'Tèo', asked: said, write: [nod] });
   assert.match(none.line, /diễn thật/, none.line);
+  // a rewrite that makes up a ballot goes through the same door as any line (botRecall): the first draft stands
+  const made = await turn({ who: 'Đức Huy', asker: 'Tèo', asked: said, write: [nod, 'ngày 1 Tèo vote Đức Huy rõ ràng'] });
+  assert.equal(made.asked.length, 2);
+  assert.match(made.line, /diễn thật/, made.line);
   const bot = await turn({ who: 'Đức Huy', asker: 'Linh', asked: said, write: [nod, OWN_IDEA] });
   assert.equal(bot.asked.length, 1);
   assert.equal(bot.line, '', bot.line);
