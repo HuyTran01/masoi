@@ -81,7 +81,8 @@ test('it reads the facts of the role it holds now and the experience drawn for i
 test('it is told what a person at the table would see: its own order of names, men and women, no card turned over', () => {
   const view: BotAiView = { ...buildBaseView('chat', 'vi', 2, players[1], players, []), seed: 'van-1', turn: { why: 'hit', from: 'Mười Ớt', text: 'ném cà chua' }, sealed: 2, acts: ['Mười Ớt ném trứng Thảo Vy'] };
   const { user } = buildBotAiPrompt(view);
-  for (const must of ['không lật vai', 'Người chơi, không rõ nam hay nữ: «Mười Ớt»', '«Mười Ớt» vừa ném cà chua vào bạn', 'Từ đêm 2: quản trò đã báo cả làng là Già Làng', 'Cả làng vừa thấy:']) assert.ok(user.includes(must), must);
+  for (const must of ['không lật vai', 'Ai không có tên ở đây thì không rõ nam hay nữ', '«Mười Ớt» vừa ném cà chua vào bạn', 'Từ đêm 2: quản trò đã báo cả làng là Già Làng', 'Cả làng vừa thấy:']) assert.ok(user.includes(must), must);
+  assert.doesNotMatch(user, /(Nam|Nữ): [^.]*«Mười Ớt»|Người chơi, không/);
   // each head its own order of the living: the person is not the first name for every one of them
   const firsts = new Set(players.filter((p) => p.isAlive).map((p) => /Còn sống: «([^»]+)»/.exec(buildBotAiPrompt({ ...view, self: { id: p.id, name: p.name, roleId: p.roleId } }).user)![1]));
   assert.ok(firsts.size > 1, [...firsts].join());
