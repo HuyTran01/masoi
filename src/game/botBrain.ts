@@ -59,17 +59,37 @@ export function nightLog(before: Player[], after: Player[], a: NightActions, rou
   return out;
 }
 
-/** `view` has been through `quoted`: names sit in «», typed words in "". */
-export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
-  const name = (id: string) => view.players.find((p) => p.id === id)?.name ?? '?';
-  const names = (ids: string[]) => ids.map(name).join(', ');
-  const me = view.self;
-  const persona = personaOf(me.name.replace(/[«»]/g, ''));
+/** Who a head is and how it types. The ghosts and the talk after the match are told the same (botGhost.ts). */
+export function personaLine(me: string, en = false): string {
+  const persona = personaOf(me.replace(/[«»]/g, ''));
   // how much it talks is how often; every message is a short one
   const often = persona.chat >= 0.7 ? ', hay nhắn nhiều tin' : persona.chat <= 0.45 ? ', ít khi nhắn' : '';
   // "ông", "bà", "anh" go by the one spoken to, never by the speaker's habit
   const pair = persona.goi === 'ông' || persona.goi === 'bà' ? '"ông" hay "bà"' : persona.goi === 'anh' ? '"anh" hay "chị"' : '';
   const calls = pair ? `gọi người khác ${pair} tùy họ là nam hay nữ, chưa rõ thì gọi tên hoặc "bạn"` : `gọi người khác "${persona.goi}"`;
+  const types = en ? `Cách bạn nhắn: ${persona.en}.` : `Bạn hay xưng "${persona.xung}", ${calls}.`;
+  return `Bạn là ${me}. Tính bạn: ${persona.tinh}${often}. Tin nào bạn gõ cũng ngắn, thường 3 tới 10 chữ. ${types}`;
+}
+
+/** The short name the table uses for somebody, where only one answers to it. */
+export function calledAs(players: Array<{ name: string }>): (name: string) => string {
+  const bare = (n: string) => n.replace(/[«»]/g, '');
+  const short = shortNames(players.map((p) => bare(p.name)), false, true);
+  return (n) => (short.get(bare(n)) === bare(n) ? n : `${n} (hay gọi ${short.get(bare(n))})`);
+}
+
+/** Who is a man or a woman. Nothing says who is a person: the ones of unknown sex are simply in neither list. */
+export function sexLine(seats: Array<{ name: string; nam?: boolean; nu?: boolean }>): string {
+  const sex = (of: (p: (typeof seats)[number]) => unknown) => seats.filter(of).map((p) => p.name).join(', ');
+  const listed = [['Nam', sex((p) => p.nam)], ['Nữ', sex((p) => p.nu)]].filter(([, list]) => list).map(([k, list]) => `${k}: ${list}.`);
+  return listed.length ? [...listed, 'Ai không có tên ở đây thì không rõ nam hay nữ.'].join(' ') : '';
+}
+
+/** `view` has been through `quoted`: names sit in «», typed words in "". */
+export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
+  const name = (id: string) => view.players.find((p) => p.id === id)?.name ?? '?';
+  const names = (ids: string[]) => ids.map(name).join(', ');
+  const me = view.self;
   const role = ROLES[me.roleId];
   // the facts of its role come whole; the experience is drawn for this seat in this match, never an order
   const tips = drawTips(me.roleId, `${view.seed}:${me.id}`, 'vi');
@@ -79,10 +99,7 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   const seats = seatOrder(view);
   const alive = seats.filter((p) => p.alive);
   const dead = seats.filter((p) => !p.alive);
-  // the short name the table uses for somebody, where only one answers to it
-  const bare = (n: string) => n.replace(/[«»]/g, '');
-  const short = shortNames(view.players.map((p) => bare(p.name)), false, true);
-  const called = (n: string) => (short.get(bare(n)) === bare(n) ? n : `${n} (hay gọi ${short.get(bare(n))})`);
+  const called = calledAs(view.players);
   const inOrder = (ids: string[]) => seats.filter((p) => ids.includes(p.id)).map((p) => p.id);
 
   const known: string[] = [];
@@ -128,10 +145,7 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
     if (role.faction === 'villager' && me.roleId !== 'villager') known.push(`Bạn đã mất năng lực từ đêm ${view.sealed}.`);
   }
   // what a real player would see or remember: who is man or woman, what the yard just saw, an old match
-  const sex = (list: typeof seats, of: (p: (typeof seats)[number]) => unknown) => list.filter(of).map((p) => p.name).join(', ');
-  // nothing says who is a person: the ones of unknown sex are simply the ones in neither list
-  const listed = [['Nam', sex(alive, (p) => p.nam)], ['Nữ', sex(alive, (p) => p.nu)]].filter(([, list]) => list).map(([k, list]) => `${k}: ${list}.`);
-  const who2 = listed.length ? [...listed, 'Ai không có tên ở đây thì không rõ nam hay nữ.'].join(' ') : '';
+  const who2 = sexLine(alive);
   const old = view.oldFriend;
   const memory = old
     ? [`Bạn còn nhớ một ván ${old.recent ? 'vừa xong' : 'hôm trước'} với ${name(old.player)}: ${MEMORY_TEXT[old.code][0].replace('{p}', name(old.player))}; ván đó bạn là ${ROLES[old.role].name.vi}, ${name(old.player)} là ${ROLES[old.playerRole].name.vi}. Nhắc hay không tùy bạn; chuyện ván cũ không phải bằng chứng của ván này.`]
@@ -197,7 +211,7 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   }
 
   const user = [
-    `Bạn là ${me.name}. Tính bạn: ${persona.tinh}${often}. Tin nào bạn gõ cũng ngắn, thường 3 tới 10 chữ. Bạn hay xưng "${persona.xung}", ${calls}.`,
+    personaLine(me.name),
     rules,
     'Bộ bài chia ván này (ai cũng xem được; vai không có tên ở đây thì ván này không có):',
     ...deck.map((r) => `- ${dealt.filter((x) => x === r).length} ${ROLES[r].name.vi}: ${ROLES[r].description.vi}`),
