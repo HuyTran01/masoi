@@ -134,6 +134,8 @@ test('AI on and the calls spent: a dead human who writes gets silence, not a rea
   });
   await table(page, ['villager', 'werewolf', ...villagers(6)], { phase: 'day_discussion', round: 2, dead: [0, 3] });
   await page.getByTestId('hud-chat-btn').click();
+  // the dead only read the village's tab: they write in their own
+  await page.getByTestId('chat-drawer').getByRole('tab', { name: 'Hồn Ma' }).click();
   const box = page.getByTestId('chat-drawer').locator('input, textarea').first();
   await box.fill('chết oan quá');
   await box.press('Enter');
