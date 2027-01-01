@@ -576,3 +576,18 @@ test('a person asking while the ballot is being thought about takes it over: ans
     mock.timers.reset();
   }
 });
+
+test('the time the model took counts as typing time when a person is waiting', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 });
+  try {
+    const t = lone(() => ({ ms: 6000, say: 'mình bỏ trắng, chưa thấy ai lạ hết trơn á nha' }));
+    t.s.phase = 'day_discussion';
+    const done = runDayTurn(t.room, { botId: 'p1', why: 'line', from: 'Cu Tèo', text: 'Lan Anh sao', person: true, at: Date.now() });
+    await t.run(6750);
+    assert.equal(t.s.posted.length, 1, 'still typing after the model had already taken six seconds');
+    await t.run(5000);
+    await done;
+  } finally {
+    mock.timers.reset();
+  }
+});

@@ -243,6 +243,7 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
           t.busy[turn.key] = { bot: turn.botId, at: room.now(), asking: true, ballot: true };
         });
     }
+    const asked = room.now();
     const view = room.live((s) => dayView(s, turn, room.now()));
     if (!view) return;
     // a ballot is never held back for lack of calls; an answer comes before talk
@@ -277,7 +278,8 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
       for (const [i, vi] of d.vi.split('\n').entries()) {
         const ms = typingMs(vi, personaOf(name ?? ''));
         // one at a time: a line waits for the one being typed, an answer to a person waits for none
-        const wait = Math.min(ms, turn.person ? 1500 : 3000);
+        // (for a person the model's own time already was typing time: they have waited it)
+        const wait = turn.person && !i ? Math.max(300, Math.min(ms, 1500) - (room.now() - asked)) : Math.min(ms, turn.person ? 1500 : 3000);
         const start = room.live((s) => {
           if (s.phase !== phase) return;
           const t = stateOf(s);
