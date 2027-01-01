@@ -16,6 +16,8 @@ export interface DayTurn {
   key?: string;
   /** A person asked while the bot was thinking about its ballot: this turn casts it. */
   takesBallot?: boolean;
+  /** The bot's first word of the day goes with this ballot: kept on the turn, so a reload that asks again keeps it. */
+  firstWord?: boolean;
   from?: string;
   text?: string;
   /** A person is waiting for it. */
@@ -259,8 +261,9 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
     // a bot that has had no turn to type today may send a line with its ballot: the same call, no more
     const quiet = room.live((s) => {
       const t = stateOf(s);
-      const first = !t.talked?.[turn.botId];
+      const first = turn.firstWord || !t.talked?.[turn.botId];
       (t.talked ??= {})[turn.botId] = true;
+      if (first && ballot) turn.firstWord = true;
       return first;
     });
     const speaks = !ballot || Boolean(quiet);

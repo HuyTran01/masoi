@@ -120,6 +120,44 @@ test('Solo: reloaded in the last turn of the vote: the ballots are still the hea
   });
 });
 
+// a bot that has said nothing all day may send a line with its ballot: a reload neither doubles it nor the ballot
+const LINE = 't vote Tèo nha';
+const votes = () => Promise.resolve({ kind: 'chat', vi: LINE, en: LINE, vote: 'p0' });
+const linesOf = (t: ReturnType<typeof tab>, id: string) => t.state.messages.filter((m) => m.senderId === id && m.text === LINE).length;
+
+test('Solo: reloaded while a quiet bot thinks about its ballot: one ballot, and still its one line', async () => {
+  await solo('day_voting', async (t) => {
+    await t.run(2);
+    const thinking = [...new Set(t.asked)];
+    assert.ok(thinking.length, 'no bot was thinking about its ballot');
+    const next = t.reload(votes);
+    await next.run(6);
+    for (const id of thinking) {
+      assert.deepEqual(next.state.votes.filter((v) => v.voterId === id).map((v) => v.targetId), ['p0'], id);
+      assert.equal(next.asked.filter((x) => x === id).length, 1, `${id} asked again`);
+      assert.equal(linesOf(next, id), 1, id);
+    }
+  });
+});
+
+test('Solo: reloaded while the line beside a ballot is still being typed: no second ballot, no second line', async () => {
+  await solo('day_voting', async (t) => {
+    t.model(votes);
+    await t.run(0.5);
+    const voted = t.state.votes.map((v) => v.voterId);
+    assert.ok(voted.length, 'no ballot yet');
+    assert.ok(voted.every((id) => linesOf(t, id) === 0), 'the lines had already landed');
+    const again: string[] = [];
+    const next = t.reload((v) => (v.turn?.why === 'vote' || v.turn?.why === 'last' ? (again.push(v.self.id), votes()) : votes()));
+    await next.run(6);
+    for (const id of voted) {
+      assert.equal(next.state.votes.filter((v) => v.voterId === id).length, 1, id);
+      assert.ok(!again.includes(id), `${id} asked for its ballot again`);
+      assert.ok(linesOf(next, id) <= 1, id);
+    }
+  });
+});
+
 const short = (name: string) => name.replace(/^Bot |\s*\(.*\)/g, '');
 type Mgr = RealtimeRoomManager;
 const quiet = { invalidate() {}, noteFallback() {}, peek: () => true, warm: () => Promise.resolve(), chatAllowed: () => true };
