@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { overlaps } from './overlap';
 import { forgetMatch } from './forget.ts';
+import { VOICE_NAMES } from '../src/game/voiceNames';
 
 // Phone layout: in every phase, at four phone sizes, nothing that floats over the scene crosses another such
 // thing or hides a living player's head or body. OVERLAP_SHOTS=<dir> also saves a screenshot per state and size.
@@ -582,7 +583,10 @@ for (const [size, w, h] of [[20, 390, 844], [20, 360, 640], [12, 568, 320], [12,
           const ink = document.createElement('canvas').getContext('2d')!;
           return [...document.querySelectorAll<HTMLElement>('[data-testid^="dock-player-"] [data-seat-name]')].flatMap((name) => {
             const words = name.querySelectorAll<HTMLElement>('span').length ? [...name.querySelectorAll<HTMLElement>('span')] : [name];
-            return words.flatMap((word) => {
+            const seen: Array<{ top: number; bottom: number }> = [];
+            const clear = name.closest('button')!;
+            const floor = clear.getBoundingClientRect().bottom - parseFloat(getComputedStyle(clear).borderBottomWidth);
+            const found = words.flatMap((word) => {
               ink.font = getComputedStyle(word).font;
               const m = ink.measureText(word.textContent!);
               const mark = document.createElement('span');
@@ -590,15 +594,72 @@ for (const [size, w, h] of [[20, 390, 844], [20, 360, 640], [12, 568, 320], [12,
               word.prepend(mark);
               const base = mark.getBoundingClientRect().bottom;
               mark.remove();
+              seen.push({ top: base - m.actualBoundingBoxAscent, bottom: base + m.actualBoundingBoxDescent });
               return [word, name].flatMap((box) => {
                 const r = box.getBoundingClientRect();
                 const over = Math.max(r.top - (base - m.actualBoundingBoxAscent), base + m.actualBoundingBoxDescent - r.bottom);
                 return over > 0.4 ? [`${word.textContent} by ${over.toFixed(1)}px`] : [];
               });
             });
+            // nor may the marks of one line run into the other, or the last dot sit on the card's rim
+            seen.slice(1).forEach((line, i) => {
+              if (line.top > seen[i].top + 4 && line.top - seen[i].bottom < -0.2) found.push(`${name.textContent} lines collide by ${(seen[i].bottom - line.top).toFixed(1)}px`);
+            });
+            if (seen.at(-1)!.bottom > floor + 0.2) found.push(`${name.textContent} on the rim by ${(seen.at(-1)!.bottom - floor).toFixed(1)}px`);
+            return found;
           });
         });
         expect.soft(cut, 'marks cut off a name').toEqual([]);
+        // every name a bot can carry, tried on a two-line card: words that share a line stay inside the card's rim,
+        // and two lines hold them all
+        const wide = await page.evaluate((names) => {
+          const name = [...document.querySelectorAll<HTMLElement>('[data-testid^="dock-player-"] [data-seat-name]')].find((e) => e.offsetHeight > 20);
+          if (!name) return [];
+          const card = name.closest('button')!;
+          const [old, size] = [name.innerHTML, name.style.fontSize];
+          const word = name.querySelector('span')!;
+          const style = getComputedStyle(card);
+          const box = card.getBoundingClientRect();
+          const [left, right] = [box.left + parseFloat(style.borderLeftWidth), box.right - parseFloat(style.borderRightWidth)];
+          const out = names.flatMap((full) => {
+            const words = full.split(' ');
+            name.replaceChildren(...words.flatMap((text, i) => {
+              const span = word.cloneNode() as HTMLElement;
+              span.textContent = text;
+              return i ? [' ', span] : [span];
+            }));
+            // the size SeatTile gives it
+            name.style.fontSize = `${Math.max(10, Math.min(12, (card.parentElement!.offsetWidth - 6) / (Math.max(...words.map((w) => w.length)) * 0.66)))}px`;
+            const lines = new Map<number, DOMRect[]>();
+            for (const span of name.querySelectorAll('span')) {
+              const range = document.createRange();
+              range.selectNodeContents(span);
+              const r = range.getBoundingClientRect();
+              lines.set(Math.round(r.top), [...(lines.get(Math.round(r.top)) ?? []), r]);
+            }
+            const over = [...lines.values()].map((l) => Math.max(left - Math.min(...l.map((r) => r.left)), Math.max(...l.map((r) => r.right)) - right));
+            const cutShort = [...name.querySelectorAll<HTMLElement>('span')].some((s) => s.scrollWidth > s.clientWidth);
+            return [
+              ...(Math.max(...over) > 0.5 ? [`${full} over the rim by ${Math.max(...over).toFixed(1)}px`] : []),
+              ...(lines.size > 2 ? [`${full} takes ${lines.size} lines`] : []),
+              ...(cutShort ? [`${full} cut short`] : []),
+            ];
+          });
+          name.innerHTML = old;
+          name.style.fontSize = size;
+          return out;
+        }, VOICE_NAMES.slice(0, VOICE_NAMES.indexOf('Tom')));
+        expect.soft(wide, 'bot names wider than their card').toEqual([]);
+        // the vote count ends at the chin: never down over the name
+        await expect(page.locator('[data-testid^="vote-count-"]').first()).toBeVisible({ timeout: 30_000 });
+        const low = await page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>('[data-testid^="vote-count-"]')].flatMap((count) => {
+            const name = count.parentElement!.querySelector<HTMLElement>('[data-seat-name]');
+            if (!name || name.offsetHeight <= 20) return []; // one-line and desktop cards lay their count elsewhere
+            const over = count.getBoundingClientRect().bottom - name.getBoundingClientRect().top;
+            return over > 1.5 ? [`count over ${name.textContent} by ${over.toFixed(1)}px`] : [];
+          }));
+        expect.soft(low, 'vote counts over a name').toEqual([]);
       }
     }
   });

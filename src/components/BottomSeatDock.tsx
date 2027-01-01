@@ -324,13 +324,16 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
   const tile = (p: Player, idx: number, print: boolean) => {
     const v = seatView(p, idx);
     const spec = print ? prints : chips;
+    // Two lines of Vietnamese need 15px each, or the marks of one line run into the other. The portrait gives up the
+    // room, so the card and the dock stay as tall as they were; whatever hangs on the portrait follows this size.
+    const face = !print && nameBand && !chips.oneLine ? spec.face - 6 : spec.face;
     const row = print && Boolean(prints.row);
     const smallCount = compact || spec.w < 100; // 20-seat prints are narrow on desktop too
     // On the portrait's bottom-right corner; shrinks where the portrait leaves no room beside the face.
     const baseCount = smallCount ? (v.leading ? 30 : 26) : v.leading ? 42 : 34;
     const chipVote = voting && !print;
     const countSize = row ? (v.leading ? 22 : 20) : chipVote ? Math.max(16, Math.min(20, Math.floor(spec.w * 0.34))) :
-      baseCount + 2 <= spec.face * 0.45 ? baseCount : Math.min(baseCount, Math.max(20, Math.round((spec.w - spec.face) / 2 + spec.face * 0.26 - 2)));
+      baseCount + 2 <= face * 0.45 ? baseCount : Math.min(baseCount, Math.max(20, Math.round((spec.w - face) / 2 + face * 0.26 - 2)));
     // my own big seal takes the left of the seal row on the print I chose
     const taken = (v.voters.some((x) => x.id === mayorId) ? 14 : 0) + (v.seal ? Math.max(30, Math.round(prints.w * 0.42)) : 0);
     // Row print: one line beside the face, the count then as many 18px seals as fit (none: the count says it all).
@@ -353,7 +356,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         // ends at the chin line: off the name, the vote seals and the neighbour's number
         className={`pointer-events-none grid place-items-center rounded-full border-2 border-ink font-title tabular-nums leading-none ${row && v.leading ? 'bg-son text-ivory' : 'bg-hoe text-ink'} ${row ? 'shrink-0' : 'absolute right-0.5 z-10'}`}
         // phone: the bottom-right corner of the portrait; desktop print: the strip under it, or first on the vote line
-        style={{ top: row ? undefined : chipVote ? spec.face - countSize - 1 : spec.face, width: countSize, height: countSize, fontSize: Math.round(countSize * 0.58) }}
+        style={{ top: row ? undefined : chipVote ? face - countSize - 1 : face, width: countSize, height: countSize, fontSize: Math.round(countSize * 0.58) }}
       >
         {v.count}
       </span>
@@ -367,7 +370,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         row={row}
         width={spec.w}
         height={print ? prints.h : undefined}
-        face={spec.face}
+        face={face}
         named={spec.named}
         // short phones: the smaller number pill lets the seal sit higher, so rows stay low
         compact={compact || (!print && window.innerHeight < 700)}
@@ -444,7 +447,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
             onClick={() => onlineVoice.togglePeerMute(p.id)}
             // Wide cards only: on a narrow one it sat on the face just as they spoke. The chat's list mutes there.
             className="absolute left-0 z-10 w-5 h-5 grid place-items-center rounded-cut border border-ink bg-ivory text-ink cursor-pointer before:absolute before:-inset-2"
-            style={{ top: spec.face - 20 }}
+            style={{ top: face - 20 }}
           >
             {onlineVoice.mutedPeerIds[p.id] ? <VolumeX className="w-3.5 h-3.5" aria-hidden /> : <Volume2 className="w-3.5 h-3.5" aria-hidden />}
           </button>
@@ -452,7 +455,7 @@ export function BottomSeatDock(props: BottomSeatDockProps) {
         {!print && spec.named && phase === 'day_discussion' && !picking && renderQuickFriend && gameMode === 'online' && !p.isBot && !v.isMe && (
           // Wide cards only: on a narrow one any tap near the middle sent a friend request. Bottom-right corner,
           // wholly inside the card and clear of the face; the hit area grows only inward, about 24px.
-          <span className="absolute right-0 z-10 leading-[0] *:before:!-top-1 *:before:!-left-1" style={{ top: spec.face - 20 }}>
+          <span className="absolute right-0 z-10 leading-[0] *:before:!-top-1 *:before:!-left-1" style={{ top: face - 20 }}>
             {renderQuickFriend(p.id)}
           </span>
         )}
