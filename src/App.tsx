@@ -32,7 +32,7 @@ import { useWakeLock } from './hooks/useWakeLock';
 import { midTyping } from './utils/midTyping';
 import { emptyStory, type MatchStory, recordDay, recordNight } from './game/matchStory';
 import { emptyMinds, mindOf, nightThought, thoughtsForResult, type BotMinds } from './game/botMind';
-import { brainOn, isBrainTurn, nightLog } from './game/botBrain';
+import { brainOn, isBrainTurn, nightLog, saidBallot, standInNote, standInSteps } from './game/botBrain';
 import { GHOST_QUIET_MS, ghostNightLog, isGhostTurn } from './game/botGhost';
 import { loadOldFriends, matchMemory, pickOldFriends, saveOldFriends } from './game/oldFriends';
 import { useTypingFeed } from './utils/botTyping';
@@ -205,7 +205,7 @@ import { GHOST_REPLIERS, isTalk, canSeeGhostChat, canSeeWolfChat, replyMayUseAi,
 import { createReplyLane, REPLY_QUIET_MS, type ReplyLane } from './game/replyLane';
 import { isPackRole, packBiteWish, soloSpeakers, tabSpeakers } from './game/chatChannels';
 import { inVoice } from './game/botVoice';
-import { aiPackBites, askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts, soloLeft } from './game/soloAi';
+import { aiPackBites, askSoloAi, askSoloNight, headsBites, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts, soloLeft } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
 import { MENU_TEXT } from './utils/i18nMenu';
 import { sound } from './utils/sound';
@@ -1166,7 +1166,7 @@ export default function App() {
   const clockHeldRef = useRef(false);
   const dayKeyRef = useRef('');
   // Night LLM decisions, requested up front (all bot steps in parallel) so a skipped / fast-forwarded night still uses them.
-  const nightAiRef = useRef<{ key: string; calls: Map<string, Promise<BotAiDecision | null>>; done: Map<string, BotAiDecision>; settled: Set<string> }>({ key: '', calls: new Map(), done: new Map(), settled: new Set() });
+  const nightAiRef = useRef<{ key: string; calls: Map<string, Promise<BotAiDecision | null>>; done: Map<string, BotAiDecision>; settled: Set<string>; /** Step -> the bot asked for it; the step a reloaded night was resumed at. */ who: Map<string, string>; from: number }>({ key: '', calls: new Map(), done: new Map(), settled: new Set(), who: new Map(), from: 0 });
   const nightAiWaitedRef = useRef(false);
   const nightAiWaitingRef = useRef(false);
   const [nightAiWaiting, setNightAiWaiting] = useState(false); // same as the ref, for the night buttons
@@ -1868,27 +1868,23 @@ export default function App() {
   // ---- Solo night LLM decisions: asked up front, used even when the player skips / fast-forwards the night ----
   const NIGHT_AI_SKIP_WAIT_MS = 7000;
   /** A bot's reason for its night move, as it answers: only while that night is still the one being played. */
-  const keepNightThought = (ref: typeof nightAiRef.current, botId: string, d: BotAiDecision) => {
-    if (d.kind === 'night' && nightAiRef.current === ref && phaseRef.current === 'night') nightThought(botMindsRef.current, botId, round, d);
-    if (d.kind === 'night' && d.book && nightAiRef.current === ref) mindOf(botMindsRef.current, botId).book = d.book;
-  };
   /** A view with what its bot's head plays from (botBrain.ts): its notebook, its night notes and what was claimed. */
   const withHead = (view: BotAiView): BotAiView => {
     const head = botMindsRef.current.minds[view.self.id];
     return { ...view, book: head?.book, nights: head?.nights, pinned: botMindsRef.current.table?.claims, sealed: botMindsRef.current.table?.sealedDay, acts: botMindsRef.current.table?.acts };
   };
+  /** Whether this night of this match still waits for answers. */
+  const nightStill = (ref: typeof nightAiRef.current) => () => nightAiRef.current === ref && phaseRef.current === 'night';
   const requestNightAi = (stepKey: string, view: BotAiView): Promise<BotAiDecision | null> => {
     const key = `${matchInstanceIdRef.current}:${round}`;
-    if (nightAiRef.current.key !== key) nightAiRef.current = { key, calls: new Map(), done: new Map(), settled: new Set() };
+    if (nightAiRef.current.key !== key) nightAiRef.current = { key, calls: new Map(), done: new Map(), settled: new Set(), who: new Map(), from: 0 };
     const ref = nightAiRef.current;
-    const pr = askSoloAi(withHead(view))
-      .then((d) => (d?.kind === 'night' && d.step === stepKey ? d : null))
-      .then((d) => {
-        ref.settled.add(stepKey);
-        if (d) ref.done.set(stepKey, d);
-        if (d) keepNightThought(ref, view.self.id, d);
-        return d;
-      });
+    ref.who.set(stepKey, view.self.id);
+    const pr = askSoloNight(withHead(view), stepKey, nightStill(ref)).then((d) => {
+      ref.settled.add(stepKey);
+      if (d) ref.done.set(stepKey, d);
+      return d;
+    });
     ref.calls.set(stepKey, pr);
     return pr;
   };
@@ -1899,7 +1895,7 @@ export default function App() {
   const prefetchNightAi = (from = 0) => {
     const key = `${matchInstanceIdRef.current}:${round}`;
     if (nightAiRef.current.key === key) return;
-    nightAiRef.current = { key, calls: new Map(), done: new Map(), settled: new Set() };
+    nightAiRef.current = { key, calls: new Map(), done: new Map(), settled: new Set(), who: new Map(), from };
     nightAiWaitedRef.current = false;
     nightAiWaitingRef.current = false;
     setNightAiWaiting(false);
@@ -1916,17 +1912,16 @@ export default function App() {
       (ahead.some((st) => st.key === 'werewolf') ? undefined : Promise.resolve<BotAiDecision>({ kind: 'night', step: 'werewolf', target: tonightWolfVictimId, second: secondWolfTargetId }));
     if (witch && wolfCall && ahead.some((st) => st.key === 'witch')) {
       const ref = nightAiRef.current;
+      ref.who.set('witch', witch.id);
       const pr = wolfCall
         .then((wd) =>
           wd?.kind === 'night'
-            ? askSoloAi(withHead(buildSoloView('night', { ...base, bot: witch, actions: { wolfTargetId: wd.target ?? undefined, secondWolfTargetId: wd.second ?? undefined } }, 'witch')))
+            ? askSoloNight(withHead(buildSoloView('night', { ...base, bot: witch, actions: { wolfTargetId: wd.target ?? undefined, secondWolfTargetId: wd.second ?? undefined } }, 'witch')), 'witch', nightStill(ref))
             : null
         )
-        .then((d) => (d?.kind === 'night' && d.step === 'witch' ? d : null))
         .then((d) => {
           ref.settled.add('witch');
           if (d) ref.done.set('witch', d);
-          if (d) keepNightThought(ref, witch.id, d);
           return d;
         });
       ref.calls.set('witch', pr);
@@ -4439,6 +4434,7 @@ export default function App() {
       return nightDecisionToActions(d);
     };
     const humanIs = (r: RoleId) => me.isAlive && me.roleId === r;
+    const personInPack = me.isAlive && isPlayerAwakeForNightStep(me, 'werewolf', round);
     if (round === 1 && !humanIs('doppelganger')) {
       const a = aiOf('doppelganger');
       if (a?.doppelgangerTargetId) resolvedDoppelTarget = a.doppelgangerTargetId;
@@ -4458,7 +4454,7 @@ export default function App() {
     {
       // The human witch already decided about the victim on screen: keep it.
       const a = humanIs('witch') && tonightWolfVictimId ? null : aiOf('werewolf');
-      if (a) ({ wolfTargetId: wolfTarget, secondWolfTargetId: secondTarget } = aiPackBites({ wolfTargetId: wolfTarget, secondWolfTargetId: secondTarget }, a, wolfPupFrenzy));
+      if (a) ({ wolfTargetId: wolfTarget, secondWolfTargetId: secondTarget } = headsBites({ wolfTargetId: wolfTarget, secondWolfTargetId: secondTarget }, a, personInPack, wolfPupFrenzy));
     }
     if (!humanIs('witch') && livingWitches.length > 0) {
       const a = aiOf('witch');
@@ -4472,11 +4468,11 @@ export default function App() {
       const a = aiOf('seer');
       if (a?.seerTargetId) resolvedSeerTarget = a.seerTargetId;
     }
-    {
-      // QA trace (dev builds only: it reveals which roles still act): which bot night steps came from the LLM.
-      const botSteps = nightSchedule.filter((st) => !isPlayerAwakeForNightStep(me, st.key, round) && players.some((p) => p.isBot && p.isAlive && isPlayerAwakeForNightStep(p, st.key, round))).map((st) => st.key);
+    // Which bot night steps came from the LLM (dev builds also trace it for QA: it reveals which roles still act).
+    const botSteps = nightSchedule.filter((st) => !(me.isAlive && isPlayerAwakeForNightStep(me, st.key, round)) && players.some((p) => p.isBot && p.isAlive && isPlayerAwakeForNightStep(p, st.key, round))).map((st) => st.key);
+    if (import.meta.env?.DEV) {
       const w = window as unknown as { __nightAi?: Array<{ round: number; ai: string[]; script: string[] }> };
-      if (import.meta.env?.DEV) (w.__nightAi ??= []).push({ round, ai: aiSteps, script: botSteps.filter((k) => !aiSteps.includes(k)) });
+      (w.__nightAi ??= []).push({ round, ai: aiSteps, script: botSteps.filter((k) => !aiSteps.includes(k)) });
     }
 
     const actions: NightActions = {
@@ -4502,7 +4498,20 @@ export default function App() {
     });
     noteCursedBites(players, updatedPlayers, round);
     for (const [id, saw] of Object.entries(ghostNightLog(players, updatedPlayers, actions, round))) (mindOf(botMindsRef.current, id).nights ??= []).push(...saw);
-    for (const [id, did] of Object.entries(nightLog(players, updatedPlayers, actions, round, wolfPupFrenzy, elderSealActive))) (mindOf(botMindsRef.current, id).nights ??= []).push(...did);
+    // a head keeps the notebook and thought of a choice that was used; where the machine chose, it is told so
+    const heads = soloAiOn() && brainOn();
+    const night = nightAiRef.current.key === `${matchInstanceIdRef.current}:${round}` ? nightAiRef.current : null;
+    // (steps played before a reload have no answer left to compare with)
+    const stood = heads ? standInSteps(botSteps.filter((k) => nightSchedule.findIndex((st) => st.key === k) >= (night?.from ?? 0)), actions, aiDone) : new Set<string>();
+    // the pack's head is not heard over a person in the pack: then its notebook speaks of a bite that may not be
+    const outvoted = heads && personInPack && standInSteps(['werewolf'], actions, aiDone).size > 0;
+    for (const [k, d] of aiDone) {
+      const who = night?.who.get(k);
+      if (!who || stood.has(k) || (k === 'werewolf' && outvoted) || d.kind !== 'night') continue;
+      nightThought(botMindsRef.current, who, round, d);
+      if (d.book) mindOf(botMindsRef.current, who).book = d.book;
+    }
+    for (const [id, did] of Object.entries(nightLog(players, updatedPlayers, actions, round, wolfPupFrenzy, elderSealActive, stood))) (mindOf(botMindsRef.current, id).nights ??= []).push(...did);
 
     // Only track bot Seer's inspections AFTER night deaths — dead Bot Seer NEVER leaks telepathy!
     // Only a bot that was the Seer BEFORE tonight: a Doppelganger who just inherited the role did no inspecting.
@@ -5100,6 +5109,8 @@ export default function App() {
           if (stale() || !botVoteSlotsRef.current.pending.has(botId)) return;
           // the call gave nothing: a ballot it cast earlier stands, else the stock pick below
           if (!picked && votesRef.current.some((v) => v.voterId === botId)) return void botVoteSlotsRef.current.pending.delete(botId);
+          // nothing is picked for it before time is up or the player ends the vote (handleResolveDayVoting)
+          if (!picked) return;
           if (picked && (picked === CAMPFIRE_ABSTAIN_ID || playersRef.current.some((p) => p.id === picked && p.isAlive && p.id !== botId))) target = picked;
         }
         if (turn.ask) {
@@ -5254,7 +5265,13 @@ export default function App() {
         botVoteSlotsRef.current.pending.clear();
         const humanVoteTarget = activeVotes.find((v) => v.voterId === me.id)?.targetId ?? null;
         const chatSignals = extractChatVoteSignals(messagesRef.current, beforeVotePlayers);
-        const botVotes = computeSmartBotDayVotes(
+        // with heads of their own, the ballot cast for a bot follows what it said, and it is told
+        const heads = soloAiOn() && soloTable.byBrain();
+        const botVotes = heads
+          ? [...pendingIds]
+              .filter((id) => beforeVotePlayers.some((p) => p.id === id && p.isAlive))
+              .map((id) => ({ voterId: id, targetId: saidBallot(messagesRef.current, beforeVotePlayers, id, dayStartedAtRef.current) }))
+          : computeSmartBotDayVotes(
           botEyes(beforeVotePlayers, round),
           knownWolfIds,
           humanVoteTarget,
@@ -5263,6 +5280,7 @@ export default function App() {
           { currentVotes: activeVotes, mayorId, round, sideOf }
         );
         activeVotes = fillBallots(activeVotes, pendingIds, botVotes);
+        if (heads) for (const v of activeVotes) if (botVotes.includes(v)) (mindOf(botMindsRef.current, v.voterId).nights ??= []).push(standInNote(round, v.targetId, beforeVotePlayers));
         setVotes(activeVotes);
       }
       const tally = tallyVotesWithMayor(activeVotes, mayorId);

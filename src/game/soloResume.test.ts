@@ -30,7 +30,8 @@ test('an enraged pack still bites two when the AI names only the scripted second
   assert.deepEqual(aiPackBites(scripted, { wolfTargetId: 'c' }, true), { wolfTargetId: 'c', secondWolfTargetId: 'b' });
   assert.deepEqual(aiPackBites({ wolfTargetId: 'a' }, { wolfTargetId: 'b', secondWolfTargetId: 'd' }, false), { wolfTargetId: 'b', secondWolfTargetId: null });
   // the three places an AI answer lands: live, at dawn, and when the night is skipped to my turn
-  assert.equal(app.split('aiPackBites(').length - 1, 3);
+  // (at dawn through headsBites, which lays nothing over a person in the pack)
+  assert.equal(app.split('aiPackBites(').length - 1 + app.split('headsBites(').length - 1, 3);
 });
 
 test('a couple the player is in is never swapped by a later Cupid answer', () => {

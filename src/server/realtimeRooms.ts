@@ -299,6 +299,7 @@ export interface BotAiHooks {
   onProp?(code: string, ev: RealtimePropEvent, warmed?: boolean): void;
   wantsChat(): boolean;
   ownWords?(code: string): boolean;
+  headsPlay?(code: string): boolean;
   busy(code: string): boolean;
 }
 
@@ -556,6 +557,7 @@ export class RealtimeRoomManager {
       deferBotDayLines: () => Boolean(this.botAi?.wantsChat()),
       tableSpeaks: () => Boolean(this.botAi),
       ownWords: () => Boolean(this.botAi?.ownWords?.(room.code)),
+      headsPlay: () => Boolean(this.botAi?.headsPlay?.(room.code)),
       aiBusy: () => Boolean(this.botAi?.busy(room.code)),
       clearLivingPoses: () => {
         const poseMap = this.playerPoses.get(room.code);

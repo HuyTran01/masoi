@@ -6,7 +6,9 @@ import { ROLES } from '../game/roles.ts';
 import { drawTips } from '../game/roleTips.ts';
 import { personaOf } from '../game/botPersona.ts';
 import type { NightActions, Player, RoleId } from '../types/game.ts';
-import { nightLog } from '../game/botBrain.ts';
+import { nightLog, saidBallot, standInSteps } from '../game/botBrain.ts';
+import { askSoloNight, headsBites, refreshSoloAi } from '../game/soloAi.ts';
+import { resolveNightActions } from '../game/rules.ts';
 
 const NAMES = ['Mười Ớt', 'Bảo Châu', 'Thảo Vy', 'Minh Khôi', 'Quốc Huy', 'Đức Anh'];
 const players = NAMES.map((name, i) => ({ id: `p${i}`, name, avatar: '', roleId: i < 2 ? 'werewolf' : i === 2 ? 'seer' : 'villager', isAlive: i !== 5, isBot: i > 0 })) as unknown as Player[];
@@ -113,4 +115,57 @@ test('it is told how a claim is weighed and how people chat, and what it told th
   assert.doesNotMatch(user, /3 tới 10 chữ|không văn vẻ|Bạn hay xưng/);
   // a ballot turn types nothing, so it is not told how people type
   assert.doesNotMatch(buildBotAiPrompt({ ...view, turn: { why: 'vote' } }).user, /Cách người ta chat/);
+});
+
+test('the machine says so when it chose for a seat, and its day ballot never goes against what the seat said', () => {
+  const seats = ['An', 'Bình', 'Chi', 'Dũng'].map((name, i) => ({ id: `p${i}`, name, avatar: '', roleId: ['bodyguard', 'werewolf', 'seer', 'villager'][i], isAlive: true, isBot: true })) as unknown as Player[];
+  const actions = { wolfTargetId: 'p3', guardTargetId: 'p2', seerTargetId: 'p1' } as NightActions;
+  const log = nightLog(seats, seats, actions, 2, false, false, new Set(['bodyguard', 'seer', 'werewolf']));
+  assert.deepEqual(log.p0, ['Đêm 2: bạn chưa kịp chọn, hệ thống chọn thay: bạn che Chi.']);
+  assert.match(log.p1[0], /^Đêm 2: bầy Sói chưa kịp chọn, hệ thống chọn thay: bầy Sói cắn Dũng/);
+  assert.deepEqual(log.p2, ['Đêm 2: bạn chưa kịp chọn, hệ thống chọn thay: bạn soi Bình.']);
+  assert.deepEqual(nightLog(seats, seats, actions, 2).p0, ['Đêm 2: bạn che Chi.']);
+
+  const answers = new Map([['bodyguard', { kind: 'night', step: 'bodyguard', target: 'p2' }], ['werewolf', { kind: 'night', step: 'werewolf', target: 'p0' }]]) as never;
+  assert.deepEqual([...standInSteps(['bodyguard', 'werewolf', 'seer'], actions, answers)], ['werewolf', 'seer']);
+
+  const say = (...texts: string[]) => texts.map((text, i) => ({ id: `m${i}`, senderId: 'p0', senderName: 'An', text, timestamp: 10 + i }));
+  assert.equal(saidBallot(say('t vote Bình', 'ừ'), seats, 'p0', 0), 'p1');
+  assert.equal(saidBallot(say('t nghi Bình', 'thôi trắng nha'), seats, 'p0', 0), '__CAMPFIRE_ABSTAIN__');
+  assert.equal(saidBallot(say('chào mn'), seats, 'p0', 0), '__CAMPFIRE_ABSTAIN__');
+  assert.equal(saidBallot(say('vote Bình đi'), seats, 'p0', 100), '__CAMPFIRE_ABSTAIN__', 'yesterday does not count');
+});
+
+test('Solo: a failed night call is asked again, three times at most, and not once the night is over', async () => {
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  let ok = 3;
+  globalThis.fetch = (async (url: string) => {
+    if (String(url).includes('status')) return new Response(JSON.stringify({ solo: true }));
+    return ++calls < ok ? new Response('', { status: 500 }) : new Response(JSON.stringify({ ok: true, decision: { kind: 'night', step: 'seer', target: 'p1' } }));
+  }) as typeof fetch;
+  try {
+    await refreshSoloAi(true);
+    assert.equal((await askSoloNight({} as BotAiView, 'seer', () => true))?.target, 'p1');
+    assert.equal(calls, 3);
+    ok = 99;
+    calls = 0;
+    assert.equal(await askSoloNight({} as BotAiView, 'seer', () => true), null);
+    assert.equal(calls, 3);
+    calls = 0;
+    await askSoloNight({} as BotAiView, 'seer', () => false);
+    assert.equal(calls, 1);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('a person in the pack picks A after the head picked B: A dies, the head stands in only where the person left nothing', () => {
+  const seats = ['Tui', 'Bạn Sói', 'A', 'B'].map((name, i) => ({ id: `p${i}`, name, avatar: '', roleId: i < 2 ? 'werewolf' : 'villager', isAlive: true, isBot: i > 0 })) as unknown as Player[];
+  const head = { wolfTargetId: 'p3' };
+  const bites = headsBites({ wolfTargetId: 'p2', secondWolfTargetId: null }, head, true, false);
+  const { updatedPlayers } = resolveNightActions(seats, { ...bites } as NightActions, { roundNumber: 2 });
+  assert.deepEqual(updatedPlayers.filter((p) => !p.isAlive).map((p) => p.name), ['A']);
+  // a pack with no person in it: its head's answer is the bite
+  assert.equal(headsBites({ wolfTargetId: 'p2', secondWolfTargetId: null }, head, false, false).wolfTargetId, 'p3');
 });

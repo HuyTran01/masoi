@@ -278,6 +278,9 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
   }
 
   /** With the brain playing and calls left, every line under a bot's name is its own. */
+  /** Bots play from their own heads here: a ballot cast for one follows what it said (botBrain.ts). */
+  const headsPlay = (code: string): boolean => aiOn() === true && brainOn();
+
   function ownWords(code: string): boolean {
     const room = rooms.getRoom(code);
     const match = rooms.getMatchState(code);
@@ -285,6 +288,9 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     if (aiOn() === undefined) void readSwitch();
     return Boolean(room && match && brainOn() && aiOn() !== false && ai.chatAllowed?.(budgetOf(code, match.matchId), 0, 1) !== false);
   }
+
+  /** How long a night answer may take: with less left, a failed call is not asked again. */
+  const NIGHT_ANSWER_MS = 8000;
 
   function launchNight(code: string, match: OnlineMatchState, room: RealtimeRoomState): void {
     const job = getBotOnlyNightStep(match);
@@ -301,9 +307,12 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     // which of the pack speaks for it goes round with the nights
     const actors = stepKey === 'werewolf' ? [job.actors[(match.round - 1) % job.actors.length]] : job.actors;
     const wait = (o.nightThinkMs ?? (() => 0))(Math.max(0, match.phaseEndsAt - Date.now()));
-    const ask = (view: BotAiView, again = isBrainTurn(view)): void =>
+    const ends = match.phaseEndsAt;
+    // a failed call is asked again while the step can still use it, three tries at most
+    const ask = (view: BotAiView, tries = 1): void =>
       void decide(code, view, match.matchId).then((d) => {
-        if (!d && again) return ask(view, false);
+        if (!d && tries < 3 && isBrainTurn(view) && ends - Date.now() > NIGHT_ANSWER_MS && rooms.getMatchState(code)?.nightStepIndex === expect.stepIndex && ai.chatAllowed?.(budgetOf(code, expect.matchId), 0, 1) !== false)
+          return ask(view, tries + 1);
         if (!d || d.kind !== 'night') return;
         // Silent: a version bump mid-step would tell HTTP pollers exactly when a night bot decided.
         const changed = rooms.withLive(
@@ -1083,7 +1092,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
   const hooks: BotAiHooks = {
     // False once the settings are read and AI is off: ballots then fall without waiting for an answer.
     wantsChat: () => aiOn() !== false,
-    ownWords,
+    headsPlay, ownWords,
     busy: (code) => {
       const table = rooms.getMatchState(code)?.botMinds?.table;
       const minds = rooms.getMatchState(code)?.botMinds;

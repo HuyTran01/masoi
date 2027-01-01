@@ -85,6 +85,17 @@ export async function askSoloAi(view: BotAiView, replyN?: number): Promise<BotAi
   }
 }
 
+/** A night choice asked again while it can still be used, three tries at most: no stock pick stands in before that. */
+export async function askSoloNight(view: BotAiView, step: string, still: () => boolean): Promise<Extract<BotAiDecision, { kind: 'night' }> | null> {
+  for (let i = 0; i < 3; i++) {
+    const d = await askSoloAi(view);
+    if (d?.kind === 'night' && d.step === step) return d;
+    // out of calls, switched off, or too late to be used
+    if (!status.on || left?.all === 0 || !still()) break;
+  }
+  return null;
+}
+
 export interface SoloViewInput {
   lang: Language;
   round: number;
@@ -191,6 +202,18 @@ export function buildSoloGhostView(i: SoloViewInput): BotAiView {
   if (pair.length) view.watch = [`Đôi yêu nhau: ${pair.join(' và ')}.`];
   return view;
 }
+
+/**
+ * The head's answer over the bites already down. With a person in the pack it is not laid over them: soloPackBites has
+ * put the head's pick where they left nothing, and theirs stands.
+ */
+export const headsBites = (
+  bites: { wolfTargetId?: string | null; secondWolfTargetId?: string | null },
+  ai: { wolfTargetId?: string | null; secondWolfTargetId?: string | null },
+  person: boolean,
+  frenzy: boolean
+): { wolfTargetId: string | null; secondWolfTargetId: string | null } =>
+  person ? { wolfTargetId: bites.wolfTargetId ?? null, secondWolfTargetId: bites.secondWolfTargetId ?? null } : aiPackBites(bites, ai, frenzy);
 
 /** Merge an AI wolf answer over the scripted targets; on a frenzy night a collision swaps so the pack still bites two. */
 export function aiPackBites(

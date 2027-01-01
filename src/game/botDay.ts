@@ -63,6 +63,8 @@ const PER_BOT = 8;
 const FLOOR_MS = 7000;
 /** Lines of the table land at least this far apart. */
 const APART_MS = 1500;
+/** Seconds an answer may take: with less left, a failed call is not asked again. */
+const ANSWER_S = 8;
 /** A bot that answered a person this lately leaves the floor to the others. */
 const DUEL_MS = 15_000;
 const LAST_MS = 14_000;
@@ -271,7 +273,9 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
     // a ballot is never held back for lack of calls; an answer comes before talk
     const ask = () => room.ask(view, ballot ? 'vote' : turn.person ? 'owed' : 'chatter', turn.person).catch(() => null) as Promise<Extract<BotAiDecision, { kind: 'chat' }> | null>;
     // one more try while there is time, then silence: no stock line ever stands in for its head
-    const d = (await ask()) ?? ((view.left ?? 60) > 10 ? await ask() : null);
+    let d = await ask();
+    // asked again while there is time for an answer, three tries at most (out of calls, each comes back at once)
+    for (let i = 1; !d && i < 3 && (view.left ?? 60) - (room.now() - asked) / 1000 > ANSWER_S; i++) d = await ask();
     const taken = room.live((s) => {
       const t = stateOf(s);
       const run = turn.key ? t.busy[turn.key] : undefined;
@@ -286,6 +290,8 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
       return;
     }
     if (!d || d.kind !== 'chat') return;
+    // too late to be used: nothing of the turn is kept, or its notebook would tell of a choice never made
+    if (!room.live((s) => !ballot || (s.phase === 'day_voting' && !s.votes.some((v) => v.voterId === turn.botId)))) return;
     // it answered and cast nothing on a voting turn: its own choice, no stock pick stands in for it
     if (!d.vote && (ballot || (turn.takesBallot && !room.live((s) => s.votes.some((v) => v.voterId === turn.botId))))) room.hold?.(turn.botId);
     if (d.book) room.keep((m) => (mindOf(m, turn.botId).book = d.book!.slice(0, BOOK_MAX)));

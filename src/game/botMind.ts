@@ -348,6 +348,8 @@ export interface BotMinds {
   /** Solo only: what some bots may tease the player about from earlier matches, and who already has (oldFriends.ts). */
   friends?: PastMemory[];
   mentioned?: string[];
+  /** Online: tonight's steps the machine chose for, until dawn writes them into each seat's record. */
+  stood?: string[];
 }
 
 /** No bot call survives a reload: a mark left behind would keep a seat, or the whole table, waiting on it. */
