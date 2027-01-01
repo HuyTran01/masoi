@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { dropYes, lineFault } from '../game/botVoice.ts';
 import { bareCall } from '../game/botAsked.ts';
+import { buildTalkPrompt } from '../game/botDayPrompt.ts';
 
 test('a denial about some other group, table or list is not a bot saying it is not in this chat', () => {
   const rules = { recent: [], self: 'Lan Anh', spoke: [] };
@@ -21,4 +22,20 @@ test('a word that only looks like a calling particle with its marks off does not
   const names = ['Tuấn Kiệt', 'Lan Anh'];
   for (const line of ['Kiệt né', 'bắn Kiệt', 'Kiệt bẩn', 'Kiệt may', 'Kiệt đau']) assert.equal(bareCall(line, 'Tuấn Kiệt', names), false, line);
   for (const line of ['Kiệt', 'Kiệt ơi', 'Kiệt nè', 'ê Kiệt', 'Kiệt đâu', 'kiet oi', 'kiet ne', 'Kiệt oi', 'Tuấn Kiệt ơiiii', 'ông Kiệt, bạn đâu']) assert.equal(bareCall(line, 'Tuấn Kiệt', names), true, line);
+});
+
+const players = ['Minh Khôi', 'Lan Anh', 'Tuấn Kiệt'].map((name, i) => ({ id: `p${i}`, name, alive: true, bot: i < 2 }));
+const task = (more: object, vi = true) =>
+  buildTalkPrompt({ kind: 'chat', lang: vi ? 'vi' : 'en', round: 4, self: { id: 'p0', name: 'Minh Khôi', roleId: 'villager' }, players, chat: [], memory: [], votes: [], suspects: [], trusts: [], ...more } as never)
+    .user.split('\n').find((l) => /\[CHAT\]/.test(l))!;
+const claim = (day: number, more: object = {}) => ({ by: 'p1', role: 'seer', day, wolves: ['p0'], goods: [], replies: [], ...more });
+
+test('"you are in the middle of it" is not said all match about a claim whose claimer is long dead', () => {
+  const stuck = (more: object) => /dính chuyện lớn/.test(task(more));
+  assert.equal(stuck({ pinned: [claim(1)] }), true, 'a living claimer still presses');
+  assert.equal(stuck({ pinned: [claim(3, { dead: 'đã chết (ngày 4)' })] }), true, 'the day after it still stands');
+  assert.equal(stuck({ pinned: [claim(1, { dead: 'bị cắn chết ngay đêm đó' })] }), false);
+  const mine = { by: 'p0', role: 'seer', day: 2, wolves: ['p2'], goods: [], replies: [] };
+  assert.equal(stuck({ pinned: [mine] }), true);
+  assert.equal(stuck({ pinned: [mine], players: players.map((p) => ({ ...p, alive: p.id !== 'p2' })) }), false, 'the Wolf named is gone');
 });

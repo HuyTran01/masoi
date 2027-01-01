@@ -578,7 +578,8 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
     task = vi ? `${v.nudge ? 'Bàn đang im. ' : ''}Nhắn đúng một câu, chỉ làm một việc này: ${what} Không chen chuyện khác.` : `${v.nudge ? 'The table went quiet. ' : ''}Write one line that does only this: ${what} Nothing else in it.`;
     if (v.round > 1) task += vi ? ' Nếu có hỏi ai thì hỏi chuyện đã xảy ra thật: phiếu hôm qua, ai đổi phiếu, lời khai, người vừa chết.' : ' If you ask somebody, ask about what really happened: a ballot from yesterday, who switched, a claim, who just died.';
   }
-  if (v.pinned?.some((c) => c.wolves.includes(v.self.id) || (c.by === v.self.id && c.wolves.length))) task += vi ? ' Bạn đang dính chuyện lớn (lời khai ở trên): đừng đổi sang chuyện khác, đừng bốc đại tên người khác.' : ' You are in the middle of the claim above: stay on it, do not drag in random names.';
+  // (a dead claimer's word presses the day after, not for the rest of the match; one's own, while a named Wolf lives)
+  if (v.pinned?.some((c) => (c.wolves.includes(v.self.id) && (!c.dead || v.round - c.day <= 1)) || (c.by === v.self.id && c.wolves.some((id) => v.players.some((p) => p.id === id && p.alive))))) task += vi ? ' Bạn đang dính chuyện lớn (lời khai ở trên): đừng đổi sang chuyện khác, đừng bốc đại tên người khác.' : ' You are in the middle of the claim above: stay on it, do not drag in random names.';
   const late = v.redo && callsDead(v.redo, v.players.filter((p) => !p.alive).map((p) => p.name.replace(/[«»]/g, '')), v.players.map((p) => p.name.replace(/[«»]/g, '')));
   // drawn before the second draft's note is added: both drafts of a line have the same length
   const cap = joke ? undefined : drawn(v, chatRoom(v), task);
