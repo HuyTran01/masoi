@@ -94,16 +94,16 @@ async function dawn(page: Page) {
 
 test('a bitten Witch head that uses no potion dies: no scripted heal is added', async ({ page }) => {
   let answered = false;
-  await fake(page, (step, players) => {
-    if (step === 'werewolf') return { target: players.find((p) => p.roleId === 'witch')!.id };
+  await fake(page, (step) => {
     if (step !== 'witch') return null;
     answered = true;
     return { heal: null, poison: null };
   });
-  await table(page, ['villager', 'werewolf', 'witch', ...villagers(5)], { phase: 'night', round: 2, nightStepIndex: 0 });
+  // the Wolves have bitten her (bot_2, the third seat of `roles`): her step is on
+  await table(page, ['villager', 'werewolf', 'witch', ...villagers(5)], { phase: 'night', round: 2, nightStepIndex: 1, tonightWolfVictimId: 'bot_2' });
   // the player sleeps through: the steps still to come are settled in one go
   await expect.poll(() => answered, { timeout: 30_000 }).toBe(true);
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(700); // in: the step has not been given it yet (a head is shown thinking first)
   await page.getByTestId('blindfold-skip-night-btn').click();
   await dawn(page);
   expect((await seats(page)).find((p) => p.roleId === 'witch')!.isAlive).toBe(false);
