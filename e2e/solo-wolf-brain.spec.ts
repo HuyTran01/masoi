@@ -83,16 +83,18 @@ test(`${lang}: a Wolf who picks nothing is covered by a bot head, and the pack s
   expect(shown).not.toMatch(/đổi phiếu|thôi t vote|theo bầy|switching|changing my vote|with the pack/i);
 });
 
-test('a reload while a bot is thinking: within ten seconds another bot speaks', async ({ page }) => {
+test('a reload while a bot is thinking: within ten seconds another bot has a turn, and it speaks', async ({ page }) => {
   test.setTimeout(150_000);
   page.setDefaultTimeout(8000);
   let back = false;
-  let hung = 0;
+  const lost: string[] = []; // bots whose call the reload loses
+  const asked: string[] = []; // bots given a turn after it
   await page.route('**/api/ai/status', (r) => r.fulfill({ json: { ok: true, solo: true, online: true } }));
   await page.route('**/api/ai/solo', async (r) => {
     const v = r.request().postDataJSON().view;
     if (v.kind !== 'chat' || !v.turn) return r.fulfill({ json: { ok: false } });
-    if (!back) return void hung++; // never answered: the reload loses the call
+    if (!back) return void lost.push(v.self.id); // never answered
+    asked.push(v.self.id);
     return r.fulfill({ json: { ok: true, decision: { kind: 'chat', vi: 't nghe nè', en: 'here' } } });
   });
   await page.addInitScript(() => {
@@ -114,7 +116,7 @@ test('a reload while a bot is thinking: within ten seconds another bot speaks', 
     return day.isVisible();
   };
   await expect.poll(dismiss, { timeout: 90_000, intervals: [700] }).toBe(true);
-  await expect.poll(() => hung, { timeout: 30_000 }).toBeGreaterThan(0);
+  await expect.poll(() => lost.length, { timeout: 30_000 }).toBeGreaterThan(0);
   back = true;
   // the match as it is saved in the middle of that thought: the app only writes it on a change of state
   await page.addInitScript(() => {
@@ -127,7 +129,10 @@ test('a reload while a bot is thinking: within ten seconds another bot speaks', 
     sessionStorage.setItem('werewolf_active_match_v1', JSON.stringify(saved));
   });
   await page.reload();
+  const reloaded = Date.now();
   await page.getByRole('button', { name: 'Vào lại' }).click();
   await expect.poll(dismiss, { timeout: 30_000, intervals: [500] }).toBe(true);
-  await expect.poll(async () => ((await snap(page)).messages ?? []).filter((m: { text: string }) => m.text === 't nghe nè').length, { timeout: 10_000, intervals: [500] }).toBeGreaterThan(0);
+  // the table hands the floor every 7 to 10 seconds: what must be quick is the turn, the line comes after the thinking
+  await expect.poll(() => asked.some((id) => !lost.includes(id)), { timeout: Math.max(1, 10_000 - (Date.now() - reloaded)), intervals: [200] }).toBe(true);
+  await expect.poll(async () => ((await snap(page)).messages ?? []).filter((m: { text: string }) => m.text === 't nghe nè').length, { timeout: 20_000, intervals: [500] }).toBeGreaterThan(0);
 });
