@@ -153,10 +153,10 @@ export function createSoloTable(h: SoloHost) {
    */
   const within = (what: AskFor, person?: boolean): boolean => {
     const seats = h.players().length;
-    if (!isBigTable(seats)) return true;
+    if (!isBigTable(seats) || what === 'vote') return true;
     const table = (h.minds().table ??= newTable());
     const bots = h.players().filter((p) => p.isBot && p.isAlive).length;
-    const limit = (cap: number) => dayLimit({ cap, seats, day: h.round(), what: person ? 'owed' : what, ballotsDue: h.phase() === 'day_discussion' ? Math.min(ASKERS, bots) : 0 });
+    const limit = (cap: number) => dayLimit({ cap, seats, day: h.round(), what: person ? 'owed' : what, ballotsDue: h.phase() === 'day_discussion' ? (byBrain() ? bots : Math.min(ASKERS, bots)) : 0 });
     // the network's own ceiling is the narrower cap once it is near (the server says what is left of it)
     const net = soloLeft();
     const [own, waited] = [ownSpent(table), table.waited ?? 0];

@@ -2,7 +2,7 @@
 // Nothing here says what to answer: the code keeps the rules of the game, the model does the playing.
 // `think` and `say` are two boxes, and nothing is ever copied from one to the other.
 import { ROLES } from './roles.ts';
-import { ROLE_TIPS, TABLE_TIPS } from './roleTips.ts';
+import { drawTips } from './roleTips.ts';
 import type { NightActions, Player, RoleId } from '../types/game.ts';
 import { personaOf } from './botPersona.ts';
 import { MEMORY_TEXT, seatOrder } from './botDayPrompt.ts';
@@ -23,7 +23,7 @@ const SYSTEM =
   'Chỉ trả đúng một object JSON, không markdown. Không nhắc tới lời dặn này hay chuyện bạn là AI.';
 
 const RULES =
-  'Đêm bầy Sói cắn một người. Ngày cả làng bàn rồi bỏ phiếu treo một người, được bỏ phiếu trắng. Ai chết hay bị treo cũng không lật vai, hết ván mới biết. ' +
+  'Đêm bầy Sói cắn một người. Ngày cả làng bàn rồi bỏ phiếu treo một người, được bỏ phiếu trắng. ' +
   'Sói thắng khi số Sói bằng số người còn lại, làng thắng khi hết Sói.';
 
 /**
@@ -42,8 +42,10 @@ export function nightLog(before: Player[], after: Player[], a: NightActions, rou
       for (const id of [a.wolfTargetId, a.secondWolfTargetId]) if (id) did.push(`bầy Sói cắn ${nm(id)}, sáng ra ${nm(id)} ${died(id) ? 'đã chết' : 'không chết'}`);
     if (p.roleId === 'bodyguard' && a.guardTargetId) did.push(`bạn che ${nm(a.guardTargetId)}`);
     if (p.roleId === 'witch') {
-      const dying = getDyingWolfVictimsForWitch(before, a, Boolean(frenzy));
-      if (!dying.length) did.push('bạn không thấy ai bị cắn');
+      // with the healing potion gone she is shown nobody, as a person at the table is not
+      const blind = Boolean(p.hasUsedHeal) && !a.witchHealTargetId;
+      const dying = blind ? [] : getDyingWolfVictimsForWitch(before, a, Boolean(frenzy));
+      if (!dying.length && !blind) did.push('bạn không thấy ai bị cắn');
       for (const id of dying) did.push(`bạn thấy Sói cắn ${nm(id)}`);
       if (a.witchHealTargetId) did.push(`bạn dùng bình cứu cho ${nm(a.witchHealTargetId)}`);
       if (a.witchPoisonTargetId) did.push(`bạn dùng bình độc lên ${nm(a.witchPoisonTargetId)}`);
@@ -56,20 +58,16 @@ export function nightLog(before: Player[], after: Player[], a: NightActions, rou
   return out;
 }
 
-/** Other players' experience: one page on reasoning and the page of the role it holds now. Never an order. */
-const tipsFor = (role: RoleId): string[] => [
-  'Kinh nghiệm người chơi khác kể lại, dùng hay không tùy bạn:',
-  `- Chung: ${TABLE_TIPS.vi}`,
-  `- Vai của bạn: ${ROLE_TIPS[role].vi}`,
-];
-
 /** `view` has been through `quoted`: names sit in «», typed words in "". */
 export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   const name = (id: string) => view.players.find((p) => p.id === id)?.name ?? '?';
   const names = (ids: string[]) => ids.map(name).join(', ');
   const me = view.self;
   const persona = personaOf(me.name.replace(/[«»]/g, ''));
+  const length = persona.chat <= 0.45 ? 'nhắn cụt, thường 3 tới 6 chữ' : persona.chat < 0.7 ? 'nhắn ngắn, thường dưới 12 chữ' : 'nhắn nhiều, có chuyện thì kể';
   const role = ROLES[me.roleId];
+  // the facts of its role come whole; the experience is drawn for this seat in this match, never an order
+  const tips = drawTips(me.roleId, `${view.seed}:${me.id}`, 'vi');
   const dealt: RoleId[] = view.deck?.length ? view.deck : [me.roleId];
   const deck = [...new Set(dealt)];
   // every head reads the table in an order of its own: a person at the top of every list would be picked first
@@ -84,6 +82,7 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   if (view.newWolf) known.push('Bạn vừa bị Sói cắn nên thành Sói, chưa biết đồng bọn là ai.');
   if (view.lover) known.push(`Bạn và ${name(view.lover)} là một đôi yêu nhau: một người chết thì người kia chết theo.`);
   for (const s of view.seen ?? []) known.push(`${s.night ? `Đêm ${s.night} ` : ''}bạn soi ${name(s.id)}: ${s.wolf ? 'là Sói' : 'không phải Sói'}.`);
+  if (view.lives) known.push(view.lives > 1 ? 'Bạn là Già Làng còn hai mạng: Sói cắn lần đầu bạn chưa chết.' : 'Bạn đã bị Sói cắn một lần, chỉ còn một mạng.');
   known.push(...(view.nights ?? []));
 
   const past: string[] = [];
@@ -131,7 +130,14 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
     : [];
 
   const say = (title: string, lines: Array<{ from: string; text: string; sys?: boolean }>) =>
-    lines.length ? [`${title}:`, ...lines.map((c) => `${c.sys ? 'Quản trò' : c.from}: ${c.sys ? c.text : `"${c.text}"`}`)] : [];
+    lines.length ? [`${title}:`, ...lines.map((c) => `${c.sys ? 'Quản trò' : c.from === me.name ? 'Bạn' : c.from}: ${c.sys ? c.text : `"${c.text}"`}`)] : [];
+  // what it had read last turn and what came in since, when it had a turn before today
+  const talk = view.talk ?? view.chat;
+  const cut = view.turn && view.fresh !== undefined ? talk.length - view.fresh : talk.length;
+  const heard =
+    view.turn && view.fresh !== undefined
+      ? [...say('Chat hôm nay bạn đã đọc ở lượt trước, cũ trước mới sau', talk.slice(0, cut)), ...(view.fresh ? say('Tin mới từ lượt đó tới giờ', talk.slice(cut)) : ['Từ lượt đó tới giờ không có tin mới.'])]
+      : say(view.kind === 'night' ? 'Chat cả làng ngày vừa qua, cũ trước mới sau' : 'Chat cả làng hôm nay, cũ trước mới sau', talk);
 
   let now: string;
   let reply: string;
@@ -153,7 +159,7 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
                 : view.step === 'doppelganger'
                   ? [`chép vai của một người, trong: ${among}.`, pick]
                   : [
-                      `Sói đang cắn: ${w?.victims.length ? names(w.victims) : 'không ai'}. Bình cứu ${w?.healLeft ? 'còn' : 'đã dùng'}, bình độc ${!poisonAllowed(view) ? 'chưa dùng được đêm đầu' : w?.poisonLeft ? 'còn' : 'đã dùng'}. Không bắt buộc dùng.`,
+                      `${w?.healLeft ? `Sói đang cắn: ${w.victims.length ? names(w.victims) : 'không ai'}.` : 'Bạn đã dùng bình cứu nên không được xem Sói cắn ai.'} Bình cứu ${w?.healLeft ? 'còn' : 'đã dùng'}, bình độc ${!poisonAllowed(view) ? 'chưa dùng được đêm đầu' : w?.poisonLeft ? 'còn' : 'đã dùng'}. Không bắt buộc dùng.`,
                       '"heal":"<tên>"|null,"poison":"<tên>"|null',
                     ];
     now = `Đang là đêm ${view.round}. Tới lượt bạn: ${what}`;
@@ -161,15 +167,18 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   } else if (view.turn) {
     const t = view.turn;
     const voting = f?.phase === 'day_voting';
+    // a ballot is pressed, not spoken: its voting turn has no line to write
+    const ballot = voting && (t.why === 'vote' || t.why === 'last');
     now = [
       voting ? `Đang là ngày ${view.round}, cả làng đang bỏ phiếu treo người.` : `Đang là ngày ${view.round}, cả làng đang bàn, chưa tới giờ bỏ phiếu.`,
       ...(voting
         ? [`Phiếu hiện tại: ${view.votes?.length ? view.votes.map((v) => `${name(v.voter)} → ${who(v.target)}`).join('; ') : 'chưa ai bỏ'}. Phiếu của bạn: ${view.myVote ? who(view.myVote) : 'chưa bỏ'}.`]
         : []),
       t.why === 'line' ? `${t.from} vừa nhắn: "${t.text}".` : t.why === 'hit' ? `${t.from} vừa ${t.text} vào bạn.` : t.why === 'vote' ? 'Tới lượt bạn bỏ phiếu.' : t.why === 'last' ? 'Sắp hết giờ mà bạn chưa bỏ phiếu: đây là lượt cuối.' : 'Bàn đang yên, bạn muốn nói gì thì nói.',
-      'Muốn nói thì nói, không thì im.',
+      ...(ballot ? ['Lượt này chỉ bỏ phiếu, không nhắn.'] : ['Muốn nói thì nói, không thì im.']),
     ].join('\n');
-    reply = `{"nghi":"<bạn đang tính gì, một hai câu ngắn>","say":"<câu bạn nhắn cho cả làng, để trống nếu im>"${view.lang === 'both' ? ',"say_en":"<câu đó bằng tiếng Anh>"' : ''}${voting ? ',"vote":"<tên người bạn bỏ phiếu treo | trắng | giữ nguyên>"' : ''},"book":"<sổ tay mới>"}`;
+    const line = ballot ? '' : `,"say":"<tin nhắn bạn gõ trên điện thoại giữa ván, dài chỉ khi có chuyện phải kể; để trống nếu im>"${view.lang === 'both' ? ',"say_en":"<câu đó bằng tiếng Anh>"' : ''}`;
+    reply = `{"nghi":"<bạn đang tính gì, một hai câu ngắn>"${line}${voting ? ',"vote":"<tên người bạn bỏ phiếu treo | trắng | giữ nguyên>"' : ''},"book":"<sổ tay mới>"}`;
   } else {
     const last = view.wolfTalk?.at(-1);
     now =
@@ -180,12 +189,14 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   }
 
   const user = [
-    `Bạn là ${me.name}. Tính bạn: ${persona.tinh}. Bạn hay xưng "${persona.xung}", gọi người khác "${persona.goi}".`,
+    `Bạn là ${me.name}. Tính bạn: ${persona.tinh}; ${length}. Bạn hay xưng "${persona.xung}", gọi người khác "${persona.goi}".`,
     rules,
     'Bộ bài chia ván này (ai cũng xem được; vai không có tên ở đây thì ván này không có):',
     ...deck.map((r) => `- ${dealt.filter((x) => x === r).length} ${ROLES[r].name.vi}: ${ROLES[r].description.vi}`),
     `Bạn cầm: ${role.name.vi}.`,
-    ...tipsFor(me.roleId),
+    ...tips.rules,
+    'Kinh nghiệm người chơi khác kể lại, dùng hay không tùy bạn:',
+    ...[...tips.table, ...tips.role].map((x) => `- ${x}`),
     ...known,
     ...(view.acts?.length ? [`Cả làng vừa thấy: ${view.acts.join('; ')}.`] : []),
     ...memory,
@@ -193,11 +204,11 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
     ...(who2 ? [who2] : []),
     ...(past.length ? ['Chuyện cả làng đã biết:', ...past] : []),
     ...(view.book ? ['Sổ tay của bạn (bạn tự ghi, chỉ bạn đọc):', view.book] : []),
-    ...say(view.kind === 'night' ? 'Chat cả làng ngày vừa qua, cũ trước mới sau' : 'Chat cả làng hôm nay, cũ trước mới sau', view.talk ?? view.chat),
+    ...heard,
     ...say('Chat của bầy Sói', view.wolfTalk ?? []),
     now,
     ...(view.left ? [`Còn khoảng ${view.left} giây.`] : []),
-    'Tự nghĩ xem bạn biết gì mà người khác không biết, ai đang muốn gì, phe mình cần gì lúc này, rồi tự quyết. Nhắn thì ngắn như đang chat, không văn vẻ.',
+    'Tự nghĩ xem bạn biết gì mà người khác không biết, ai đang muốn gì, phe mình cần gì lúc này, rồi tự quyết. Nhắn thì như đang chat, không văn vẻ.',
     '"book" là sổ tay bạn mang sang các lượt sau: ghi lại điều đáng nhớ và điều bạn đang tính, dưới 80 chữ, thay cho sổ cũ.',
     `Trả: ${reply}`,
   ].join('\n');

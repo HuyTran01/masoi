@@ -9,7 +9,7 @@ import { createSoloTable } from '../game/soloTable.ts';
 import { refreshSoloAi } from '../game/soloAi.ts';
 import { buildBotAiPrompt, parseBotAiDecision, sanitizeBotAiView, type BotAiView } from '../game/botAi.ts';
 import { emptyMinds } from '../game/botMind.ts';
-import { tallyVotesWithMayor } from '../game/rules.ts';
+import { tallyVotesWithMayor } from '../game/agrouMechanics.ts';
 import { dueTurns, fillBallots, runDayTurn } from '../game/botDay.ts';
 import type { BotRoom } from '../game/botRun.ts';
 import type { LiveTable } from '../game/botRun.ts';
@@ -205,7 +205,7 @@ test('a person asking "sao vote t" always reaches the bot voting them', () => {
 });
 
 /** An eight-seat Online match, all bots but an idle person, with `model` standing in for the AI. */
-async function onlineMatch(model: (user: string) => Response, perMatchLimit = 2000, days = 3): Promise<any> {
+async function onlineMatch(model: (user: string) => Response, perMatchLimit = 2000, days = 3, table?: { seats: number; roles: RoleId[] }): Promise<any> {
   mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_800_000_000_000 });
   const realFetch = globalThis.fetch;
   try {
@@ -220,10 +220,10 @@ async function onlineMatch(model: (user: string) => Response, perMatchLimit = 20
       await h.onMessage(JSON.stringify({ code: 'HONG', ...o }));
       await flush();
     };
-    await send({ type: 'room:join', user: { id: 'me', name: 'Cu Tèo' }, villageSize: 8 });
+    await send({ type: 'room:join', user: { id: 'me', name: 'Cu Tèo' }, villageSize: table?.seats ?? 8 });
     await send({ type: 'room:fill_bots' });
     const bots: Array<{ id: string }> = rm.getRoom('HONG').participants.filter((p: any) => p.id !== 'me');
-    const roles: RoleId[] = ['werewolf', 'werewolf', 'seer', 'bodyguard', 'villager', 'villager', 'villager'];
+    const roles: RoleId[] = table?.roles ?? ['werewolf', 'werewolf', 'seer', 'bodyguard', 'villager', 'villager', 'villager'];
     const res = rm.startMatch('HONG', 'me', { now: Date.now(), customRoles: { me: 'villager', ...Object.fromEntries(bots.map((b, i) => [b.id, roles[i]])) }, timerConfig: { nightActionSec: 10, dayDiscussSec: 30, dayVoteSec: 30 } });
     assert.ok(res.ok, res.error);
     const m = () => rm.getMatchState('HONG');
@@ -279,7 +279,7 @@ test('Solo: a head holds its ballot back only by answering; a failed call leaves
   const run = async (reply: object | null) => {
     const held: string[] = [];
     const room = {
-      live: (fn: (s: LiveTable) => unknown) => fn({ day: 1, phase: 'day_voting', endsAt: 60_000, minds: emptyMinds(), seats: [], votes: [], chat: [], table: { claims: [], acts: [] }, view: () => ({}) } as unknown as LiveTable),
+      live: (fn: (s: LiveTable) => unknown) => fn({ day: 1, phase: 'day_voting', endsAt: 60_000, minds: emptyMinds(), seats: [], votes: [], chat: [], table: { claims: [], acts: [] }, view: () => ({ chat: [] }) } as unknown as LiveTable),
       ask: async () => reply, typing: () => {}, keep: () => {}, sleep: async () => {}, now: () => 0, rng: () => 0, hold: (id: string) => held.push(id),
     } as unknown as BotRoom;
     const ballot = await runDayTurn(room, { botId: 'p1', why: 'vote', at: 0 });
@@ -300,3 +300,26 @@ test('Online: the AI failing from the second day on, the match still reaches a r
   // and the village went on voting once the AI was gone
   assert.ok(botBallots(st).slice(2).some((n: number) => n > 0), `ballots ${botBallots(st)}`);
 });
+
+for (const seats of [12, 20])
+  test(`Online: at a cap of 120, every ballot of the first two days is asked of the model (${seats} seats)`, async () => {
+    const asked = new Map<string, Set<string>>();
+    const roles: RoleId[] = ['werewolf', 'werewolf', 'werewolf', 'seer', 'bodyguard', 'witch', ...(seats === 20 ? (['werewolf', 'werewolf'] as RoleId[]) : [])];
+    const st = await onlineMatch(
+      (user) => {
+        const day = /Đang là ngày (\d+), cả làng đang bỏ phiếu/.exec(user)?.[1];
+        // a bot that already voted on a talking turn gets no slot: any turn of the vote asks for its ballot
+        if (day) (asked.get(day) ?? asked.set(day, new Set()).get(day)!).add(/^Bạn là «([^»]+)»/.exec(user)![1]);
+        // it keeps talking, so the talk has every chance to eat the calls
+        const pick = /trong: «([^»]+)»/.exec(user)?.[1] ?? null;
+        return answer({ nghi: 'x', say: `ừ ${Math.random().toString(36).slice(2, 8)}`, vote: 'trắng', book: 'x', target: pick, heal: null, poison: null });
+      },
+      120,
+      2,
+      { seats, roles: [...roles, ...Array(seats - 1 - roles.length).fill('villager')] }
+    );
+    for (const round of st.publicLog.rounds.slice(0, 2)) {
+      const voters = round.votes.filter((v: any) => v.voterId !== 'me').length;
+      assert.equal(asked.get(String(round.round))?.size, voters, `day ${round.round}: ${asked.get(String(round.round))?.size} asked of ${voters}`);
+    }
+  });

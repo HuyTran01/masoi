@@ -127,6 +127,10 @@ export interface BotAiView {
   /** For the bot's own head: today's whole talk (at night, the day just gone), and what it did every night. */
   talk?: BotAiView['chat'];
   nights?: string[];
+  /** How many of the last lines of `talk` came in since this bot's last turn today. */
+  fresh?: number;
+  /** An Elder's own card: the lives it has left. */
+  lives?: number;
   /** Seconds left in this phase. */
   left?: number;
   /** A day turn of the bot's own head (botDay.ts): why it has the floor. */
@@ -443,6 +447,8 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
       .map((s: any) => ({ id: String(s.id), wolf: Boolean(s.wolf), ...(Number.isInteger(s.night) && s.night > 0 && s.night < 100 ? { night: s.night } : {}) }));
   }
   if (Number.isInteger(r.sealed) && r.sealed > 0 && r.sealed < 100) view.sealed = r.sealed;
+  if (Number.isInteger(r.fresh) && r.fresh >= 0 && r.fresh <= TALK_MAX + 20) view.fresh = r.fresh;
+  if (roleId === 'elder' && (r.lives === 1 || r.lives === 2)) view.lives = r.lives;
   if (r.witch && typeof r.witch === 'object') {
     view.witch = { healLeft: Boolean(r.witch.healLeft), poisonLeft: Boolean(r.witch.poisonLeft), victims: idList(r.witch.victims) };
   }

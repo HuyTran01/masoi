@@ -47,7 +47,7 @@ export interface LiveTable {
 
 /** An answer a person is waiting for, a second thought on the vote, the morning's private turn, or idle talk. */
 /** `aside` is a private thought for the result screen: it only spends what is to spare. */
-export type AskFor = 'owed' | 'rethink' | 'think' | 'chatter' | 'aside';
+export type AskFor = 'vote' | 'owed' | 'rethink' | 'think' | 'chatter' | 'aside';
 
 export interface BotRoom {
   /** Runs fn on the live match; undefined when the match or the day the job was made for is over. */

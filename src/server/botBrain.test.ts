@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildBaseView, buildBotAiPrompt, packFor, parseBotAiDecision, sanitizeBotAiView, type BotAiView } from '../game/botAi.ts';
 import { ROLES } from '../game/roles.ts';
-import { ROLE_TIPS, TABLE_TIPS } from '../game/roleTips.ts';
+import { drawTips } from '../game/roleTips.ts';
 import { personaOf } from '../game/botPersona.ts';
 import type { Player, RoleId } from '../types/game.ts';
 
@@ -66,12 +66,13 @@ test('every role, every turn: a head is told only what its seat may know', () =>
   }
 });
 
-test('it reads the page of the role it holds now, and of no other', () => {
+test('it reads the facts of the role it holds now and the experience drawn for its seat', () => {
   for (const roleId of ['seer', 'werewolf'] as const) {
     const seats = players.map((p, i) => ({ ...p, roleId: i === 1 ? roleId : 'villager' })) as Player[];
-    const { user } = buildBotAiPrompt({ ...buildBaseView('night', 'vi', 2, seats[1], seats, []), step: 'seer' });
-    assert.ok(user.includes(ROLE_TIPS[roleId].vi) && user.includes(TABLE_TIPS.vi), roleId);
-    assert.ok(!user.includes(ROLE_TIPS[roleId === 'seer' ? 'werewolf' : 'seer'].vi), roleId);
+    const { user } = buildBotAiPrompt({ ...buildBaseView('night', 'vi', 2, seats[1], seats, []), step: 'seer', seed: 'van-1' });
+    const tips = drawTips(roleId, `van-1:${seats[1].id}`, 'vi');
+    for (const x of [...tips.rules, ...tips.role, ...tips.table]) assert.ok(user.includes(x), x);
+    for (const x of drawTips(roleId === 'seer' ? 'werewolf' : 'seer', `van-1:${seats[1].id}`, 'vi').role) assert.ok(!user.includes(x), x);
     assert.match(user, /vai không có tên ở đây thì ván này không có/);
   }
 });
