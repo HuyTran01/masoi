@@ -21,7 +21,7 @@ import { inVoice } from '../game/botVoice.ts';
 import { emptyStory, type MatchStory, recordDay, recordNight } from '../game/matchStory.ts';
 import type { MatchHistoryRecord } from './socialStore.ts';
 import { emptyMinds, mindOf, thoughtsForResult, type BotMinds, type BotThought } from '../game/botMind.ts';
-import { nightLog } from '../game/botBrain.ts';
+import { nightLog, saidBallot, standInNote } from '../game/botBrain.ts';
 import { ghostNightLog } from '../game/botGhost.ts';
 import {
   drewThePair,
@@ -381,6 +381,8 @@ export interface MatchRoomBridge {
   tableSpeaks?: () => boolean;
   /** AI bots write their own lines: nothing is said for them. */
   ownWords?: () => boolean;
+  /** Bots play from their own heads: a ballot cast for one follows what it said, and it is told (botBrain.ts). */
+  headsPlay?: () => boolean;
   /** LLM bots: true while an AI vote is still in flight, so voting is not closed early under it. */
   aiBusy?: () => boolean;
 }
@@ -1453,8 +1455,16 @@ function advanceNightStepOrResolveDawn(
     match.nightActions.hunterTargetId = null;
   }
 
+  // what the machine is about to choose for, before the fallback fills it
+  const botOnly = getBotOnlyNightStep(match);
+  const noPrey = finishingStep?.key === 'werewolf' && !match.nightActions.wolfTargetId;
+
   // Ensure any living bot wolf fills missing prey if human wolves timed out without picking
   runBotActionsForCurrentNightStep(match, ctx, { wolfTimeoutFallbackOnly: true });
+
+  const answered = match.botAiNightDone?.endsWith(`:${match.matchId}:${match.round}:n${match.nightStepIndex}`);
+  // kept in the heads' own record, which no screen is sent: which steps were a bot's alone tells who holds what
+  if (finishingStep && !answered && (botOnly || (noPrey && match.nightActions.wolfTargetId))) ((match.botMinds ??= emptyMinds()).stood ??= []).push(finishingStep.key);
 
   // Record finalized visual skill cutscenes for the finishing step (never alters resolveNightActions!)
   recordStepSkillCutscenes(match, finishingStep);
@@ -1478,7 +1488,8 @@ function advanceNightStepOrResolveDawn(
   // each seat's own record of the night, for its head (never another's)
   const minds = (match.botMinds ??= emptyMinds());
   for (const [id, saw] of Object.entries(ghostNightLog(beforePlayers, updatedPlayers, match.nightActions, match.round))) (mindOf(minds, id).nights ??= []).push(...saw);
-  for (const [id, did] of Object.entries(nightLog(beforePlayers, updatedPlayers, match.nightActions, match.round, match.wolfPupFrenzy, match.elderSealActive))) (mindOf(minds, id).nights ??= []).push(...did);
+  for (const [id, did] of Object.entries(nightLog(beforePlayers, updatedPlayers, match.nightActions, match.round, match.wolfPupFrenzy, match.elderSealActive, new Set(minds.stood)))) (mindOf(minds, id).nights ??= []).push(...did);
+  delete minds.stood;
   if (match.story) {
     match.story = recordNight(match.story, { round: match.round, before: beforePlayers, after: updatedPlayers, actions: match.nightActions, result, frenzy: match.wolfPupFrenzy });
   }
@@ -2038,7 +2049,8 @@ function castDueBotVotes(match: OnlineMatchState, ctx: MatchRoomBridge, now: num
   const plan = match.botVotePlan;
   if (!plan?.length) return false;
   // a head of its own still has its say: no stock ballot before the last moment (a match just loaded has its slot times back)
-  if (ctx.ownWords?.()) for (const e of plan) e.at = Math.max(e.at, match.phaseEndsAt - 1500);
+  const heads = Boolean(ctx.headsPlay?.());
+  if (heads || ctx.ownWords?.()) for (const e of plan) e.at = Math.max(e.at, match.phaseEndsAt - 1500);
   const due = plan.filter((e) => e.at <= now);
   if (!due.length) return false;
   match.botVotePlan = plan.filter((e) => e.at > now);
@@ -2048,9 +2060,12 @@ function castDueBotVotes(match: OnlineMatchState, ctx: MatchRoomBridge, now: num
     const bot = match.players.find((p) => p.id === e.botId);
     if (!bot || !bot.isAlive || match.dayVotes.some((v) => v.voterId === e.botId && v.targetId)) continue;
     // asked per slot: two bots due on the same tick must see each other's ballot
-    const pick = (e.head && headPick(match, bot)) || scriptedBallot(match, chatSignals, e.botId, match.dayVotes);
+    const pick = heads
+      ? saidBallot(ctx.chatMessages, match.players, e.botId, match.dayStartedAt ?? 0)
+      : (e.head && headPick(match, bot)) || scriptedBallot(match, chatSignals, e.botId, match.dayVotes);
     if (!pick) continue;
-    match.dayVotes = castSingleDayVote(match.dayVotes, e.botId, packPick(match, bot, pick, packWishToday(match, ctx.chatMessages), ctx.chatMessages));
+    match.dayVotes = castSingleDayVote(match.dayVotes, e.botId, heads ? pick : packPick(match, bot, pick, packWishToday(match, ctx.chatMessages), ctx.chatMessages));
+    if (heads) (mindOf((match.botMinds ??= emptyMinds()), e.botId).nights ??= []).push(standInNote(match.round, pick, match.players));
     changed = true;
   }
   if (changed) {

@@ -667,3 +667,52 @@ test('Solo, 20 seats on the default clock: every bot gets a turn to speak that d
     mock.timers.reset();
   }
 });
+
+test('Online: a night call that keeps failing is tried three times, and the seat is told the machine chose', async () => {
+  const tries = new Map<string, number>();
+  const st = await onlineMatch((user) => {
+    if (user.includes('Đang là ngày') || !user.includes('soi một người')) return held(user);
+    const who = /^Bạn là «[^»]+»/.exec(user)![0];
+    tries.set(who, (tries.get(who) ?? 0) + 1);
+    return new Response('down', { status: 500 });
+  }, 2000, 1);
+  assert.equal(Math.max(...tries.values()), 3, `${[...tries.values()]}`);
+  const nights = Object.values(st.botMinds.minds).flatMap((m: any) => m.nights ?? []);
+  assert.ok(nights.some((l: string) => /^Đêm 1: bạn chưa kịp chọn, hệ thống chọn thay: bạn soi /.test(l)), nights.join(' | '));
+  assert.ok(!nights.some((l: string) => /hệ thống chọn thay: bạn che/.test(l)), 'the guard answered');
+});
+
+test('Online: ballots the machine casts follow what the seat said, blank when it said nothing, and the seat is told', async () => {
+  let spoke = '';
+  const st = await onlineMatch((user) => {
+    if (!user.includes('Đang là ngày')) return held(user);
+    if (user.includes('Lượt này chỉ bỏ phiếu') || user.includes('đang bỏ phiếu')) return new Response('down', { status: 500 });
+    const me = /^Bạn là «([^»]+)»/.exec(user)![1];
+    spoke ||= me;
+    return answer({ nghi: 'x', say: me === spoke ? 't vote Cu Tèo' : '', vote: 'giữ', book: 'x' });
+  }, 2000, 1);
+  const votes = st.publicLog.rounds[0].votes.filter((v: any) => v.voterId !== 'me' && !v.auto);
+  assert.ok(votes.length >= 4, `${votes.length}`);
+  assert.equal(votes.filter((v: any) => v.targetId === 'me').length, 1);
+  assert.equal(votes.filter((v: any) => v.targetId === '__CAMPFIRE_ABSTAIN__').length, votes.length - 1);
+  const notes = Object.values(st.botMinds.minds).flatMap((m: any) => m.nights ?? []).filter((l: string) => l.includes('bỏ thay'));
+  assert.ok(notes.includes('Ngày 1: bạn chưa kịp bỏ phiếu, hệ thống bỏ thay: bạn vote Cu Tèo.'), notes.join(' | '));
+  assert.ok(notes.includes('Ngày 1: bạn chưa kịp bỏ phiếu, hệ thống bỏ thay: phiếu trắng.'), notes.join(' | '));
+});
+
+test('a ballot answer that comes too late leaves no notebook and no thought behind, in either mode', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 });
+  try {
+    const t = lone(() => ({ ms: 5000, vote: 'Đức Huy' }));
+    const kept: string[] = [];
+    (t.room as any).keep = () => void kept.push('kept');
+    const done = runDayTurn(t.room, { botId: 'p1', why: 'vote', at: Date.now() });
+    await t.run(1000);
+    t.s.phase = 'dusk';
+    await t.run(6000);
+    assert.equal(await done, undefined);
+    assert.deepEqual(kept, []);
+  } finally {
+    mock.timers.reset();
+  }
+});

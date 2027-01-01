@@ -76,6 +76,17 @@ export async function askSoloAi(view: BotAiView, replyN?: number): Promise<BotAi
   }
 }
 
+/** A night choice asked again while it can still be used, three tries at most: no stock pick stands in before that. */
+export async function askSoloNight(view: BotAiView, step: string, still: () => boolean): Promise<Extract<BotAiDecision, { kind: 'night' }> | null> {
+  for (let i = 0; i < 3; i++) {
+    const d = await askSoloAi(view);
+    if (d?.kind === 'night' && d.step === step) return d;
+    // out of calls, switched off, or too late to be used
+    if (!status.on || left?.all === 0 || !still()) break;
+  }
+  return null;
+}
+
 export interface SoloViewInput {
   lang: Language;
   round: number;

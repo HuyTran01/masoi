@@ -5,9 +5,11 @@ import { ROLES } from './roles.ts';
 import { drawTips } from './roleTips.ts';
 import type { NightActions, Player, RoleId } from '../types/game.ts';
 import { personLines } from './botPersona.ts';
-import { shortNames } from './botVoice.ts';
+import { saysBlank, shortNames } from './botVoice.ts';
+import { extractChatVoteSignals } from './autoGM.ts';
+import { CAMPFIRE_ABSTAIN_ID } from './agrouMechanics.ts';
 import { MEMORY_TEXT, seatOrder } from './botDayPrompt.ts';
-import { nightCandidates, plainName, poisonAllowed, type BotAiPrompt, type BotAiView } from './botAi.ts';
+import { type BotAiDecision, nightCandidates, plainName, poisonAllowed, type BotAiPrompt, type BotAiView } from './botAi.ts';
 import { getDyingWolfVictimsForWitch } from './rules.ts';
 
 /** The old scripted prompts stay on the same build until the two are compared: MASOI_BRAIN=old. */
@@ -52,7 +54,7 @@ const END = 'Tự nghĩ xem bạn biết gì mà người khác không biết, a
  * What each seat itself did or saw tonight, dated, for its own head to keep: a notebook may forget, this does not.
  * Callers add these to `mind.nights`; each seat only ever reads its own.
  */
-export function nightLog(before: Player[], after: Player[], a: NightActions, round: number, frenzy?: boolean, sealed?: boolean): Record<string, string[]> {
+export function nightLog(before: Player[], after: Player[], a: NightActions, round: number, frenzy?: boolean, sealed?: boolean, /** Night steps the machine chose for (standInSteps). */ stood?: ReadonlySet<string>): Record<string, string[]> {
   const nm = (id: string) => plainName(before.find((p) => p.id === id)?.name ?? '?');
   const died = (id: string) => Boolean(before.find((p) => p.id === id)?.isAlive && !after.find((p) => p.id === id)?.isAlive);
   const out: Record<string, string[]> = {};
@@ -75,10 +77,51 @@ export function nightLog(before: Player[], after: Player[], a: NightActions, rou
     if (p.roleId === 'hunter') did.push(a.hunterTargetId ? `bạn ghim ${nm(a.hunterTargetId)}` : 'bạn không ghim ai');
     if (p.roleId === 'cupid' && a.cupidLovers) did.push(`bạn ghép đôi ${a.cupidLovers.map(nm).join(' với ')}`);
     if (p.roleId === 'doppelganger' && a.doppelgangerTargetId) did.push(`bạn chép vai của ${nm(a.doppelgangerTargetId)}`);
-    if (did.length) out[p.id] = did.map((x) => `Đêm ${round}: ${x}.`);
+    // the Seer's checks are listed apart, so it is only told here when the machine picked whom
+    const step = p.roleId === 'wolf_pup' ? 'werewolf' : p.roleId;
+    const chosen = stood?.has(step);
+    if (chosen && p.roleId === 'seer' && a.seerTargetId) did.push(`bạn soi ${nm(a.seerTargetId)}`);
+    if (chosen && p.roleId === 'witch' && !a.witchHealTargetId && !a.witchPoisonTargetId) did.push('bạn không dùng bình nào');
+    const mine = (x: string) => !chosen || (p.roleId === 'witch' && /^bạn (thấy|không thấy)/.test(x)) ? x : step === 'werewolf' ? `bầy Sói chưa kịp chọn, hệ thống chọn thay: ${x}` : `bạn chưa kịp chọn, hệ thống chọn thay: ${x}`;
+    if (did.length) out[p.id] = did.map((x) => `Đêm ${round}: ${mine(x)}.`);
   }
   return out;
 }
+
+/** Night steps the machine chose for: the head's answer for the step is missing, or is not what was done. */
+export function standInSteps(steps: string[], a: NightActions, answers: ReadonlyMap<string, BotAiDecision>): Set<string> {
+  const pair = (x?: string[] | null) => [...(x ?? [])].sort().join();
+  const did = (step: string, d: Extract<BotAiDecision, { kind: 'night' }>): boolean => {
+    if (step === 'witch') return (a.witchHealTargetId ?? null) === (d.heal ?? null) && (a.witchPoisonTargetId ?? null) === (d.poison ?? null);
+    if (step === 'cupid') return pair(a.cupidLovers) === pair(d.lovers);
+    const target = { werewolf: a.wolfTargetId, bodyguard: a.guardTargetId, hunter: a.hunterTargetId, seer: a.seerTargetId, doppelganger: a.doppelgangerTargetId }[step as 'seer'];
+    return (target ?? null) === (d.target ?? null);
+  };
+  return new Set(
+    steps.filter((step) => {
+      const d = answers.get(step);
+      return !(d?.kind === 'night' && did(step, d));
+    })
+  );
+}
+
+/**
+ * The ballot cast for a bot whose time ran out: never against what it said today. The last line naming one suspect or
+ * asking for a blank one decides; having said neither, it is blank, as a person who forgot to press.
+ */
+export function saidBallot(chat: Array<{ senderId: string; text: string; timestamp: number; isSystem?: boolean; isGhost?: boolean; isWolf?: boolean }>, players: Player[], botId: string, since: number): string {
+  for (let i = chat.length - 1; i >= 0; i--) {
+    const m = chat[i];
+    if (m.senderId !== botId || m.timestamp < since || m.isSystem || m.isGhost || m.isWolf) continue;
+    if (saysBlank(m.text) || /^\s*(?:(?:t|tui|tao|mình|em|thôi|ừ|ờ|ok)[ ,]+)*trắng(?!\p{L})/iu.test(m.text)) return CAMPFIRE_ABSTAIN_ID;
+    const named = extractChatVoteSignals([m], players).suspectsByVoter[botId]?.filter((id) => id !== botId && players.some((p) => p.id === id && p.isAlive));
+    if (named?.length === 1) return named[0];
+  }
+  return CAMPFIRE_ABSTAIN_ID;
+}
+
+export const standInNote = (day: number, target: string, players: Player[]): string =>
+  `Ngày ${day}: bạn chưa kịp bỏ phiếu, hệ thống bỏ thay: ${target === CAMPFIRE_ABSTAIN_ID ? 'phiếu trắng' : `bạn vote ${plainName(players.find((p) => p.id === target)?.name ?? '?')}`}.`;
 
 /** `view` has been through `quoted`: names sit in «», typed words in "". */
 export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
