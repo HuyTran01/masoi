@@ -60,6 +60,44 @@ test('a person asking a bot by name does not wait for what it is thinking over b
   assert.equal(s.minds.talk!.busy['p1:old'].taken, true, 'the older thought is dropped: one answer only');
 });
 
+test('a person calls a bot whose own line still waits for the floor: the answer goes out alone, the ballot stays', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 });
+  try {
+    const minds = emptyMinds();
+    const chat: Array<{ id: string; senderId: string; text: string; at: number }> = [];
+    let votes: Array<{ voterId: string; targetId: string }> = [];
+    const s = {
+      day: 1, phase: 'day_voting', endsAt: Date.now() + 60_000, dayStartedAt: 0, minds, seats: seats(4), chat, table: { claims: [], acts: [] },
+      get votes() { return votes; },
+      view: () => ({ players: [], self: { id: 'p1' }, chat: [] }),
+      post: (by: string, line: { vi: string }, id: string) => void chat.push({ id, senderId: by, text: line.vi, at: Date.now() }),
+      vote: (voterId: string, targetId: string) => ((votes = [{ voterId, targetId }]), true),
+    } as unknown as LiveTable;
+    const heads = [{ kind: 'chat', vi: 'kêu gà mà không chỉ ai, tui vote Tèo nha', en: 'x', vote: 'p0' }, { kind: 'chat', vi: 'tại ông chưa nói ai gà', en: 'y' }];
+    const room = {
+      live: (fn: (s: LiveTable) => unknown) => fn(s), ask: async () => heads.shift() ?? { kind: 'chat', quiet: true },
+      typing: () => {}, keep: () => {}, sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)), now: () => Date.now(), rng: () => 0, hold: () => {},
+    } as unknown as BotRoom;
+    const pass = async (ms: number) => { for (let i = 0; i < ms / 500; i++) (mock.timers.tick(500), await flush()); };
+    // somebody's long line has just landed: the next one has nine seconds to wait
+    const own = { botId: 'p1', why: 'free' as const, at: Date.now(), key: 'p1:t' };
+    minds.talk = { day: 1, seen: [], queue: [], busy: { 'p1:t': { bot: 'p1', at: Date.now(), asking: true, turn: own } }, had: {}, talked: { p1: true }, spoke: Date.now(), said: 'x '.repeat(60), free: 9, last: [] } as never;
+    const first = runDayTurn(room, own);
+    await pass(2000);
+    chat.push({ id: 'q', senderId: 'p0', text: 'Kiệt sao vote t', at: Date.now() });
+    const answers: Array<Promise<unknown>> = [];
+    for (let i = 0; i < 40; i++) {
+      for (const turn of dueTurns(s, Date.now(), () => 0)) if (turn.botId === 'p1') answers.push(runDayTurn(room, turn));
+      await pass(500);
+    }
+    await Promise.all([first, ...answers]);
+    assert.deepEqual(chat.filter((c) => c.senderId === 'p1').map((c) => c.text), ['tại ông chưa nói ai gà']);
+    assert.deepEqual(votes, [{ voterId: 'p1', targetId: 'p0' }]);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
 test('a ballot does not wait out a slow thought, and nothing of that thought is said or counted afterwards', async () => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 });
   try {

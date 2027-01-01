@@ -39,8 +39,8 @@ export interface DayState {
   seq?: number;
   /** Bots that have had a turn with something to type today; another's first ballot carries one. */
   talked?: Record<string, true>;
-  /** Lines written and still being typed: the next head reads them too. */
-  typed?: Array<{ by: string; text: string }>;
+  /** Lines written and still being typed: the next head reads them too. `person`: an answer somebody is waiting for. */
+  typed?: Array<{ by: string; text: string; person?: true }>;
   /** The last chat line each bot has read today. */
   read?: Record<string, string>;
   /** Turns each bot has had today. */
@@ -204,6 +204,8 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
     t.queue.splice(t.queue.indexOf(turn), 1);
     if (turn.person) {
       (t.duel ??= {})[turn.botId] = now;
+      // nor does its own line still waiting for the floor go out beside the answer (a ballot cast with it stays)
+      t.typed = t.typed?.filter((l) => l.by !== turn.botId || l.person);
       for (const r of own)
         if (r.asking && !r.taken) {
           r.taken = true;
@@ -367,18 +369,20 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
           const free = floorAt(t);
           if (!turn.person && (ballot ? free > now + wait : free - now > STALE_LINE_MS)) return;
           const lands = Math.max(now + wait, turn.person ? 0 : free);
-          (t.typed ??= []).push({ by: turn.botId, text: vi });
+          (t.typed ??= []).push({ by: turn.botId, text: vi, ...(turn.person ? { person: true as const } : {}) });
           t.landed = [...(t.landed ?? []), lands].sort((a, b) => a - b).slice(-PER_MINUTE);
           if (lands >= t.spoke) (t.spoke = lands), (t.said = vi);
           return lands - wait;
         });
         if (start === undefined) break;
         room.typing({ playerId: turn.botId, channel: 'main', ms });
+        let dropped = false;
         await room.sleep(start - room.now() + (room.pace?.(wait) ?? wait));
         room.live((s) => {
           const typed = stateOf(s).typed;
           const mine = typed?.findIndex((l) => l.by === turn.botId && l.text === vi) ?? -1;
-          if (mine >= 0) typed!.splice(mine, 1);
+          if (mine < 0) return void (dropped = true);
+          typed!.splice(mine, 1);
           if (((i || ballot) && s.phase !== phase) || !s.seats.some((p) => p.id === turn.botId && p.alive)) return;
           s.post(turn.botId, { vi, en: en[i] ?? vi }, `bot_${turn.person ? 'reply' : 'talk'}_${s.matchKey}_${s.day}_${room.now().toString(36)}${i || ''}_${turn.botId}`);
           addSaid(s.minds, filed, vi);
@@ -387,6 +391,7 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
           const run = stateOf(s).busy[turn.key!];
           if (run && !turn.takesBallot) delete run.turn;
         });
+        if (dropped) return;
       }
       if (d.act) room.act?.(turn.botId, d.act, said);
     };
