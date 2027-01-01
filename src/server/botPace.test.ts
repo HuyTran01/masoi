@@ -100,11 +100,12 @@ test('a person calls a bot whose own line still waits for the floor: the answer 
 });
 
 /** Seats, a chat and a clock: runs the day's turns with the given heads, each `think` ms slow. */
-type Floor = { say: (text: string) => void; pass: (ms: number) => Promise<void>; chat: Array<{ senderId: string; text: string; at: number }>; run: (botId: string, why?: 'free' | 'vote') => void; talk: () => NonNullable<ReturnType<typeof emptyMinds>['talk']>; asked: Array<{ self: string; say?: boolean }>; phase: (to: string) => void };
+type Floor = { say: (text: string) => void; pass: (ms: number) => Promise<void>; chat: Array<{ id?: string; senderId: string; text: string; at: number }>; run: (botId: string, why?: 'free' | 'vote') => void; talk: () => NonNullable<ReturnType<typeof emptyMinds>['talk']>; asked: Array<{ self: string; say?: boolean }>; phase: (to: string, left?: number) => void; accuse: (botId: string, how: 'claim' | 'votes') => void };
 async function floorOf(heads: Record<string, Array<{ vi?: string; think: number }>>, script: (t: Floor) => Promise<void>) {
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 });
   try {
-    const minds = emptyMinds();
+    // (the two turns a day opens with are left out: these scripts start their own)
+    const minds = { ...emptyMinds(), talk: { day: 1, seen: [], queue: [], busy: {}, had: {}, spoke: 0, free: 2, last: [] } } as ReturnType<typeof emptyMinds>;
     const chat: Array<{ id: string; senderId: string; text: string; at: number }> = [];
     const asked: Floor['asked'] = [];
     const s = {
@@ -131,7 +132,12 @@ async function floorOf(heads: Record<string, Array<{ vi?: string; think: number 
         await flush();
       }
     };
-    await script({ say: (text) => void chat.push({ id: `q${chat.length}`, senderId: 'p0', text, at: Date.now() }), pass, chat, phase: (to) => void Object.assign(s, { phase: to }), run: (botId, why = 'free') => void runDayTurn(room, { botId, why, at: Date.now(), key: `${botId}:${why}` }), talk: () => minds.talk!, asked });
+    await script({ say: (text) => void chat.push({ id: `q${chat.length}`, senderId: 'p0', text, at: Date.now() }), pass, chat, phase: (to, left) => void Object.assign(s, { phase: to, ...(left ? { endsAt: Date.now() + left } : {}) }), accuse: (botId, how) => void (how === 'claim' ? s.table.claims.push({ by: 'p0', day: 1, wolves: [botId], goods: [], role: 'seer' } as never) : s.votes.push({ voterId: 'p0', targetId: botId }, { voterId: 'p3', targetId: botId })), run: (botId, why = 'free') => {
+      // a voting slot comes bare from the engine; a thought of its own is on the list while it runs, as dueTurns files it
+      const turn = { botId, why, at: Date.now(), ...(why === 'free' ? { key: `${botId}:${why}` } : {}) };
+      if (turn.key) minds.talk!.busy[turn.key] = { bot: botId, at: turn.at, asking: true, turn };
+      void runDayTurn(room, turn);
+    }, talk: () => minds.talk!, asked });
     return chat.filter((c) => c.senderId !== 'p0');
   } finally {
     mock.timers.reset();
@@ -242,6 +248,8 @@ test('a bot line calls one bot, the first it names; a person is answered by the 
 test('a thought of its own is not begun before there will be room to say it, and two think at once at most', () => {
   const s = lined(600_000, []);
   dueTurns(s, 1000, () => 0);
+  s.minds.talk!.busy = {}; // the two turns the day opened with are over
+  s.minds.talk!.floor = 1000;
   s.minds.talk!.spoke = 40_000;
   assert.deepEqual(dueTurns(s, 20_000, () => 0), []);
   s.minds.talk!.spoke = 20_000;
@@ -382,4 +390,67 @@ test('a claim beside a ballot does not wait for the floor, or the vote closing t
     await t.pass(10_000);
   });
   assert.deepEqual(lines.map((c) => c.text), [CLAIM]);
+});
+
+// The real match of the live site: accused on day one, its answer was still being thought when the vote's last turn
+// asked it again, and that turn was told "only a ballot" because it had spoken that morning.
+test('a ballot that overtakes a thought may say the line itself, though the bot spoke that day: one call for both', async () => {
+  const REPLY = 'ơ vừa ra đã chỉ t là sói luôn hả, nghe vội quá đấy kkk';
+  const NOBODY = 'khoan, chưa ai nhận lại nha, tui chưa tin vội';
+  let asked: Array<{ self: string; say?: boolean }> = [];
+  let from = 0;
+  const lines = await floorOf(
+    { p1: [{ vi: 'câu bỏ dở', think: 6000 }, { vi: REPLY, think: 2000 }], p2: [{ vi: 'câu bỏ dở nữa', think: 6000 }, { vi: NOBODY, think: 1000 }] },
+    async (t) => {
+      from = Date.now();
+      t.chat.push({ id: 'o1', senderId: 'p1', text: 'ủa gì vậy', at: from }, { id: 'o2', senderId: 'p2', text: 'từ từ coi', at: from });
+      t.phase('day_voting', 19_000);
+      t.accuse('p1', 'claim');
+      t.accuse('p1', 'votes');
+      Object.assign(t.talk(), { talked: { p1: true, p2: true }, last: ['p1', 'p2', 'p3', 'p4'], spoke: Date.now(), said: 'x '.repeat(60) });
+      // the Seer names it after its own line (heard already: no turn of the chat's in this script)
+      t.chat.push({ id: 'o3', senderId: 'p3', text: 'Kiệt là sói đó', at: Date.now() + 1 });
+      t.talk().seen.push('o3');
+      await t.pass(250);
+      t.run('p1');
+      t.run('p2');
+      await t.pass(500);
+      t.run('p1', 'vote');
+      t.run('p2', 'vote');
+      await t.pass(16_000);
+      asked = t.asked;
+    },
+  );
+  assert.deepEqual(lines.slice(3).map((c) => c.text).sort(), [NOBODY, REPLY].sort());
+  // the thought, then the ballot that may say it (no third call for the words)
+  assert.deepEqual(asked.slice(0, 4).map((a) => [a.self, a.say]), [['p1', undefined], ['p2', undefined], ['p1', true], ['p2', true]]);
+  // the accused one does not wait for the floor; the other takes its place in it
+  const at = (text: string) => lines.find((c) => c.text === text)!.at - from;
+  assert.ok(at(REPLY) < 7000 && at(NOBODY) >= 9000, `${at(REPLY)} ms, ${at(NOBODY)} ms`);
+});
+
+test('a bot two people vote or a claim calls a Wolf gets its answer past a full floor, once for each accusation', async () => {
+  const lines = await floorOf(
+    { p1: [{ vi: 'tui không phải sói nha', think: 500 }, { vi: 'nói thêm nè', think: 500 }], p2: [{ vi: 'tui chưa nghi ai hết', think: 500 }], p4: [{ vi: 'ủa sao vote tui', think: 500 }] },
+    async (t) => {
+      t.accuse('p1', 'claim');
+      t.accuse('p4', 'votes');
+      await t.pass(250);
+      Object.assign(t.talk(), { landed: Array(12).fill(Date.now()), spoke: Date.now(), said: 'x' });
+      for (const id of ['p1', 'p2', 'p4']) t.run(id);
+      await t.pass(20_000);
+      t.run('p1');
+      await t.pass(5000);
+    },
+  );
+  assert.deepEqual(lines.map((c) => c.text).sort(), ['tui không phải sói nha', 'ủa sao vote tui'].sort());
+});
+
+test('the first two turns of a day are asked as it breaks, not after a wait; none in the middle of a vote', () => {
+  const s = lined(600_000, []);
+  const due = dueTurns(s, 1000, () => 0);
+  assert.deepEqual([due.map((t) => t.why), new Set(due.map((t) => t.botId)).size], [['free', 'free'], 2]);
+  assert.deepEqual(dueTurns(s, 1500, () => 0), []);
+  const voting = { ...lined(600_000, []), phase: 'day_voting' } as LiveTable;
+  assert.deepEqual(dueTurns(voting, 1000, () => 0), []);
 });

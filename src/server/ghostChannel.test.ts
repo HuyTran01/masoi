@@ -154,7 +154,9 @@ test('no ghost bot: nobody answers (only the human is dead); living bots never a
   kill('u_v');
   assert.ok(post('n1', 'u_v', { isGhost: true }, 'có ai không?').ok);
   await settle(50);
-  assert.equal(ai.pending.length, 0, 'no LLM call for a living bot');
+  // the turns a day opens with may be under way: none of them is about the ghost line
+  assert.ok(ai.pending.every((p) => !JSON.stringify(p.view).includes(MARK)), 'no living bot is shown the ghost line');
+  assert.ok(ai.pending.every((p) => p.view.turn?.why === 'free'), 'no LLM call answers the ghost line');
   assert.equal(sent.length, 0);
 });
 

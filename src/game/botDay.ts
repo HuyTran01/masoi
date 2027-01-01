@@ -19,6 +19,8 @@ export interface DayTurn {
   takesBallot?: boolean;
   /** The bot's first word of the day goes with this ballot: kept on the turn, so a reload that asks again keeps it. */
   firstWord?: boolean;
+  /** This ballot went ahead of a line the bot was thinking of: it may say one with its vote. */
+  cut?: boolean;
   from?: string;
   text?: string;
   /** A person is waiting for it. */
@@ -178,13 +180,16 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
       queue({ botId: b.id, why: 'last', at: now });
     }
 
-  // every few seconds somebody outside a person's back and forth may speak, whoever the person is talking to
-  if (thinking < THINKERS && !t.queue.some((q) => q.why === 'free') && now - t.floor >= (t.gap ?? FLOOR_MS) && t.free < bots.length * 3) {
+  // every few seconds somebody outside a person's back and forth may speak, whoever the person is talking to; the
+  // first two of a day start thinking as it breaks
+  const opening = s.phase === 'day_discussion' && t.free < THINKERS;
+  if (thinking < THINKERS && (opening || (!t.queue.some((q) => q.why === 'free') && now - t.floor >= (t.gap ?? FLOOR_MS))) && t.free < bots.length * 3) {
     // whoever has had no turn yet goes first; after that the talkative ones come round more often
     const due = (id: string) => (t.had[id] ? (t.had[id] + 1) / personaOf(seatName(s, id), s.seats.map((p) => p.name)).chat + rng() : rng() - 1);
-    const free = (id: string) => (t.had[id] ?? 0) < PER_BOT && now - (t.duel?.[id] ?? -DUEL_MS) >= DUEL_MS && !t.queue.some((q) => q.botId === id && q.person) && !Object.values(t.busy).some((r) => r.bot === id);
-    const next = bots.filter((b) => free(b.id)).map((b) => ({ b, at: due(b.id) })).sort((a, b) => a.at - b.at)[0]?.b;
-    if (next) {
+    const free = (id: string) => (t.had[id] ?? 0) < PER_BOT && now - (t.duel?.[id] ?? -DUEL_MS) >= DUEL_MS && !t.queue.some((q) => q.botId === id && (q.person || q.why === 'free')) && !Object.values(t.busy).some((r) => r.bot === id);
+    for (let n = opening ? THINKERS - t.free : 1; n > 0; n--) {
+      const next = bots.filter((b) => free(b.id)).map((b) => ({ b, at: due(b.id) })).sort((a, b) => a.at - b.at)[0]?.b;
+      if (!next) break;
       t.free++;
       t.floor = now;
       t.gap = FLOOR_MS + rng() * 3000;
@@ -274,10 +279,23 @@ export function dayView(s: LiveTable, turn: Pick<DayTurn, 'botId' | 'why' | 'fro
 }
 
 /**
- * A line claiming a role or telling a check, and its first today: the bot's own call, which a busy floor may delay but
- * never swallow. A true claim and a false one alike: the card is not looked at.
+ * Two votes on it, or a claim today calling it a Wolf, and not a word from it since its name last came up (nor one on
+ * its way): it gets to answer.
+ */
+const accused = (s: LiveTable, botId: string): boolean => {
+  if (s.votes.filter((v) => v.targetId === botId).length < 2 && !s.table.claims.some((c) => c.day === s.day && c.wolves.includes(botId))) return false;
+  const table = s.seats.map((p) => plainName(p.name));
+  const today = s.chat.filter((c) => c.at >= s.dayStartedAt);
+  const named = [...today].reverse().find((c) => c.senderId !== botId && mentionsName(c.text, seatName(s, botId), table))?.at ?? s.dayStartedAt;
+  return !today.some((c) => c.senderId === botId && c.at >= named) && !stateOf(s).typed?.some((l) => l.by === botId);
+};
+
+/**
+ * A line a busy floor may delay but never swallow: its answer to being accused, or a role claimed or a check told for
+ * the first time today. A true claim and a false one alike: the card is not looked at.
  */
 const claiming = (s: LiveTable, botId: string, text: string): boolean => {
+  if (accused(s, botId)) return true;
   if (s.table.claims.some((c) => c.by === botId && c.day === s.day)) return false;
   const c = parseClaim(text, botId, s.seats);
   return Boolean((c.role && c.role !== 'villager') || c.wolves.length || c.goods.length);
@@ -311,11 +329,11 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
         const run = stateOf(s).busy[turn.key!];
         if (run) (run.asking = true), (run.at = room.now());
         // the ballot goes ahead of a thought still running, and that one is dropped whole: words said after the ballot
-        // could name somebody else
+        // could name somebody else. This turn may say them instead, from the same head as the ballot
         if (run)
           for (const [, r] of others(s)) {
             r.taken = true;
-            if (!s.chat.some((c) => c.senderId === turn.botId && c.at >= s.dayStartedAt)) delete stateOf(s).talked?.[turn.botId];
+            turn.cut = true;
           }
       });
     }
@@ -325,7 +343,7 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
     // a bot that has had no turn to type today may send a line with its ballot: the same call, no more
     const quiet = room.live((s) => {
       const t = stateOf(s);
-      const first = turn.firstWord || !t.talked?.[turn.botId];
+      const first = turn.firstWord || turn.cut || !t.talked?.[turn.botId];
       (t.talked ??= {})[turn.botId] = true;
       if (first && ballot) turn.firstWord = true;
       return first;
@@ -392,7 +410,8 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
           const t = stateOf(s);
           const now = room.now();
           const free = turn.person ? (t.answered ? t.answered.at + readMs(t.answered.text) : t.spoke <= now ? t.spoke + JUST_MS : 0) : rushed ? (t.spoke <= now ? t.spoke + JUST_MS : 0) : claim ? t.spoke + readMs(t.said) : floorAt(t);
-          if (!turn.person && !claim && (ballot ? free > now + wait : free - now > STALE_LINE_MS)) return;
+          // (a line that took the place of one the ballot cut waits its turn like any other)
+          if (!turn.person && !claim && (ballot && !turn.cut ? free > now + wait : free - now > STALE_LINE_MS)) return;
           const lands = Math.max(now + wait, free);
           if (turn.person) t.answered = { at: lands, text: vi };
           (t.typed ??= []).push({ by: turn.botId, text: vi, ...(turn.person ? { person: true as const } : {}), ...(claim ? { claim: true as const } : {}) });
