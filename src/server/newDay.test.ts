@@ -7,6 +7,9 @@ import { passGate } from './testGate.ts';
 import { newTable, tableSync, type TableCtx, type TableState } from '../game/botTable.ts';
 import { plainName } from '../game/botAi.ts';
 
+// these drive the old scripted table; the bots' own heads are botBrain.test.ts and brainGame.test.ts
+process.env.MASOI_BRAIN = 'old';
+
 /** The fields that may outlive a day. A new one is added here only if the whole match needs it. */
 const MAY_STAY = ['total', 'argued', 'backed', 'switched', 'seen', 'claims', 'cast', 'claimAt', 'sealedDay', 'newbie', 'taught', 'used', 'spent', 'waited', 'noted', 'ends', 'known', 'intents'];
 

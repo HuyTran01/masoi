@@ -184,7 +184,7 @@ function table(v: BotAiView, vi: boolean): string[] {
   out.push(dead.length ? `${vi ? 'Đã chết' : 'Dead'}: ${dead.join('; ')}.${gone}` : vi ? 'Chưa ai chết.' : 'Nobody has died.');
   if (v.deck?.length) {
     // in a fixed order: listed by seat it told who holds what
-    const deck = [...v.deck].sort().map((r) => ROLES[r].name[vi ? 'vi' : 'en']).join(', ');
+    const deck = [...new Set(v.deck)].sort().map((r) => ROLES[r].name[vi ? 'vi' : 'en']).join(', ');
     out.push(vi ? `Bộ vai ván này (ai cũng biết, không biết ai cầm gì): ${deck}.` : `Roles in this game (public, holders unknown): ${deck}.`);
   }
   // the table as they sit: the list above is shuffled per bot, the neighbours are not

@@ -9,6 +9,9 @@ import { ABSTAIN, type BotAiView } from '../game/botAi.ts';
 import { emptyMinds, mindOf } from '../game/botMind.ts';
 import type { RoleId } from '../types/game.ts';
 
+// these drive the old scripted table; the bots' own heads are botBrain.test.ts and brainGame.test.ts
+process.env.MASOI_BRAIN = 'old';
+
 const flush = async () => {
   for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r));
 };

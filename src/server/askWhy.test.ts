@@ -8,6 +8,9 @@ import { asksWhyVote, newTable, tableDone, tableDue } from '../game/botTable.ts'
 import type { BotAiView } from '../game/botAi.ts';
 import type { ChatMessage, Player } from '../types/game.ts';
 
+// these drive the old scripted table; the bots' own heads are botBrain.test.ts and brainGame.test.ts
+process.env.MASOI_BRAIN = 'old';
+
 const NAMES = ['Cu Tèo', 'Lan Anh', 'Đức Huy', 'Minh Khôi', 'Bảo Trâm', 'Gia Bảo', 'Thảo My', 'Quốc Trung', 'Hải Đăng', 'Ngọc Ánh'];
 const flush = async () => {
   for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r));

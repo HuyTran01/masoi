@@ -27,6 +27,8 @@ export interface SoloHost {
   votes(): Array<{ voterId: string; targetId: string }>;
   brain(): AIMatchBrain | null;
   mayorId(): string | null;
+  /** The roles as dealt at the start of the match. */
+  deck?(): RoleId[];
   /** Whom the rule-based vote would pick for this bot right now. */
   lean?(botId: string): string | undefined;
   /** The bot's own secret night actions of the night just ended. */
@@ -116,6 +118,7 @@ export function createSoloTable(h: SoloHost) {
           messages: h.messages(),
           brain: h.brain(),
           mayorId: h.mayorId(),
+          deck: h.deck?.(),
           votes: h.votes(),
           mem: h.mem(botId),
           phase: phase as LiveTable['phase'],

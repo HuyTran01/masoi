@@ -14,6 +14,9 @@ import { createAIMatchBrain, generateGallowsDefenseBeat, generateScheduledDiscus
 import { buildBotDayDiscussionLines } from '../game/autoGM.ts';
 import type { ChatMessage, Player, RoleId } from '../types/game.ts';
 
+// these drive the old scripted table; the bots' own heads are botBrain.test.ts and brainGame.test.ts
+process.env.MASOI_BRAIN = 'old';
+
 const NAMES = ['Cyan', 'Bảo Trâm', 'Minh Khôi', 'Lan Anh', 'Hoàng Nam', 'Tuấn Kiệt', 'Đức Anh', 'Gia Bảo', 'Thảo Vy', 'Quỳnh Anh'];
 const DECKS: RoleId[][] = [
   ['villager', 'seer', 'werewolf', 'villager', 'bodyguard', 'witch', 'werewolf', 'villager'],

@@ -124,6 +124,9 @@ export interface BotAiView {
   myVote?: string | null;
   /** The bot's own notebook (botBrain.ts): written by it, read by it, shown to nobody. */
   book?: string;
+  /** For the bot's own head: today's whole talk (at night, the day just gone), and what it did every night. */
+  talk?: BotAiView['chat'];
+  nights?: string[];
   /** Seconds left in this phase. */
   left?: number;
   /** A day turn of the bot's own head (botDay.ts): why it has the floor. */
@@ -217,6 +220,8 @@ export const ABSTAIN = CAMPFIRE_ABSTAIN_ID;
 const againOf = (a: any): { again?: Again } => (Number(a?.n) > 0 ? { again: { n: Math.min(9, Math.floor(Number(a.n))), said: (Array.isArray(a.said) ? a.said : []).slice(-2).map((x: unknown) => clean(String(x), 160)), how: (['snap', 'laugh', 'dodge', 'askBack'] as const).find((x) => x === a.how) ?? 'laugh' } } : {});
 const MAX_PLAYERS = 24;
 export const BOOK_MAX = 600;
+/** How many lines of today's talk a bot's own head reads. */
+export const TALK_MAX = 80;
 // Smaller window = fewer input tokens per call (neurons are billed per token): enough for who died, the last vote and the live argument.
 const MAX_TALK = 8;
 const MAX_EVENTS = 4;
@@ -249,13 +254,15 @@ export const plainName = (s: string): string => s.replace(/\s*\((?:bot|Bot)\)\s*
  */
 export function toViewChat(
   msgs: Array<{ senderId: string; senderName: string; text: string; textEn?: string; isSystem?: boolean; isGhost?: boolean; isWolf?: boolean }>,
-  lang?: string
+  lang?: string,
+  talk = MAX_TALK,
+  events = MAX_EVENTS
 ): BotAiView['chat'] {
   // Ghost and wolf-pack channels are never public: no bot sees them through the table chat.
   const pub = msgs.filter((m) => !m.isGhost && !m.isWolf && m.text && !(m.isSystem && PRIVATE_SYS.test(m.text)));
   const keep = new Set<(typeof pub)[number]>([
-    ...pub.filter((m) => m.isSystem).slice(-MAX_EVENTS),
-    ...pub.filter((m) => !m.isSystem).slice(-MAX_TALK),
+    ...pub.filter((m) => m.isSystem).slice(-events),
+    ...pub.filter((m) => !m.isSystem).slice(-talk),
   ]);
   return pub
     .filter((m) => keep.has(m))
@@ -326,7 +333,7 @@ export function buildBaseView(
     round,
     self: { id: bot.id, name: plainName(bot.name), roleId: bot.roleId },
     players: players.map((p) => ({ id: p.id, name: plainName(p.name), alive: p.isAlive, ...(p.isBot && isWoman(plainName(p.name)) ? { nu: true } : {}) })),
-    deck: [...new Set(players.map((p) => p.roleId))],
+    deck: players.map((p) => p.roleId),
     chat,
     mayorId: mayorId ?? null,
   };
@@ -425,7 +432,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
     else if (r.newWolf === true) view.newWolf = true;
     else view.pack = [selfId];
   }
-  if (Array.isArray(r.deck)) view.deck = [...new Set<RoleId>(r.deck.filter((x: unknown) => typeof x === 'string' && Object.hasOwn(ROLES, x)))];
+  if (Array.isArray(r.deck)) view.deck = (r.deck.filter((x: unknown) => typeof x === 'string' && Object.hasOwn(ROLES, x)) as RoleId[]).slice(0, MAX_PLAYERS);
   if (r.lover && ids.has(String(r.lover))) view.lover = String(r.lover);
   if (Array.isArray(r.holdout)) view.holdout = r.holdout.map(String).filter((x: string) => ids.has(x)).slice(0, 20);
   for (const key of ['seen', 'looks'] as const) {
@@ -487,7 +494,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   // Pack chat is wolf-only knowledge: ignored for every other role even if a client sends it.
   if (isWolfRole(roleId) && (kind !== 'chat' || r.wolfChannel === true) && Array.isArray(r.wolfTalk)) {
     const wt = r.wolfTalk
-      .slice(-6)
+      .slice(Array.isArray(r.talk) ? -TALK_MAX : -6)
       .map((c: any) => ({ from: clean(stripBotTag(String(c?.from ?? '')), 24) || '?', text: clean(stripBotTag(String(c?.text ?? '')), 200), ...byOf(c) }))
       .filter((c: { text: string }) => c.text);
     if (wt.length) view.wolfTalk = wt;
@@ -571,11 +578,12 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   }
   if (r.seed) view.seed = clean(r.seed, 64) || undefined;
   if (r.book) view.book = clean(r.book, BOOK_MAX) || undefined;
+  const bounded = (v: unknown) => (Array.isArray(v) ? v.slice(-TALK_MAX) : []).map((c: any) => ({ from: clean(stripBotTag(String(c?.from ?? '')), 24) || '?', text: clean(stripBotTag(String(c?.text ?? '')), 200), sys: Boolean(c?.sys) || undefined, ...byOf(c) })).filter((c) => c.text && !(c.sys && PRIVATE_SYS.test(c.text)));
+  if (Array.isArray(r.talk)) view.talk = bounded(r.talk);
+  if (Array.isArray(r.nights)) view.nights = r.nights.slice(-40).map((x: unknown) => clean(x, 160)).filter(Boolean);
   const why = (['line', 'free', 'vote', 'last'] as const).find((x) => x === r.turn?.why);
   if (kind === 'chat' && why) {
     view.turn = { why, ...(r.turn.from ? { from: clean(stripBotTag(String(r.turn.from)), 24), text: clean(stripBotTag(String(r.turn.text ?? '')), 200) } : {}) };
-    // the whole talk, not the last few lines: the bot follows it and decides for itself
-    view.chat = (Array.isArray(r.chat) ? r.chat.slice(-40) : []).map((c: any) => ({ from: clean(stripBotTag(String(c?.from ?? '')), 24) || '?', text: clean(stripBotTag(String(c?.text ?? '')), 200), ...byOf(c) })).filter((c: { text: string }) => c.text);
     if (Array.isArray(r.votes)) view.votes = r.votes.filter((v: any) => ids.has(String(v?.voter)) && (ids.has(String(v?.target)) || v?.target === ABSTAIN)).slice(0, MAX_PLAYERS).map((v: any) => ({ voter: String(v.voter), target: String(v.target) }));
   }
   if (Number(r.left) > 0) view.left = Math.min(600, Math.floor(Number(r.left)));
@@ -1106,6 +1114,8 @@ function quoted(v: BotAiView): BotAiView {
     self: { ...v.self, name: named(v.self.name) },
     players: v.players.map((p) => ({ ...p, name: named(p.name) })),
     chat: v.chat.map((c) => (c.sys ? { ...c, text: unquote(c.text) } : line(c))),
+    ...(v.talk ? { talk: v.talk.map((c) => (c.sys ? { ...c, text: unquote(c.text) } : line(c))) } : {}),
+    ...(v.nights ? { nights: v.nights.map(mem) } : {}),
     ...(v.wolfTalk ? { wolfTalk: v.wolfTalk.map(line) } : {}),
     ...(v.ghostTalk ? { ghostTalk: v.ghostTalk.map(line) } : {}),
     ...(v.replyTo ? { replyTo: { ...v.replyTo, ...line(v.replyTo), ...(v.replyTo.part ? { part: unquote(v.replyTo.part) } : {}), ...(v.replyTo.again ? { again: { ...v.replyTo.again, said: v.replyTo.again.said.map(unquote) } } : {}), ...(v.replyTo.follow ? { follow: { ...v.replyTo.follow, q: unquote(v.replyTo.follow.q) } } : {}) } } : {}),

@@ -1,6 +1,7 @@
 // Browser side of Solo LLM bots. The browser only builds ONE bot's view and asks the server; the server builds
 // the prompt, calls the LLM and validates the answer. Every function degrades to null so Solo keeps its rule-based bots.
 import {
+  TALK_MAX,
   buildBaseView,
   buildPublicFacts,
   packFor,
@@ -15,7 +16,8 @@ import {
 } from './botAi.ts';
 import { getDyingWolfVictimsForWitch } from './rules.ts';
 import type { AIMatchBrain } from './smartAI.ts';
-import type { ChatMessage, Language, NightActions, Player } from '../types/game.ts';
+import type { ChatMessage, Language, NightActions, Player, RoleId } from '../types/game.ts';
+import { brainOn } from './botBrain.ts';
 
 const STATUS_TTL_MS = 15_000;
 // Just above the server-side cap (timeoutMs max 15 s): aborting earlier wastes a call a thinking model already paid for.
@@ -82,6 +84,8 @@ export interface SoloViewInput {
   mayorId?: string | null;
   wolfPupFrenzy?: boolean;
   actions?: NightActions;
+  /** The roles as dealt at the start of the match. */
+  deck?: RoleId[];
   votes?: Array<{ voterId: string; targetId: string }>;
   /** This bot's own secret night actions (see buildNightMemory). */
   mem?: string[];
@@ -129,7 +133,7 @@ export function buildSoloView(kind: BotAiView['kind'], i: SoloViewInput, step?: 
   // names are drawn anew each match: enough to give each bot its own seat order
   view.seed = i.players.map((p) => p.name).join('|').slice(0, 64);
   // the roles as dealt: a turned Cursed or a Doppelganger's heir would name what happened in the night
-  view.deck = [...new Set(i.players.map((p) => (p.targetPlayerId && p.roleId !== 'doppelganger' ? 'doppelganger' : cursedWolfSince.has(p.id) ? 'cursed' : p.roleId)))];
+  view.deck = i.deck?.length ? [...i.deck] : i.players.map((p) => (p.targetPlayerId && p.roleId !== 'doppelganger' ? 'doppelganger' : cursedWolfSince.has(p.id) ? 'cursed' : p.roleId));
   const wolfSince = i.wolfSince ?? cursedWolfSince.get(i.bot.id);
   view.pack = packFor(i.bot, botEyes(i.players, i.round), wolfSince, i.round);
   if (!view.pack && wolfSince !== undefined && (i.bot.roleId === 'werewolf' || i.bot.roleId === 'wolf_pup')) view.newWolf = true;
@@ -152,6 +156,10 @@ export function buildSoloView(kind: BotAiView['kind'], i: SoloViewInput, step?: 
   if (kind === 'vote' && i.revote) view.revote = i.revote;
   if (kind === 'chat' && i.hitBy) view.hitBy = i.hitBy;
   view.facts = soloFacts(i);
+  if (brainOn() && i.lang !== 'en') {
+    view.talk = toViewChat(i.messages.filter((m) => m.timestamp >= (i.since ?? 0)), i.lang, TALK_MAX, TALK_MAX);
+    if (view.pack) view.wolfTalk = toWolfTalk(i.messages, i.lang, TALK_MAX);
+  }
   if (kind !== 'night' && i.phase === 'day_voting' && i.votes) view.myVote = i.votes.find((v) => v.voterId === i.bot.id && v.targetId)?.targetId ?? null;
   if (kind === 'chat' && i.defend) view.defend = i.defend;
   return view;

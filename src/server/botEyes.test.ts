@@ -19,6 +19,9 @@ import { RealtimeRoomManager } from './realtimeRooms.ts';
 import { startPast } from './testGate.ts';
 import type { ChatMessage, Player, RoleId } from '../types/game.ts';
 
+// these drive the old scripted table; the bots' own heads are botBrain.test.ts and brainGame.test.ts
+process.env.MASOI_BRAIN = 'old';
+
 const MARK = 'ZQMARK';
 // the faked clock starts in the past: a line still waiting when it is handed back then fires at once, not in 15 days
 const flush = async () => {

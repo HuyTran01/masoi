@@ -14,6 +14,9 @@ import { startPast } from './testGate.ts';
 import type { BotAiView } from '../game/botAi.ts';
 import type { ChatMessage, Phase, Player, RoleId } from '../types/game.ts';
 
+// these drive the old scripted table; the bots' own heads are botBrain.test.ts and brainGame.test.ts
+process.env.MASOI_BRAIN = 'old';
+
 const names = Array.from({ length: 20 }, (_, i) => `Người${i}`);
 const room = (over: Partial<Room> = {}): Room => ({
   matchKey: 'm',

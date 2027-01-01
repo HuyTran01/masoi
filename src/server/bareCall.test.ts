@@ -10,6 +10,9 @@ import { bareCall } from '../game/botAsked.ts';
 import { lineFault, samePhrase, shortNames, type LineRules } from '../game/botVoice.ts';
 import { PERSONAS } from '../game/botPersona.ts';
 
+// these drive the old scripted table; the bots' own heads are botBrain.test.ts and brainGame.test.ts
+process.env.MASOI_BRAIN = 'old';
+
 const names = ['Long', 'Tuấn Kiệt', 'Lan Anh', 'Bảo Trâm'];
 
 test('what is a bare call and what is more than that', () => {

@@ -32,7 +32,7 @@ import { useWakeLock } from './hooks/useWakeLock';
 import { midTyping } from './utils/midTyping';
 import { emptyStory, type MatchStory, recordDay, recordNight } from './game/matchStory';
 import { emptyMinds, mindOf, nightThought, thoughtsForResult, type BotMinds } from './game/botMind';
-import { brainOn } from './game/botBrain';
+import { brainOn, isBrainTurn, nightLog } from './game/botBrain';
 import { loadOldFriends, matchMemory, pickOldFriends, saveOldFriends } from './game/oldFriends';
 import { useTypingFeed } from './utils/botTyping';
 import { ballotWords, recordVote, shoutsVote } from './game/botRun';
@@ -203,7 +203,7 @@ import { GHOST_REPLIERS, isTalk, canSeeGhostChat, canSeeWolfChat, replyMayUseAi,
 import { createReplyLane, REPLY_QUIET_MS, type ReplyLane } from './game/replyLane';
 import { isPackRole, packBiteWish, soloSpeakers, tabSpeakers } from './game/chatChannels';
 import { inVoice } from './game/botVoice';
-import { aiPackBites, askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts } from './game/soloAi';
+import { aiPackBites, askSoloAi, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts, soloLeft } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
 import { MENU_TEXT } from './utils/i18nMenu';
 import { sound } from './utils/sound';
@@ -1137,8 +1137,8 @@ export default function App() {
   }, []);
 
   // LLM bots (Solo): latest values for async callbacks, plus per-step/round bookkeeping.
-  const aiCtxRef = useRef({ lang, round, mayorId });
-  aiCtxRef.current = { lang, round, mayorId };
+  const aiCtxRef = useRef({ lang, round, mayorId, deck: soloRoleDeck });
+  aiCtxRef.current = { lang, round, mayorId, deck: soloRoleDeck };
   const nightAiTokenRef = useRef('');
   /** `match:round` once the human witch has been shown the wolves' victim: a late LLM answer must not move the bite elsewhere. */
   const wolfVictimLockRef = useRef('');
@@ -1166,7 +1166,7 @@ export default function App() {
   const nightAiWaitingRef = useRef(false);
   const [nightAiWaiting, setNightAiWaiting] = useState(false); // same as the ref, for the night buttons
   const nightAiWaitIdRef = useRef(0); // bumped to drop a wait whose jump must not run any more
-  const factCtx = () => ({ phase: phaseRef.current === 'night' || phaseRef.current === 'day_discussion' || phaseRef.current === 'day_voting' ? phaseRef.current : undefined, since: dayStartedAtRef.current, votes: votesRef.current });
+  const factCtx = () => ({ phase: phaseRef.current === 'night' || phaseRef.current === 'day_discussion' || phaseRef.current === 'day_voting' ? phaseRef.current : undefined, since: dayStartedAtRef.current, votes: votesRef.current, deck: aiCtxRef.current.deck });
 
   /** Body language of a bot line: 2 per bot per round, 15 s apart. */
   const soloAct = (botId: string, act: BotAct | null | undefined, text: string) => {
@@ -1203,6 +1203,7 @@ export default function App() {
       votes: () => votesRef.current,
       brain: () => aiBrainRef.current,
       mayorId: () => aiCtxRef.current.mayorId,
+      deck: () => aiCtxRef.current.deck,
       lean: (botId) =>
         computeSmartBotDayVotes(botEyes(playersRef.current, aiCtxRef.current.round), [], null, soloSignals(), aiBrainRef.current, {
           currentVotes: [],
@@ -1867,8 +1868,8 @@ export default function App() {
   };
   /** A view with what its bot's head plays from (botBrain.ts): its notebook, its night notes and what was claimed. */
   const withHead = (view: BotAiView): BotAiView => {
-    const mem = botNightMemRef.current.byBot[view.self.id];
-    return { ...view, book: botMindsRef.current.minds[view.self.id]?.book, pinned: botMindsRef.current.table?.claims, ...(mem?.length ? { mem } : {}) };
+    const head = botMindsRef.current.minds[view.self.id];
+    return { ...view, book: head?.book, nights: head?.nights, pinned: botMindsRef.current.table?.claims };
   };
   const requestNightAi = (stepKey: string, view: BotAiView): Promise<BotAiDecision | null> => {
     const key = `${matchInstanceIdRef.current}:${round}`;
@@ -3025,7 +3026,10 @@ export default function App() {
       view.wolfTalk = toWolfTalk(messagesRef.current, c.lang);
       view = withHead(view);
     }
-    const d = await askBot(view, replyN);
+    let d = await askBot(view, replyN);
+    // a bot's own head: one more try, then it keeps quiet. A stock line is for a table whose AI is off or spent
+    if (!d && isBrainTurn(view) && soloAiOn()) d = await askBot(view, replyN);
+    if (!d && isBrainTurn(view) && soloAiOn() && soloLeft()?.all !== 0) return '';
     if (d?.kind === 'chat' && d.book) mindOf(botMindsRef.current, bot.id).book = d.book;
     // '' is its own choice to say nothing, undefined a turn that failed
     return d?.kind === 'chat' ? (d.quiet ? '' : d[c.lang]) : undefined;
@@ -4430,6 +4434,7 @@ export default function App() {
       lang,
     });
     noteCursedBites(players, updatedPlayers, round);
+    for (const [id, did] of Object.entries(nightLog(players, updatedPlayers, actions, round, wolfPupFrenzy))) (mindOf(botMindsRef.current, id).nights ??= []).push(...did);
 
     // Only track bot Seer's inspections AFTER night deaths — dead Bot Seer NEVER leaks telepathy!
     // Only a bot that was the Seer BEFORE tonight: a Doppelganger who just inherited the role did no inspecting.

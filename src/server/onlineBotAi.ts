@@ -6,9 +6,9 @@
 import { ASKERS, askers, ballotAsks, dayLimit, isBigTable, rankOf, shortOf } from '../game/bigTable.ts';
 import { getDyingWolfVictimsForWitch } from '../game/rules.ts';
 import { ROLES } from '../game/roles.ts';
-import { buildBaseView, buildPublicFacts, followsPack, hideNewWolves, inferAct, mentionsName, packFor, packVoteWish, plainName, replyFrom, toGhostTalk, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
+import { buildBaseView, buildPublicFacts, followsPack, hideNewWolves, inferAct, mentionsName, packFor, packVoteWish, plainName, replyFrom, TALK_MAX, toGhostTalk, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
 import { emptyMinds, mindOf, nightThought, type BotTyping } from '../game/botMind.ts';
-import { brainOn } from '../game/botBrain.ts';
+import { brainOn, isBrainTurn } from '../game/botBrain.ts';
 import { dayByBrain, dayPending, dueTurns, nextTurnAt, runDayTurn } from '../game/botDay.ts';
 import { matchBallots, matchHangs, pickReactors, runAfterTalk } from '../game/afterMatch.ts';
 import { ballotWords, blindBallot, dressView, lateLine, recordVote, runTableJob, shoutsVote, type AskFor, type BotRoom, type LiveTable } from '../game/botRun.ts';
@@ -114,12 +114,18 @@ export function buildOnlineBotView(
   const wolfSince = match.cursedWolfSince?.[bot.id];
   view.pack = packFor(bot, hideNewWolves(match.players, match.cursedWolfSince, match.round), wolfSince, match.round);
   // the roles as dealt: a turned Cursed or a Doppelganger's heir would name what happened in the night
-  if (match.roleDeck?.length) view.deck = [...new Set(match.roleDeck)];
+  if (match.roleDeck?.length) view.deck = [...match.roleDeck];
   if (!view.pack && wolfSince !== undefined && (bot.roleId === 'werewolf' || bot.roleId === 'wolf_pup')) view.newWolf = true;
   if (bot.loverId) view.lover = bot.loverId;
   if (match.botNightMemory?.[bot.id]?.length) view.mem = match.botNightMemory[bot.id];
   // its notebook, what was claimed out loud and the seconds left: what the brain plays from (botBrain.ts)
   view.book = match.botMinds?.minds[bot.id]?.book;
+  view.nights = match.botMinds?.minds[bot.id]?.nights;
+  if (brainOn() && only !== 'en') {
+    view.talk = toViewChat(room.chatMessages.filter((c) => c.timestamp >= (match.dayStartedAt ?? 0)), only, TALK_MAX, TALK_MAX);
+    // a Wolf's head keeps hearing its own channel, by day too
+    if (view.pack) view.wolfTalk = toWolfTalk(room.chatMessages, only, TALK_MAX);
+  }
   view.pinned = match.botMinds?.table?.claims;
   if (match.phaseEndsAt > Date.now()) view.left = Math.round((match.phaseEndsAt - Date.now()) / 1000);
   if (bot.roleId === 'seer') view.seen = seerChecks(match, bot.id);
@@ -134,7 +140,7 @@ export function buildOnlineBotView(
   if (match.wolfPupFrenzy) view.frenzy = true;
   // Pack chat feeds only the wolves' own victim choice (never day prompts, never other roles).
   if (kind === 'night' && step === 'werewolf' && view.pack) {
-    const wt = toWolfTalk(room.chatMessages, oneLang(room));
+    const wt = toWolfTalk(room.chatMessages, oneLang(room), brainOn() ? TALK_MAX : undefined);
     if (wt.length) view.wolfTalk = wt;
   }
   if (kind === 'vote') view.votes = match.dayVotes.map((v) => ({ voter: v.voterId, target: v.targetId }));
@@ -197,8 +203,9 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     // The wolf pack is one decision; every other role has one actor.
     const actors = stepKey === 'werewolf' ? job.actors.slice(0, 1) : job.actors;
     const wait = (o.nightThinkMs ?? (() => 0))(Math.max(0, match.phaseEndsAt - Date.now()));
-    const ask = (view: BotAiView) =>
+    const ask = (view: BotAiView, again = isBrainTurn(view)): void =>
       void decide(code, view, match.matchId).then((d) => {
+        if (!d && again) return ask(view, false);
         if (!d || d.kind !== 'night') return;
         // Silent: a version bump mid-step would tell HTTP pollers exactly when a night bot decided.
         const changed = rooms.withLive(
@@ -332,6 +339,12 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     voteInflight.set(code, (voteInflight.get(code) ?? 0) + 1);
     void runDayTurn(botRoom(code, expect), { botId, why: 'vote', at: Date.now() })
       .then((to) => {
+        // it holds its ballot back: its stock pick is off, a last turn of its own is still to come
+        if (to === undefined)
+          rooms.withLive(code, (_r, m) => {
+            if (m.matchId === expect.matchId && m.round === expect.round) m.botVotePlan = m.botVotePlan?.filter((e) => e.botId !== botId);
+            return false;
+          });
         if (!to) return;
         const changed = rooms.withLive(code, (r, m, bridge) => {
           if (m.dayVotes.some((v) => v.voterId === botId && v.targetId) || !applyBotAiVote(m, bridge, expect, botId, to)) return false;
@@ -766,7 +779,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           if (channel === 'main') view.replyTo = replyFrom(match.players.find((p) => p.id === last.senderId)!.name, last.text, bot.name, match.players.map((p) => p.name));
           if (channel === 'wolf') {
             view.wolfChannel = true;
-            view.wolfTalk = toWolfTalk(room.chatMessages, oneLang(room));
+            view.wolfTalk = toWolfTalk(room.chatMessages, oneLang(room), brainOn() ? TALK_MAX : undefined);
           }
         }
         jobs.push({
@@ -816,6 +829,11 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         new Promise<null>((r) => (timer = setTimeout(() => r(null), REPLY_DEADLINE_MS))),
       ]);
       clearTimeout(timer);
+      // a bot's own head: one more try, then it keeps quiet. A stock line is for a table whose AI is off or spent
+      if (!d && isBrainTurn(j.view)) {
+        d = await decide(code, j.view, j.expect.matchId).catch(() => null);
+        if (!d) return;
+      }
     }
     const said = d?.kind === 'chat' && d.vi ? d : null;
     if (d?.kind === 'chat' && d.book) {

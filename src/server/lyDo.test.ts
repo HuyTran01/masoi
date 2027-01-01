@@ -8,6 +8,9 @@ import { lineFault, toYou } from '../game/botVoice.ts';
 import type { BotAiView } from '../game/botAi.ts';
 import type { ChatMessage, Player } from '../types/game.ts';
 
+// these drive the old scripted table; the bots' own heads are botBrain.test.ts and brainGame.test.ts
+process.env.MASOI_BRAIN = 'old';
+
 const NAMES = ['Lan Anh', 'Long', 'Đức Huy', 'Minh Khôi', 'Bảo Trâm', 'Gia Bảo', 'Thảo My', 'Quốc Trung'];
 const REASON = 'Lan Anh làm bộ ngây thơ quá';
 const flush = async () => {

@@ -75,12 +75,16 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
     const others = bots.filter((b) => b.id !== speaker.id);
     const named = others.filter((b) => mentionsName(line.text, plainName(b.name), table));
     const person = !speaker.bot;
-    // a person who names nobody may be talking to the ones voting them; else somebody or other picks it up
-    const voting = person && !named.length ? others.filter((b) => s.votes.some((v) => v.voterId === b.id && v.targetId === speaker.id)) : [];
-    const picked = named.length ? named : voting.length ? voting : person ? least(others).slice(0, 2) : [];
-    for (const [i, b] of picked.slice(0, person ? 3 : 2).entries()) {
+    // Nobody guesses whom a person's words are for: everybody they may concern hears them and decides for itself (named,
+    // voting the speaker, or lately talking to them); when that is nobody, somebody or other picks it up
+    const before = s.chat.slice(0, s.chat.indexOf(line)).slice(-6);
+    const concerned = others.filter(
+      (b) => named.includes(b) || (person && (s.votes.some((v) => v.voterId === b.id && v.targetId === speaker.id) || before.some((c) => c.senderId === b.id && mentionsName(c.text, plainName(speaker.name), table))))
+    );
+    const picked = concerned.length ? concerned : person ? least(others).slice(0, 2) : [];
+    for (const [i, b] of picked.slice(0, person ? picked.length : 2).entries()) {
       if (!person && (t.had[b.id] ?? 0) >= PER_BOT) continue;
-      queue({ botId: b.id, why: 'line', from: plainName(speaker.name), text: line.text, ...(person ? { person: true } : {}), at: now + (person ? 200 + i * 2500 : 1500 + rng() * 3000) });
+      queue({ botId: b.id, why: 'line', from: plainName(speaker.name), text: line.text, ...(person ? { person: true } : {}), at: now + (person ? 200 + Math.min(i, 3) * 1500 : 1500 + rng() * 3000) });
     }
   }
 
@@ -131,8 +135,8 @@ export function dayView(s: LiveTable, turn: Pick<DayTurn, 'botId' | 'why' | 'fro
   const view = s.view('chat', turn.botId);
   if (!view) return null;
   view.turn = { why: turn.why, ...(turn.from ? { from: turn.from, text: turn.text } : {}) };
-  view.chat = s.chat.slice(-40).map((c) => ({ from: seatName(s, c.senderId), text: c.text, by: c.senderId }));
   view.book = s.minds.minds[turn.botId]?.book;
+  view.nights = s.minds.minds[turn.botId]?.nights;
   view.pinned = s.table.claims;
   view.votes = s.votes.map((v) => ({ voter: v.voterId, target: v.targetId }));
   if (s.phase === 'day_voting') view.myVote = s.votes.find((v) => v.voterId === turn.botId)?.targetId ?? null;
@@ -149,7 +153,9 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
   try {
     const view = room.live((s) => dayView(s, turn, room.now()));
     if (!view) return;
-    const d = (await room.ask(view, turn.person ? 'owed' : 'chatter', turn.person).catch(() => null)) as Extract<BotAiDecision, { kind: 'chat' }> | null;
+    const ask = () => room.ask(view, turn.person ? 'owed' : 'chatter', turn.person).catch(() => null) as Promise<Extract<BotAiDecision, { kind: 'chat' }> | null>;
+    // one more try while there is time, then silence: no stock line ever stands in for its head
+    const d = (await ask()) ?? ((view.left ?? 60) > 10 ? await ask() : null);
     if (!d || d.kind !== 'chat') return;
     if (d.book) room.keep((m) => (mindOf(m, turn.botId).book = d.book!.slice(0, BOOK_MAX)));
     const voting = room.live((s) => s.phase === 'day_voting');

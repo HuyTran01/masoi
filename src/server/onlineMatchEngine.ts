@@ -20,7 +20,8 @@ import { canSeeWolfChat, packBiteWish, scriptedPackDayReply } from '../game/chat
 import { inVoice } from '../game/botVoice.ts';
 import { emptyStory, type MatchStory, recordDay, recordNight } from '../game/matchStory.ts';
 import type { MatchHistoryRecord } from './socialStore.ts';
-import { emptyMinds, thoughtsForResult, type BotMinds, type BotThought } from '../game/botMind.ts';
+import { emptyMinds, mindOf, thoughtsForResult, type BotMinds, type BotThought } from '../game/botMind.ts';
+import { nightLog } from '../game/botBrain.ts';
 import {
   drewThePair,
   applyDayLynch,
@@ -1468,6 +1469,9 @@ function advanceNightStepOrResolveDawn(
   });
 
   match.players = updatedPlayers;
+  // each seat's own record of the night, for its head (never another's)
+  const minds = (match.botMinds ??= emptyMinds());
+  for (const [id, did] of Object.entries(nightLog(beforePlayers, updatedPlayers, match.nightActions, match.round, match.wolfPupFrenzy))) (mindOf(minds, id).nights ??= []).push(...did);
   if (match.story) {
     match.story = recordNight(match.story, { round: match.round, before: beforePlayers, after: updatedPlayers, actions: match.nightActions, result, frenzy: match.wolfPupFrenzy });
   }

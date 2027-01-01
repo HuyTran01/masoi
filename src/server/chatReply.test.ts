@@ -8,6 +8,9 @@ import { createOnlineBotAi } from './onlineBotAi.ts';
 import type { BotAiView } from '../game/botAi.ts';
 import { startPast } from './testGate.ts';
 
+// these drive the old scripted table; the bots' own heads are botBrain.test.ts and brainGame.test.ts
+process.env.MASOI_BRAIN = 'old';
+
 type Mode = 'off' | 'ok' | 'fail' | 'hang' | 'slow';
 const flush = async () => {
   for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));

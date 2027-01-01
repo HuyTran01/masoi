@@ -2,9 +2,10 @@
 // Nothing here says what to answer: the code keeps the rules of the game, the model does the playing.
 // `think` and `say` are two boxes, and nothing is ever copied from one to the other.
 import { ROLES } from './roles.ts';
-import type { RoleId } from '../types/game.ts';
+import type { NightActions, Player, RoleId } from '../types/game.ts';
 import { personaOf } from './botPersona.ts';
-import { nightCandidates, poisonAllowed, type BotAiPrompt, type BotAiView } from './botAi.ts';
+import { nightCandidates, plainName, poisonAllowed, type BotAiPrompt, type BotAiView } from './botAi.ts';
+import { getDyingWolfVictimsForWitch } from './rules.ts';
 
 /** The old scripted prompts stay on the same build until the two are compared: MASOI_BRAIN=old. */
 export const brainOn = (): boolean => !(typeof process !== 'undefined' && process.env?.MASOI_BRAIN === 'old');
@@ -23,6 +24,33 @@ const RULES =
   'Đêm bầy Sói cắn một người. Ngày cả làng bàn rồi bỏ phiếu treo một người, được bỏ phiếu trắng. ' +
   'Sói thắng khi số Sói bằng số người còn lại, làng thắng khi hết Sói.';
 
+/**
+ * What each seat itself did or saw tonight, dated, for its own head to keep: a notebook may forget, this does not.
+ * Callers add these to `mind.nights`; each seat only ever reads its own.
+ */
+export function nightLog(before: Player[], after: Player[], a: NightActions, round: number, frenzy?: boolean): Record<string, string[]> {
+  const nm = (id: string) => plainName(before.find((p) => p.id === id)?.name ?? '?');
+  const died = (id: string) => Boolean(before.find((p) => p.id === id)?.isAlive && !after.find((p) => p.id === id)?.isAlive);
+  const out: Record<string, string[]> = {};
+  for (const p of before) {
+    if (!p.isAlive) continue;
+    const did: string[] = [];
+    if (p.roleId === 'werewolf' || p.roleId === 'wolf_pup')
+      for (const id of [a.wolfTargetId, a.secondWolfTargetId]) if (id) did.push(`bầy Sói cắn ${nm(id)}, sáng ra ${nm(id)} ${died(id) ? 'đã chết' : 'không chết'}`);
+    if (p.roleId === 'bodyguard' && a.guardTargetId) did.push(`bạn che ${nm(a.guardTargetId)}`);
+    if (p.roleId === 'witch') {
+      for (const id of getDyingWolfVictimsForWitch(before, a, Boolean(frenzy))) did.push(`bạn thấy Sói cắn ${nm(id)}`);
+      if (a.witchHealTargetId) did.push(`bạn dùng bình cứu cho ${nm(a.witchHealTargetId)}`);
+      if (a.witchPoisonTargetId) did.push(`bạn dùng bình độc lên ${nm(a.witchPoisonTargetId)}`);
+    }
+    if (p.roleId === 'hunter') did.push(a.hunterTargetId ? `bạn ghim ${nm(a.hunterTargetId)}` : 'bạn không ghim ai');
+    if (p.roleId === 'cupid' && a.cupidLovers) did.push(`bạn ghép đôi ${a.cupidLovers.map(nm).join(' với ')}`);
+    if (p.roleId === 'doppelganger' && a.doppelgangerTargetId) did.push(`bạn chép vai của ${nm(a.doppelgangerTargetId)}`);
+    if (did.length) out[p.id] = did.map((x) => `Đêm ${round}: ${x}.`);
+  }
+  return out;
+}
+
 /** Other players' experience of a role and of reasoning at this game: a slot for roleTips.ts (branch cam-nang). */
 const tipsFor = (_role: RoleId): string[] => [];
 
@@ -33,7 +61,8 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   const me = view.self;
   const persona = personaOf(me.name.replace(/[«»]/g, ''));
   const role = ROLES[me.roleId];
-  const deck = [...new Set([...(view.deck ?? []), me.roleId])];
+  const dealt: RoleId[] = view.deck?.length ? view.deck : [me.roleId];
+  const deck = [...new Set(dealt)];
   const alive = view.players.filter((p) => p.alive);
   const dead = view.players.filter((p) => !p.alive);
 
@@ -43,15 +72,36 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   if (view.newWolf) known.push('Bạn vừa bị Sói cắn nên thành Sói, chưa biết đồng bọn là ai.');
   if (view.lover) known.push(`Bạn và ${name(view.lover)} là một đôi yêu nhau: một người chết thì người kia chết theo.`);
   for (const s of view.seen ?? []) known.push(`${s.night ? `Đêm ${s.night} ` : ''}bạn soi ${name(s.id)}: ${s.wolf ? 'là Sói' : 'không phải Sói'}.`);
-  known.push(...(view.mem ?? []));
+  known.push(...(view.nights ?? []));
 
   const past: string[] = [];
   const f = view.facts;
-  for (const d of f?.deaths ?? []) past.push(`${d.how === 'lynch' ? `Ngày ${d.round} làng treo` : d.how === 'night' ? `Đêm ${d.round} chết` : `Vòng ${d.round} chết`}: ${name(d.id)}.`);
-  for (const r of f?.rounds ?? [])
-    past.push(`Phiếu ngày ${r.round}: ${r.votes.map((v) => `${name(v.voter)} → ${view.players.some((p) => p.id === v.target) ? name(v.target) : 'trắng'}`).join('; ') || 'không ai bỏ'}.`);
-  for (const c of view.pinned ?? f?.claims ?? [])
-    past.push(`${name(c.by)} tự nhận là ${ROLES[c.role].name.vi}${c.wolves.length ? `, bảo ${names(c.wolves)} là Sói` : ''}.`);
+  const who = (id: string) => (view.players.some((p) => p.id === id) ? name(id) : 'trắng');
+  const deaths = f?.deaths ?? [];
+  const nights = f?.phase === 'night' ? view.round - 1 : view.round;
+  for (let r = 1; r <= view.round; r++) {
+    if (r <= nights) {
+      const found = deaths.filter((d) => d.round === r && d.how === 'night');
+      past.push(found.length ? `Đêm ${r} chết: ${names(found.map((d) => d.id))}.` : `Đêm ${r} không ai chết.`);
+    }
+    for (const round of f?.rounds.filter((x) => x.round === r) ?? [])
+      past.push(`Phiếu ngày ${r}: ${round.votes.map((v) => `${name(v.voter)} → ${who(v.target)}`).join('; ') || 'không ai bỏ'}. ${round.lynched ? `Làng treo ${name(round.lynched)}.` : 'Không ai bị treo.'}`);
+    for (const d of deaths.filter((x) => x.round === r && x.how !== 'night' && x.how !== 'lynch')) past.push(`Ngày ${r} chết thêm: ${name(d.id)}.`);
+  }
+  for (const c of view.pinned ?? []) {
+    past.push(`Ngày ${c.day}: ${name(c.by)} tự nhận là ${ROLES[c.role].name.vi}${c.wolves.length ? `, bảo ${names(c.wolves)} là Sói` : ''}${c.goods.length ? `, bảo ${names(c.goods)} không phải Sói` : ''}.`);
+    for (const r of c.replies) past.push(`${name(r.id)} đáp lại ${name(c.by)}: "${r.text.replace(/"/g, '')}"`);
+  }
+
+  // the rules of this game that reach the deck on this table
+  const rules = [
+    RULES,
+    'Ai nhiều phiếu nhất thì bị treo; hòa phiếu, hoặc phiếu trắng nhiều nhất, thì không ai bị treo.',
+    ...(deck.includes('cupid') || view.lover ? ['Đôi yêu nhau khác phe thắng riêng khi chỉ còn lại hai người họ.'] : []),
+    ...(deck.includes('tanner') ? ['Kẻ Chán Đời bị làng bỏ phiếu treo thì thắng một mình.'] : []),
+    ...(view.mayorId ? ['Phiếu của Thị Trưởng tính bằng hai.'] : []),
+    'Ba ngày đêm liền không ai chết thì ván hòa.',
+  ].join(' ');
 
   const say = (title: string, lines: Array<{ from: string; text: string; sys?: boolean }>) =>
     lines.length ? [`${title}:`, ...lines.map((c) => `${c.sys ? 'Quản trò' : c.from}: ${c.sys ? c.text : `"${c.text}"`}`)] : [];
@@ -84,7 +134,6 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   } else if (view.turn) {
     const t = view.turn;
     const voting = f?.phase === 'day_voting';
-    const who = (id: string) => (view.players.some((p) => p.id === id) ? name(id) : 'trắng');
     now = [
       voting ? `Đang là ngày ${view.round}, cả làng đang bỏ phiếu treo người.` : `Đang là ngày ${view.round}, cả làng đang bàn, chưa tới giờ bỏ phiếu.`,
       ...(voting
@@ -105,16 +154,16 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
 
   const user = [
     `Bạn là ${me.name}. Tính bạn: ${persona.tinh}. Bạn hay xưng "${persona.xung}", gọi người khác "${persona.goi}".`,
-    RULES,
-    'Các vai trong ván:',
-    ...deck.map((r) => `- ${ROLES[r].name.vi}: ${ROLES[r].description.vi}`),
+    rules,
+    'Bộ bài chia ván này (ai cũng xem được):',
+    ...deck.map((r) => `- ${dealt.filter((x) => x === r).length} ${ROLES[r].name.vi}: ${ROLES[r].description.vi}`),
     `Bạn cầm: ${role.name.vi}.`,
     ...tipsFor(me.roleId),
     ...known,
     `Còn sống: ${alive.map((p) => p.name).join(', ')}.${dead.length ? ` Đã chết: ${dead.map((p) => p.name).join(', ')}.` : ''}${view.mayorId ? ` Thị Trưởng: ${name(view.mayorId)}.` : ''}`,
     ...(past.length ? ['Chuyện cả làng đã biết:', ...past] : []),
     ...(view.book ? ['Sổ tay của bạn (bạn tự ghi, chỉ bạn đọc):', view.book] : []),
-    ...say(view.turn ? 'Chat cả làng, cũ trước mới sau' : 'Chat cả làng gần đây', view.chat),
+    ...say(view.kind === 'night' ? 'Chat cả làng ngày vừa qua, cũ trước mới sau' : 'Chat cả làng hôm nay, cũ trước mới sau', view.talk ?? view.chat),
     ...say('Chat của bầy Sói', view.wolfTalk ?? []),
     now,
     ...(view.left ? [`Còn khoảng ${view.left} giây.`] : []),

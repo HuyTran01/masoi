@@ -23,6 +23,9 @@ import { RealtimeRoomManager } from './realtimeRooms.ts';
 import { createOnlineBotAi } from './onlineBotAi.ts';
 import { startPast } from './testGate.ts';
 
+// these drive the old scripted table; the bots' own heads are botBrain.test.ts and brainGame.test.ts
+process.env.MASOI_BRAIN = 'old';
+
 test('nobody alive "died last night", and a claimer\'s death is told only when it happened', () => {
   const truth = { names: ['Minh Khôi', 'Đức Anh', 'Cyan'], self: 'Cyan', voted: [], claimed: ['Minh Khôi'], dead: [] as string[] };
   for (const line of ['Khôi chết đêm nên tui tin Khôi thiệt', 'khai tiên tri rồi chết đêm là chắc rồi', 'Đức Anh bị cắn rồi mà']) assert.equal(falseAccount(line, truth), true, line);

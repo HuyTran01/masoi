@@ -15,6 +15,9 @@ import { newTable } from '../game/botTable.ts';
 import { plainName } from '../game/botAi.ts';
 import type { ChatMessage, Player, RoleId } from '../types/game.ts';
 
+// these drive the old scripted table; the bots' own heads are botBrain.test.ts and brainGame.test.ts
+process.env.MASOI_BRAIN = 'old';
+
 /** Every template of botVoice.ts, as `table.used` holds them. */
 const ALL = [...readFileSync(new URL('../game/botVoice.ts', import.meta.url), 'utf8').matchAll(/\[\s*'((?:[^'\\\n]|\\.)*)',\s*'/g)].map((m) => m[1]);
 const flush = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };

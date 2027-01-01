@@ -421,7 +421,7 @@ test('a packmate whose name was numbered ("Lan Chi 2") is still caught by the na
 test('the Solo view carries the roles at the table, never a prompt line', () => {
   const players = ['An', 'Bình', 'Chi'].map((name, i) => ({ id: `p${i}`, name, avatar: '', isAlive: true, isBot: true, roleId: i ? 'villager' : 'werewolf' })) as never;
   const solo = buildSoloView('chat', { lang: 'vi', round: 1, bot: (players as never[])[0], players, messages: [] });
-  assert.deepEqual(sanitizeBotAiView(JSON.parse(JSON.stringify(solo)))!.deck, ['werewolf', 'villager']);
+  assert.deepEqual(sanitizeBotAiView(JSON.parse(JSON.stringify(solo)))!.deck, ['werewolf', 'villager', 'villager']);
   assert.equal(said({ ...solo, replyTo: { from: 'Chi', text: 'vai gì?', toMe: true } }, { say: 'Mình là Tiên Tri.' })?.vi, undefined);
 });
 

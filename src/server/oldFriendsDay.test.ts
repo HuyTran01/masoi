@@ -15,6 +15,9 @@ import { buildBotAiPrompt, sanitizeBotAiView } from '../game/botAi.ts';
 import { emptyMinds } from '../game/botMind.ts';
 import type { ChatMessage, Player, RoleId } from '../types/game.ts';
 
+// these drive the old scripted table; the bots' own heads are botBrain.test.ts and brainGame.test.ts
+process.env.MASOI_BRAIN = 'old';
+
 const NAMES = ['Đức Huy', 'Thảo My', 'Minh Hoàng', 'Tuấn Kiệt', 'Bảo Châu', 'Quỳnh Anh', 'Hữu Phước', 'Kim Ngân', 'Gia Bảo', 'Phương Linh', 'Hải Đăng'];
 const flush = async () => {
   for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r));
