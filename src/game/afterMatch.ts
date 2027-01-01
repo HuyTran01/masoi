@@ -1,5 +1,6 @@
 // After the match the table still talks: two or three bots react to the roles coming out, each to what happened to it.
 // The code picks who and hands over the fact as ids; the model only finds the words. Shared by Solo and Online.
+import { brainOn } from './botBrain.ts';
 import { escapeRe } from './escapeRe.ts';
 import { ABSTAIN, plainName, type BotAiDecision, type BotAiView } from './botAi.ts';
 import { personaOf, honorific } from './botPersona.ts';
@@ -398,7 +399,8 @@ export async function runAfterTalk(room: AfterRoom, picks: ReadonlyArray<{ botId
       const c = cannedAfter(view);
       return { vi: inVoice(c.vi, plainName(room.name(botId))), en: styleLine(c.en, persona, names) };
     };
-    // against the cards: written again once, and if it is still not so, the ready-made line for this hook
+    // against the cards: written again once. If it is still not so, a bot's own head says nothing (with the brain on
+    // nothing ready-made goes under a bot's name); the old scripted table puts the ready-made line for this hook
     let canned = false;
     const wrong = (l: { vi: string; en: string }) => foul(l.vi) || foul(l.en) || afterFault(l.vi, view) || afterFault(l.en, view) || strays(l.vi, view) || strays(l.en, view);
     if (line && wrong(line)) {
@@ -406,12 +408,13 @@ export async function runAfterTalk(room: AfterRoom, picks: ReadonlyArray<{ botId
       if (room.now() - start > TOO_LATE_MS) return;
       line = style(d);
       if (!line || wrong(line)) {
+        if (brainOn()) continue;
         line = stock();
         canned = true;
       }
     }
-    // the Tanner's win is told even when the model gives nothing
-    if (!line?.vi && view.after?.hook.t === 'tanner_won') {
+    // the old table tells the Tanner's win even when the model gives nothing
+    if (!brainOn() && !line?.vi && view.after?.hook.t === 'tanner_won') {
       line = stock();
       canned = true;
     }

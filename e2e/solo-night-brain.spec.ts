@@ -1,0 +1,143 @@
+import { test, expect, type Page } from '@playwright/test';
+
+// Solo with the brain playing (fake model): what a head chose at night stands, no scripted pick beside it.
+type Saved = {
+  round: number;
+  nightStepIndex: number;
+  tonightWolfVictimId: string | null;
+  seerTargetTonightId?: string | null;
+  roleDeck?: string[];
+  players: { id: string; isAlive: boolean; loverId?: string }[];
+};
+const saved = (page: Page) =>
+  page.evaluate(() => JSON.parse(sessionStorage.getItem('werewolf_active_match_v1') || 'null') as Saved | null);
+
+/** A Solo match as a wolf, reloaded with these roles (mine first) and these snapshot fields. */
+async function table(page: Page, roles: string[], patch: Record<string, unknown>) {
+  await page.addInitScript(() => {
+    localStorage.setItem('werewolf_pref_role', 'werewolf');
+    localStorage.setItem('werewolf_pref_village_size', '8');
+    localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 10, botStepSec: 3, dayDiscussSec: 90, dayVoteSec: 30 }));
+    // applied as the next page loads, so nothing the old page saves on its way out can undo it
+    const forge = sessionStorage.getItem('e2e_forge');
+    if (!forge) return;
+    sessionStorage.removeItem('e2e_forge');
+    const { roles, patch } = JSON.parse(forge) as { roles: string[]; patch: Record<string, unknown> };
+    const s = JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!);
+    const mine = s.players.find((p: { id: string }) => !p.id.startsWith('bot_'));
+    [mine, ...s.players.filter((p: unknown) => p !== mine)].forEach((p, i) =>
+      Object.assign(p, { roleId: roles[i], isAlive: true, loverId: undefined, elderLives: undefined })
+    );
+    Object.assign(s, { cupidLovers: null, aiBrain: null, story: null, tonightWolfVictimId: null, secondWolfTargetId: null }, patch);
+    if (patch.lovesBot !== undefined) s.cupidLovers = [mine.id, s.players.filter((p: unknown) => p !== mine)[patch.lovesBot as number].id];
+    // a late table, by the order of `roles`: who is already dead, a couple, the Mayor, the names, the wolves' pick
+    const seats = [mine, ...s.players.filter((p: unknown) => p !== mine)];
+    for (const i of (patch.dead as number[]) ?? []) seats[i].isAlive = false;
+    for (const [i, name] of Object.entries((patch.names as Record<string, string>) ?? {})) seats[Number(i)].name = name;
+    if (patch.pair) {
+      const [a, b] = (patch.pair as number[]).map((i) => seats[i]);
+      Object.assign(a, { loverId: b.id });
+      Object.assign(b, { loverId: a.id });
+      s.cupidLovers = [a.id, b.id];
+    }
+    if (patch.mayor !== undefined) s.mayorId = seats[patch.mayor as number].id;
+    seats.forEach((p) => (p.isMayor = p.id === s.mayorId));
+    if (patch.biteMe) s.tonightWolfVictimId = mine.id;
+    if (patch.dead) {
+      // the night somebody fell, so the story knows who is gone
+      const gone = (patch.dead as number[]).map((i) => ({ t: 'fell', to: s.players.indexOf(seats[i]) }));
+      s.story = { v: 1, ch: [{ k: 'night', r: 1, ev: gone, roles: s.players.map((p: { roleId: string }) => p.roleId) }] };
+    }
+    sessionStorage.setItem('werewolf_active_match_v1', JSON.stringify(s));
+  });
+  await page.addInitScript({ path: 'e2e/quiet-audio.js' }); // test browsers stay silent
+  await page.goto('/');
+  await page.getByTestId('title-quick-play-ai-btn').click();
+  await page.getByTestId('role-card').click();
+  await page.getByTestId('role-card-enter-match-btn').click();
+  await expect.poll(async () => (await saved(page))?.players.length).toBe(8);
+  await page.evaluate((forge) => sessionStorage.setItem('e2e_forge', forge), JSON.stringify({ roles, patch }));
+  await page.reload();
+  await page.getByTestId('resume-match-btn').click();
+}
+
+const villagers = (n: number) => Array<string>(n).fill('villager');
+test.describe.configure({ timeout: 120_000 });
+
+type Seat = { id: string; roleId: string; isAlive: boolean; loverId?: string };
+const seats = (page: Page) => page.evaluate(() => JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!).players as Seat[]);
+
+/** A fake model for the night steps only; everything else fails, so nothing but the night is under test. */
+async function fake(page: Page, night: (step: string, players: Seat[]) => object | null) {
+  await page.route('**/api/ai/status', (r) => r.fulfill({ json: { ok: true, solo: true, online: true } }));
+  await page.route('**/api/ai/solo', async (r) => {
+    const v = r.request().postDataJSON().view;
+    const d = v.kind === 'night' ? night(v.step, await seats(page)) : null;
+    return r.fulfill({ json: d ? { ok: true, decision: { kind: 'night', step: v.step, ...d } } : { ok: false } });
+  });
+}
+
+async function dawn(page: Page) {
+  await expect
+    .poll(
+      async () => {
+        for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn']) {
+          const b = page.getByTestId(id).first();
+          if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
+        }
+        return page.getByTestId('day-discussion-console').isVisible();
+      },
+      { timeout: 70_000, intervals: [700] }
+    )
+    .toBe(true);
+}
+
+test('a bitten Witch head that uses no potion dies: no scripted heal is added', async ({ page }) => {
+  let answered = false;
+  await fake(page, (step) => {
+    if (step !== 'witch') return null;
+    answered = true;
+    return { heal: null, poison: null };
+  });
+  // the Wolves have bitten her (bot_2, the third seat of `roles`): her step is on
+  await table(page, ['villager', 'werewolf', 'witch', ...villagers(5)], { phase: 'night', round: 2, nightStepIndex: 1, tonightWolfVictimId: 'bot_2' });
+  // the player sleeps through: the steps still to come are settled in one go
+  await expect.poll(() => answered, { timeout: 30_000 }).toBe(true);
+  await page.waitForTimeout(700); // in: the step has not been given it yet (a head is shown thinking first)
+  await page.getByTestId('blindfold-skip-night-btn').click();
+  await dawn(page);
+  expect((await seats(page)).find((p) => p.roleId === 'witch')!.isAlive).toBe(false);
+});
+
+test('the Cupid head\'s pair stands, even where the script would have put me in it', async ({ page }) => {
+  // every shuffle leaves the order as it is: the scripted pair is the first two seats, me included
+  await page.addInitScript(() => (Math.random = () => 0.99));
+  let chosen: string[] = [];
+  await fake(page, (step, players) => {
+    if (step !== 'cupid') return null;
+    chosen = players.filter((p) => p.id.startsWith('bot_') && p.roleId === 'villager').slice(-2).map((p) => p.id);
+    return { lovers: chosen };
+  });
+  await table(page, ['villager', 'cupid', 'werewolf', ...villagers(5)], { phase: 'night', round: 1, nightStepIndex: 0 });
+  await dawn(page);
+  const paired = (await seats(page)).filter((p) => p.loverId).map((p) => p.id);
+  expect(chosen).toHaveLength(2);
+  expect(paired.sort()).toEqual([...chosen].sort());
+});
+
+test('no bot throws anything its head did not choose', async ({ page }) => {
+  const acts: string[] = [];
+  let turns = 0;
+  await page.route('**/api/ai/status', (r) => r.fulfill({ json: { ok: true, solo: true, online: true } }));
+  await page.route('**/api/ai/solo', (r) => {
+    const v = r.request().postDataJSON().view;
+    if (v.kind !== 'chat') return r.fulfill({ json: { ok: false } });
+    turns++;
+    acts.push(...(v.acts ?? []).map((a: unknown) => JSON.stringify(a)));
+    return r.fulfill({ json: { ok: true, decision: { kind: 'chat', quiet: true } } });
+  });
+  await table(page, ['villager', 'werewolf', ...villagers(6)], { phase: 'night', round: 2, nightStepIndex: 0 });
+  await dawn(page);
+  await expect.poll(() => turns, { timeout: 40_000 }).toBeGreaterThan(3);
+  expect(acts.filter((a) => /ném|tạt|tặng/.test(a))).toEqual([]);
+});

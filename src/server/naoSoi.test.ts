@@ -14,7 +14,7 @@ const flush = async () => {
 const short = (name: string) => name.replace(/^Bot |\s*\(.*\)/g, '');
 
 /** A table of twelve with the person a Wolf; `decide` is the model. Calls `fn` once it stands, on mock time. */
-async function wolfTable(decide: (v: BotAiView, t: Table) => unknown, fn: (t: Table) => Promise<void>, lang?: 'en') {
+async function wolfTable(decide: (v: BotAiView, t: Table) => unknown, fn: (t: Table) => Promise<void>, lang?: 'en', allowed: (reserve: number) => boolean = () => true) {
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
   const real = Math.random;
   try {
@@ -26,7 +26,7 @@ async function wolfTable(decide: (v: BotAiView, t: Table) => unknown, fn: (t: Ta
       mgr.createOrJoinRoom(code, { id: 'u_a', name: 'Cyan', avatar: '🙂', elo: 1500, lang }, { villageSize: 12, timerConfig: { nightActionSec: 25, dayDiscussSec: 20, dayVoteSec: 60 } });
       mgr.fillBots(code, 'u_a');
       const t = {} as Table;
-      mgr.botAi = createOnlineBotAi({ rooms: mgr, onChange() {}, paceMs: (ms) => ms, ai: { invalidate() {}, noteFallback() {}, peek: () => true, warm: () => Promise.resolve(), chatAllowed: () => true, decide: async (v: BotAiView) => decide(v, t) } as never });
+      mgr.botAi = createOnlineBotAi({ rooms: mgr, onChange() {}, paceMs: (ms) => ms, ai: { invalidate() {}, noteFallback() {}, peek: () => true, warm: () => Promise.resolve(), chatAllowed: (_k: unknown, _n = 0, _share = 1, reserve = 0) => allowed(reserve), decide: async (v: BotAiView) => decide(v, t) } as never });
       assert.ok(mgr.startMatch(code, 'u_a').ok);
       const m = () => mgr.getMatchState(code)!;
       const me = m().players.find((p) => p.id === 'u_a')!;
@@ -104,6 +104,21 @@ test('Online: no line under a bot Wolf is the code\'s, and what is asked of the 
       const lines = t.wolfLines().map((c) => c.text);
       assert.ok(lines.length && lines.every((x) => x === 'để t coi đã' || x === 'ừ thì đổi'), lines.join(' | '));
     },
+  );
+});
+
+test('Online: with calls left but kept for ballots and nights, the pack channel takes no stock line', async () => {
+  await wolfTable(
+    () => null,
+    async (t) => {
+      await t.until(() => t.m().phase === 'day_discussion');
+      t.say('tính sao đây mấy đứa');
+      await t.step(15);
+      assert.deepEqual(t.wolfLines().map((c) => c.text), []);
+    },
+    undefined,
+    // anything that must leave calls behind is refused: talk, never a ballot or a night move
+    (reserve) => reserve === 0,
   );
 });
 
@@ -197,25 +212,29 @@ test('a restart drops the seats marked as writing, and asks again for a night st
   );
 });
 
-test('a reload while a bot is thinking: within ten seconds another bot speaks', async () => {
-  let hung = 0;
+test('a reload while a bot is thinking: within ten seconds another bot has a turn, and it speaks', async () => {
+  const lost: string[] = [];
+  const asked: string[] = [];
   await wolfTable(
-    (v) => (v.kind === 'chat' && v.turn ? (hung++, new Promise(() => {})) : null),
+    (v) => (v.kind === 'chat' && v.turn ? (lost.push(v.self.id), new Promise(() => {})) : null),
     async (t) => {
       await t.until(() => t.m().phase === 'day_discussion' && t.m().botMinds?.talk?.thinking !== undefined);
       const snap = structuredClone(t.mgr.exportSnapshot(t.code)!);
       const next = new RealtimeRoomManager();
-      next.botAi = createOnlineBotAi({ rooms: next, onChange() {}, paceMs: () => 0, ai: { invalidate() {}, noteFallback() {}, peek: () => true, warm: () => Promise.resolve(), chatAllowed: () => true, decide: async (v: BotAiView) => (v.kind === 'chat' && v.turn ? { kind: 'chat', vi: 't nghe nè', en: 'here' } : null) } as never });
+      next.botAi = createOnlineBotAi({ rooms: next, onChange() {}, paceMs: () => 0, ai: { invalidate() {}, noteFallback() {}, peek: () => true, warm: () => Promise.resolve(), chatAllowed: () => true, decide: async (v: BotAiView) => (v.kind === 'chat' && v.turn ? (asked.push(v.self.id), { kind: 'chat', vi: 't nghe nè', en: 'here' }) : null) } as never });
       next.importAllSnapshots([snap]);
       next.createOrJoinRoom(t.code, { id: 'u_a', name: 'Cyan', avatar: '🙂', elo: 1500 });
-      for (let i = 0; i < 10; i++) {
+      const spoke = () => next.getRoom(t.code)!.chatMessages.some((c) => c.text === 't nghe nè');
+      // a turn within ten seconds, its line within twenty
+      for (let i = 0; i < 20; i++) {
+        if (i === 10) assert.ok(asked.some((id) => !lost.includes(id)), 'no other bot had a turn');
         mock.timers.tick(1000);
         (next as any).markHere?.(t.code, 'u_a');
         next.tickRoom(t.code, Date.now());
         passGate(next, t.code);
         await flush();
       }
-      assert.ok(next.getRoom(t.code)!.chatMessages.some((c) => c.text === 't nghe nè'), 'nobody spoke');
+      assert.ok(spoke(), 'nobody spoke');
     },
   );
 });

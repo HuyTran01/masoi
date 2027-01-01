@@ -998,6 +998,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       const own = said && live.id === j.bot.id ? said : null;
       // a head wrote this turn: nobody else says a stock line in its place
       if (!own && j.view && isBrainTurn(j.view)) return null;
+      // calls are left, only kept back for ballots and nights: the pack's channel stays quiet, no stock line
+      if (!own && channel === 'wolf' && ownWords(code)) return null;
       // after the match a ready-made line is for a table without AI: with it on, a turn that failed is silence
       if (!own && channel === 'main' && m.phase === 'game_over' && (ai.peek('online') === true || room.chatMessages.some((c) => c.id.startsWith('bot_after_')))) return null;
       const canned = () => (channel === 'wolf' ? packLine(j, live, m.phase, castName(m, live.id), lastBot) : channel === 'ghost' ? scriptedGhostReply(j.humanText, Math.random, lastBot) : scriptedAfterMatchReply(lastBot));
