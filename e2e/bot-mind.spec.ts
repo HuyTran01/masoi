@@ -494,6 +494,11 @@ async function fakeModel(page: Page) {
       const n = asked.filter((v) => v.kind === 'chat').length;
       const words = ['ai nghi ai nói nghe coi', 'đêm qua im ắng ghê ha', 'thôi đừng úp mở nữa', 'tui thấy lạ lạ á', 'khoan vote vội nha', 'ủa sao im re vậy', 'nói gì đi mấy bà', 'căng rồi nha', 'để tui coi đã', 'kỳ cục thiệt chứ'];
       decision = { kind: 'chat', vi: view.after ? `SAU-VÁN ${words[n % words.length]}` : `CÂU-NÓI ${words[n % words.length]}` };
+      // the brain's day turn: its private half and, while the vote is open, its ballot come in the same answer
+      if (view.talk && !view.after && view.facts?.phase !== 'night') {
+        const vote = view.facts?.phase !== 'day_voting' ? undefined : view.self.roleId === 'werewolf' ? prey.id : (view.players.find((p: any) => p.id === wolfSeat) ?? prey).id;
+        decision = { ...(decision as object), think: `NGHĨ-LÉN, làm bộ hiền thôi, ${person.name} mà im là t dí`, ...(vote ? { vote } : {}) };
+      }
     }
     await r.fulfill({ json: { ok: true, decision } });
   });
@@ -530,7 +535,6 @@ test('Solo from the first night to the result, the bots answered by a stand-in m
   await expect.poll(() => model.asked.filter((v) => v.kind === 'night').length).toBeGreaterThan(0);
   await page.waitForTimeout(3000);
   const pick = model.asked.find((v) => v.kind === 'night' && v.step === 'werewolf')?.self.id;
-  if (pick) await expect.poll(() => page.evaluate(([k, id]) => Boolean(JSON.parse(sessionStorage.getItem(k)!).botMinds?.thoughts.some((t: any) => t.playerId === id)), [KEY, pick])).toBe(true);
   await page.evaluate((id) => {
     sessionStorage.setItem('e2e_pick', id ?? '');
     sessionStorage.setItem('e2e_forge', '1');
@@ -542,6 +546,8 @@ test('Solo from the first night to the result, the bots answered by a stand-in m
 
   // the night runs by itself, then the dawn news
   await page.getByTestId('gm-announcement-continue-btn').tap({ timeout: 60_000 });
+  // the night's thought is kept at dawn, once the choice it belongs to was used
+  if (pick) await expect.poll(() => page.evaluate(([k, id]) => Boolean(JSON.parse(sessionStorage.getItem(k)!).botMinds?.thoughts.some((t: any) => t.playerId === id)), [KEY, pick])).toBe(true);
   // dots first, then the line: in the chat
   await page.getByTestId('hud-chat-btn').tap({ timeout: 30_000 });
   await expect(page.getByTestId('chat-typing')).toBeVisible({ timeout: 30_000 });
@@ -552,7 +558,12 @@ test('Solo from the first night to the result, the bots answered by a stand-in m
   await page.getByTestId('chat-message-input').fill(`${wolfName} nghĩ sao`);
   await page.getByTestId('chat-send-btn').tap();
   // the private half of one of the Wolf's own lines (there is no other bot with a secret at this table)
-  await expect.poll(() => model.asked.some((v) => /câu-nói/i.test(v.aside ?? '')), { timeout: 45_000 }).toBe(true);
+  await expect
+    .poll(
+      () => page.evaluate(([k, id]) => (JSON.parse(sessionStorage.getItem(k)!).botMinds?.thoughts ?? []).some((t: any) => t.playerId === id && /NGHĨ-LÉN/.test(t.think ?? '') && /câu-nói/i.test(t.said ?? '')), [KEY, wolf]),
+      { timeout: 45_000 }
+    )
+    .toBe(true);
   await page.keyboard.press('Escape');
 
   // the day runs out by itself and the bots' ballots hang the Wolf
