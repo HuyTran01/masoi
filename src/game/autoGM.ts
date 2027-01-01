@@ -24,7 +24,7 @@ import {
   QUIET_DRAW_ROUNDS,
 } from './rules';
 import { CAMPFIRE_ABSTAIN_ID, doubleVoterId, tallyVotesWithMayor, voteSummary } from './agrouMechanics';
-import { believedClaim, FOLLOW_CLAIM, FOLLOW_WAGON, pickPackPrey, type SeerClaim } from './seerTrust';
+import { believedClaim, FOLLOW_CLAIM, FOLLOW_WAGON, pickPackPrey, sparesSeer, type SeerClaim } from './seerTrust';
 import {
   AIMatchBrain,
   computeSmartBotNightAction,
@@ -1073,13 +1073,17 @@ export function computeSmartBotDayVotes(
       }
 
       // People follow a wagon (the ballots already cast): even one who argued with the claim can be swayed by the table.
+      // a claimer itself believes itself, so the other one is fair to it
+      const claimers = seerClaims.map((c) => c.by);
+      const believed = claimers.includes(bot.id) ? bot.id : voteContext?.sideOf?.(bot.id);
+      const spared = (id: string) => sparesSeer(claimers, id, believed, mySuspects.has(id));
       const heat = new Map<string, number>();
       for (const v of voteContext?.currentVotes ?? []) heat.set(v.targetId, (heat.get(v.targetId) ?? 0) + (v.voterId === voteContext?.mayorId ? 2 : 1));
       // ties broken by chance, or the lowest seat would always be the one dragged to the gallows
       const top = Math.max(0, ...preferredPool.map((p) => heat.get(p.id) ?? 0));
       const leaders = top > 0 ? preferredPool.filter((p) => heat.get(p.id) === top) : [];
       const wagon = leaders[Math.floor(Math.random() * leaders.length)];
-      if (wagon && Math.random() < FOLLOW_WAGON) return { voterId: bot.id, targetId: wagon.id };
+      if (wagon && Math.random() < FOLLOW_WAGON && !spared(wagon.id)) return { voterId: bot.id, targetId: wagon.id };
 
       // 2. Consistent with the player this bot explicitly accused in Day Discussion
       const accusedAlive = preferredPool.filter((p) => mySuspects.has(p.id));
@@ -1088,7 +1092,7 @@ export function computeSmartBotDayVotes(
       }
 
       // 4. Slight coordination with human player's vote if target is not an ally
-      if (humanTargetId && !myAllies.has(humanTargetId) && Math.random() < 0.35) {
+      if (humanTargetId && !myAllies.has(humanTargetId) && Math.random() < 0.35 && !spared(humanTargetId)) {
         const humanTarget = preferredPool.find((p) => p.id === humanTargetId);
         if (humanTarget) {
           return { voterId: bot.id, targetId: humanTarget.id };
