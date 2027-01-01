@@ -133,14 +133,14 @@ export function Nameplates({
               labelElsRef.current[idx] = el;
             }}
             style={{ display: 'none', left: 0, top: 0 }}
-            className="group absolute flex flex-col items-center transition-transform duration-[90ms] motion-reduce:transition-none"
+            className="group absolute flex flex-col items-center transition-transform duration-[90ms] motion-reduce:transition-none motion-reduce:[&_*]:transition-none"
           >
             <span data-leader className="absolute left-1/2 top-full hidden h-px origin-left bg-[#1E1A17]" />
             {/* Icon only, right above its sender: a sentence covered the neighbour and it was unclear whose it was. */}
             {bubble && (
               // A line or its dots is born unseen: only a placement pass knows where it is clear, and it shows it. A new
               // sentence is a new node, so it never grows in the spot the dots or the last one were given.
-              <div key={speech ? (said ?? '…') : 'mark'} data-bubble data-talk={speech || undefined} data-order={talk ? talks.indexOf(talk) : undefined} style={speech ? { visibility: 'hidden' } : undefined} className="absolute bottom-full flex flex-col items-center motion-reduce:transition-none">
+              <div key={speech ? (said ?? '…') : 'mark'} data-bubble data-talk={speech || undefined} data-order={talk ? talks.indexOf(talk) : undefined} style={speech ? { visibility: 'hidden' } : undefined} className="absolute bottom-full flex flex-col items-center">
                 {speech && (
                   // Speech: shell paper with an ink line, its tail down to its owner's plate.
                   <div
@@ -148,7 +148,7 @@ export function Nameplates({
                     className={`relative rounded-[12px] border-2 border-ink bg-ivory text-ink shadow-lg ${typing ? 'px-2 py-1' : 'w-max max-w-[10rem] [@media(min-width:640px)_and_(min-height:500px)]:max-w-[13rem] px-2 py-0.5 text-[12px] font-bold leading-snug motion-safe:animate-toast-in'}`}
                   >
                     {typing ? <TypingDots /> : <span data-said className="line-clamp-3 [overflow-wrap:anywhere]">{said}</span>}
-                    <span aria-hidden className="absolute -bottom-[6px] left-[calc(var(--tail,50%)-2px)] w-2.5 h-2.5 -translate-x-1/2 rotate-45 border-b-2 border-r-2 border-ink bg-ivory motion-reduce:transition-none" />
+                    <span aria-hidden className="absolute -bottom-[6px] left-[calc(var(--tail,50%)-2px)] w-2.5 h-2.5 -translate-x-1/2 rotate-45 border-b-2 border-r-2 border-ink bg-ivory" />
                   </div>
                 )}
                 {emoteMeta && !propIcon && !typing && !said && (

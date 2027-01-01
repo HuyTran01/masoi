@@ -445,3 +445,20 @@ test('reduced motion: a line and its pointer are where they were put, at once', 
   });
   expect(moved).toEqual({ line: 100, pointer: 20 });
 });
+
+// the label pass writes data-mode and reads the size in the same breath: a 0.01ms transition (index.css, reduced
+// motion) hands it the old padding and height, so a plate is placed small and drawn big, over the next head
+test('reduced motion: a plate has its new size as soon as its mode is set', async ({ page }) => {
+  await startSolo(page, 'villager', 12);
+  await toDay(page, 'talk', false);
+  const plate = page.locator('[data-testid="player-nameplate"][data-player-id^="bot_"][data-alive="true"]').filter({ visible: true }).first();
+  const stale = await plate.evaluate((el: HTMLElement) =>
+    ['focus', 'pill', 'role', 'pill', 'name', 'dead', 'pill', 'focus'].flatMap((mode) => {
+      el.dataset.mode = mode;
+      const now = `${el.offsetWidth}x${el.offsetHeight}`;
+      el.getAnimations({ subtree: true }).forEach((a) => a.finish());
+      const settled = `${el.offsetWidth}x${el.offsetHeight}`;
+      return now === settled ? [] : [`${mode}: read ${now}, drawn ${settled}`];
+    }));
+  expect(stale).toEqual([]);
+});
