@@ -1,7 +1,7 @@
 // Tables over twelve seats: ten bots a day are asked, chosen by public things only, and the calls last the match.
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { askers, ballotAsks, dayLimit, headBallot, leftOut, nightAsker, nightBot, type Room } from '../game/bigTable.ts';
+import { MORNING_ASKERS, askers, ballotAsks, dayLimit, headBallot, leftOut, nightAsker, nightBot, type Room } from '../game/bigTable.ts';
 import { newTable } from '../game/botTable.ts';
 import { addThought, emptyMinds, type BotThought } from '../game/botMind.ts';
 import { readFileSync } from 'node:fs';
@@ -207,9 +207,16 @@ test('twenty seats in Solo: the table and the person have a purse each, and an e
 });
 
 test('twenty seats: from day 2 five bots think of a morning, so the day is left for talking', async () => {
-  const { thoughts } = await soloTalk({ days: 3, quietFrom: 3 });
-  // ten a morning read 14 and 10 here; a wolf's own thought beside its line is counted too
-  assert.ok(thoughts[2] >= 5 && thoughts[2] <= 9 && thoughts[3] >= 1 && thoughts[3] <= 5, thoughts.slice(1).join(' '));
+  const { thoughts, morning, asides } = await soloTalk({ days: 3, quietFrom: 3 });
+  assert.ok(thoughts[2] >= 5 && thoughts[3] >= 1, thoughts.slice(1).join(' '));
+  // two kinds, each under its own cap: the morning's five (ten a morning read 14 and 10 here), and the own thought a
+  // Wolf has beside a line of its own, three a day a head
+  for (const day of [2, 3]) {
+    assert.ok(morning[day] <= MORNING_ASKERS, `day ${day}: ${morning[day]} thought of the morning`);
+    for (const [who, n] of Object.entries(asides[day])) assert.ok((who === 'p1' || who === 'p5') && n <= 3, `day ${day}: ${who} had ${n} asides`);
+    assert.equal(thoughts[day], morning[day] + Object.values(asides[day]).reduce((a, b) => a + b, 0));
+  }
+  assert.ok(morning[2] >= 1);
 });
 
 test('a big table is planned over six days: what day 6 may spend no longer waits for a seventh', () => {
@@ -217,7 +224,7 @@ test('a big table is planned over six days: what day 6 may spend no longer waits
   assert.equal(dayLimit({ cap: 360, seats: 20, day: 1, what: 'owed', ballotsDue: 0 }), 360 - 4 * 5 - 24);
 });
 
-async function soloTalk(o: { days: number; quietFrom: number; at2?: { spent: number; waited: number } }): Promise<{ own: number[]; person: number[]; thoughts: number[] }> {
+async function soloTalk(o: { days: number; quietFrom: number; at2?: { spent: number; waited: number } }): Promise<{ own: number[]; person: number[]; thoughts: number[]; morning: number[]; asides: Record<string, number>[] }> {
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async () => new Response(JSON.stringify({ solo: true }))) as typeof fetch;
   await refreshSoloAi(true);
@@ -236,6 +243,8 @@ async function soloTalk(o: { days: number; quietFrom: number; at2?: { spent: num
     const own: number[] = [];
     const person: number[] = [];
     const thoughts: number[] = [];
+    const morning: number[] = [];
+    const asides: Record<string, number>[] = [];
     const table = createSoloTable({
       matchId: () => 1,
       round: () => round,
@@ -253,7 +262,11 @@ async function soloTalk(o: { days: number; quietFrom: number; at2?: { spent: num
       post: (msg) => void messages.push(msg),
       vote: (voterId, targetId) => ((votes = [...votes.filter((v) => v.voterId !== voterId), { voterId, targetId }]), true),
       ask: async (view) => {
-        if (view.kind === 'think') thoughts[round]++;
+        if (view.kind === 'think') {
+          thoughts[round]++;
+          if (view.aside === undefined) morning[round]++;
+          else asides[round][view.self.id] = (asides[round][view.self.id] ?? 0) + 1;
+        }
         if (view.kind !== 'chat') return null;
         if (view.replyTo?.from === names[0]) person[round]++;
         else if (!view.defend) own[round]++;
@@ -266,7 +279,8 @@ async function soloTalk(o: { days: number; quietFrom: number; at2?: { spent: num
       sleep: (ms) => new Promise<void>((r) => setTimeout(r, ms)),
     });
     for (round = 1; round <= o.days; round++) {
-      own[round] = person[round] = thoughts[round] = 0;
+      own[round] = person[round] = thoughts[round] = morning[round] = 0;
+      asides[round] = {};
       if (round === 2 && o.at2) Object.assign(minds.table!, o.at2);
       started = Date.now();
       votes = [];
@@ -285,7 +299,7 @@ async function soloTalk(o: { days: number; quietFrom: number; at2?: { spent: num
       table.tick();
       players[20 - round].isAlive = false;
     }
-    return { own, person, thoughts };
+    return { own, person, thoughts, morning, asides };
   } finally {
     mock.timers.reset();
   }
