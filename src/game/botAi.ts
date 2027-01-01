@@ -233,6 +233,7 @@ export const TALK_MAX = 80;
 const MAX_TALK = 8;
 const MAX_EVENTS = 4;
 export const LINE_MAX = 170;
+const lineMax = (senderId: string | undefined, back: number): number => (back < VIEW_MAX.longLines && senderId && !senderId.startsWith('bot_') ? VIEW_MAX.line : LINE_MAX);
 const MAX_CHAT = MAX_TALK + MAX_EVENTS;
 const ID_RE = /^[\w:.-]{1,64}$/;
 
@@ -279,7 +280,7 @@ export function toViewChat(
   ]);
   return pub
     .filter((m) => keep.has(m))
-    .map((m) => ({ from: m.isSystem ? 'GM' : viewName(m.senderName), text: clean(stripBotTag((lang === 'en' && m.textEn) || m.text), m.isSystem ? VIEW_MAX.notice : LINE_MAX), sys: m.isSystem || undefined, ...(m.isSystem ? {} : { by: m.senderId }) }));
+    .map((m, i, all) => ({ from: m.isSystem ? 'GM' : viewName(m.senderName), text: clean(stripBotTag((lang === 'en' && m.textEn) || m.text), m.isSystem ? VIEW_MAX.notice : lineMax(m.senderId, all.length - 1 - i)), sys: m.isSystem || undefined, ...(m.isSystem ? {} : { by: m.senderId }) }));
 }
 
 /** The pack's secret night chat for a WOLF bot's view (callers must only use it when the bot is a wolf). */
@@ -291,7 +292,7 @@ export function toWolfTalk(
   return msgs
     .filter((m) => m.isWolf && !m.isSystem && m.text)
     .slice(-max)
-    .map((m) => ({ from: plainName(m.senderName), text: clean(stripBotTag((lang === 'en' && m.textEn) || m.text), LINE_MAX), by: m.senderId }));
+    .map((m, i, all) => ({ from: plainName(m.senderName), text: clean(stripBotTag((lang === 'en' && m.textEn) || m.text), lineMax(m.senderId, all.length - 1 - i)), by: m.senderId }));
 }
 
 /** The Ghost channel's chat for a DEAD bot's view (callers must only use it when the bot is dead). */
@@ -303,7 +304,7 @@ export function toGhostTalk(
   return msgs
     .filter((m) => m.isGhost && !m.isWolf && !m.isSystem && m.text)
     .slice(-max)
-    .map((m) => ({ from: plainName(m.senderName.replace(/^👻\s*/, '')), text: clean(stripBotTag((lang === 'en' && m.textEn) || m.text), LINE_MAX), by: m.senderId }));
+    .map((m, i, all) => ({ from: plainName(m.senderName.replace(/^👻\s*/, '')), text: clean(stripBotTag((lang === 'en' && m.textEn) || m.text), lineMax(m.senderId, all.length - 1 - i)), by: m.senderId }));
 }
 
 /** The last human message addressed to the table, for a chat reply view (strings are bounded by sanitize). */
