@@ -47,7 +47,7 @@ export interface LiveTable {
 
 /** An answer a person is waiting for, a second thought on the vote, the morning's private turn, or idle talk. */
 /** `aside` is a private thought for the result screen: it only spends what is to spare. */
-export type AskFor = 'owed' | 'rethink' | 'think' | 'chatter' | 'aside';
+export type AskFor = 'vote' | 'owed' | 'rethink' | 'think' | 'chatter' | 'aside';
 
 export interface BotRoom {
   /** Runs fn on the live match; undefined when the match or the day the job was made for is over. */
@@ -68,6 +68,8 @@ export interface BotRoom {
   act?(botId: string, act: BotAct | null | undefined, text: string): void;
   /** A person is owed an answer and whoever was to give it cannot any more: any living bot says something small. */
   late(): void;
+  /** The bot's head answered and holds its ballot back: its stock pick is off. */
+  hold?(botId: string): void;
   /** A scripted line with a role claim is about to be said: false drops it. */
   claim?(botId: string, why: Extract<Why, { t: 'seed' }>): boolean;
 }

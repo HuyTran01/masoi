@@ -421,12 +421,17 @@ export const VIEW_MAX = {
   plea: 120,
   plan: 80,
   mood: 40,
-  act: 80,
+  /** Something the yard saw: two display names and a verb. */
+  act: 120,
   intent: 500,
   /** One day of "earlier days": twenty seats of ballots, moves and quarrels. */
   history: 2000,
-  /** The brain's whole day: the person's and the bots' lines, and as many announcements (buildSoloView). */
-  talk: 160,
+  /** The brain's whole day: 80 lines said, as many announcements (buildSoloView), and what is still being typed, one a
+   * bot (botDay.ts). It is cut at the head only: `fresh` counts from the end. */
+  talk: 180,
+  /** The Elder's lives, and the last day a power can have been lost. */
+  lives: 2,
+  day: 99,
   /** The pack's channel, and the dead's, for the scripted prompts (the brain's pack channel is `talk` long or less). */
   wolfTalk: 6,
   ghost: 6,

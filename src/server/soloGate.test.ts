@@ -9,6 +9,7 @@ import { nightLog } from '../game/botBrain.ts';
 import { emptyMinds, mindOf, VIEW_MAX, type BotMinds } from '../game/botMind.ts';
 import { recordVote } from '../game/botRun.ts';
 import { buildSoloView, refreshSoloAi } from '../game/soloAi.ts';
+import { newTable, tableNote } from '../game/botTable.ts';
 import { createSoloTable } from '../game/soloTable.ts';
 import { voteSummary } from '../game/agrouMechanics.ts';
 import { buildOnlineBotView } from './onlineBotAi.ts';
@@ -71,6 +72,7 @@ for (const head of ['brain', 'old'] as const) test(`${head}: a 20-seat match to 
     const asked = new Set<string>();
     let n = 0;
     const ask = async (v: BotAiView) => {
+      for (const [what, on] of Object.entries({ fresh: v.fresh, sealed: v.sealed, lives: v.lives, acts: v.acts?.length, oldFriend: v.oldFriend, nam: v.players.some((p) => p.nam) })) if (on && v.turn) asked.add(`with:${what}`);
       asked.add(v.after ? 'after' : v.turn ? `turn:${v.turn.why}` : v.wolfChannel ? 'wolf' : v.hear ? 'hear' : v.say ? 'say' : v.kind);
       const body = JSON.stringify({ view: v, replyN: 99 });
       if (Buffer.byteLength(body) > biggest) [biggest, biggestOf] = [Buffer.byteLength(body), `day ${v.round} ${v.after ? 'after' : v.kind}: ${Object.entries(v).map(([k, x]) => `${k}=${Buffer.byteLength(JSON.stringify(x) ?? '')}`).filter((x) => Number(x.split('=')[1]) > 500).join(' ')}`];
@@ -130,6 +132,8 @@ for (const head of ['brain', 'old'] as const) test(`${head}: a 20-seat match to 
       act: () => {},
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     });
+    // a match the first bots remember the person from
+    minds.friends = players.slice(1).map((p) => ({ name: p.name, role: p.roleId, code: 'player_lynched_me', day: '2023-11-01', playerRole: 'villager', playerWon: true }));
     const ticks = async (ms: number) => {
       for (let at = 0; at < ms; at += 1000) {
         table.tick();
@@ -176,6 +180,8 @@ for (const head of ['brain', 'old'] as const) test(`${head}: a 20-seat match to 
       votes = [];
       dayAt = Date.now();
       endsAt = dayAt + 90_000;
+      // the Elder is hanged wrongly on day five, as far as the bots are told
+      if (round === 5) (minds.table ??= newTable()).sealedDay = round;
       // a quiet start: somebody is handed the floor
       await ticks(12_000);
       const others = alive().filter((p) => p.isBot);
@@ -189,6 +195,7 @@ for (const head of ['brain', 'old'] as const) test(`${head}: a 20-seat match to 
       for (let k = 6; k < 12; k++) type(`t nghi ${at(k).name} lắm, ${at(k + 1).name} thì t tin`);
       await ticks(5_000);
       table.ask(at(3).id, { t: 'hit', from: NAMES[0], prop: 'tomato' }, 0);
+      tableNote((minds.table ??= newTable()), `${NAMES[0]} ném cà chua vào ${NAMES[0]}`);
       type(`${at(4).name} ${at(5).name} nói gì đi, t thấy hai người im quá`);
       await ticks(20_000);
       phase = 'day_voting';
@@ -230,8 +237,9 @@ for (const head of ['brain', 'old'] as const) test(`${head}: a 20-seat match to 
     table.after('villagers', null);
     await ticks(60_000);
     assert.equal(round, DAYS);
-    for (const kind of brain_ ? ['night', 'wolf', 'turn:line', 'turn:free', 'turn:vote', 'after'] : ['night', 'wolf', 'vote', 'chat', 'hear', 'after']) assert.ok(asked.has(kind), `no ${kind} view was asked: ${[...asked]}`);
+    for (const kind of brain_ ? ['night', 'wolf', 'turn:line', 'turn:free', 'turn:vote', 'turn:hit', 'after'] : ['night', 'wolf', 'vote', 'chat', 'hear', 'after']) assert.ok(asked.has(kind), `no ${kind} view was asked: ${[...asked]}`);
     assert.ok(n > 200, `only ${n} questions`);
+    if (brain_) for (const what of ['fresh', 'sealed', 'lives', 'acts', 'oldFriend', 'nam']) assert.ok(asked.has(`with:${what}`), `no turn carried ${what}: ${[...asked]}`);
     assert.ok(tally_ > 300, `the dusk tally reached the bot ${tally_} letters long`);
     console.log(`${head}: biggest request ${biggest} bytes, tally ${tally_} letters`);
     assert.ok(biggest < VIEW_MAX.body / 2, `a request of ${biggest} bytes: ${biggestOf}`);

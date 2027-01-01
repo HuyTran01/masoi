@@ -127,13 +127,16 @@ export function buildOnlineBotView(
     if (view.pack) view.wolfTalk = toWolfTalk(room.chatMessages, only, TALK_MAX);
   }
   view.pinned = match.botMinds?.table?.claims;
+  view.sealed = match.botMinds?.table?.sealedDay ?? (match.elderSealActive ? match.round : undefined);
+  view.acts = match.botMinds?.table?.acts;
   if (match.phaseEndsAt > Date.now()) view.left = Math.round((match.phaseEndsAt - Date.now()) / 1000);
   if (bot.roleId === 'seer') view.seen = seerChecks(match, bot.id);
+  if (bot.roleId === 'elder' && !match.elderSealActive) view.lives = bot.elderLives ?? 2;
   if (step === 'witch') {
     view.witch = {
       healLeft: !bot.hasUsedHeal,
       poisonLeft: !bot.hasUsedPoison,
-      victims: getDyingWolfVictimsForWitch(match.players, match.nightActions, match.wolfPupFrenzy),
+      victims: bot.hasUsedHeal ? [] : getDyingWolfVictimsForWitch(match.players, match.nightActions, match.wolfPupFrenzy),
     };
   }
   if (step === 'bodyguard') view.banned = match.players.filter((p) => p.protectedLastNight).map((p) => p.id);
@@ -339,12 +342,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     voteInflight.set(code, (voteInflight.get(code) ?? 0) + 1);
     void runDayTurn(botRoom(code, expect), { botId, why: 'vote', at: Date.now() })
       .then((to) => {
-        // it holds its ballot back: its stock pick is off, a last turn of its own is still to come
-        if (to === undefined)
-          rooms.withLive(code, (_r, m) => {
-            if (m.matchId === expect.matchId && m.round === expect.round) m.botVotePlan = m.botVotePlan?.filter((e) => e.botId !== botId);
-            return false;
-          });
+        // nothing chosen: it held its ballot (hold, below) or the call failed and the stock pick still falls
         if (!to) return;
         const changed = rooms.withLive(code, (r, m, bridge) => {
           if (m.dayVotes.some((v) => v.voterId === botId && v.targetId) || !applyBotAiVote(m, bridge, expect, botId, to)) return false;
@@ -425,6 +423,15 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     const alive = m.players.filter((p) => p.isAlive).length;
     const bots = m.players.filter((p) => p.isAlive && isAuto(m, p)).length;
     const use = ai.matchUse?.(budgetOf(code, m.matchId));
+    // bots' own heads: a ballot is never held back, an answer leaves the nights and ballots, talk leaves all three
+    if (byBrain(code)) {
+      if (what === 'vote') return 0;
+      // ponytail: about two seats leave a day and half the bots act at night; a big table looks two days ahead
+      const ahead = Math.min(Math.max(1, Math.ceil((alive - 2) / 2)), alive > 12 ? 2 : Infinity);
+      const left = Array.from({ length: ahead }, (_, i) => Math.max(0, bots - 2 * i));
+      const needed = left.reduce((sum, b) => sum + Math.ceil(b * 1.3) + Math.ceil(b / 2), 0);
+      return needed + (what === 'owed' ? 0 : 3 * ahead);
+    }
     if (use && shortOf(use.cap, m.players.length))
       return use.cap - dayLimit({ cap: use.cap - AFTER_KEPT, seats: m.players.length, day: m.round, what, ballotsDue: m.phase === 'day_discussion' ? Math.min(ASKERS, bots) : 0 });
     // about two seats leave the table a day. A big table cannot pay for the whole match anyway (its ballots alone pass
@@ -467,6 +474,11 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         if (shown) o.onChange(code, { state: true });
       },
       act: (botId, act, text) => doAct(code, expect, botId, act, text),
+      hold: (botId) =>
+        void rooms.withLive(code, (_r, m) => {
+          if (m.matchId === expect.matchId && m.round === expect.round) m.botVotePlan = m.botVotePlan?.filter((e) => e.botId !== botId);
+          return false;
+        }),
       late: () => answerLate(code, expect.matchId),
       dry: (what) => ai.peek('online') === true && ai.chatAllowed?.(budgetOf(code, expect.matchId), 0, 1, reserve(code, what)) === false,
       ask: async (view, what, person) => {
@@ -478,7 +490,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         const n = what === 'owed' && m?.botReply?.round === expect.round ? m.botReply.n : 0;
         // short of calls, what waits on a person goes first and what only bots wait on goes last (bigTable.ts)
         const use = ai.matchUse?.(budgetOf(code, expect.matchId));
-        const rank = m && use && !isBigTable(m.players.length) && shortOf(use.cap, m.players.length) ? rankOf(what, view, person, new Set(m.players.filter((p) => !isAuto(m, p)).map((p) => plainName(p.name)))) : what;
+        const rank = m && use && !byBrain(code) && !isBigTable(m.players.length) && shortOf(use.cap, m.players.length) ? rankOf(what, view, person, new Set(m.players.filter((p) => !isAuto(m, p)).map((p) => plainName(p.name)))) : what;
         if (ai.chatAllowed?.(budgetOf(code, expect.matchId), n, 1, reserve(code, rank)) === false) return null;
         if (m && what === 'owed') m.botReply = { round: expect.round, n: n + 1, lastId: m.botReply?.lastId };
         return decide(code, view, expect.matchId);
@@ -624,8 +636,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         pace: (ms) => o.paceMs?.(ms) ?? 0,
       });
       if (brain) {
-        // the table is only read for what was claimed out loud: no job of it is run, no prepared line is said
-        table.jobs = [];
+        // the table is only read for what was claimed out loud and thrown: dueTurns takes those, no prepared line is said
         unanswered = false;
         match.botDayLines = undefined;
         return false;

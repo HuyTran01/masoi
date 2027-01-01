@@ -449,7 +449,7 @@ const free = (t: TableState, ctx: TableCtx) =>
 const humanAnswer = (j: TableJob) => j.kind === 'talk' && j.why?.t === 'answer' && Boolean(j.why.human);
 
 /** "sao …", "vote t chi vậy", "ai vote t": a question, where "mấy người vote t kìa" only says so. */
-const A_QUESTION = /\?|(?<![\p{L}])(?:sao|hả|ha|chi|ai|why|who|giải thích|giai thich|bằng chứng|bang chung|gì mà|gi ma)(?![\p{L}])/iu;
+export const A_QUESTION = /\?|(?<![\p{L}])(?:sao|hả|ha|chi|ai|why|who|giải thích|giai thich|bằng chứng|bang chung|gì mà|gi ma)(?![\p{L}])/iu;
 const OF_BALLOT = /(?<![\p{L}])(?:vote|voted|phiếu|phieu|nghi|treo)(?![\p{L}])/iu;
 // the question itself, fillers and words for the ballot, typed with the marks or without
 const ASK_FILLER = /(?<![\p{L}])(?:t|tao|tui|tớ|tôi|toi|mình|minh|em|m|mày|may|bạn|ban|ông|ong|bà|ba|cậu|cau|b|á|à|a|ạ|ơ|o|ủa|ua|ê|e|hả|ha|hở|hử|hu|là|la|sao|gì|gi|thế|vậy|vay|v|z|zậy|zay|cơ|co|chứ|chu|đâu|dau|nha|nhỉ|nhi|ta|đi|di|what|huh|why|who|me|i|you|so|vote|voted|nghi|treo|phiếu|phieu|chi|lại|lai|giải|giai|thích|thich|vì|vi|tại|tai|cũng|cung|ai|đứa|dua|nào|nao)(?![\p{L}])/giu;
@@ -1220,7 +1220,7 @@ export function tableNote(t: TableState, what: string): void {
     if (t.noted?.includes(gesture)) return;
     t.noted = [...(t.noted ?? []), gesture];
   }
-  t.acts = [...t.acts, what].slice(-4);
+  t.acts = [...t.acts, what].slice(-VIEW_MAX.acts);
 }
 
 export function tableAsk(t: TableState, botId: string, why: Why, at: number): void {

@@ -17,7 +17,10 @@ export function seatOrder(view: Pick<BotAiView, 'players' | 'self' | 'seed'>): B
     // the id goes first: `bot_1`..`bot_N` differ in the last character only, and hashed last they bunch up, so a
     // person's id came first or last nearly every time
     for (const c of `${id}:${view.seed}:${view.self.id}`) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
-    return h >>> 0;
+    // mixed once more: short ids differing in their last character gave every bot the same order
+    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+    return (h ^ (h >>> 16)) >>> 0;
   };
   return [...view.players].sort((a, b) => key(a.id) - key(b.id));
 }
@@ -385,7 +388,7 @@ const drawn = (v: BotAiView, room: Room, task: string): number => {
 const jsonSay = (both: boolean, vi: boolean, cap?: number) =>
   both ? `"vi":"${cap ? sayShape(true, cap) : '<câu tiếng Việt>'}","en":"<same in casual English${cap ? `, at most ${cap} words` : ''}>"` : `"say":"${sayShape(vi, cap)}"`;
 
-const MEMORY_TEXT = {
+export const MEMORY_TEXT = {
   player_lynched_me: ['{p} đã vote treo bạn', '{p} voted to hang you'],
   i_lynched_player: ['bạn đã vote treo {p}', 'you voted to hang {p}'],
   player_won_as_wolf: ['{p} làm Sói, lừa được cả làng và thắng', '{p} was a Werewolf, fooled the whole village and won'],
