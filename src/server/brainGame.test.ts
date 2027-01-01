@@ -7,7 +7,7 @@ import { MemoryStateStore } from './stateStore.ts';
 import { DEFAULT_AI_SETTINGS } from './aiService.ts';
 import { createSoloTable } from '../game/soloTable.ts';
 import { refreshSoloAi } from '../game/soloAi.ts';
-import { buildBotAiPrompt, parseBotAiDecision, sanitizeBotAiView, type BotAiView } from '../game/botAi.ts';
+import { buildBaseView, buildBotAiPrompt, parseBotAiDecision, sanitizeBotAiView, type BotAiView } from '../game/botAi.ts';
 import { emptyMinds } from '../game/botMind.ts';
 import { tallyVotesWithMayor } from '../game/agrouMechanics.ts';
 import { dayPending, dueTurns, fillBallots, runDayTurn } from '../game/botDay.ts';
@@ -120,7 +120,8 @@ test('Online: twelve heads to day 3', async () => {
       assert.ok(user, `${role} ${name} had no turn on day 3`);
       seen.add(role);
       assert.match(user, /Đêm 2 không ai chết\./, role);
-      assert.match(user, /Ngày 1: «[^»]+» tự nhận là Tiên Tri, bảo «[^»]+» là Sói\./, role);
+      // the claimer reads its own claim as its own; everybody else as the claimer's
+      assert.match(user, role === 'seer' ? /Bạn đã nói với cả làng \(ngày 1\): tự nhận Tiên Tri, bảo «[^»]+» là Sói\./ : /Ngày 1: «[^»]+» tự nhận là Tiên Tri, bảo «[^»]+» là Sói\./, role);
       assert.match(user, /Đôi yêu nhau khác phe/, role);
       for (const re of must[role] ?? []) assert.match(user, re, `${role}: ${re}`);
       if (role !== 'werewolf') assert.doesNotMatch(user, /Đồng bọn Sói|Chat của bầy Sói|bầy Sói cắn «/, role);
@@ -485,6 +486,92 @@ test('one bot, one thought at a time: a voting slot waits for the turn already r
     assert.deepEqual(await run([true, true]), { twice: 0, asked: 1, ballot: 'p2' });
     // the running turn casts nothing: the slot is asked after it, and its answer is the one counted
     assert.deepEqual(await run([false, true]), { twice: 0, asked: 2, ballot: 'p3' });
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+/** One bot at a table: what it posts, and what its model is asked and when. */
+function lone(answer: (n: number, view: BotAiView) => { ms: number; say?: string; vote?: string } | null) {
+  const players = ['Cu Tèo', 'Lan Anh', 'Đức Huy'].map((name, i) => ({ id: `p${i}`, name, avatar: '', roleId: 'villager', isAlive: true, isBot: i > 0 })) as unknown as Player[];
+  const minds = emptyMinds();
+  const s = { day: 1, phase: 'day_voting', votes: [] as Array<{ voterId: string; targetId: string }>, posted: [] as string[], held: [] as string[], asked: 0, chat: [] as Array<{ id: string; senderId: string; text: string; at: number }> };
+  const live = () =>
+    ({
+      day: s.day, phase: s.phase, endsAt: Date.now() + 60_000, dayStartedAt: 0, minds, votes: s.votes, chat: s.chat, table: { claims: [], acts: [] }, matchKey: '1',
+      seats: [{ id: 'p0', name: 'Cu Tèo', alive: true, bot: false }, { id: 'p1', name: 'Lan Anh', alive: true, bot: true }],
+      view: () => ({ chat: [] }),
+      post: (_id: string, line: { vi: string }) => void s.posted.push(line.vi),
+      vote: (voterId: string, targetId: string) => ((s.votes = [...s.votes.filter((v) => v.voterId !== voterId), { voterId, targetId }]), true),
+    }) as unknown as LiveTable;
+  const room = {
+    live: (fn: (x: LiveTable) => unknown) => fn(live()),
+    ask: async (view: BotAiView) => {
+      const a = answer(s.asked++, view);
+      if (!a) return null;
+      await new Promise((r) => setTimeout(r, a.ms));
+      const turnView = { ...buildBaseView('chat', 'vi', 1, players[1], players, []), turn: view.turn, facts: { phase: 'day_voting', deaths: [], rounds: [], said: [] } } as unknown as BotAiView;
+      return parseBotAiDecision(turnView, `{"nghi":"x","say":"${a.say ?? ''}","vote":"${a.vote ?? 'giữ nguyên'}","book":"x"}`);
+    },
+    typing: () => {}, keep: () => {}, sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)), now: () => Date.now(), rng: () => 0, hold: (id: string) => void s.held.push(id),
+  } as unknown as BotRoom;
+  const run = async (ms: number) => {
+    for (let t = 0; t < ms; t += 250) {
+      await flush();
+      mock.timers.tick(250);
+      await flush();
+    }
+  };
+  return { s, room, live, run };
+}
+
+test('one turn may send several short messages, each on its own, and the rest is dropped when the phase ends', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 });
+  try {
+    // the model writes real line breaks inside the string, as it does
+    const say = 'ơ??\nem á\nem dân mà anh Kiệt\nthiệt luôn';
+    const t = lone(() => ({ ms: 500, say }));
+    t.s.phase = 'day_discussion';
+    const done = runDayTurn(t.room, { botId: 'p1', why: 'free', at: Date.now() });
+    await t.run(30_000);
+    await done;
+    assert.deepEqual(t.s.posted, ['ơ??', 'em á', 'em dân mà anh Kiệt']);
+    const u = lone(() => ({ ms: 500, say }));
+    u.s.phase = 'day_discussion';
+    const cut = runDayTurn(u.room, { botId: 'p1', why: 'free', at: Date.now() });
+    for (let i = 0; i < 80 && !u.s.posted.length; i++) await u.run(250);
+    u.s.phase = 'day_voting';
+    await u.run(30_000);
+    await cut;
+    assert.deepEqual(u.s.posted, ['ơ??']);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('a person asking while the ballot is being thought about takes it over: answered at once, one ballot', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 });
+  try {
+    // the voting slot takes 6 s and would say p2; the answer takes 2 s and says p3
+    const t = lone((n) => (n === 0 ? { ms: 6000, vote: 'Lan Anh' } : { ms: 2000, say: 't vote nè', vote: 'Đức Huy' }));
+    let slot: string | undefined = 'unset';
+    const voting = runDayTurn(t.room, { botId: 'p1', why: 'vote', at: Date.now() }).then((to) => (slot = to));
+    await t.run(1000);
+    t.s.chat.push({ id: 'c', senderId: 'p0', text: 'Lan Anh m vote ai', at: Date.now() });
+    const due = () => dueTurns(t.live(), Date.now());
+    due();
+    await t.run(500);
+    const [turn] = due();
+    assert.ok(turn?.person, 'the answer waited for the ballot');
+    const talking = runDayTurn(t.room, turn);
+    await t.run(4000);
+    assert.deepEqual(t.s.posted, ['t vote nè']);
+    await t.run(20_000);
+    await Promise.all([voting, talking]);
+    assert.equal(slot, undefined);
+    assert.deepEqual(t.s.votes.map((v) => v.voterId), ['p1']);
+    assert.deepEqual(t.s.held, []);
+    assert.equal(t.s.asked, 2);
   } finally {
     mock.timers.reset();
   }

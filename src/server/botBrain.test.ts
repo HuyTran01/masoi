@@ -99,3 +99,18 @@ test('a Witch without her healing potion is shown no bite; an Elder knows the li
   assert.match(nightLog(witch, witch, night, 2)[witch[1].id].join(' '), /bạn thấy Sói cắn/);
   assert.match(buildBotAiPrompt({ ...view, step: undefined, kind: 'chat', turn: { why: 'free' }, lives: 1 }).user, /chỉ còn một mạng/);
 });
+
+test('it is told how a claim is weighed and how people chat, and what it told the village itself stands apart', () => {
+  const claims = [{ by: players[1].id, role: 'seer' as const, day: 1, wolves: [players[0].id], goods: [], replies: [] }];
+  const view: BotAiView = { ...buildBaseView('chat', 'vi', 2, players[1], players, []), turn: { why: 'line', from: 'Mười Ớt', text: 'm vote ai', due: true }, pinned: claims, facts: { phase: 'day_voting', deaths: [], rounds: [], said: [] } as never };
+  const { user } = buildBotAiPrompt(view);
+  assert.match(user, /Cân lời khai:/);
+  assert.match(user, /Bạn đã nói với cả làng \(ngày 1\): tự nhận Tiên Tri, bảo «Mười Ớt» là Sói\./);
+  assert.doesNotMatch(user, /«Minh Khôi» tự nhận là/);
+  assert.match(user, /Tới lượt bạn bỏ phiếu luôn trong lượt này\./);
+  assert.match(user, /mỗi tin một dòng/);
+  assert.ok(user.indexOf('Cách người ta chat lúc chơi:') > user.indexOf('Chat cả làng') && user.indexOf('Cách người ta chat') < user.indexOf('thật hay dối, nói hay im'));
+  assert.doesNotMatch(user, /3 tới 10 chữ|không văn vẻ|Bạn hay xưng/);
+  // a ballot turn types nothing, so it is not told how people type
+  assert.doesNotMatch(buildBotAiPrompt({ ...view, turn: { why: 'vote' } }).user, /Cách người ta chat/);
+});
