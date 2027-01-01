@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseBotAiDecision, type BotAiView } from '../game/botAi.ts';
 import { personaOf } from '../game/botPersona.ts';
-import { plainTalk, styleLine } from '../game/botVoice.ts';
+import { lineFault, plainTalk, shortNames, styleLine } from '../game/botVoice.ts';
+import { recallOf } from '../game/botRecall.ts';
 
 const names = ['Đức Anh', 'Trâm', 'Ngân', 'Bảo', 'Thu Hà'];
 
@@ -55,4 +56,22 @@ test('"sói mình chọn" reads as one of the pack: "mình" goes, for a villager
     'nghi Trâm là sói, mình chọn Trâm',
     'sói mình cắnn',
   ]) assert.equal(plainTalk(line, names), line);
+});
+
+test('"đổi phiếu hoài" keeps its word, so the memory check still reads it: two moves or the line is refused', () => {
+  const NAMES = ['Lan Anh', 'Gia Bảo', 'Tuấn Kiệt', 'Phương Trang'];
+  const players = NAMES.map((name, i) => ({ id: `p${i}`, name, alive: true }));
+  const view = { kind: 'chat', lang: 'vi', round: 3, phase: 'day_discussion', self: { id: 'p0', name: 'Lan Anh', roleId: 'villager' }, players, chat: [] } as unknown as BotAiView;
+  const known = { names: NAMES.map((n, i): [string, string] => [`p${i}`, n]), rounds: [1, 2].map((d) => ({ d, v: [['p1', 'p2'] as [string, string]], out: null })) };
+  const move = (from: string, to: string) => ({ day: 2, by: 'p1', from, to });
+  for (const said of ['Bảo đổi phiếu hoài', 'Bảo đổi phiếu qua lại hoài', 'Bảo cứ đổi phiếu miết', 'Bảo đổi phiếu suốt']) {
+    const shown = (parseBotAiDecision(view, JSON.stringify({ say: said })) as { vi: string }).vi;
+    assert.equal(shown, said);
+    for (const [moves, fault] of [[[], 'false'], [[move('p2', 'p3')], 'false'], [[move('p2', 'p3'), move('p3', 'p2')], null]] as const) {
+      const recall = recallOf({ known, switched: [...moves] }, 'p0', 3, (n) => shortNames(n, false, true))!;
+      const truth = { names: NAMES, self: 'Lan Anh', voted: [], claimed: [], seer: false, recall };
+      assert.equal(lineFault(shown, { recent: [], self: 'Lan Anh', spoke: [], truth }), fault, `${said}, ${moves.length} moves`);
+    }
+  }
+  assert.equal(plainTalk('Đổi phiếu hoài hoài, ông bênh Trang hoài', NAMES), 'Đổi phiếu hoài, ông bênh Trang');
 });

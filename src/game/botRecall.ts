@@ -124,10 +124,10 @@ function says(low: string, before: string, r: Recall, held?: string): boolean {
     if (d < 1 || d > r.day || (r.closed.includes(d) && !r.ballots.some((b) => b[1] === r.self && b[2] === d))) return true;
   }
   // a ballot moved by somebody who never moved one; "hoài", "qua lại mãi" take two moves
-  const moved = new RegExp(`${L}(${names}|${HE})${R}(?:\\s+(?:đã|mới|lại|cứ|toàn|đừng))*\\s+đổi phiếu(?:\\s+((?:qua lại )?(?:hoài|riết|liên tục|miết|mãi)|nữa|qua lại))${R}`, 'u').exec(low);
+  const moved = new RegExp(`${L}(${names}|${HE})${R}(?:\\s+(?:đã|mới|lại|cứ|toàn|đừng))*\\s+đổi phiếu(?:\\s+((?:qua lại )?(?:hoài|riết|liên tục|miết|mãi|suốt)|nữa|qua lại))${R}`, 'u').exec(low);
   if (moved) {
     const by = whom(moved[1], moved.index);
-    if (by && !(!/hoài|riết|liên tục|miết|mãi/.test(moved[2]) || !r.often ? r.moved : r.often).has(by)) return true;
+    if (by && !(!/hoài|riết|liên tục|miết|mãi|suốt/.test(moved[2]) || !r.often ? r.moved : r.often).has(by)) return true;
   }
   // nobody has voted today, so nobody "is voting" or has "jumped over to" anybody
   if (r.open && new RegExp(`${L}(?:đang vote|(?:nhảy|quay|chuyển) qua (?:dí|vote))\\s+(?:(?:ông|bà|anh|chị)\\s+)?(?:${names}|${SELF})${R}`, 'u').test(low) && !UNSAID.test(low)) return true;

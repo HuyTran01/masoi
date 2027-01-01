@@ -954,8 +954,8 @@ const anhAlone = (names: string[]): RegExp => {
   return new RegExp(`(?<![\\p{L}])([Ôô]ng|[Bb]à) Anh(?![\\p{L}])${rest.length ? `(?! (?:${rest.map((n) => escapeRe(n)).join('|')}))` : ''}`, 'gu');
 };
 
-// "hoài nghi", "suốt đêm" are other words
-const ALWAYS = / (?:hoài(?! (?:nghi|niệm|công))|miết|suốt(?! (?:\d|cả|đêm|ngày|buổi|ván|trận|mấy|từ)))(?![\p{L}])/gu;
+// "hoài nghi", "suốt đêm" are other words; after "đổi phiếu" the word stays, the memory check reads it (botRecall.ts)
+const ALWAYS = /(?<![Đđ]ổi phiếu(?: qua lại)?) (?:hoài(?! (?:nghi|niệm|công))|miết|suốt(?! (?:\d|cả|đêm|ngày|buổi|ván|trận|mấy|từ)))(?![\p{L}])/gu;
 // what a player did at the table; "chỉ" only as pointing at somebody, not as "only"
 const DEED = /(?<![\p{L}])(?:[Vv]ote|[Pp]hiếu|[Đđ]ẩy|[Đđ]ổi|[Bb]ênh|[Dd]ồn|[Cc]à|[Cc]hốt|[Tt]heo (?:đám )?đông|[Tt]heo đuôi|[Cc]hỉ(?=(?: (?:mặt|tay|vào|t|tui|tôi|tao|tớ|mình|ông|bà|nó|người)(?![\p{L}])| \p{Lu})))(?![\p{L}])/u;
 
