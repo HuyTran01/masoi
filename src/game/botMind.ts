@@ -393,8 +393,32 @@ const THINK_MAX = 120;
 /** The whole list travels with every room:state after the match, so it stays well under 40 KB. */
 const THOUGHT_BYTES = 36_000;
 
-/** One line of a bot's memory: the Solo server cuts what a client sends at the same length, or the two prompts differ. */
-export const MEMO_MAX = 160;
+/**
+ * How long the texts of a bot's view may be. The Solo server reads the browser's view again with these
+ * (sanitizeBotAiView), so whoever builds a view cuts at the same number or less: a shorter limit on one side and a
+ * Solo bot remembers less than an Online one. A limit all the same: that door takes whatever a browser sends.
+ */
+export const VIEW_MAX = {
+  /** A display name (apiRouter.ts lets one be this long). */
+  name: 40,
+  /** A line in the chat slice and the pack's talk. */
+  line: 200,
+  /** What a person typed, kept whole where it is answered or weighed. */
+  typed: 500,
+  /** A reason in a bot's head, or behind a ballot. */
+  why: 200,
+  memo: 160,
+  reply: 100,
+  plea: 120,
+  plan: 80,
+  mood: 40,
+  act: 80,
+  intent: 500,
+  /** One day of "earlier days": twenty seats of ballots, moves and quarrels. */
+  history: 2000,
+  /** Bytes the Solo endpoint takes in one request: the view with every field at its limit is about 49,000. */
+  body: 64 * 1024,
+} as const;
 
 export const oneLine = (s: unknown, max = THINK_MAX): string =>
   String(s ?? '')
@@ -402,7 +426,9 @@ export const oneLine = (s: unknown, max = THINK_MAX): string =>
     .replace(/[\u0000-\u001f\u007f]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, max);
+    .slice(0, max)
+    // (a cut that ends on a space would be one shorter when read again)
+    .trimEnd();
 
 const bytes = (v: unknown): number => new TextEncoder().encode(JSON.stringify(v)).length;
 
@@ -493,12 +519,12 @@ export function applyHead(mind: BotMind, day: number, head: HeadIn, living: stri
     mind.suspects = head.suspects
       .filter((s, i, all) => ok(s.id) && all.findIndex((x) => x.id === s.id) === i)
       .slice(0, 3)
-      .map((s) => ({ id: s.id, level: Math.max(1, Math.min(5, Math.round(s.level) || 2)), why: oneLine(s.why, 100) }));
+      .map((s) => ({ id: s.id, level: Math.max(1, Math.min(5, Math.round(s.level) || 2)), why: oneLine(s.why, VIEW_MAX.why) }));
   }
   if (head.trusts) mind.trusts = head.trusts.filter(ok).slice(0, 2);
   if (head.vote !== undefined) mind.vote = head.vote;
-  if (head.plan) mind.plan = oneLine(head.plan, 80);
-  if (head.mood) mind.mood = oneLine(head.mood, 40);
+  if (head.plan) mind.plan = oneLine(head.plan, VIEW_MAX.plan);
+  if (head.mood) mind.mood = oneLine(head.mood, VIEW_MAX.mood);
   if (head.memo) {
     const line = oneLine(head.memo, 80);
     if (line && !mind.memo.includes(line)) mind.memo = [...mind.memo, line].slice(-4);

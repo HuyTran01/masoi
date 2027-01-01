@@ -15,7 +15,7 @@ import type { Says } from './botTable.ts';
 import { cleanOldFriend, type OldFriend } from './oldFriends.ts';
 import { cleanAfter, type AfterView } from './afterMatch.ts';
 import { buildAfterPrompt, buildGhostPrompt, buildHearPrompt, buildPackPrompt, buildSayPrompt, buildTalkPrompt, buildThinkPrompt, buildVotePrompt, seatOrder, asSaid } from './botDayPrompt.ts';
-import { MEMO_MAX, type BotMind, type HeadIn } from './botMind.ts';
+import { VIEW_MAX, type BotMind, type HeadIn } from './botMind.ts';
 import { CAMPFIRE_ABSTAIN_ID } from './agrouMechanics.ts';
 import type { AgrouEmoteId } from './agrouMechanics.ts';
 import type { Language, NightActions, Player, RoleId } from '../types/game.ts';
@@ -230,10 +230,13 @@ const clean = (s: unknown, max: number): string =>
     .replace(/(?<=\p{L})\u00b7(?=\p{L})/gu, '')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, max);
+    .slice(0, max)
+    .trimEnd();
 
 /** Online bots are listed as "Name (Bot)" in lobbies; the model should only ever see and say the plain name. */
 export const plainName = (s: string): string => s.replace(/\s*\((?:bot|Bot)\)\s*$/, '').trim();
+
+const viewName = (s: string): string => clean(plainName(s), VIEW_MAX.name);
 
 /**
  * Builds the chat slice of a view from public messages (ghost chat excluded). Keeps the last GM announcements and
@@ -251,7 +254,7 @@ export function toViewChat(
   ]);
   return pub
     .filter((m) => keep.has(m))
-    .map((m) => ({ from: m.isSystem ? 'GM' : plainName(m.senderName), text: clean(stripBotTag((lang === 'en' && m.textEn) || m.text), LINE_MAX), sys: m.isSystem || undefined, ...(m.isSystem ? {} : { by: m.senderId }) }));
+    .map((m) => ({ from: m.isSystem ? 'GM' : viewName(m.senderName), text: clean(stripBotTag((lang === 'en' && m.textEn) || m.text), LINE_MAX), sys: m.isSystem || undefined, ...(m.isSystem ? {} : { by: m.senderId }) }));
 }
 
 /** The pack's secret night chat for a WOLF bot's view (callers must only use it when the bot is a wolf). */
@@ -280,7 +283,7 @@ export function toGhostTalk(
 
 /** The last human message addressed to the table, for a chat reply view (strings are bounded by sanitize). */
 export function replyFrom(from: string, text: string, botName: string, table?: string[]): BotAiView['replyTo'] {
-  return { from: clean(from, 24) || '?', text: clean(stripBotTag(text), 200), toMe: mentionsName(text, botName, table) };
+  return { from: clean(from, VIEW_MAX.name) || '?', text: clean(stripBotTag(text), VIEW_MAX.line), toMe: mentionsName(text, botName, table) };
 }
 
 /** True when a chat line names this player. With `table` (everybody's names), a word two players share names neither. */
@@ -316,8 +319,8 @@ export function buildBaseView(
     kind,
     lang,
     round,
-    self: { id: bot.id, name: plainName(bot.name), roleId: bot.roleId },
-    players: players.map((p) => ({ id: p.id, name: plainName(p.name), alive: p.isAlive, ...(p.isBot && isWoman(plainName(p.name)) ? { nu: true } : {}) })),
+    self: { id: bot.id, name: viewName(bot.name), roleId: bot.roleId },
+    players: players.map((p) => ({ id: p.id, name: viewName(p.name), alive: p.isAlive, ...(p.isBot && isWoman(plainName(p.name)) ? { nu: true } : {}) })),
     deck: [...new Set(players.map((p) => p.roleId))],
     chat,
     mayorId: mayorId ?? null,
@@ -353,15 +356,15 @@ function cleanMind(raw: unknown, ids: Set<string>): BotMind | undefined {
     day: Math.max(1, Math.min(99, Math.floor(Number(m.day) || 1))),
     suspects: list(m.suspects, 3)
       .filter((x) => ids.has(String(x?.id)))
-      .map((x) => ({ id: String(x.id), level: Math.max(1, Math.min(5, Math.floor(Number(x.level) || 2))), why: clean(x.why, 100) })),
+      .map((x) => ({ id: String(x.id), level: Math.max(1, Math.min(5, Math.floor(Number(x.level) || 2))), why: clean(x.why, VIEW_MAX.why) })),
     trusts: list(m.trusts, 2).map(String).filter((x) => ids.has(x)),
-    vote: target === ABSTAIN || ids.has(target) ? { target, why: clean(m.vote.why, 100), sure: Math.max(1, Math.min(5, Math.floor(Number(m.vote.sure) || 2))) } : null,
-    memo: list(m.memo, 4).map((x) => clean(x, MEMO_MAX)).filter(Boolean),
+    vote: target === ABSTAIN || ids.has(target) ? { target, why: clean(m.vote.why, VIEW_MAX.why), sure: Math.max(1, Math.min(5, Math.floor(Number(m.vote.sure) || 2))) } : null,
+    memo: list(m.memo, 4).map((x) => clean(x, VIEW_MAX.memo)).filter(Boolean),
     hunches: list(m.hunches, 2)
       .filter((x) => ids.has(String(x?.id)))
-      .map((x) => ({ id: String(x.id), why: clean(x.why, 60) })),
-    ...(m.plan ? { plan: clean(m.plan, 80) } : {}),
-    ...(m.mood ? { mood: clean(m.mood, 40) } : {}),
+      .map((x) => ({ id: String(x.id), why: clean(x.why, VIEW_MAX.why) })),
+    ...(m.plan ? { plan: clean(m.plan, VIEW_MAX.plan) } : {}),
+    ...(m.mood ? { mood: clean(m.mood, VIEW_MAX.mood) } : {}),
   };
 }
 
@@ -380,7 +383,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
     const id = String(p?.id ?? '');
     if (!ID_RE.test(id) || ids.has(id)) return null;
     ids.add(id);
-    players.push({ id, name: clean(stripBotTag(String(p?.name ?? '')), 24) || 'Player', alive: Boolean(p?.alive), ...(p?.nu ? { nu: true } : {}) });
+    players.push({ id, name: clean(stripBotTag(String(p?.name ?? '')), VIEW_MAX.name) || 'Player', alive: Boolean(p?.alive), ...(p?.nu ? { nu: true } : {}) });
   }
   const selfId = String(r.self?.id ?? '');
   const roleId = String(r.self?.roleId ?? '') as RoleId;
@@ -390,17 +393,19 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   const after = kind === 'chat' ? cleanAfter(r.after, ids) : undefined;
   if (after) {
     // the match is over: nothing is secret, the dead talk too, and nothing but the chat goes with it
-    const chat = (Array.isArray(r.chat) ? r.chat.slice(-MAX_CHAT) : []).map((c: any) => ({ from: clean(c?.from, 24) || '?', text: clean(stripBotTag(String(c?.text ?? '')), 200), sys: Boolean(c?.sys) || undefined, ...byOf(c) })).filter((c: { text: string }) => c.text);
-    return { kind, lang, round, self, players, chat, after };
+    const chat = (Array.isArray(r.chat) ? r.chat.slice(-MAX_CHAT) : []).map((c: any) => ({ from: clean(c?.from, VIEW_MAX.name) || '?', text: clean(stripBotTag(String(c?.text ?? '')), VIEW_MAX.line), sys: Boolean(c?.sys) || undefined, ...byOf(c) })).filter((c: { text: string }) => c.text);
+    // (the seed draws this line's length and the seat order, `redo` is the line to write again)
+    const redo = r.redo ? clean(r.redo, VIEW_MAX.line) : '';
+    return { kind, lang, round, self, players, chat, after, ...(r.seed ? { seed: clean(r.seed, 64) } : {}), ...(redo ? { redo } : {}) };
   }
   if (!players.find((p) => p.id === selfId)!.alive) {
     // Only a DEAD bot answering in the Ghost channel may carry a view; it never holds night/vote/pack/seer knowledge.
     if (kind !== 'chat' || r.ghostChannel !== true) return null;
     const roles: Record<string, RoleId> = {};
     for (const [id, rid] of Object.entries(r.roles && typeof r.roles === 'object' ? r.roles : {})) if (ids.has(id) && Object.hasOwn(ROLES, String(rid))) roles[id] = rid as RoleId;
-    const talk = (v: unknown) => (Array.isArray(v) ? v.slice(-6) : []).map((c: any) => ({ from: clean(stripBotTag(String(c?.from ?? '')), 24) || '?', text: clean(stripBotTag(String(c?.text ?? '')), 200), ...byOf(c) })).filter((c) => c.text);
+    const talk = (v: unknown) => (Array.isArray(v) ? v.slice(-6) : []).map((c: any) => ({ from: clean(stripBotTag(String(c?.from ?? '')), VIEW_MAX.name) || '?', text: clean(stripBotTag(String(c?.text ?? '')), VIEW_MAX.line), ...byOf(c) })).filter((c) => c.text);
     const gv: BotAiView = { kind, lang, round, self, players, chat: [], ghostChannel: true, ghostTalk: talk(r.ghostTalk), roles };
-    if (Array.isArray(r.chat)) gv.chat = r.chat.slice(-MAX_CHAT).map((c: any) => ({ from: clean(c?.from, 24) || '?', text: clean(stripBotTag(String(c?.text ?? '')), 200), sys: Boolean(c?.sys) || undefined, ...byOf(c) })).filter((c: { text: string }) => c.text);
+    if (Array.isArray(r.chat)) gv.chat = r.chat.slice(-MAX_CHAT).map((c: any) => ({ from: clean(c?.from, VIEW_MAX.name) || '?', text: clean(stripBotTag(String(c?.text ?? '')), VIEW_MAX.line), sys: Boolean(c?.sys) || undefined, ...byOf(c) })).filter((c: { text: string }) => c.text);
     return gv;
   }
   const idList = (v: unknown): string[] =>
@@ -443,19 +448,19 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   }
   if (kind === 'chat' && r.replyTo && typeof r.replyTo === 'object') {
     // room for several lines typed in a row
-    const text = clean(stripBotTag(String(r.replyTo.text ?? '')), 500);
-    const part = clean(stripBotTag(String(r.replyTo.part ?? '')), 200);
+    const text = clean(stripBotTag(String(r.replyTo.text ?? '')), VIEW_MAX.typed);
+    const part = clean(stripBotTag(String(r.replyTo.part ?? '')), VIEW_MAX.typed);
     const stance = r.replyTo.stance;
     if (text)
       view.replyTo = {
-        from: clean(stripBotTag(String(r.replyTo.from ?? '')), 24) || '?',
+        from: clean(stripBotTag(String(r.replyTo.from ?? '')), VIEW_MAX.name) || '?',
         text,
         toMe: Boolean(r.replyTo.toMe),
         ...(part ? { part } : {}),
         ...(r.replyTo.bot === true ? { bot: true } : {}),
         ...(SAYS.includes(r.replyTo.says) ? { says: r.replyTo.says as Says } : {}),
         ...againOf(r.replyTo.again),
-        ...(r.replyTo.follow?.q ? { follow: { q: clean(stripBotTag(String(r.replyTo.follow.q)), 200), ...(r.replyTo.follow.last === true ? { last: true } : {}) } } : {}),
+        ...(r.replyTo.follow?.q ? { follow: { q: clean(stripBotTag(String(r.replyTo.follow.q)), VIEW_MAX.typed), ...(r.replyTo.follow.last === true ? { last: true } : {}) } } : {}),
         ...((stance?.as === 'join' || stance?.as === 'defend') && ids.has(String(stance.about)) ? { stance: { as: stance.as, about: String(stance.about) } } : {}),
       };
   }
@@ -465,13 +470,13 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
     view.defend = { votes, by };
   }
   if (kind === 'chat' && r.hitBy && typeof r.hitBy === 'object' && (BOT_PROPS as readonly string[]).includes(String(r.hitBy.prop))) {
-    const from = clean(stripBotTag(String(r.hitBy.from ?? '')), 24);
+    const from = clean(stripBotTag(String(r.hitBy.from ?? '')), VIEW_MAX.name);
     if (from) view.hitBy = { from, prop: r.hitBy.prop as (typeof BOT_PROPS)[number] };
   }
   if (Array.isArray(r.chat)) {
     view.chat = r.chat.slice(-MAX_CHAT).map((c: any) => ({
-      from: clean(c?.from, 24) || '?',
-      text: clean(stripBotTag(String(c?.text ?? '')), 200),
+      from: clean(c?.from, VIEW_MAX.name) || '?',
+      text: clean(stripBotTag(String(c?.text ?? '')), VIEW_MAX.line),
       sys: Boolean(c?.sys) || undefined,
       ...byOf(c),
     })).filter((c: { text: string; sys?: boolean }) => c.text && !(c.sys && PRIVATE_SYS.test(c.text)));
@@ -480,13 +485,13 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   if (isWolfRole(roleId) && (kind !== 'chat' || r.wolfChannel === true) && Array.isArray(r.wolfTalk)) {
     const wt = r.wolfTalk
       .slice(-6)
-      .map((c: any) => ({ from: clean(stripBotTag(String(c?.from ?? '')), 24) || '?', text: clean(stripBotTag(String(c?.text ?? '')), 200), ...byOf(c) }))
+      .map((c: any) => ({ from: clean(stripBotTag(String(c?.from ?? '')), VIEW_MAX.name) || '?', text: clean(stripBotTag(String(c?.text ?? '')), VIEW_MAX.line), ...byOf(c) }))
       .filter((c: { text: string }) => c.text);
     if (wt.length) view.wolfTalk = wt;
   }
   if (isWolfRole(roleId) && kind === 'chat' && r.wolfChannel === true) view.wolfChannel = true;
   if (Array.isArray(r.mem)) {
-    const mem = r.mem.slice(0, 4).map((x: unknown) => clean(x, 160)).filter(Boolean);
+    const mem = r.mem.slice(0, 4).map((x: unknown) => clean(x, VIEW_MAX.memo)).filter(Boolean);
     if (mem.length) view.mem = mem;
   }
   if (kind === 'vote' && r.revote && typeof r.revote === 'object') {
@@ -497,34 +502,34 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
     view.plea = r.plea
       .filter((q: any) => ids.has(String(q?.id)))
       .slice(0, 3)
-      .map((q: any) => ({ id: String(q.id), text: clean(q.text, 120) }))
+      .map((q: any) => ({ id: String(q.id), text: clean(q.text, VIEW_MAX.plea) }))
       .filter((q: { text: string }) => q.text);
   if (kind === 'vote' && Array.isArray(r.args)) {
     view.args = r.args
       .slice(-6)
-      .map((c: any) => ({ from: clean(stripBotTag(String(c?.from ?? '')), 24) || '?', text: clean(stripBotTag(String(c?.text ?? '')), 200) }))
+      .map((c: any) => ({ from: clean(stripBotTag(String(c?.from ?? '')), VIEW_MAX.name) || '?', text: clean(stripBotTag(String(c?.text ?? '')), VIEW_MAX.typed) }))
       .filter((c: { text: string }) => c.text);
   }
   if (kind === 'vote' && view.revote && Array.isArray(r.hear))
     view.hear = r.hear
       .filter((h: any) => ids.has(String(h?.id)))
       .slice(0, 20)
-      .map((h: any) => ({ id: String(h.id), why: clean(h.why, 100) }));
+      .map((h: any) => ({ id: String(h.id), why: clean(h.why, VIEW_MAX.why) }));
   const mind = cleanMind(r.mind, ids);
   if (mind) view.mind = mind;
-  if (Array.isArray(r.history)) view.history = r.history.slice(-3).map((x: unknown) => clean(x, 400)).filter(Boolean);
+  if (Array.isArray(r.history)) view.history = r.history.slice(-3).map((x: unknown) => clean(x, VIEW_MAX.history)).filter(Boolean);
   if (kind === 'chat' && r.nudge === true) view.nudge = true;
   if (kind === 'chat' && Array.isArray(r.record)) {
     const known = (v: unknown) => (Array.isArray(v) ? v.map(String).filter((x) => ids.has(x)).slice(0, 4) : []);
     view.record = r.record
       .filter((x: any) => ids.has(String(x?.id)))
       .slice(0, 20)
-      .map((x: any) => ({ id: String(x.id), said: Math.max(0, Math.min(99, Math.floor(Number(x.said)) || 0)), ...(x.last ? { last: clean(x.last, 160) } : {}), against: known(x.against), backed: known(x.backed) }));
+      .map((x: any) => ({ id: String(x.id), said: Math.max(0, Math.min(99, Math.floor(Number(x.said)) || 0)), ...(x.last ? { last: clean(x.last, VIEW_MAX.typed) } : {}), against: known(x.against), backed: known(x.backed) }));
   }
   const act = SAY_ACTS.find((a) => a === r.say?.act);
   if (kind === 'chat' && act) {
     const bit = (v: unknown, max: number) => clean(stripBotTag(String(v ?? '')), max);
-    view.say = { act, from: bit(r.say.from, 24), y: bit(r.say.y, 80), cur: bit(r.say.cur, 24), ...(r.say.to ? { to: bit(r.say.to, 24) } : {}), ...(r.say.why ? { why: bit(r.say.why, 100) } : {}), ...(END_HOWS.includes(r.say.end?.how) ? { end: { how: r.say.end.how, way: Math.abs(Math.trunc(Number(r.say.end.way))) || 0, ...(r.say.end.z ? { z: bit(r.say.end.z, 24) } : {}) } } : {}), ...(r.say.told === true ? { told: true } : {}), ...(r.say.torn === true ? { torn: true } : {}), ...(r.say.mixed === true ? { mixed: true } : {}), ...againOf(r.say.again) };
+    view.say = { act, from: bit(r.say.from, VIEW_MAX.name), y: bit(r.say.y, VIEW_MAX.why), cur: bit(r.say.cur, VIEW_MAX.name), ...(r.say.to ? { to: bit(r.say.to, VIEW_MAX.name) } : {}), ...(r.say.why ? { why: bit(r.say.why, VIEW_MAX.why) } : {}), ...(END_HOWS.includes(r.say.end?.how) ? { end: { how: r.say.end.how, way: Math.abs(Math.trunc(Number(r.say.end.way))) || 0, ...(r.say.end.z ? { z: bit(r.say.end.z, VIEW_MAX.name) } : {}) } } : {}), ...(r.say.told === true ? { told: true } : {}), ...(r.say.torn === true ? { torn: true } : {}), ...(r.say.mixed === true ? { mixed: true } : {}), ...againOf(r.say.again) };
   }
   if (Array.isArray(r.pinned)) {
     const dayNo = (v: unknown): number | undefined => (Number(v) >= 1 ? Math.min(99, Math.floor(Number(v))) : undefined);
@@ -541,20 +546,20 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
         ...(c.on && typeof c.on === 'object' ? { on: Object.fromEntries(Object.entries(c.on).filter(([id, d]) => ids.has(id) && dayNo(d)).map(([id, d]) => [id, dayNo(d)!])) } : {}),
         wolves: known(c.wolves),
         goods: known(c.goods),
-        replies: (Array.isArray(c.replies) ? c.replies : []).filter((x: any) => ids.has(String(x?.id))).slice(0, 2).map((x: any) => ({ id: String(x.id), text: clean(x.text, 100) })),
+        replies: (Array.isArray(c.replies) ? c.replies : []).filter((x: any) => ids.has(String(x?.id))).slice(0, 2).map((x: any) => ({ id: String(x.id), text: clean(x.text, VIEW_MAX.reply) })),
         ...(c.dead ? { dead: clean(c.dead, 30) } : {}),
       }));
   }
   const ev = r.event as any;
-  if (ev && ['accused', 'claim', 'rally', 'mustClaim', 'voted', 'moved'].includes(ev.t)) view.event = { t: ev.t, by: clean(ev.by, 24), at: clean(ev.at, 24), ...(ev.clean ? { clean: true } : {}) };
-  if (Array.isArray(r.acts)) view.acts = r.acts.slice(-4).map((x: unknown) => clean(x, 80)).filter(Boolean);
+  if (ev && ['accused', 'claim', 'rally', 'mustClaim', 'voted', 'moved'].includes(ev.t)) view.event = { t: ev.t, by: clean(ev.by, VIEW_MAX.name), at: clean(ev.at, VIEW_MAX.name), ...(ev.clean ? { clean: true } : {}) };
+  if (Array.isArray(r.acts)) view.acts = r.acts.slice(-4).map((x: unknown) => clean(x, VIEW_MAX.act)).filter(Boolean);
   if (kind === 'chat' && r.redo) view.redo = clean(r.redo, 200) || undefined;
   if (view.redo && r.aped === true) view.aped = true;
   if (view.redo && typeof r.denied === 'string') view.denied = clean(r.denied, 200) || undefined;
   // what the game drew for an unprompted line: it goes into the task, so one bounded line in each language
   if (kind === 'chat' && r.intent && typeof r.intent === 'object') {
-    const vi = clean(r.intent.vi, 320);
-    if (vi) view.intent = { vi, en: clean(r.intent.en, 320) || vi };
+    const vi = clean(r.intent.vi, VIEW_MAX.intent);
+    if (vi) view.intent = { vi, en: clean(r.intent.en, VIEW_MAX.intent) || vi };
   }
   if (kind === 'think' && r.aside) view.aside = clean(r.aside, 200) || undefined;
   // an earlier match is small talk: never beside an answer, a defence or a claim, and never where a ballot or a head is made

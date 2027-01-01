@@ -6,7 +6,7 @@ import { sparesSeer } from './seerTrust.ts';
 import { askedSeats, bareCall } from './botAsked.ts';
 import { MORNING_ASKERS, askers, isBigTable, leftOut } from './bigTable.ts';
 import { ABSTAIN, hasSecret, mentionsName, namesDead, packVoteWish, covered, saidWolves, plainName, reasonFor, type BotAct, type BotAiDecision, type BotAiView, type SayTask } from './botAi.ts';
-import { doomedMate, addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, pinDays, sway, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn, MEMO_MAX, oneLine } from './botMind.ts';
+import { doomedMate, addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, pinDays, sway, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn, VIEW_MAX, oneLine } from './botMind.ts';
 import { ROLES } from './roles.ts';
 import { personaOf, pushedOf, type Persona, type Pushed, honorific, wornHabits } from './botPersona.ts';
 import { isGrunt, isProof, sansProof, sansResult, offBook, ASK_WHOM, againstBallot, saysBlank, stillOn, asksBack, CONCEDE, type LineRules, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, inFull, mostly, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, scriptedAgain, shortNames, styleLine, trimTics, typingMs, type Intent, ownPronouns, restates, ballotLie, toSelf, offCourse, parroting, shortEcho, dropHabits, bareName, dropYes, ONLY_YES, samePhrase } from './botVoice.ts';
@@ -192,7 +192,7 @@ export function dressView(view: BotAiView, s: Pick<LiveTable, 'minds' | 'table' 
   if (s.votes.length) view.votes = s.votes.filter((v) => v.targetId).map((v) => ({ voter: v.voterId, target: v.targetId }));
   // outlives blindBallot: it is what the person said, not the tally
   const plea = view.kind === 'vote' ? Object.entries(s.table.answered ?? {}).filter(([id]) => s.votes.some((v) => v.targetId === id)) : [];
-  if (plea.length) view.plea = plea.map(([id, text]) => ({ id, text: text.slice(0, 120) }));
+  if (plea.length) view.plea = plea.map(([id, text]) => ({ id, text: oneLine(text, VIEW_MAX.plea) }));
   // what each seat has really done today, for whoever is about to talk about it
   const today = (s.chat ?? []).filter((c) => c.at >= (s.dayStartedAt ?? 0));
   const mine = (list: Array<{ day: number; by: string; at: string }> | undefined, id: string) => [...new Set((list ?? []).filter((x) => x.by === id && x.day === s.day).map((x) => x.at))].slice(-4);
@@ -304,7 +304,7 @@ export const shoutsVote = (name: string, rng: () => number): boolean => rng() > 
 /** The bot's own note of where its ballot went today, one a day. */
 function noteVote(mind: BotMind, day: number, who: string, why: string, en?: boolean): void {
   const head = en ? `day ${day} I voted` : `ngày ${day} t vote`;
-  mind.memo = [...mind.memo.filter((m) => !m.startsWith(head)), oneLine(`${head} ${who}${why ? ` (${why})` : ''}`, MEMO_MAX)].slice(-4);
+  mind.memo = [...mind.memo.filter((m) => !m.startsWith(head)), oneLine(`${head} ${who}${why ? ` (${why})` : ''}`, VIEW_MAX.memo)].slice(-4);
 }
 
 /**
@@ -326,7 +326,7 @@ export function recordVote(store: BotMinds, botId: string, day: number, target: 
   const why = target === ABSTAIN ? (o.why ?? (o.moved ? '' : o.en ? 'nobody is suspicious enough' : 'chưa nghi ai đủ')) : (o.why || known);
   mind.day = day;
   const backed = mind.suspects.find((s) => s.id === target && s.level >= 4);
-  mind.vote = { target, why: backed?.why ?? why, sure: backed?.level ?? o.sure ?? 2 };
+  mind.vote = { target, why: oneLine(backed?.why ?? why, VIEW_MAX.why), sure: backed?.level ?? o.sure ?? 2 };
   const who = target === ABSTAIN ? (o.en ? 'nobody' : 'trắng') : o.names(target);
   noteVote(mind, day, who, why, o.en);
   // with a secret, the reason out of its head is what it shows, never what it thinks
