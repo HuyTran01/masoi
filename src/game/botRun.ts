@@ -478,6 +478,12 @@ const NO_REASON = /(?<![\p{L}])(?:t|tui|tao|m|mày|bạn|tại|vote|nghi|k|ko|kh
 /** Whether the line takes up anything of the reason. */
 const carries = (line: string, reason: string, names: string[]) => touches(line.replace(NO_REASON, ' '), reason.replace(NO_REASON, ' '), [...names, ...shortNames(names).values()]);
 
+/** How often this bot has already given the reason. By its words: said to somebody, their name is "m" or "bạn" in it. */
+const toldTimes = (s: LiveTable, botId: string, reason: string) => {
+  const names = s.seats.map((p) => plainName(p.name));
+  return s.chat.filter((c) => c.senderId === botId && carries(c.text, reason, names)).length;
+};
+
 /** The ready-made line that fits what a person typed. */
 const SAYS_LINE: Partial<Record<Says, Intent>> = { greet: 'greet', learn: 'teach', rude: 'ribbed', clean: 'nitpick' };
 
@@ -540,7 +546,7 @@ function fallbackLine(s: LiveTable, botId: string, why: Why, r: Ready, rng: () =
     case 'answer':
       if (ASKS_WHY.test(why.text) && why.toMe) {
         // the same reason a third time is no answer
-        const worn = Boolean(mind.vote?.why) && s.chat.filter((c) => c.senderId === botId && c.text.includes(mind.vote!.why)).length >= 2;
+        const worn = Boolean(mind.vote?.why) && toldTimes(s, botId, mind.vote!.why) >= 2;
         if (worn) return say(shortWord(why));
         if (vote && vote !== ABSTAIN) return mind.vote?.target === vote && mind.vote.why ? say('why', undefined, mind.vote.why) : say('whyRandom');
         if (top) return say('suspect', nameIn(s, top.id), top.why);
@@ -857,7 +863,9 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
           if (!vote?.why || !asker || !asksWhyVote(why.text, [plainName(s.seats.find((p) => p.id === job.botId)?.name ?? '')]) || vote.target !== asker.id || !s.votes.some((v) => v.voterId === job.botId && v.targetId === asker.id)) return undefined;
           const names = s.seats.map((p) => plainName(p.name));
           // one about their keeping quiet is not to be read out at all
-          return isSilenceTalk(vote.why) || !carries(vote.why, vote.why, names) ? undefined : { why: vote.why, names };
+          // the same reason a third time is no answer: nothing is asked of that one
+          const told = toldTimes(s, job.botId, vote.why);
+          return isSilenceTalk(vote.why) || !carries(vote.why, vote.why, names) || told >= 2 ? undefined : { why: vote.why, names, again: told > 0 };
         })
       : undefined;
   // somebody asking this bot: what it answers is remembered, so that pushing on it is known for what it is
@@ -1177,7 +1185,10 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   if (!own && !looked && owed && line && room.live((s) => !clean(line!.vi, ready(s, job.botId, room.now()).rules))) line = ruleLine(why, prep.ready.persona, () => room.rng()) ?? room.live(shortLine);
  // asked twice and still nothing of it: the reason itself is the answer
   if (held && !looked && !(line && carries(line.vi, held.why, held.names))) {
-    const vi = /^(?:tại|vì|do)\s/iu.test(held.why) || prep.view.lang === 'en' ? held.why : `tại ${held.why}`;
+    // (the very line over again reads as a stuck bot, and is not sent)
+    const en = prep.view.lang === 'en';
+    const said = /^(?:tại|vì|do)\s/iu.test(held.why) || en ? held.why : `tại ${held.why}`;
+    const vi = held.again ? `${en ? 'like i said,' : 't nói rồi,'} ${said}` : said;
     // a reason the cards show to be untrue is not read out for it
     const fault = room.live((s) => lineFault(vi, { ...ready(s, job.botId, room.now()).rules, recent: [], said: undefined, looks: undefined }));
     if (fault !== 'false' && fault !== 'vulgar') {

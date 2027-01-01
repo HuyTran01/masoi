@@ -15,7 +15,7 @@ const flush = async () => {
 };
 
 /** Bot p1 votes the person and holds `reason`; the model writes `drafts` in turn. Returns what p1 answered and what it was asked. */
-async function asked(drafts: string[], question = 'sao vote t', reason = REASON) {
+async function asked(drafts: string[], question = 'sao vote t', reason = REASON, times = 1) {
   const realFetch = globalThis.fetch;
   const realRandom = Math.random;
   let seed = 7;
@@ -56,8 +56,10 @@ async function asked(drafts: string[], question = 'sao vote t', reason = REASON)
     await wait(1000);
     const mind = mindOf(minds, 'p1');
     Object.assign(mind, { day: 1, vote: { target: 'p0', why: reason, sure: 3 } });
-    messages.push({ id: 'h0', senderId: 'p0', senderName: NAMES[0], text: question, timestamp: Date.now() });
-    await wait(12_000);
+    for (let i = 0; i < times; i++) {
+      messages.push({ id: `h${i}`, senderId: 'p0', senderName: NAMES[0], text: question, timestamp: Date.now() });
+      await wait(12_000);
+    }
     return { said, views };
   } finally {
     mock.timers.reset();
@@ -93,7 +95,10 @@ test('an answer that has the reason is said as written, and the person asking is
   assert.doesNotMatch(r.said[0], /lan anh/i);
   shows(r.said, /làm bộ ngây thơ/);
   assert.equal(toYou('tại Lan Anh làm bộ ngây thơ quá', 'Lan Anh', 'm', NAMES), 'tại m làm bộ ngây thơ quá');
-  assert.equal(toYou('ông Long cứ hỏi dồn t hoài', 'Long', 'ông', NAMES), 'ông cứ hỏi dồn t hoài');
+  assert.equal(toYou('ông Long cứ hỏi dồn t hoài', 'Long', 'm', NAMES), 'm cứ hỏi dồn t hoài');
+  // "ông", "bà", "anh", "chị" say who they are, and a name says nothing about that: the name stays
+  for (const goi of ['ông', 'bà', 'anh', 'chị', 'mn'])
+    assert.equal(toYou('tại Lan Anh làm bộ ngây thơ', 'Lan Anh', goi, NAMES), 'tại Lan Anh làm bộ ngây thơ', goi);
   assert.equal(toYou('t nghi Lan Anh', 'Lan Anh', 'bạn', NAMES), 't nghi bạn');
   for (const line of ['Lan Anh ơi bình tĩnh', 'Lan Anh, t thấy lạ', 'thôi mà Lan Anh', 'Long lạ á'])
     assert.equal(toYou(line, 'Lan Anh', 'm', NAMES), line);
@@ -110,4 +115,11 @@ test('being quiet is never why a person is suspected', () => {
 test('a held reason about their keeping quiet is not read to a person either', async () => {
   const r = await asked(['k chắc', 'k chắc'], 'sao vote t', 'Lan Anh im re từ nãy');
   assert.doesNotMatch(r.said.join(' '), /im re|ít nói|im im/);
+});
+
+test('asked a third time, the reason is not read out again', async () => {
+  const r = await asked(['k chắc'], 'sao vote t', REASON, 3);
+  assert.equal(r.said.length, 3, r.said.join(' | '));
+  assert.ok(r.said[2] !== r.said[0] && r.said[2] !== r.said[1], r.said.join(' | '));
+  assert.doesNotMatch(r.said[2], /ngây thơ/);
 });

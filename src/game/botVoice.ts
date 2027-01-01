@@ -925,16 +925,19 @@ export function casualNames(line: string, names: string[], sex?: (name: string) 
   return sex ? rightHonorifics(s, names, sex) : s;
 }
 
+// "ông", "bà", "anh", "chị" say who they are, which a person's name does not (botPersona.ts)
+const ANYBODY = new Set(['m', 'mày', 'bạn', 'cậu', 'em']);
+
 /**
  * A person answered is spoken to: "tại Lan Anh làm bộ" said to Lan Anh is "tại m làm bộ". A name called out ("Lan Anh
- * ơi", "…, Lan Anh") stays.
+ * ơi", "…, Lan Anh") stays, and so does the name where the only word for them guesses at them.
  */
 export function toYou(line: string, person: string, goi: string, names: string[]): string {
-  const you = goi === 'mn' ? 'bạn' : goi;
+  if (!ANYBODY.has(goi)) return line;
   const called = [person, shortNames(names, false).get(person)].filter((n): n is string => Boolean(n));
   const name = `(?:(?<![\\p{L}])(?:ông|bà|con|thằng|cô|anh|chị|bạn|nhỏ|bé)\\s+)?(?<![\\p{L}])(?:${called.map(escapeRe).join('|')})(?![\\p{L}])`;
   const about = new RegExp(`${name}(?=\\s+(?!(?:ơi|à|hả|nè|nha|nhé|ạ|đó)(?![\\p{L}]))[\\p{L}])|(?<=(?<![\\p{L}])(?:nghi|ngờ|vote|treo|tại|vì|thấy|soi|bênh|tin|chọn|của|với)\\s)${name}`, 'giu');
-  return line.normalize('NFC').replace(about, you);
+  return line.normalize('NFC').replace(about, goi);
 }
 
 /** An answer to "TrầnVăn Huy" that says just "Huy" means him, though another Huy sits at the table. */
