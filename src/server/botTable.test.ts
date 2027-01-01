@@ -8,7 +8,7 @@ import { buildBotAiPrompt, parseBotAiDecision, sanitizeBotAiView, ABSTAIN, type 
 import { mindOf, onSoloTyping, type BotMinds } from '../game/botMind.ts';
 import { lineFault, scriptedLine } from '../game/botVoice.ts';
 import { personaOf } from '../game/botPersona.ts';
-import { personaIn } from '../game/botRun.ts';
+import { personaIn, spreadLean } from '../game/botRun.ts';
 import { parseClaim } from '../game/claims.ts';
 import { newTable, stances, tableAsk, tableDone, tableDue, tableNextAt, tableReload, tableSync, type TableCtx } from '../game/botTable.ts';
 import { emptyMinds } from '../game/botMind.ts';
@@ -146,6 +146,55 @@ withClock('the morning of day 1: with nothing said, no seat is picked on by more
   } finally {
     Math.random = random;
   }
+});
+
+test('a hunch may be shared by two; the third to draw it is steered away', () => {
+  const minds = emptyMinds();
+  const living = ['a', 'b', 'c', 'x', 'y'];
+  // every bot draws x first and y on a second look
+  const drawn = new Map<string, number>();
+  const s = { day: 1, minds, lean: (bot: string) => (drawn.set(bot, (drawn.get(bot) ?? 0) + 1), drawn.get(bot) === 1 ? 'x' : 'y') };
+  assert.deepEqual(['a', 'b', 'c'].map((bot) => spreadLean(s, bot, living)), ['x', 'x', 'y']);
+});
+
+test('a last call pulls two who are on neither front runner and not sure, to the first name', () => {
+  const t = newTable();
+  const minds = emptyMinds();
+  const seats = ['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7'].map((id) => ({ id, name: id.toUpperCase(), alive: true, bot: true }));
+  const ctx = { matchKey: 'm', day: 2, phase: 'day_voting', endsAt: 100_000, dayStartedAt: 0, seats, votes: [] as Array<{ voterId: string; targetId: string }>, chat: [], minds, rng: () => 0.5 };
+  tableSync(t, { ...ctx, now: 1000 });
+  mindOf(minds, 'b7').vote = { target: 'b6', why: '', sure: 3 };
+  const votes = [['b3', 'b1'], ['b4', 'b1'], ['b1', 'b2'], ['b2', 'b3'], ['b5', 'b4'], ['b6', 'b5'], ['b7', 'b6']].map(([voterId, targetId]) => ({ voterId, targetId }));
+  tableSync(t, { ...ctx, now: 95_000, votes });
+  const piles = t.jobs.filter((j) => j.kind === 'pile');
+  const pulled = piles.filter((j) => j.pulled);
+  assert.equal(pulled.length, 2, JSON.stringify(piles));
+  assert.ok(pulled.every((j) => j.targets?.join() === 'b1' && ['b2', 'b5', 'b6'].includes(j.botId)), JSON.stringify(pulled));
+  assert.equal(new Set(piles.map((j) => j.botId)).size, piles.length, 'one job a bot');
+});
+
+withClock('Online, day 1: the called name gets the two pulled along even when nobody follows on a whim', async () => {
+  const t = day(() => null, false);
+  // every draw comes out high: nobody closes ranks by itself
+  t.mgr.rng = () => 0.999;
+  t.toVote();
+  const to = (who: string, names: string[]) => names.map((n) => ({ voterId: t.id[n], targetId: t.id[who] }));
+  Object.assign(t.m(), {
+    dayBotVotesComputed: true,
+    botVotePlan: [],
+    dayVotes: [
+      ...to('Lan Anh', ['Hoàng Nam', 'Tuấn Kiệt', 'Gia Bảo']),
+      ...to('Quỳnh Anh', ['Thảo Vy', 'Lan Anh']),
+      ...to('Hoàng Nam', ['Bảo Trâm']),
+      ...to('Tuấn Kiệt', ['Minh Khôi']),
+      ...to('Gia Bảo', ['Đức Anh']),
+      ...to('Thảo Vy', ['Quỳnh Anh']),
+    ],
+  });
+  t.mgr.botAi!.poke(t.code);
+  await t.wait(75_000);
+  const on = [...t.votes().values()].filter((x) => x === t.id['Lan Anh']).length;
+  assert.equal(on, 5, `${on}`);
 });
 
 const VILLAGE = ['Lan Anh', 'Hoàng Nam', 'Tuấn Kiệt', 'Gia Bảo', 'Thảo Vy', 'Quỳnh Anh'];

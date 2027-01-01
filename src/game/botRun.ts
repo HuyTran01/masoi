@@ -723,14 +723,15 @@ function holdClaims(s: Pick<LiveTable, 'minds' | 'table' | 'seats' | 'matchKey'>
 }
 
 /**
- * With nothing to go on the scripted pick is a draw, one per bot, and draws bunch up on a seat. So it is drawn once per
- * living seat and the one fewest others took this morning is kept. A pick with a reason comes out the same every time.
+ * With nothing to go on the scripted pick is a draw, one per bot, and draws bunch up on a seat. Two bots may share one;
+ * a pick two others already took is drawn again, once per living seat at most, and the least taken is kept. A pick with
+ * a reason comes out the same every time.
  */
-function spreadLean(s: LiveTable, botId: string, living: string[]): string | undefined {
+export function spreadLean(s: Pick<LiveTable, 'day' | 'minds' | 'lean'>, botId: string, living: string[]): string | undefined {
   const taken = (id: string) => living.filter((b) => b !== botId && s.minds.minds[b]?.leant === `${s.day}:${id}`).length;
   let best: string | undefined;
-  // a seat nobody has taken cannot be beaten: stop there, each draw works out every bot's ballot
-  for (let i = 0; i < living.length && (!best || taken(best)); i++) {
+  // stop at the first seat with room: each draw works out every bot's ballot
+  for (let i = 0; i < living.length && (!best || taken(best) >= 2); i++) {
     const id = s.lean?.(botId);
     if (id && living.includes(id) && (!best || taken(id) < taken(best))) best = id;
   }
@@ -1409,10 +1410,11 @@ async function pile(room: BotRoom, job: TableJob): Promise<void> {
       if (targets.includes(current) || (mind.vote?.sure ?? 2) > 3) return null;
       // day one has little to go on: fewer close ranks. Drawn before looking at who can be voted: whoever cannot go
       // for the called name goes to another, and a village that stays put is common enough to hide one that must
-      if (room.rng() >= (persona.herd ? HERD_FOLLOW : FOLLOW[persona.lay]) * (s.day === 1 ? 0.6 : 1)) return null;
+      // one the call pulled along goes to the called name, or stays
+      if (!job.pulled && room.rng() >= (persona.herd ? HERD_FOLLOW : FOLLOW[persona.lay]) * (s.day === 1 ? 0.6 : 1)) return null;
       const open = (id: string) => may(id) && !spared(id) && id !== current && !mind.trusts.includes(id) && !mind.eased?.includes(id) && !mind.weighed?.includes(id);
       const weight = (id: string) => s.votes.filter((v) => v.targetId === id).length + (mind.suspects.some((x) => x.id === id) ? 1.5 : 0);
-      target = targets.filter(open).sort((a, b) => weight(b) - weight(a))[0] ?? [...mind.suspects, ...mind.hunches].find((x) => open(x.id))?.id;
+      target = targets.filter(open).sort((a, b) => weight(b) - weight(a))[0] ?? (job.pulled ? undefined : [...mind.suspects, ...mind.hunches].find((x) => open(x.id))?.id);
       if (!target) return null;
     }
     const claimed = s.table.claims.some((c) => c.by === job.botId && c.role === 'seer');
