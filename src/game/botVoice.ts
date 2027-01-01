@@ -12,7 +12,7 @@ import { PADDING, PERSONAS, personaOf, type Persona } from './botPersona.ts';
 const BOILERPLATE =
   /chưa có (?:đủ )?căn cứ|lập luận|giải thích (?:cho )?(?:cụ thể|rõ ràng)|lý do cụ thể|cũng có lý,? (?:nên|cho nên)|cũng có lý,? mình|tiếc (?:cho|quá)|từ đầu (?:tới|đến) giờ|thuyết phục|quan sát thêm|để mọi người cùng|as an ai|makes a fair point|solid argument|concrete (?:reason|evidence)/i;
 /** Saying one is no part of this table: a model that took a call by name for a stranger's chat. */
-const NOT_HERE = /(?<!\p{L})(?:t|tui|tao|mình|tớ|em|tên)(?!\p{L})[^.,!?]{0,20}(?<!\p{L})(?:đâu|không|ko|k|chả|chẳng)\s+(?:(?:có|phải)\s+(?:tên\s+)?)?(?:ở\s+)?(?:ở|trong)\s+(?:cái\s+)?(?:nhóm|bàn|danh sách|ván|phòng)(?!\p{L})|not (?:even )?(?:in|part of) (?:this|the) (?:group|table|list|game)/iu;
+const NOT_HERE = /(?<!\p{L})(?:t|tui|tao|mình|tớ|em|tên)(?!\p{L})[^.,!?]{0,20}(?<!\p{L})(?:đâu|không|ko|k|chả|chẳng)\s+(?:(?:có|phải)\s+(?:tên\s+)?)?(?:ở\s+)?(?:ở|trong)\s+(?:cái\s+)?(?:nhóm|bàn|danh sách|ván|phòng)(?!\p{L})(?!\s+(?:sói|đó|đấy|cãi|lúc|nghi))|not (?:even )?(?:in|part of) (?:this|the) (?:group|table|list|game)/iu;
 const VULGAR = /(?<!\p{L})(đụ|đkm|dkm|đm|đmm|dm|dmm|vcl|vl|vkl|cl|cmm|đcm|dcm|đéo|đếch|địt|lồn|cặc|đĩ|fuck\w*|shit)(?!\p{L})/iu;
 /** Said to somebody's face, these are for no bot's mouth: with marks or without, dotted or spaced out. */
 const INSULTS = ['ngu như', 'óc chó', 'đồ chó', 'như chó', 'đồ ngu', 'súc vật', 'súc sinh', 'mất dạy', 'khốn nạn', 'vô học', 'mẹ mày', 'má mày', 'bố mày', 'tổ cha', 'chết mẹ', 'câm mồm', 'câm họng', 'idiot', 'moron', 'stupid', 'retard', 'bitch', 'asshole', 'dumbass', 'stfu', 'kys'];
