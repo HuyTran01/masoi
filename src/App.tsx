@@ -2931,29 +2931,28 @@ export default function App() {
         try {
           if (stale()) return;
           const c = aiCtxRef.current;
-          let line: string | undefined;
+          // ready-made lines are for a table without AI: with it on, a failed call or a spent budget is silence
           if (soloAiOn()) {
-            line = await askHidden(channel, bot, replyNth(channel));
-            if (stale() || line === '') return;
+            const own = await askHidden(channel, bot, replyNth(channel));
+            if (own && !stale()) sayHidden(channel, bot, own, `bot_${channel}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, true);
+            return;
           }
-          const scripted = !line;
-          if (!line) {
-            const avoid = lastBotLine(channel);
-            if (channel === 'ghost') line = scriptedGhostReply(text, Math.random, avoid)[c.lang];
-            else if (phaseRef.current === 'night') {
-              const preyPool = playersRef.current.filter((p) => p.isAlive && !canSeeWolfChat(p));
-              const prey = preyPool.length ? preyPool[Math.floor(Math.random() * preyPool.length)] : null;
-              line = scriptedWolfReply(text, playersRef.current, prey, Math.random, avoid)[c.lang];
-            } else {
-              const wish = packVoteWish([text], playersRef.current);
-              const named = playersRef.current.find((p) => p.id === (wish.target ?? wish.spare[0]));
-              line = scriptedPackDayReply(
-                named ? { name: plainName(named.name), spare: !wish.target, agree: followsPack(bot.id, c.round, named.id) } : null,
-                avoid
-              )[c.lang];
-            }
+          let line: string;
+          const avoid = lastBotLine(channel);
+          if (channel === 'ghost') line = scriptedGhostReply(text, Math.random, avoid)[c.lang];
+          else if (phaseRef.current === 'night') {
+            const preyPool = playersRef.current.filter((p) => p.isAlive && !canSeeWolfChat(p));
+            const prey = preyPool.length ? preyPool[Math.floor(Math.random() * preyPool.length)] : null;
+            line = scriptedWolfReply(text, playersRef.current, prey, Math.random, avoid)[c.lang];
+          } else {
+            const wish = packVoteWish([text], playersRef.current);
+            const named = playersRef.current.find((p) => p.id === (wish.target ?? wish.spare[0]));
+            line = scriptedPackDayReply(
+              named ? { name: plainName(named.name), spare: !wish.target, agree: followsPack(bot.id, c.round, named.id) } : null,
+              avoid
+            )[c.lang];
           }
-          sayHidden(channel, bot, scripted ? asTyped(bot.id, line) : line, `bot_${channel}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, !scripted);
+          sayHidden(channel, bot, asTyped(bot.id, line), `bot_${channel}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
         } finally {
           done();
         }
@@ -3020,7 +3019,7 @@ export default function App() {
   };
   // A pack bot whose ballot went against its word says so in the channel, once: the new line is its word.
   useEffect(() => {
-    if (gameMode === 'online' || phase !== 'day_voting' || ownWords()) return;
+    if (gameMode === 'online' || phase !== 'day_voting' || soloAiOn()) return;
     for (const bot of soloPack().filter((p) => p.isBot)) {
       const ballot = votes.find((v) => v.voterId === bot.id)?.targetId;
       const all = packDayWish(soloPackLines(bot.id), playersRef.current, true);
@@ -3083,6 +3082,7 @@ export default function App() {
       revoteLastRef.current.set(rk, { at: Date.now(), from: current, to: target });
       aiVotesRef.current.byBot.set(bot.id, target);
       setVotes((prev) => [...prev.filter((v) => v.voterId !== bot.id), { voterId: bot.id, targetId: target }]);
+      if (soloAiOn()) continue; // the ballot moves, no ready-made word with it
       const say = asTyped(bot.id, packSwitchLine(named ? plainName(named.name) : null)[c.lang]);
       setMessages((prev) => [...prev, { id: `bot_pv_${Date.now()}_${bot.id}`, senderId: bot.id, senderName: bot.name, text: say, timestamp: Date.now() }]);
     }
@@ -3104,7 +3104,7 @@ export default function App() {
       const bots = soloPack().filter((p) => p.isBot);
       if (stale() || spoken() || !bots.length || !soloPack().some((p) => p.id === me.id)) return;
       const bot = bots[Math.floor(Math.random() * bots.length)];
-      const line = (soloAiOn() ? await askHidden('wolf', bot, replyNth('wolf')) : undefined) ?? asTyped(bot.id, scriptedPackOpener(lastBotLine('wolf'))[aiCtxRef.current.lang]);
+      const line = soloAiOn() ? await askHidden('wolf', bot, replyNth('wolf')) : asTyped(bot.id, scriptedPackOpener(lastBotLine('wolf'))[aiCtxRef.current.lang]);
       if (line && !stale() && !spoken()) sayHidden('wolf', bot, line, `${id}${bot.id}`);
     }, 6000 + Math.random() * 6000);
   }, [phase, round, shellState, gameMode]);

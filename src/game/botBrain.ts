@@ -269,5 +269,7 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
     '"book" là sổ tay bạn mang sang các lượt sau: ghi lại điều đáng nhớ và điều bạn đang tính, dưới 80 chữ, thay cho sổ cũ.',
     `Trả: ${reply}`,
   ].join('\n');
-  return { system: SYSTEM, user, maxTokens: 700, temperature: 1, quick: 'low' };
+  // talk is asked without reasoning: half the wait, the same voice. A ballot-only turn and the night think a little
+  // (a person answered while a ballot is owed is still talk: somebody is waiting)
+  return { system: SYSTEM, user, maxTokens: 700, temperature: 1, quick: view.kind === 'night' || view.turn?.why === 'vote' || view.turn?.why === 'last' ? 'low' : true };
 }

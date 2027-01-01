@@ -110,5 +110,5 @@ export function buildGhostBrainPrompt(view: BotAiView): BotAiPrompt {
     ...(en ? ['Bàn này nói tiếng Anh: "say" và "nghi" viết bằng tiếng Anh. "say" ngắn như người ta gõ lúc chơi, thường 3 tới 10 từ.'] : []),
     `Trả: {"nghi":"<bạn đang nghĩ gì, một hai câu ngắn>","say":"<câu bạn nhắn, để trống nếu im>"${english}}`,
   ].join('\n');
-  return { system: SYSTEM, user, maxTokens: 700, temperature: 1, quick: 'low' };
+  return { system: SYSTEM, user, maxTokens: 700, temperature: 1, quick: true };
 }

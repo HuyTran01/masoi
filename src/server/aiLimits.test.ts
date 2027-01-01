@@ -270,3 +270,34 @@ test('a claim made just as a settings read lands is not mistaken for an empty bu
     assert.ok('c' in (await ai.acquire('solo')), `after ${k} steps`);
   }
 });
+
+test("a head is waited for at least 12 s; its talk is asked without reasoning, its ballot and its night with a little", async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
+  try {
+    const store = new MemoryStateStore();
+    await store.setJSON('admin/ai', { ...ON, provider: 'openai', baseUrl: 'http://ai.gia/v1', model: 'gia', timeoutMs: 6000 });
+    const efforts: string[] = [];
+    const fetchImpl = (async (_u: unknown, init?: RequestInit) => {
+      efforts.push(JSON.parse(String(init?.body)).reasoning_effort ?? '');
+      await new Promise((r) => setTimeout(r, 9000));
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{"say":"ừ","vote":"Bo"}' } }] }), { status: 200 });
+    }) as typeof fetch;
+    const ai = createAiService({ source: createLocalAiSource(store), fetchImpl });
+    const players = ['An', 'Bo', 'Cy'].map((name, i) => ({ id: `p${i}`, name, alive: true }));
+    const facts = { phase: 'day_voting', deaths: [], rounds: [], said: [] };
+    const turn = (why: string, due?: boolean) => ({ kind: 'chat', lang: 'vi', round: 1, self: { id: 'p0', name: 'An', roleId: 'villager' }, players, chat: [], facts, turn: { why, ...(due ? { due } : {}) } }) as never;
+    const ask = async (view: never) => {
+      const d = ai.decide(view, 'online');
+      for (let i = 0; i < 20; i++) await flush();
+      mock.timers.tick(9500);
+      return d;
+    };
+    assert.equal((await ask(turn('vote')) as { vote?: string } | null)?.vote, 'p1', 'the ballot was dropped');
+    await ask(turn('last'));
+    await ask(turn('free'));
+    await ask(turn('line', true));
+    assert.deepEqual(efforts, ['low', 'low', 'none', 'none']);
+  } finally {
+    mock.timers.reset();
+  }
+});

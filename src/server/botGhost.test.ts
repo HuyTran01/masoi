@@ -60,7 +60,7 @@ test('a ghost is told what the dead see and what it did, and no task', () => {
   for (const must of ['Bạn đã chết, không còn tác động', 'Vai của bạn lúc còn sống: Tiên Tri', '«Wendy» là Ma Sói', 'Đêm 1 bạn soi «Wendy»: Sói.', 'Wendy hỏi dồn.', '"treo oan quá"', 'tùy bạn'])
     assert.ok(user.includes(must), `${must}\n${user}`);
   assert.doesNotMatch(user, /cà khịa|đoán tiếp|bình luận|Bạn cầm:|Đồng bọn/);
-  assert.equal(quick, 'low');
+  assert.equal(quick, true);
   assert.equal(view.wolfTalk, undefined);
   // what it wrote alive is marked as a guess made blind, and no ghost turn writes over it
   for (const must of ['Sói ván này: «Wendy», «Minh Khôi».', 'cũng thấy hết vai y như bạn', 'khi chưa biết vai ai', 'Bạn là «Thảo Vy», ', 'Cách bạn gõ: ', 'Cách người ta chat lúc chơi:']) assert.ok(user.includes(must), `${must}\n${user}`);
