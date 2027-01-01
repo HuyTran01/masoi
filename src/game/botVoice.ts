@@ -79,16 +79,21 @@ export function bones(line: string, names: string[]): string[] {
 /** One thing under several words. */
 const SAME: Array<[RegExp, string]> = [[/(?<![\p{L}])(?:linh cảm|linh cam|cảm giác|cam giac|cảm tính|vibes?)(?![\p{L}])/giu, 'vibe'], [/(?<![\p{L}])(?:nghi ngờ|nghi ngo)(?![\p{L}])/giu, 'nghi']];
 /** What a short line can be made of without saying anything of its own: agreeing, hedging, softening. */
-const EMPTY = new Set([...BONELESS, ...'ừm uh um ờm ok oke okay okela chuẩn phải vâng dạ yes yeah chắc cho đi cái có hơi thật thiệt hen nghen ha ơi kìa cơ chứ lắm ghê vãi kiểu nhể ấy đấy'.split(' ')]);
+const EMPTY = new Set([...BONELESS, ...'ừm uh um ờm ok oke okay okela chuẩn phải vâng dạ yes yeah chắc cho đi cái có hơi thật thiệt hen nghen ha ơi kìa cơ chứ lắm ghê vãi kiểu nhể ấy đấy ván này nay'.split(' ')]);
 const ASKING = new Set(['ai', 'gì', 'sao', 'đâu', 'nào']);
-const BALLOT = new Set(['vote', 'phiếu', 'bỏ', 'chốt', 'treo', 'bầu']);
+/** Saying whom one votes for or suspects. */
+const BALLOT = new Set(['vote', 'phiếu', 'bỏ', 'chốt', 'treo', 'bầu', 'để', 'trắng', 'nghi', 'ngờ']);
+/** Small talk: "tiếc thật", "nóng thiệt" back is company, not an echo. */
+const SMALL_TALK = new Set('tiếc buồn ngủ đói ăn nóng lạnh rối mệt vui sợ rén quê lag mạng hello hi chào bye'.split(' '));
+/** Ends on a question word: asking for something. */
+const ASKS_FOR = /(?<![\p{L}])(?:ai|sao|gì|nào)(?:\s+(?:vậy|v|z|thế|nữa|á))?[^\p{L}\p{N}]*$/iu;
 const bare = (w: string) => w.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
 const marked = (s: string) => /\p{M}|đ/iu.test(s.normalize('NFD'));
 /** Some part of the line asks something. */
-const asked = (s: string) => s.includes('?') || s.split(/[,.!…]+/).some((c) => /(?<![\p{L}])(?:không|ko|hả|à|chưa|(?:v|z|vậy) ạ)(?![\p{L}])(?:\s+(?:anh|chị|ông|bà)(?:\s+\p{Lu}\p{L}*)?)?\s*[^\p{L}\p{N}]*$/iu.test(c.trim()));
+const asked = (s: string) => s.includes('?') || s.split(/[,.!…]+/).some((c) => /(?<![\p{L}])(?:không|ko|hả|à|chưa|(?:v|z|vậy) ạ|luôn á)(?![\p{L}])(?:\s+(?:anh|chị|ông|bà)(?:\s+\p{Lu}\p{L}*)?)?\s*[^\p{L}\p{N}]*$/iu.test(c.trim()));
 const ABOUT_ME = new Set(['t', 'tao', 'tui', 'tớ', 'tôi', 'mình', 'em']);
 const spelled = (s: string, names: Set<string>): string[] =>
-  words(SAME.reduce((t, [re, as]) => t.replace(re, as), s.normalize('NFC').replace(/\+1|(?<![\p{L}])(?:(?:chưa|cho) chắc|nói đi)(?![\p{L}])/giu, ' ')))
+  words(SAME.reduce((t, [re, as]) => t.replace(re, as), s.normalize('NFC').replace(/\+1|(?<![\p{L}])(?:(?:chưa|cho) chắc|nói đi|(?:không|ko|hông|hong|chả|k) (?:rõ|biết))(?![\p{L}])/giu, ' ')))
     .filter((w) => !names.has(w) && !/^(?:(?:ha|hi|he|hu|hj)+h?|k{2,})$/.test(w))
     .map((w) => SPELLED[w] ?? w);
 
@@ -102,7 +107,8 @@ export function shortEcho(line: string, theirs: string[], names: string[]): bool
   const mine = spelled(line, skip).filter((w) => !EMPTY.has(w));
   if (!mine.length || mine.length > 3) return false;
   if (mine.every((w) => ASKING.has(w) || w === 'không' || w === 'chưa')) return false;
-  if (mine.every((w) => BALLOT.has(w)) && names.some((n) => hasName(line, n) || hasName(line, n.split(' ').pop()!))) return false;
+  if (mine.every((w) => BALLOT.has(w)) && (mine.includes('trắng') || names.some((n) => hasName(line, n) || hasName(line, n.split(' ').pop()!)))) return false;
+  if (mine.every((w) => SMALL_TALK.has(w)) || ASKS_FOR.test(line)) return false;
   const me = words(line).some((w) => ABOUT_ME.has(w));
   const asks = asked(line);
   // one word of theirs in a line about oneself is one's own news; "sao vote em", "ông nghi tui hả" ask about oneself

@@ -35,6 +35,18 @@ test('agreeing, answering, voting and asking back are what people do', () => {
     ['tui nghi ông, tui cũng ngờ ông', 'ông cứ nghĩ vậy đi'],
     ['mình đang nghi Kiệt á, hiền quá đâm nghi', 'haha nghi t hoài, t hiền thiệt mà'],
     ['Khôi là Sói đó mấy đứa, anh soi rồi', 'ông soi Khôi v ạ'],
+    ['tiếc Vy quá, mới hôm qua còn chat', 'ừ, tiếc thật'],
+    ['nay nóng ghê', 'nóng thiệt á hahaha'],
+    ['t buồn ngủ quá trời', 'ông buồn ngủ vậy thì ngủ đi nè'],
+    ['ván này rối quá', 'ừ, ván này rối thiệt'],
+    ['hello ae', 'hello ông'],
+    ['t nghi ai đó đang tính gì', 'ừ, Linh nghi ai vậy'],
+    ['Kiệt nghĩ Vy lạ chỗ nào', 'ừ, Vy nghĩ sao?'],
+    ['Hải sạc pin gì v', 'pin gì nữa 😂'],
+    ['nó nói lạ lạ, k nói rõ', 'ủa em hông rõ nữa anh'],
+    ['thôi để trắng đi', 'thôi, tui để trắng cho chắc'],
+    ['tui nghi Vy á', 'ừ, nghi Hải á'],
+    ['ơ t làm trưởng làng à', 'em làm trưởng làng luôn á'],
     ['Linh im quá', 'Linh im thiệt, mà hôm qua Vy đổi phiếu kìa'],
   ];
   for (const [theirs, mine] of free) assert.ok(!shortEcho(mine, [theirs], names), `${theirs} → ${mine}`);
