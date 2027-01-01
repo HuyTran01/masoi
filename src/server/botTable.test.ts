@@ -1114,3 +1114,39 @@ withClock('Online: asked why over and over, a bot gives its words at most twice'
   // the person is still answered, with something else
   assert.ok(own.length >= 6, `${own.length} lines`);
 });
+
+withClock('Online: "ý là sao?" after an answer goes on with who answered, not with who asked before that', async () => {
+  const random = Math.random;
+  let seed = 3;
+  Math.random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  try {
+    let onAnswerer = 0;
+    let onAsker = 0;
+    const words = ['khói bếp', 'trăng non', 'mưa rào', 'gió lạnh', 'cỏ dại', 'đá cuội', 'mây trôi', 'lá khô', 'sóng ngầm', 'đèn dầu'];
+    let n = 0;
+    for (let match = 0; match < 20; match++) {
+      // Minh Khôi answers the person and asks them something back
+      const t = day((v) => (!v.replyTo ? null : { kind: 'chat', vi: v.replyTo.text.startsWith('Minh Khôi') ? 'Cyan nói gì đi' : `tui thấy ${words[n++ % words.length]} thôi` }));
+      await run(3000);
+      const said = async (text: string) => {
+        t.views.length = 0;
+        t.say('Cyan', text);
+        await run(8000);
+        return t.views.filter((v) => v.replyTo?.text.includes(text)).map((v) => v.self.id);
+      };
+      await said('Minh Khôi nghĩ sao?');
+      // nobody has answered since that question: the next line is still its answer
+      if (match % 2) {
+        if ((await said('ý là sao?')).includes(t.id['Minh Khôi'])) onAsker++;
+        continue;
+      }
+      assert.deepEqual(await said('Đức Anh sao nghi Kiệt?'), [t.id['Đức Anh']]);
+      const next = await said('ý là sao?');
+      if (next.length === 1 && next[0] === t.id['Đức Anh']) onAnswerer++;
+    }
+    assert.ok(onAnswerer >= 9, `who answered went on ${onAnswerer}/10 times`);
+    assert.ok(onAsker >= 4, `who asked followed up ${onAsker}/10 times`);
+  } finally {
+    Math.random = random;
+  }
+});
