@@ -248,11 +248,41 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     }, Math.max(0, match.phaseEndsAt - Date.now() - PACK_BITE_LEFT_MS));
   }
 
+  /** How long a read of the AI switch is waited for before the table plays as with the AI off. */
+  const SWITCH_WAIT_MS = 5000;
+  let lastRead: boolean | undefined;
+  let gaveUp = false;
+  /**
+   * The AI switch. Unread (a server just woken, or the cache dropped for any room's new match) is not "off": the last
+   * reading stands, and with none there is `undefined`, on which nothing scripted may speak or vote for a bot.
+   */
+  function aiOn(): boolean | undefined {
+    const now = ai.peek('online');
+    if (now !== undefined) {
+      gaveUp = false;
+      return (lastRead = now);
+    }
+    return gaveUp ? false : lastRead;
+  }
+  /** Reads the switch; one that never comes counts as off. */
+  function readSwitch(): Promise<void> {
+    let timer: ReturnType<typeof setTimeout>;
+    const late = new Promise<void>((r) => {
+      timer = setTimeout(() => {
+        gaveUp = true;
+        r();
+      }, SWITCH_WAIT_MS);
+    });
+    return Promise.race([ai.warm(), late]).finally(() => clearTimeout(timer));
+  }
+
   /** With the brain playing and calls left, every line under a bot's name is its own. */
   function ownWords(code: string): boolean {
     const room = rooms.getRoom(code);
     const match = rooms.getMatchState(code);
-    return Boolean(room && match && brainOn() && ai.peek('online') === true && ai.chatAllowed?.(budgetOf(code, match.matchId), 0, 1) !== false);
+    // not read yet: hold the stock words and ballots (the engine asks this between the bots' own turns)
+    if (aiOn() === undefined) void readSwitch();
+    return Boolean(room && match && brainOn() && aiOn() !== false && ai.chatAllowed?.(budgetOf(code, match.matchId), 0, 1) !== false);
   }
 
   function launchNight(code: string, match: OnlineMatchState, room: RealtimeRoomState): void {
@@ -260,10 +290,10 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     if (!job) return;
     const key = `${code}:${match.matchId}:${match.round}:n${match.nightStepIndex}`;
     if (started.has(key) || match.botAiNightKey === key) return;
-    if (ai.peek('online') === undefined) return; // config not loaded yet: retry on the next poke
+    if (aiOn() === undefined) return; // config not loaded yet: retry on the next poke
     started.add(key);
     match.botAiNightKey = key;
-    if (!ai.peek('online')) return;
+    if (!aiOn()) return;
     const expect = { matchId: match.matchId, round: match.round, stepIndex: match.nightStepIndex };
     const stepKey = job.step.key;
     // The wolf pack is one decision; every other role has one actor.
@@ -327,7 +357,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
 
   function launchVotes(code: string, match: OnlineMatchState, room: RealtimeRoomState): void {
     if (match.phase !== 'day_voting' || !match.botVotePlan?.length) return;
-    const on = ai.peek('online');
+    const on = aiOn();
     if (on === undefined) return;
     if (!on) {
       // AI off: no waiting for an answer that will never come, the scripted pick lands at the slot itself.
@@ -546,11 +576,11 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           return false;
         }),
       late: () => answerLate(code, expect.matchId),
-      dry: (what) => ai.peek('online') === true && ai.chatAllowed?.(budgetOf(code, expect.matchId), 0, 1, reserve(code, what)) === false,
+      dry: (what) => aiOn() === true && ai.chatAllowed?.(budgetOf(code, expect.matchId), 0, 1, reserve(code, what)) === false,
       ask: async (view, what, person) => {
         // a cold start (DO wake-up): read the settings rather than answer with a canned line
-        if (ai.peek('online') === undefined) await ai.warm();
-        if (ai.peek('online') !== true) return null;
+        if (ai.peek('online') === undefined) await readSwitch();
+        if (aiOn() !== true) return null;
         // one budget for the whole match: idle talk gives way first, so votes and night moves still have a model
         const m = rooms.getMatchState(code);
         const n = what === 'owed' && m?.botReply?.round === expect.round ? m.botReply.n : 0;
@@ -645,7 +675,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           const bots = new Set(rooms.getMatchState(code)?.players.filter((p) => p.isBot).map((p) => p.id));
           return (rooms.getRoom(code)?.chatMessages ?? []).filter((c) => !c.isSystem && !bots.has(c.senderId)).map((c) => c.text);
         },
-        ask: (view) => (ai.peek('online') === true && ai.chatAllowed?.(budgetOf(code, matchId), 0, 1) !== false ? decide(code, view, matchId) : Promise.resolve(null)),
+        ask: (view) => (aiOn() === true && ai.chatAllowed?.(budgetOf(code, matchId), 0, 1) !== false ? decide(code, view, matchId) : Promise.resolve(null)),
         typing: (playerId, ms) => o.onChange(code, { typing: { playerId, channel: 'main', ms } }),
         post: (botId, line) => {
           let posted: RealtimeChatMessage | null = null;
@@ -668,7 +698,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
 
   /** Shows the table what has happened, starts what is due, and sets one timer for what comes next. */
   /** The day is played by the bots' own heads (botDay.ts): AI on, and a table this is written for. */
-  const byBrain = (code: string): boolean => ai.peek('online') === true && dayByBrain();
+  const byBrain = (code: string): boolean => aiOn() === true && dayByBrain();
 
   function runTable(code: string): void {
     clearTimeout(tableTimers.get(code));
@@ -819,7 +849,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         const bot = repliers(m, 'wolf', '', true)[0];
         if (!bot) return false;
         let view: BotAiView | null = null;
-        if (ai.peek('online') === true && ai.chatAllowed?.(budgetOf(code, m.matchId), 0, 1, reserve(code, 'chatter')) !== false) {
+        if (aiOn() === true && ai.chatAllowed?.(budgetOf(code, m.matchId), 0, 1, reserve(code, 'chatter')) !== false) {
           view = buildOnlineBotView('chat', room, m, bot);
           view.wolfChannel = true;
         }
@@ -833,7 +863,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
   const ghostTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** The dead person waiting in the channel of a match under way, if the AI may talk to them. */
   const ghostListener = (room: RealtimeRoomState, m: OnlineMatchState): boolean =>
-    brainOn() && ai.peek('online') === true && m.phase !== 'lobby' && m.phase !== 'game_over' &&
+    brainOn() && aiOn() === true && m.phase !== 'lobby' && m.phase !== 'game_over' &&
     m.players.some((p) => !isAuto(m, p) && canSeeGhostChat(p) && room.participants.find((x) => x.id === p.id)?.connected !== false) &&
     m.players.some((p) => speaksFor(m, p) && canSeeGhostChat(p));
 
@@ -895,7 +925,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         // A ballot already in does not move on pack talk, so no model is asked: it might promise to.
         const current = wish ? match.dayVotes.find((v) => v.voterId === bot.id)?.targetId : undefined;
         const stuck = Boolean(wish && current && ((wish.target && wish.target !== current) || wish.spare.includes(current)));
-        const useAi = !stuck && ai.peek('online') === true && replyMayUseAi(channel, match.phase) && ai.chatAllowed?.(budgetOf(code, match.matchId), c.n, 1, reserve(code, channel === 'ghost' ? 'chatter' : 'owed')) !== false;
+        const useAi = !stuck && aiOn() === true && replyMayUseAi(channel, match.phase) && ai.chatAllowed?.(budgetOf(code, match.matchId), c.n, 1, reserve(code, channel === 'ghost' ? 'chatter' : 'owed')) !== false;
         c.n++;
         let view: BotAiView | null = null;
         if (useAi) {
@@ -981,7 +1011,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     if (channel === 'wolf' && d?.kind === 'chat' && d.vote) castPackVote(code, j, d.vote);
     if (d?.kind === 'chat' && d.quiet) return;
     // no ready-made ghost talk while the AI is on: nothing to say, or no calls left, is silence
-    if (!said && channel === 'ghost' && brainOn() && ai.peek('online') === true) return;
+    if (!said && channel === 'ghost' && brainOn() && aiOn() !== false) return;
     // A canned line arrives after a moment, like somebody typing it.
     // A dropped line is treated exactly like a model that failed: same canned line, same pace, whoever speaks.
     if (!said) await pause((channel === 'main' ? 900 : 1200) + i * 1800);
@@ -1001,7 +1031,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       // calls are left, only kept back for ballots and nights: the pack's channel stays quiet, no stock line
       if (!own && channel === 'wolf' && ownWords(code)) return null;
       // after the match a ready-made line is for a table without AI: with it on, a turn that failed is silence
-      if (!own && channel === 'main' && m.phase === 'game_over' && (ai.peek('online') === true || room.chatMessages.some((c) => c.id.startsWith('bot_after_')))) return null;
+      if (!own && channel === 'main' && m.phase === 'game_over' && (aiOn() !== false || room.chatMessages.some((c) => c.id.startsWith('bot_after_')))) return null;
       const canned = () => (channel === 'wolf' ? packLine(j, live, m.phase, castName(m, live.id), lastBot) : channel === 'ghost' ? scriptedGhostReply(j.humanText, Math.random, lastBot) : scriptedAfterMatchReply(lastBot));
       const hidden = (l: { vi: string; en: string }) => (channel === 'main' ? l : { ...l, vi: inVoice(l.vi, plainName(live.name)) });
       const line = own ?? hidden(canned());
@@ -1048,7 +1078,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
 
   const hooks: BotAiHooks = {
     // False once the settings are read and AI is off: ballots then fall without waiting for an answer.
-    wantsChat: () => ai.peek('online') !== false,
+    wantsChat: () => aiOn() !== false,
     ownWords,
     busy: (code) => {
       const table = rooms.getMatchState(code)?.botMinds?.table;
@@ -1063,7 +1093,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           answerChat(code, 'ghost');
           armGhost(code);
         });
-      if (ai.peek('online') === undefined) void ai.warm().then(answerHiddenLines);
+      if (aiOn() === undefined) void readSwitch().then(answerHiddenLines);
       else answerHiddenLines();
     },
     poke(code) {
@@ -1081,8 +1111,9 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         rooms.withLive(code, (room, match) => {
           // a match restored long after it ended gets no reactions
           if (match.phase === 'lobby' || (match.phase === 'game_over' && (match.botAfterTalked || Date.now() - match.phaseStartedAt > 15_000))) return false;
-          const warmed = ai.warm();
-          if (ai.peek('online') === undefined) {
+          // stale: a new match, or a cache gone old, is read afresh first; a read that never came is not waited for twice
+          const warmed = readSwitch();
+          if (ai.peek('online') === undefined && !gaveUp) {
             // Config not loaded yet (cold start / DO wake-up): act as soon as it is, never wait for the next room event.
             warming = true;
             // Nothing else follows this poke: with AI off it moves the bot votes earlier. Reported after it has run.

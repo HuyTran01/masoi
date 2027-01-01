@@ -2037,6 +2037,8 @@ function headPick(match: OnlineMatchState, bot: Player): string | undefined {
 function castDueBotVotes(match: OnlineMatchState, ctx: MatchRoomBridge, now: number): boolean {
   const plan = match.botVotePlan;
   if (!plan?.length) return false;
+  // a head of its own still has its say: no stock ballot before the last moment (a match just loaded has its slot times back)
+  if (ctx.ownWords?.()) for (const e of plan) e.at = Math.max(e.at, match.phaseEndsAt - 1500);
   const due = plan.filter((e) => e.at <= now);
   if (!due.length) return false;
   match.botVotePlan = plan.filter((e) => e.at > now);
