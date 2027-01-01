@@ -225,8 +225,17 @@ export function projectLabels(
     }
   }
 
+  // Bubbles keep off each plate where it is drawn, not where the layout counted it: a ghost's chip bobs, and a number
+  // chip with a speaker in it is wider than the layout's.
+  // (Read only when a bubble is up: it lays the page out once more.)
+  const talkingNow = res.placed.some((p) => shown.get(p.id)!.querySelector('[data-bubble]'));
+  const plates = !talkingNow ? res.placed : res.placed.map((p) => {
+    const el = shown.get(p.id)!;
+    const [w, h] = [el.offsetWidth, el.offsetHeight];
+    return { ...p, x: p.x + (p.w - w) / 2, y: p.y + p.h + (rides.get(p.id) ?? 0) - h, w, h };
+  });
   // Bubbles last: kept on screen and off other players' plates and faces.
-  const taken: Rect[] = [...hudRects(cW, cH, st.phase), ...faces, ...res.placed];
+  const taken: Rect[] = [...hudRects(cW, cH, st.phase), ...faces, ...plates];
   // offset from the CSS default: centred on the plate, sitting on its top edge
   const move = (bubble: HTMLElement, plate: Rect, r: Rect) =>
     (bubble.style.transform = `translate(${Math.round(r.x - (plate.x + plate.w / 2 - r.w / 2))}px, ${Math.round(r.y - (plate.y - r.h))}px)`);
@@ -235,9 +244,9 @@ export function projectLabels(
   // except that a sentence with no clean spot lies over those before it is cut. Dots go first (small, and they say who
   // is typing), then the newest sentence.
   // ponytail: not `keepClear`: plates stand there all match, a line passes over the lantern cord for a few seconds
-  const clear: Rect[] = [...hudRects(cW, cH, st.phase), ...lanterns, ...faces, ...bodies, ...res.placed, ...leaders];
+  const clear: Rect[] = [...hudRects(cW, cH, st.phase), ...lanterns, ...faces, ...bodies, ...plates, ...leaders];
   const scenery = new Set<Rect>([...lanterns, ...bodies]);
-  const talking = res.placed.flatMap((p) => {
+  const talking = plates.flatMap((p) => {
     const el = shown.get(p.id)!;
     const bubble = el.querySelector<HTMLElement>('[data-bubble][data-talk]');
     return bubble ? [{ p, bubble, dots: Boolean(bubble.querySelector('[data-testid="character-typing-bubble"]')), order: Number(bubble.dataset.order) }] : [];
@@ -304,7 +313,7 @@ export function projectLabels(
     taken.push(r);
     move(bubble, plate, r);
   };
-  for (const p of res.placed) yieldBubble(shown.get(p.id)!, p);
+  for (const p of plates) yieldBubble(shown.get(p.id)!, p);
   // cast: TypeScript does not see the assignment made inside the seat loop's branch
   const own = ownBubble as { el: HTMLDivElement; x: number; y: number } | null;
   if (own) {

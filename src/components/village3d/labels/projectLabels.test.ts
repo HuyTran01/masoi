@@ -259,3 +259,59 @@ test('a ghost chip with room for the name but not the role line keeps the name; 
   const modes = Array.from({ length: 150 }, () => pass(true, 100));
   assert.deepEqual(modes.filter((m, i) => m !== modes[i - 1]), ['role', 'name']);
 });
+
+// Where a plate and a line really end up, from what the pass wrote: a plate hangs by its bottom centre, a line sits
+// centred on its plate's top edge until it is moved.
+const moved = (transform: string) => (transform.match(/translate(?:3d)?\((-?[\d.]+)px, (-?[\d.]+)px/) ?? ['', '0', '0']).slice(1).map(Number);
+test('a line keeps off a ghost plate where it hovers, not where it would stand still', () => {
+  const bob = -0.9;
+  const camera = new THREE.PerspectiveCamera(46, 667 / 375, 0.12, 520);
+  camera.position.set(0, 2, 12);
+  camera.lookAt(0, 2, 0);
+  camera.updateMatrixWorld();
+  const bubble = {
+    dataset: {} as Record<string, string>,
+    style: { visibility: 'hidden', transform: '', setProperty() {} },
+    offsetWidth: 160,
+    offsetHeight: 30,
+    querySelector: () => null,
+  };
+  const seat = (id: string, x: number, y: number, ghost: boolean) => {
+    // the puppet stands under the plate, well below the neighbour's
+    const group = new THREE.Group();
+    group.position.set(x, y - 1.8, 0);
+    group.visible = !ghost;
+    const headGroup = new THREE.Object3D();
+    headGroup.position.y = 0.9;
+    group.add(headGroup);
+    group.updateMatrixWorld();
+    return { playerId: id, group, headGroup, ghostGroup: { visible: ghost }, ghostBobY: ghost ? bob : 0, homePos: new THREE.Vector3(x, y, 0), worldPos: new THREE.Vector3(x, y, 0) };
+  };
+  const plate = (alive: string, width: number, own: object | null) => ({
+    dataset: { alive, mode: 'name' } as Record<string, string>,
+    style: { display: 'none', transform: '', zIndex: '' },
+    querySelector: (q: string) => (q === '[data-bubble]' || q === '[data-bubble][data-talk]' ? own : null),
+    offsetWidth: width,
+    offsetHeight: 24,
+  });
+  // the speaker, and a neighbour level with the middle of the line
+  const seats = [seat('talker', 0, 2, false), seat('near', 1.9, 3.4, true)];
+  const plates = [plate('true', 100, bubble), plate('false', 100, null)];
+  Object.assign(globalThis, { document: { querySelectorAll: () => [] } });
+  projectLabels(
+    { st: { cameraPreset: 'orbit', phase: 'line_ghost', userPlayerId: 'nobody' }, activePlayers: [{ id: 'talker' }, { id: 'near' }] } as never,
+    { seats } as never,
+    camera,
+    { clientWidth: 667, clientHeight: 375 } as HTMLDivElement,
+    { current: plates as never },
+  );
+  assert.equal(bubble.style.visibility, '');
+  const [ax, ay] = moved(plates[0].style.transform);
+  const [dx, dy] = moved(bubble.style.transform);
+  const line = { x: ax - 80 + dx, y: ay - 24 - 30 + dy, w: 160, h: 30 };
+  const [nx, ny] = moved(plates[1].style.transform);
+  const near = { x: nx - 100 / 2, y: ny - 24, w: 100, h: 24 };
+  const across = Math.min(line.x + line.w, near.x + near.w) - Math.max(line.x, near.x);
+  const down = Math.min(line.y + line.h, near.y + near.h) - Math.max(line.y, near.y);
+  assert.ok(across <= 1 || down <= 1, `the line covers the neighbour's plate by ${across.toFixed(0)}x${down.toFixed(0)}: ${JSON.stringify({ line, near })}`);
+});
