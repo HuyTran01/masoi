@@ -2,6 +2,7 @@
 // Nothing here says what to answer: the code keeps the rules of the game, the model does the playing.
 // `think` and `say` are two boxes, and nothing is ever copied from one to the other.
 import { ROLES } from './roles.ts';
+import { ROLE_TIPS, TABLE_TIPS } from './roleTips.ts';
 import type { NightActions, Player, RoleId } from '../types/game.ts';
 import { personaOf } from './botPersona.ts';
 import { nightCandidates, plainName, poisonAllowed, type BotAiPrompt, type BotAiView } from './botAi.ts';
@@ -51,8 +52,12 @@ export function nightLog(before: Player[], after: Player[], a: NightActions, rou
   return out;
 }
 
-/** Other players' experience of a role and of reasoning at this game: a slot for roleTips.ts (branch cam-nang). */
-const tipsFor = (_role: RoleId): string[] => [];
+/** Other players' experience: one page on reasoning and the page of the role it holds now. Never an order. */
+const tipsFor = (role: RoleId): string[] => [
+  'Kinh nghiệm người chơi khác kể lại, dùng hay không tùy bạn:',
+  `- Chung: ${TABLE_TIPS.vi}`,
+  `- Vai của bạn: ${ROLE_TIPS[role].vi}`,
+];
 
 /** `view` has been through `quoted`: names sit in «», typed words in "". */
 export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
@@ -155,7 +160,7 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   const user = [
     `Bạn là ${me.name}. Tính bạn: ${persona.tinh}. Bạn hay xưng "${persona.xung}", gọi người khác "${persona.goi}".`,
     rules,
-    'Bộ bài chia ván này (ai cũng xem được):',
+    'Bộ bài chia ván này (ai cũng xem được; vai không có tên ở đây thì ván này không có):',
     ...deck.map((r) => `- ${dealt.filter((x) => x === r).length} ${ROLES[r].name.vi}: ${ROLES[r].description.vi}`),
     `Bạn cầm: ${role.name.vi}.`,
     ...tipsFor(me.roleId),
