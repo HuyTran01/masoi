@@ -102,7 +102,7 @@ const prints = (page: Page) => page.locator('[data-testid^="dock-player-bot_"]:n
 
 test('the saved match the game writes itself holds the whole dealt role list', async ({ page }) => {
   await table(page, ['werewolf', 'werewolf', ...villagers(6)], { phase: 'night', round: 2, nightStepIndex: 0, roleDeck: undefined });
-  await page.evaluate(() => sessionStorage.clear());
+  await page.evaluate(() => addEventListener('pagehide', () => sessionStorage.clear())); // after the app's own save on the way out
   await page.goto('/');
   await page.getByTestId('title-quick-play-ai-btn').click();
   await page.getByTestId('role-card').click();

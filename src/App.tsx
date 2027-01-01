@@ -6097,7 +6097,10 @@ export default function App() {
   const flushSnapshotRef = useRef<(() => void) | null>(null);
   // A phone closes or hides a tab with no warning: write what the debounce below still holds.
   useEffect(() => {
-    const flush = (e: Event) => void ((e.type === 'pagehide' || document.hidden) && flushSnapshotRef.current?.());
+    const flush = (e: Event) => {
+      if (e.type === 'pagehide' || document.hidden) flushSnapshotRef.current?.();
+      if (e.type === 'pagehide') flushSnapshotRef.current = null; // the visibilitychange that follows writes nothing more
+    };
     addEventListener('pagehide', flush);
     addEventListener('visibilitychange', flush);
     return () => (removeEventListener('pagehide', flush), removeEventListener('visibilitychange', flush));
