@@ -87,7 +87,7 @@ const WH = /(?<![\p{L}])(?:sao|gì|ai|nào|đâu|bao giờ)(?![\p{L}])/iu;
 export function dropYes(line: string, asked?: string): string {
   if (asked && YES_NO.test(asked) && !WH.test(asked)) return line;
   const rest = line.replace(YES, '');
-  return rest === line || words(rest).length < 2 || /^(?:nha|nhé|đúng|á|đó|thôi)(?![\p{L}])/iu.test(rest) ? line : rest;
+  return rest === line || words(rest).length < 2 || /^(?:nha|nhé|đúng|á|đó|thôi|ha|hen|nhỉ)(?![\p{L}])/iu.test(rest) ? line : rest;
 }
 
 /** Filler, and who is speaking to whom: swapping these is all it takes to get a copied line past a word for word test. */
