@@ -70,21 +70,19 @@ test('the second draft is told to bring another idea, not the same one reworded'
   assert.doesNotMatch(user, /giữ ý cũ/);
 });
 
-test('a few words of another handed back: written again for a person, else not said, never a ready-made line', async () => {
+test('a few words of another handed back: a person waiting still hears it, with no second call; else it is not said', async () => {
   const said = 'Hải diễn hơi sâu';
   const nod = 'Hải diễn thật mà, đúng đó';
   const person = await turn({ who: 'Đức Huy', asker: 'Tèo', asked: said, write: [nod, OWN_IDEA] });
-  assert.equal(person.asked.length, 2);
-  assert.equal(person.asked[1].aped, true);
-  assert.match(person.line, /đổi phiếu/, person.line);
-  // a person waits and the rewrite brings nothing: the bot's own words stand
-  const none = await turn({ who: 'Đức Huy', asker: 'Tèo', asked: said, write: [nod] });
-  assert.match(none.line, /diễn thật/, none.line);
-  // a rewrite that makes up a ballot goes through the same door as any line (botRecall): the first draft stands
-  const made = await turn({ who: 'Đức Huy', asker: 'Tèo', asked: said, write: [nod, 'ngày 1 Tèo vote Đức Huy rõ ràng'] });
-  assert.equal(made.asked.length, 2);
-  assert.match(made.line, /diễn thật/, made.line);
+  assert.equal(person.asked.length, 1);
+  assert.match(person.line, /diễn thật/, person.line);
   const bot = await turn({ who: 'Đức Huy', asker: 'Linh', asked: said, write: [nod, OWN_IDEA] });
   assert.equal(bot.asked.length, 1);
   assert.equal(bot.line, '', bot.line);
+});
+
+test('a rewrite of a long echo goes through the memory door like any line', async () => {
+  const made = await turn({ who: 'Đức Huy', asker: 'Tèo', asked: SAID, write: ['ừ đúng á Tèo, khôi chết sớm quá nên tui cũng chịu', 'ngày 1 Tèo vote Đức Huy rõ ràng'] });
+  assert.equal(made.asked.length, 2);
+  assert.doesNotMatch(made.line, /vote Đức Huy/, made.line);
 });

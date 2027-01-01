@@ -1045,15 +1045,11 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
         fault = null;
       }
     }
-    // somebody's few words handed back: written again if a person waits for it, else not said; never a ready-made line
-    if (!fault && !opener && nods(own.vi)) {
+    // somebody's few words handed back: not said. A person waiting gets the line as written: in 20 blind pairs the
+    // rewrite read no more like a person (6 to 11, 10 even) and made things up or drifted more often.
+    if (!fault && !opener && what !== 'owed' && nods(own.vi)) {
       dropped.on?.(prep.view.self.name, 'parrot', own.vi);
-      if (what !== 'owed') return;
-      if (!redone) {
-        d = await askSoon(room, { ...prep.view, redo: own.vi, aped: true }, what, owed);
-        const next = spoken(d);
-        if (next && !lineFault(next.vi, rules) && !denies(next.vi) && !(readOut && copies(sansResult(next.vi, rules), readOut)) && !aped(sansProof(next.vi, rules)) && !nameOnly(next.vi)) own = next;
-      }
+      return;
     }
     if (fault) {
       dropped.on?.(prep.view.self.name, fault, own.vi);
