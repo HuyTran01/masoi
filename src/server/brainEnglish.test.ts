@@ -28,6 +28,9 @@ const brainOnly = (asked: Array<{ system: string; user: string }>) => {
     assert.match(p.user, /Ma Sói \(tiếng Anh: Werewolf\)/);
     assert.match(p.user, /Cách bạn nhắn: /);
     assert.doesNotMatch(p.user, /Bạn hay xưng/);
+    // no Vietnamese way of addressing, and the short length holds in English too
+    assert.doesNotMatch(p.user, /gọi người khác/);
+    assert.match(p.user, /thường 3 tới 10 từ/);
   }
 };
 const prepared = (lines: Array<{ text: string; textEn?: string }>) => lines.filter((c) => !/^line \d+$/.test(c.text) || (c.textEn && !/^line \d+$/.test(c.textEn))).map((c) => c.text);
