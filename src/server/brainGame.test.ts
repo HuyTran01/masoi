@@ -79,12 +79,12 @@ test('Online: twelve heads to day 3', async () => {
       await core.tick(Date.now());
       await flush();
       const st = m();
-      if (st.phase === 'game_over' || (st.round === 3 && st.phase === 'day_voting')) break;
+      if (st.phase === 'game_over' || st.round === 4) break;
       const me = st.players.find((p: any) => p.id === 'me');
       me.isAlive = true;
       if (st.gate && t % 4 === 0) await send({ type: 'room:gate_ready', gate: st.gate.kind, round: st.round });
     }
-    assert.deepEqual([m().round, m().phase], [3, 'day_voting']);
+    assert.deepEqual([m().round, m().phase], [4, 'night']);
     // let day 3 be played a little
     for (let t = 0; t < 60; t++) {
       mock.timers.tick(250);
@@ -375,4 +375,24 @@ test('a person telling something, naming nobody and asking nothing, gets one hea
   const chat = [{ id: 'c0', senderId: 'p0', text: 't nghĩ bỏ trắng đi ngủ đi', at: 1000 }];
   const s = { day: 1, phase: 'day_discussion', endsAt: 90_000, dayStartedAt: 0, minds: emptyMinds(), seats, votes: [], chat, table: { claims: [], acts: [] } } as unknown as LiveTable;
   assert.equal(dueTurns(s, 2000).filter((t) => t.person).length + dueTurns(s, 2500).length, 1);
+});
+
+test('a person talking back and forth with one bot does not silence the table: the others still get the floor', () => {
+  const seats = ['Cu Tèo', 'Lan Anh', 'Đức Huy', 'Minh Khôi', 'Bảo Trâm', 'Gia Bảo', 'Thảo Vy'].map((name, i) => ({ id: `p${i}`, name, alive: true, bot: i > 0 }));
+  const chat: Array<{ id: string; senderId: string; text: string; at: number }> = [];
+  const s = { day: 1, phase: 'day_discussion', endsAt: 300_000, dayStartedAt: 0, minds: emptyMinds(), seats, votes: [], chat, table: { claims: [], acts: [] } } as unknown as LiveTable;
+  const others = new Set<string>();
+  let seed = 1;
+  for (let now = 1000; now <= 61_000; now += 500) {
+    if (now % 5000 === 1000) chat.push({ id: `c${now}`, senderId: 'p0', text: 'Lan Anh sao m nói vậy', at: now });
+    for (const t of dueTurns(s, now, () => (seed = (seed * 48271) % 2147483647) / 2147483647)) {
+      if (t.botId !== 'p1') others.add(`${now}:${t.botId}`);
+      // the turn ends at once, as runDayTurn would leave it
+      const state = s.minds.talk!;
+      delete state.busy[t.key!];
+      if (state.thinking === t.key) delete state.thinking;
+    }
+  }
+  assert.ok(others.size >= 6, `${others.size} turns for the others in a minute`);
+  assert.ok(new Set([...others].map((x) => x.split(':')[1])).size >= 4, [...others].join());
 });

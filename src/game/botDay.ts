@@ -42,12 +42,19 @@ export interface DayState {
   /** When the last line landed, and until when somebody is typing. */
   spoke: number;
   free: number;
+  /** The floor has its own clock: when it was last handed to somebody, and how long until the next. */
+  floor?: number;
+  gap?: number;
+  /** Bot -> when a person's words last gave it a turn. */
+  duel?: Record<string, number>;
   last: string[];
 }
 
 // ponytail: rough numbers for how often a table talks; tune them from real matches
 const PER_BOT = 8;
-const QUIET_MS = 7000;
+const FLOOR_MS = 7000;
+/** A bot that answered a person this lately leaves the floor to the others. */
+const DUEL_MS = 15_000;
 const LAST_MS = 14_000;
 const GIVE_UP_MS = 30_000;
 
@@ -72,6 +79,7 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
   const t = stateOf(s);
   const bots = s.seats.filter((p) => p.bot && p.alive);
   if (!t.spoke) t.spoke = now;
+  t.floor ??= now;
   for (const [key, run] of Object.entries(t.busy))
     if (now - run.at > GIVE_UP_MS) {
       delete t.busy[key];
@@ -125,11 +133,16 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
       queue({ botId: b.id, why: 'last', at: now });
     }
 
-  if (!t.queue.length && !Object.keys(t.busy).length && now - t.spoke >= QUIET_MS && t.free < bots.length * 2) {
-    const next = least(bots.filter((b) => (t.had[b.id] ?? 0) < PER_BOT))[0];
+  // every few seconds somebody outside a person's back and forth may speak, whoever the person is talking to
+  if (!t.thinking && !t.queue.some((q) => !q.person) && now - t.floor >= (t.gap ?? FLOOR_MS) && t.free < bots.length * 3) {
+    // the talkative ones come round more often
+    const due = (id: string) => ((t.had[id] ?? 0) + 1) / personaOf(seatName(s, id)).chat + rng();
+    const free = (id: string) => (t.had[id] ?? 0) < PER_BOT && now - (t.duel?.[id] ?? -DUEL_MS) >= DUEL_MS && !t.queue.some((q) => q.botId === id) && !Object.values(t.busy).some((r) => r.bot === id);
+    const next = bots.filter((b) => free(b.id)).map((b) => ({ b, at: due(b.id) })).sort((a, b) => a.at - b.at)[0]?.b;
     if (next) {
       t.free++;
-      t.spoke = now;
+      t.floor = now;
+      t.gap = FLOOR_MS + rng() * 3000;
       queue({ botId: next.id, why: 'free', at: now });
     }
   }
@@ -145,6 +158,7 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
       continue;
     }
     t.queue.splice(t.queue.indexOf(turn), 1);
+    if (turn.person) (t.duel ??= {})[turn.botId] = now;
     turn.key = `${turn.botId}:${(t.seq = (t.seq ?? 0) + 1)}`;
     t.busy[turn.key] = { bot: turn.botId, at: now, asking: true };
     if (ordinary) t.thinking = turn.key;
@@ -157,7 +171,7 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
 /** When to look at the table again. */
 export const nextTurnAt = (s: LiveTable, now: number): number => {
   const t = stateOf(s);
-  const soonest = Math.min(...t.queue.map((q) => q.at), t.spoke + QUIET_MS, s.phase === 'day_voting' && s.endsAt ? s.endsAt - LAST_MS : Infinity);
+  const soonest = Math.min(...t.queue.map((q) => q.at), (t.floor ?? now) + (t.gap ?? FLOOR_MS), s.phase === 'day_voting' && s.endsAt ? s.endsAt - LAST_MS : Infinity);
   return Math.max(now + 500, Number.isFinite(soonest) && soonest > now ? soonest : now + 1000);
 };
 
