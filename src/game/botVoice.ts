@@ -99,6 +99,8 @@ export function parrots(line: string, recent: string[], names: string[]): boolea
 const echoed = (line: string, r: LineRules): boolean => (r.answering ? parrots(line, r.recent, r.answering) : echoes(line, r.recent));
 
 export interface LineRules {
+  /** The line was asked for to mention somebody who died last night: calling out to them is the point. */
+  mourning?: boolean;
   /** Everything the people at the table have typed, in order. */
   theirs?: string[];
   /** This line answers somebody (or explains a ballot): everybody's names, and the echo rule is the easy one. */
@@ -157,7 +159,7 @@ export function bareName(line: string, asked: string, names: string[]): boolean 
   const said = words(line);
   return said.some((w) => named.has(w)) && said.every((w) => named.has(w) || AROUND_A_NAME.has(w));
 }
-export type LineFault = 'boilerplate' | 'vulgar' | 'echo' | 'self' | 'silence' | 'demand' | 'repeat' | 'false' | 'begging' | 'who';
+export type LineFault = 'boilerplate' | 'vulgar' | 'echo' | 'self' | 'silence' | 'demand' | 'repeat' | 'false' | 'begging' | 'who' | 'dead';
 
 const BEGGING = /(?:treo|vote|soi)\s+(?:t|tui|tôi|mình|tao|em)(?![\p{L}\p{N}])|(?:t|tui|mình|tao|em)\s+(?:cũng |thật sự )?đáng nghi|(?:vote|hang|lynch) me\b|i(?:'| a)m (?:so )?sus/iu;
 const ME = '(?:t|tui|tôi|mình|tao|em|me)';
@@ -478,7 +480,8 @@ export function ownPronouns(line: string, me: { xung: string; goi: string }, nam
   const em = `(?<![\\p{L}])(?<!anh )em(?![\\p{L}])(?! (?:${somebody})(?![\\p{L}]))`;
   // doing something ("em vote", "mà em đâu"), or having it done ("nghi em")
   s = s.replace(new RegExp(`(?<=(?:^|[,.!?…] ?|(?<![\\p{L}])(?:thế|còn|ủa|mà|tại|thì) ))${em}(?= (?:vote|nghi|đâu|có|không|k|ko|cũng|vẫn|chỉ|thấy|tin|bênh|chưa|đang|hỏi)(?![\\p{L}]))`, 'giu'), (was) => as(was, me.xung));
-  return s.replace(new RegExp(`(?<=(?<![\\p{L}])(?:nghi|vote|hỏi|treo|bênh|tin|tha|dí|dồn) )${em}`, 'giu'), (was) => as(was, me.xung));
+  // (not after the speaker's own word: in "mình nghi em" the "em" is whoever is being spoken to)
+  return s.replace(new RegExp(`(?<=(?<![\\p{L}])(?:nghi|vote|hỏi|treo|bênh|tin|tha|dí|dồn) )(?<!(?<![\\p{L}])${escapeRe(me.xung)} \\p{L}+ )${em}`, 'giu'), (was) => as(was, me.xung));
 }
 
 /** "tha cho t" from somebody who calls themself "mình": the listener's words read back as their own. Quotes are theirs. */
@@ -707,6 +710,38 @@ export function namesItself(line: string, r: Pick<LineRules, 'self' | 'truth'>):
 /** Swearing, or an insult said to somebody's face. */
 export const foul = (line: string): boolean => VULGAR.test(line) || insults(line);
 
+// what makes a mention of the dead a memory: "chết oan", "hôm qua Kim vote ai", "t soi Kim từ đêm 2"
+const LOOKING_BACK = /(?<![\p{L}])(?:chết|đã|oan|hôm|ngày|đêm|huhu|tiếc|thương|lúc nãy|lúc đó|tưởng|hồi|bữa|died|dead|was|yesterday|day|night)(?![\p{L}])/iu;
+
+/** A line that votes, asks or calls a dead player as if they still sat there. `names`: everybody, for short forms. */
+export function callsDead(line: string, dead: string[], names: string[]): boolean {
+  if (!dead.length) return false;
+  // people type the last word even where it also opens another name ("Kim" beside "Kim Ngân")
+  const short = shortNames(names);
+  const forms = [...new Set(dead.flatMap((d) => [d, short.get(d) ?? d]))].sort((a, b) => b.length - a.length);
+  // a living player's full name is never the dead one inside it
+  for (const alive of names) if (!dead.includes(alive) && alive.includes(' ')) line = line.split(alive).join('·');
+  const n = `(?<![\\p{L}])(?:${forms.map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}])`;
+  const after = '(?![\\p{L}])';
+  const now = [
+    `(?:vote|treo|chốt|dồn|bỏ)(?:\\s+(?:phiếu|cho|vào|vô|qua|hết))*\\s+${n}\\s*(?:đi|nha|nhé|luôn|lẹ|mn|nào)${after}`,
+    `(?:chốt|dồn)(?:\\s+(?:phiếu|hết|cho|vào|vô))*\\s+${n}`,
+    `${n}\\s+(?:đi(?:\\s+mn)?\\s*(?=$|[.,!?=])|lên thớt|(?:cũng\\s+)?cãi|nói đi|nói gì đi|giải thích|trả lời)`,
+    `cãi\\s+${n}`,
+    `(?<!bảo\\s)(?:nghi|ngờ)\\s+${n}`,
+    `(?:hang|lynch|vote out)\\s+${n}`,
+    `^\\s*vote\\s+${n}(?:\\s+(?:now|pls|please))?\\s*[.!]*$`,
+  ].map((source) => new RegExp(source, 'iu'));
+  // "Kim, sao im vậy?": put to them
+  const call = [new RegExp(`^\\s*${n}\\s*,[^.!]*\\?`, 'iu')];
+  // "Trang ơi đi sớm quá" mourns; "Trang ơi m nghi ai" wants something of them
+  call.push(new RegExp(`${n}\\s+ơi${after}[^.!]*(?<![\\p{L}])(?:nghi|ngờ|vote|bỏ|chọn|nói|giải thích|trả lời|khai|soi|cãi|nghĩ|thấy|đổi|giữ|bênh|tin|dồn|treo)${after}`, 'iu'));
+  // a clause that looks back is left alone, however it is put: "t soi Kim từ đêm 2 rồi, Kim cãi cũng vô ích" is one of each
+  return line.split(/(?<=[.!?…])\s+/).some(
+    (sentence) => (!LOOKING_BACK.test(sentence) && call.some((re) => re.test(sentence))) || sentence.split(/(?<=,)\s+/).some((clause) => !LOOKING_BACK.test(clause) && now.some((re) => re.test(clause))),
+  );
+}
+
 export function lineFault(line: string, r: LineRules): LineFault | null {
   if (r.anhs && anhAlone(r.anhs).test(line)) return 'who';
   if (r.looks && looksIn(line).some((k) => r.looks!.includes(k))) return 'repeat';
@@ -735,6 +770,7 @@ export function lineFault(line: string, r: LineRules): LineFault | null {
   const grunt = bare !== '' && words(line).length <= 2;
   if (!grunt && r.said && wornOut(rest, r.said)) return 'repeat';
   if (r.truth && falseAccount(line, r.truth)) return 'false';
+  if (!r.mourning && r.truth?.dead?.length && callsDead(line, r.truth.dead, r.truth.names ?? r.truth.dead)) return 'dead';
   if (r.noBegging && BEGGING.test(line)) return 'begging';
   if (grunt) return [r.said?.[r.said.length - 1], r.recent[r.recent.length - 1]].some((x) => x !== undefined && words(x).join(' ') === bare) ? 'echo' : null;
   if (!proof && bare && r.own?.some((o) => words(o).join(' ') === bare)) return 'echo';

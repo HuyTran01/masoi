@@ -1024,3 +1024,76 @@ test('Online: a room read back after a restart has no bot left marked as writing
   const back = cold.getMatchState('COLD')!.botMinds!.table!;
   assert.deepEqual([back.busy, back.owed, back.musing], [{}, {}, undefined]);
 });
+
+test('a reply is told what to say about a vote only when it was asked about one', () => {
+  const players = ['Đức Anh', 'Lan Anh', 'Thảo Vy'].map((name, i) => ({ id: `p${i}`, name, alive: true }));
+  const task = (text: string, toMe: boolean, lang: 'vi' | 'en' = 'vi') =>
+    buildBotAiPrompt({ kind: 'chat', lang, round: 1, self: { id: 'p0', name: 'Đức Anh', roleId: 'villager' }, players, chat: [], replyTo: { from: 'Lan Anh', text, toMe } }).user.split(/(?:Việc|Task) \[CHAT\]/)[1];
+  for (const [text, toMe] of [['ủa sao Sói lại cắn Vy v trời', false], ['chưa chắc đâu ông', true], ['ông ăn gì chưa?', true]] as const) assert.doesNotMatch(task(text, toMe), /sao vote|vote bừa/);
+  for (const text of ['sao ông nghi t v', 'ông bỏ phiếu cho ai?', 'Kiệt hôm qua vote ai đó']) {
+    assert.match(task(text, true), /sao vote\/sao nghi/);
+    // "say it was a blind vote" made a bot that had voted nobody announce one
+    assert.doesNotMatch(task(text, true), /vote bừa/);
+  }
+  assert.match(task('why did you vote me?', true, 'en'), /asked why you vote/);
+});
+
+withClock('Online: a bot saying it never did that gets no second bot denying something back', async () => {
+  const t = day();
+  await run(2000);
+  const after = async (text: string) => {
+    t.m().botMinds!.table!.jobs = [];
+    t.m().botMinds!.table!.thread = undefined;
+    t.views.length = 0;
+    t.say('Lan Anh', text);
+    await run(12_000);
+    return t.views.filter((v) => v.replyTo?.text === text).length;
+  };
+  assert.equal(await after('Đức Anh nói nghe sai sai á'), 1);
+  for (const text of ['ủa Huy, t có giả ngơ đâu', 'ơ tui có nghi Đức Anh đâu, tui chỉ thấy ông Huy lạ thôi', 'mình có nghi ông đâu. ông thấy mình vote ai đâu?', 'ủa em loạn hồi nào đâu ta', 'em đâu có nói gì v đâu'])
+    assert.equal(await after(text), 0, text);
+});
+
+withClock('Online: a line about somebody who died in the night is no charge against them and no defence of them', async () => {
+  const t = day();
+  await run(2000);
+  t.m().players.find((p) => p.id === t.id['Hoàng Nam'])!.isAlive = false;
+  const table = () => t.m().botMinds!.table!;
+  for (const text of ['Nam chết rồi, chắc Sói thấy nó lên tiếng nhiều quá, nghi Nam', 'mình bênh Nam nha', 'mình nghi Lan Anh']) {
+    t.say('Minh Khôi', text);
+    await run(500);
+  }
+  assert.deepEqual(table().argued.map((a) => a.at), [t.id['Lan Anh']]);
+  assert.deepEqual((table().backed ?? []).filter((a) => a.at === t.id['Hoàng Nam']), []);
+});
+
+withClock('Online: what a person types straight after an answer, naming nobody, is that same bot\'s to answer', async () => {
+  const random = Math.random;
+  let seed = 3;
+  Math.random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  try {
+    let same = 0;
+    const other = new Set<string>();
+    const words = ['khói bếp', 'trăng non', 'mưa rào', 'gió lạnh', 'cỏ dại', 'đá cuội', 'mây trôi', 'lá khô', 'sóng ngầm', 'đèn dầu'];
+    let n = 0;
+    for (let match = 0; match < 10; match++) {
+      const t = day((v) => (v.replyTo ? { kind: 'chat', vi: `tui thấy ${words[n++ % words.length]} thôi` } : null));
+      await run(3000);
+      const asked = async (text: string) => {
+        t.views.length = 0;
+        t.say('Cyan', text);
+        await run(12_000);
+        return t.views.filter((v) => v.replyTo?.text.includes(text)).map((v) => v.self.id);
+      };
+      assert.deepEqual(await asked('Đức Anh sao nghi Kiệt?'), [t.id['Đức Anh']]);
+      const next = await asked(match % 2 ? 'xạo, nói thật đi' : 'linh cảm thôi á? nói thật đi');
+      if (next.length === 1 && next[0] === t.id['Đức Anh']) same++;
+      // a question to the whole table goes round as before
+      (await asked('vậy ai nghi t?')).forEach((id) => other.add(id));
+    }
+    assert.ok(same >= 9, `the same bot went on ${same}/10 times`);
+    assert.ok(other.size >= 3, `"ai nghi t" was answered by ${other.size} seats`);
+  } finally {
+    Math.random = random;
+  }
+});

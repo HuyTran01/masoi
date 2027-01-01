@@ -975,11 +975,11 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   const drawn = prep.view.intent && room.live((s) => NIGHT_KINDS.includes(s.table.intents.drawn[s.table.intents.drawn.length - 1]?.kind as never));
   if (own && idle && !drawn && aboutNight(own.vi, victim) && room.live((s) => (s.table.night = (s.table.night ?? 0) + 1) > NIGHT_LINES)) return;
   // the word on a death goes out: a line without the name, or a faulty one, gives way to the ready-made one
-  if (opener && own && (!namesDead(own.vi, opener, prep.view.players.map((p) => plainName(p.name)), prep.view.lang === 'en') || lineFault(own.vi, prep.ready.rules))) own = null;
+  if (opener && own && (!namesDead(own.vi, opener, prep.view.players.map((p) => plainName(p.name)), prep.view.lang === 'en') || lineFault(own.vi, { ...prep.ready.rules, mourning: true }))) own = null;
   if (own) {
     const now = room.live((s) => ready(s, job.botId, room.now()).rules) ?? prep.ready.rules;
     // in an answer "ông", "bà", "m" is the one being answered, not just anybody who spoke lately
-    const rules = { ...now, noBegging: prep.ready.rules.noBegging, ...(now.noAsk ? { noAsk: { ...now.noAsk, toOne: owed } } : {}), ...(now.truth ? { truth: { ...now.truth, past: Boolean(prep.view.oldFriend), ...(why.t === 'answer' ? { to: [plainName(why.from)] } : {}) } } : {}) };
+    const rules = { ...now, mourning: Boolean(opener), noBegging: prep.ready.rules.noBegging, ...(now.noAsk ? { noAsk: { ...now.noAsk, toOne: owed } } : {}), ...(now.truth ? { truth: { ...now.truth, past: Boolean(prep.view.oldFriend), ...(why.t === 'answer' ? { to: [plainName(why.from)] } : {}) } } : {}) };
     // giving a person's own words back is how people answer: their question is no line to steer clear of. The whole
     // of it over again still is.
     // (several lines typed in a row come as one, joined by " / "; a player can type that too, so the whole is read
@@ -1034,7 +1034,8 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
       const anew = aping || fault === 'denial';
       // a second call only for words somebody is waiting for, or a copy that another idea can replace; whoever was
       // called out says the ready-made one
-      if (what !== 'owed' && !(anew && !room.dry?.(what))) {
+      // (a line that called on the dead is worth writing again too)
+      if (what !== 'owed' && !((anew || fault === 'dead') && !room.dry?.(what))) {
         if (!called || anew) return;
         own = null;
       } else {

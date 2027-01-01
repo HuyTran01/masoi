@@ -95,6 +95,8 @@ export interface TableState {
   /** When people last talked among themselves (two or more of them at the table). */
   crosstalk: number;
   spoke: Record<string, number>;
+  /** Per person: the bot answering them, and when its line went up. Today only. */
+  talkingTo?: Record<string, { by: string; at?: number }>;
   rethought: Record<string, number>;
   pend: Record<string, NonNullable<TableJob['args']>>;
   /** The last line a person typed today while bots' ballots were on them. */
@@ -447,6 +449,19 @@ const owedTo = (j: TableJob) => j.why as Extract<Why, { t: 'answer' }>;
 /** The bots a person's line puts something to, by name, the one to speak first leading. */
 const askedBots = (text: string, seats: Seat[], from: Seat) => askedSeats(text, seats).filter((a) => a.seat.bot && a.seat.alive && a.seat.id !== from.id).slice(0, 3);
 
+/** How long after a bot's answer a line with no name in it is still said to that bot. */
+const FOLLOW_UP_MS = 25_000;
+const TO_ALL = /(?<![\p{L}])(?:ai|mn|mọi người|cả làng|cả bàn|cả nhà|mấy (?:bạn|ông|bà|người|đứa)|các bạn|who|anyone|everyone|everybody|guys|yall)(?![\p{L}])/iu;
+// thrown back at what was just heard
+const COMEBACK = /^(?:ủa|ơ|hả|ờ|ừ|ồ|xạo|thiệt|thật|chắc|ghê|ok|oke|nói|thôi|vậy|rõ|giải thích|really|seriously|sure|why)(?![\p{L}])|(?<![\p{L}])(?:m|mày|ông|bà|bạn|cậu|you|u|nói thật|xạo|láo)(?![\p{L}])/iu;
+
+/** A line that carries on with the one who answered: names nobody, is not for the table, asks or comes back at it. */
+function goesOn(text: string, seats: Seat[], from: Seat): boolean {
+  if (namedIn(text, seats).some((s) => s.id !== from.id) || TO_ALL.test(text) || ASKS_VOTERS.test(text) || ASKS_LOOK.test(text) || ruleAsked(text)) return false;
+  const says = saysOf(text);
+  return says !== 'greet' && says !== 'learn' && (asks(text) || COMEBACK.test(text));
+}
+
 function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: number): void {
   // what they typed and nobody has started answering: still one answer, to all of it
   const mine = t.jobs.filter((j) => humanAnswer(j) && owedTo(j).pid === from.id && !following(j, from.id));
@@ -460,6 +475,13 @@ function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: 
       const seat = owedTo(j).asked ? ctx.seats.find((s) => s.id === j.botId && s.alive) : undefined;
       return seat ? [{ seat, part: owedTo(j).part ?? owedTo(j).text }] : [];
     });
+  // "linh cảm thôi á? nói thật đi", typed straight at whoever just answered: theirs, and drawn to somebody else it
+  // read as two bots sharing one head (the one that just spoke is all but never drawn)
+  const last = t.talkingTo?.[from.id];
+  if (!asked.length && last?.at !== undefined && ctx.now - last.at <= FOLLOW_UP_MS && goesOn(text, ctx.seats, from)) {
+    const seat = ctx.seats.find((s) => s.id === last.by && s.bot && s.alive);
+    if (seat && !t.jobs.some((j) => humanAnswer(j) && j.botId === seat.id && owedTo(j).pid !== from.id)) asked = [{ seat, part: text }];
+  }
   let named = asked.length ? asked.map((a) => a.seat) : namedIn(text, ctx.seats).filter((s) => s.bot && s.alive && s.id !== from.id && !reacting.has(s.id)).slice(0, 3);
   // "Khôi, t thấy m lạ": the one spoken to answers, not the one spoken about
   const to = asked.length ? asked[0].seat : named.find((s) => opensWith(text, s.name, ctx.seats.map((x) => x.name)));
@@ -716,6 +738,7 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
   t.today[from.id] = (t.today[from.id] ?? 0) + 1;
   t.lineAt = Math.max(t.lineAt, line.at);
   t.spoke[from.id] = line.at;
+  if (from.bot && /^bot_(reply|follow)/.test(line.id)) for (const x of Object.values(t.talkingTo ?? {})) if (x.by === from.id) x.at ??= line.at;
   const named = namedIn(line.text, ctx.seats).filter((s) => s.id !== from.id);
   // an old match is no charge, no defence, no claim and no argument about today's ballot; it is still answered.
   // What else the line says counts as ever.
@@ -724,9 +747,10 @@ function heard(t: TableState, ctx: TableCtx, line: TableLine): void {
   const meant = stances(now, ctx.seats);
   t.acts = t.acts.filter((a) => !GESTURES.some((g) => a.endsWith(g) && line.text.toLowerCase().includes(g)));
   if (!old) {
-    for (const s of meant.against) if (s.id !== from.id) t.argued.push({ day: t.day, by: from.id, at: s.id });
+    // "Nam chết rồi, chắc nó nói nhiều quá" is no charge: somebody was teased for going at a dead player
+    for (const s of meant.against) if (s.id !== from.id && s.alive) t.argued.push({ day: t.day, by: from.id, at: s.id });
     t.argued = t.argued.slice(-30);
-    for (const s of meant.backed) if (s.id !== from.id) t.backed = [...(t.backed ?? []), { day: t.day, by: from.id, at: s.id }].slice(-30);
+    for (const s of meant.backed) if (s.id !== from.id && s.alive) t.backed = [...(t.backed ?? []), { day: t.day, by: from.id, at: s.id }].slice(-30);
   }
   const human = !from.bot;
   const back = reaction(t, ctx, from, line);
@@ -845,6 +869,8 @@ export function saysOf(text: string, namesAnother = false): Says | undefined {
 
 export const asks = (text: string): boolean => /\?|(?<![\p{L}])(?:sao|hả)(?![\p{L}])/iu.test(text);
 const GESTURES = ['cười', 'chỉ tay', 'hoảng', 'vỗ tay', 'vẫy', 'nhảy'];
+/** A bot saying it never did that. */
+const DENIES = /(?<![\p{L}])(?:t|tui|tao|mình|tớ|em|anh|chị)\s+(?:(?:đâu\s+)?có\s+[^,.?!]{1,30}đâu|\p{L}+\s+hồi nào)(?![\p{L}])/iu;
 /** No thread runs longer; chiming in stops earlier, at the size drawn for it. */
 const THREAD_MAX = 5;
 /** A thread that has been quiet this long is over. */
@@ -872,6 +898,9 @@ function follow(t: TableState, ctx: TableCtx, from: Seat, line: TableLine, named
   if (th.by.length < th.size) t.nextTalk = Math.max(t.nextTalk, ctx.now + 7000);
   const bots = ctx.seats.filter((s) => s.bot && s.alive);
   // two people do not go at each other for more than four lines
+  // "t có nghi ông đâu": whoever it is said to may answer; a second bot only denies something back
+  // (a real question beside the denial is still a question: "m nghi t là sao? t có làm gì đâu")
+  if (from.bot && DENIES.test(line.text) && !asks(line.text.split(/(?<=[.?!,])\s+/).filter((s) => !/(?<![\p{L}])đâu(?![\p{L}])/iu.test(s)).join(' '))) return;
   const tail = th.by.slice(-4);
   const worn = (id: string) => tail.length === 4 && tail.every((x) => x === from.id || x === id);
   // the same reading a person's line gets: whom it is put to, not whom it only talks about
@@ -1056,6 +1085,7 @@ export function tableDue(t: TableState, now: number): TableJob[] {
     // one answer to a person at a time: what they type meanwhile joins the next one
     if (queued(t, j, now) && !out.some(humanAnswer)) return true;
     hold(t, j, now);
+    if (humanAnswer(j) && owedTo(j).pid) (t.talkingTo ??= {})[owedTo(j).pid!] = { by: j.botId };
     if (owes(j)) t.owed[j.botId] = j.kind === 'talk' || j.kind === 'claim' ? 'talk' : 'rethink';
     if (j.kind === 'rethink') {
       j.args = t.pend[j.botId] ?? [];
