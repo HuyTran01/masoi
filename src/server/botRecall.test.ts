@@ -95,3 +95,27 @@ test('a death and a claim are told as they were; English too', () => {
   const told = recall('p2', 4, { said: [{ senderId: 'p2', text: 'i really think nam is a wolf here' }] });
   assert.equal(misremembers('Nam said i really think nam is a wolf here', told), true);
 });
+
+test('talk, moves, ballots, doubts and questions are counted, not guessed', () => {
+  const table = { ...known, talked: [['p1', 4], ['p6', 3], ['p3', 1]] as Array<[string, number]> };
+  const at = (now: Parameters<typeof recallOf>[4] = {}, switched: Array<{ day: number; by: string; from: string; to: string }> = []) => recallOf({ known: table, switched }, 'p2', 3, (n) => shortNames(n, false, true), now)!;
+  const r = at();
+  assert.equal(misremembers('mình thấy Kiệt im quá', r), true);
+  assert.equal(misremembers('Vy im quá', r), false, 'true, and only being said');
+  assert.equal(keepTrue('Vy im quá, hơi lạ', r, 'p3'), 'hơi lạ', 'never kept as a reason');
+  assert.equal(misremembers('t thấy Kiệt với Nam nói nhiều nhất', r), false);
+  assert.equal(misremembers('t thấy Kiệt với Vy nói nhiều nhất', r), true);
+  const once = [{ day: 2, by: 'p4', from: 'p1', to: 'p6' }];
+  assert.equal(misremembers('Gia Bảo đổi phiếu qua lại mãi', at({}, once)), true);
+  assert.equal(misremembers('Gia Bảo đổi phiếu qua lại mãi', at({}, [...once, { day: 2, by: 'p4', from: 'p6', to: 'p1' }])), false);
+  assert.equal(misremembers('giờ lại nhảy qua dí Kiệt cho nhanh', at({ votes: [] })), true);
+  assert.equal(misremembers('giờ lại nhảy qua dí Kiệt cho nhanh', at({ votes: [{ voterId: 'p6', targetId: 'p1' }] })), false);
+  assert.equal(misremembers('Vy t vẫn ngờ', at({ doubted: ['p1'] })), true);
+  assert.equal(misremembers('t vẫn ngờ Vy', at({ doubted: ['p3'] })), false);
+  const said = [{ senderId: 'p3', text: 'ừ thì nói đại á' }, { senderId: 'p6', text: 'nói đại là sao?' }, { senderId: 'p1', text: 'Vy sao vậy?' }];
+  assert.equal(misremembers('Nam nói đại á, t thấy đúng', at({ said })), true);
+  assert.equal(misremembers('Vy nói đại á', at({ said })), false);
+  assert.equal(misremembers('ừ em hỏi Vy đó', at({ said })), true);
+  assert.equal(misremembers('Kiệt hỏi em hả', at({ said })), true);
+  assert.equal(misremembers('Kiệt hỏi em hả', at({ said: [{ senderId: 'p1', text: 'Lan Anh đâu rồi, sao im vậy?' }] })), false);
+});

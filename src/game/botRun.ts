@@ -161,7 +161,7 @@ export function seerBook(view: BotAiView, s: Pick<LiveTable, 'table' | 'matchKey
 /** Adds the bot's own head and the table's memory to a view. */
 export function dressView(view: BotAiView, s: Pick<LiveTable, 'minds' | 'table' | 'seats' | 'votes' | 'matchKey'> & Partial<Pick<LiveTable, 'chat' | 'dayStartedAt' | 'day'>>, botId: string): BotAiView {
   if (s.table.claims.length) holdClaims(s, botId, view);
-  if (view.facts) s.table.known = { names: s.seats.map((p) => [p.id, plainName(p.name)]), rounds: view.facts.rounds.map((x) => ({ d: x.round, v: x.votes.map((v): [string, string] => [v.voter, v.target]), out: x.lynched })), died: view.facts.deaths.map((d): [string, number, string | undefined] => [d.id, d.round, d.how]) };
+  if (view.facts) s.table.known = { names: s.seats.map((p) => [p.id, plainName(p.name)]), rounds: view.facts.rounds.map((x) => ({ d: x.round, v: x.votes.map((v): [string, string] => [v.voter, v.target]), out: x.lynched })), died: view.facts.deaths.map((d): [string, number, string | undefined] => [d.id, d.round, d.how]), talked: view.facts.said.map((x): [string, number] => [x.id, x.n]) };
   const looks = seerBook(view, s, botId);
   if (looks?.length) view.looks = looks;
   if (looks && s.table.sealedDay) view.sealed = s.table.sealedDay;
@@ -441,7 +441,7 @@ function ready(s: LiveTable, botId: string, now: number, casts?: string): Ready 
       ...(s.table.asked === s.day ? { noAsk: { names: s.seats.filter((p) => !p.bot).map((p) => nameIn(s, p.id)), toOne: false } } : {}),
       noDemand: s.table.demanded,
       truth: {
-        recall: recallOf(s.table, botId, s.day, strictNames, { votes: s.votes, said: s.chat }),
+        recall: recallOf(s.table, botId, s.day, strictNames, { votes: s.votes, said: s.chat, doubted: doubtedBy(s.minds, botId) }),
         book: bookOf(s, botId)?.map((x) => ({ name: plainName(s.seats.find((p) => p.id === x.id)?.name ?? ''), wolf: x.wolf })),
         first: s.day === 1,
         names: s.seats.map((p) => plainName(p.name)),
@@ -727,6 +727,12 @@ function spreadLean(s: LiveTable, botId: string, living: string[]): string | und
 
 const strictNames = (names: string[]) => shortNames(names, false, true);
 
+/** Everybody this head has held something against: now, earlier, or in a thought of its own. */
+function doubtedBy(minds: BotMinds, botId: string): string[] {
+  const m = mindOf(minds, botId);
+  return [...m.suspects, ...m.hunches].map((x) => x.id).concat(m.eased ?? [], m.vote?.target ?? [], minds.thoughts.flatMap((t) => (t.playerId === botId && t.aboutId ? [t.aboutId] : [])));
+}
+
 function trueHead(head: HeadIn, rec: Recall, mind: BotMind): HeadIn {
   const held = (id: string) => mind.suspects.find((x) => x.id === id)?.why ?? mind.hunches.find((x) => x.id === id)?.why ?? '';
   const why = (text: string, id: string) => keepTrue(text, rec, id) || held(id);
@@ -768,7 +774,7 @@ async function think(room: BotRoom, job: TableJob): Promise<void> {
     if (secret) delete script.think;
     applyHead(mind, s.day, script, living);
     // what the model got wrong of the public game is not kept: the next prompt would read it back as fact
-    const rec = recallOf(s.table, job.botId, s.day, strictNames, { votes: s.votes, said: s.chat });
+    const rec = recallOf(s.table, job.botId, s.day, strictNames, { votes: s.votes, said: s.chat, doubted: doubtedBy(s.minds, job.botId) });
     if (d?.kind === 'think' && d.head) applyHead(mind, s.day, rec ? trueHead(d.head, rec, mind) : d.head, living);
     // nobody keeps doubting whom it checked and found good: a choice of person, which a secret is allowed to make
     const cleared = new Set(view.seen?.filter((x) => !x.wolf).map((x) => x.id));
