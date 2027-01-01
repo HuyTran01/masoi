@@ -26,7 +26,7 @@ async function wolfTable(decide: (v: BotAiView, t: Table) => unknown, fn: (t: Ta
       mgr.createOrJoinRoom(code, { id: 'u_a', name: 'Cyan', avatar: '🙂', elo: 1500, lang }, { villageSize: 12, timerConfig: { nightActionSec: 25, dayDiscussSec: 20, dayVoteSec: 60 } });
       mgr.fillBots(code, 'u_a');
       const t = {} as Table;
-      mgr.botAi = createOnlineBotAi({ rooms: mgr, onChange() {}, paceMs: (ms) => ms, ai: { invalidate() {}, noteFallback() {}, peek: () => true, warm: () => Promise.resolve(), chatAllowed: (_k: unknown, _n = 0, _share = 1, reserve = 0) => allowed(reserve), decide: async (v: BotAiView) => decide(v, t) } as never });
+      mgr.botAi = createOnlineBotAi({ rooms: mgr, onChange: (_c: string, what: { typing?: { playerId: string; channel: string; ms: number } }) => void (what.typing && t.typing.push({ ...what.typing, at: Date.now() })), paceMs: (ms) => ms, ai: { invalidate() {}, noteFallback() {}, peek: () => true, warm: () => Promise.resolve(), chatAllowed: (_k: unknown, _n = 0, _share = 1, reserve = 0) => allowed(reserve), decide: async (v: BotAiView) => decide(v, t) } as never });
       assert.ok(mgr.startMatch(code, 'u_a').ok);
       const m = () => mgr.getMatchState(code)!;
       const me = m().players.find((p) => p.id === 'u_a')!;
@@ -34,6 +34,7 @@ async function wolfTable(decide: (v: BotAiView, t: Table) => unknown, fn: (t: Ta
       if (me.roleId !== 'werewolf' || !bots.length) continue;
       Object.assign(t, {
         mgr, code, m, bots,
+        typing: [] as Table['typing'],
         prey: () => m().players.filter((p) => p.isAlive && p.roleId !== 'werewolf'),
         say: (text: string, isWolf = true) => {
           mgr.postChat(code, { id: `q${Date.now()}`, senderId: 'u_a', senderName: 'Cyan', text, timestamp: Date.now(), isSystem: false, isGhost: false, ...(isWolf ? { isWolf: true } : {}) });
@@ -72,6 +73,7 @@ interface Table {
   step: (seconds?: number) => Promise<void>;
   until: (ok: () => boolean) => Promise<void>;
   wolfLines: () => Array<{ senderId: string; text: string }>;
+  typing: Array<{ playerId: string; channel: string; ms: number; at: number }>;
 }
 const ballot = (t: Table, id: string) => t.m().dayVotes.find((v) => v.voterId === id)?.targetId;
 
@@ -280,3 +282,23 @@ test('a blank ballot and a seat written the Game Master\'s way are read', () => 
 test('Solo server: a Wolf\'s turn by day keeps what the pack said', () => {
   assert.match(buildBotAiPrompt(sanitizeBotAiView(JSON.parse(JSON.stringify(voting)))!).user, /vote Kiệt đi/);
 });
+
+for (const said of ['ừ cắn nó', ''])
+  test(`Online: a person writing to the pack sees a Wolf typing as it starts to think, and ${said ? 'the line follows' : 'the dots come down when it stays quiet'}`, async () => {
+    await wolfTable(
+      (v) => (v.kind === 'chat' && v.wolfChannel ? new Promise((r) => setTimeout(() => r(said ? { kind: 'chat', vi: said, en: said } : { kind: 'chat', quiet: true }), 9000)) : null),
+      async (t) => {
+        await t.until(() => t.m().phase === 'day_discussion');
+        t.typing.length = 0;
+        const before = t.wolfLines().length;
+        t.say('tụi mình cắn ai đây');
+        await t.step(3);
+        const up = t.typing.find((x) => x.channel === 'wolf' && x.ms > 0);
+        assert.ok(up, 'no dots while it thinks');
+        assert.equal(t.wolfLines().length, before);
+        await t.step(12);
+        if (said) assert.ok(t.wolfLines().length > before, 'the line never landed');
+        else assert.ok(t.typing.some((x) => x.playerId === up.playerId && x.channel === 'wolf' && x.ms === 0), 'the dots stayed up');
+      },
+    );
+  });

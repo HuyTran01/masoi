@@ -1017,7 +1017,21 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     if (done) o.onChange(code, { state: true });
   }
 
+  /** A person waiting in the channel sees the bot typing from the moment it starts to think. */
   async function answer(code: string, channel: ChatChannel, j: AnswerJob, i: number): Promise<void> {
+    if (!j.view || !j.humanText) return void (await reply(code, channel, j, i));
+    const dots = (ms: number) => o.onChange(code, { typing: { playerId: j.bot.id, channel, ms } });
+    dots(LOW_WAIT_MS);
+    let posted = false;
+    try {
+      posted = (await reply(code, channel, j, i)) === j.bot.id;
+    } finally {
+      if (!posted) dots(0);
+    }
+  }
+
+  /** The id of the bot whose line landed. */
+  async function reply(code: string, channel: ChatChannel, j: AnswerJob, i: number): Promise<string | void> {
     const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
     let d: Awaited<ReturnType<AiService['decide']>> = null;
     if (j.view) {
@@ -1107,7 +1121,9 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       // Hidden channels: no version bump, see postChat.
       { silent: channel !== 'main' }
     );
-    if (msg) o.onChange(code, { chat: msg });
+    if (!msg) return;
+    o.onChange(code, { chat: msg });
+    return (msg as RealtimeChatMessage).senderId;
   }
 
   const hooks: BotAiHooks = {

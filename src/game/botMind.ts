@@ -67,6 +67,8 @@ export interface Claim {
   goods: string[];
   /** What the accused said back. */
   replies: Array<{ id: string; text: string }>;
+  /** The claimer's own lines that said it, newest last, as typed in the village chat. */
+  lines?: string[];
 }
 
 type Death = { id: string; round: number; how?: string };
@@ -471,6 +473,8 @@ export const VIEW_MAX = {
   /** Claims pinned for the match (botTable.ts), and the answers kept under each. */
   claims: 4,
   replies: 2,
+  claimLines: 3,
+  claimLine: 160,
   /** Days of ballots and of "earlier days". */
   days: 3,
   /** A rejected draft, and what it is held against. */

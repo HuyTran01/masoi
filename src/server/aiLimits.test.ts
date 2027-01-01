@@ -271,7 +271,7 @@ test('a claim made just as a settings read lands is not mistaken for an empty bu
   }
 });
 
-test("a head is waited for at least 20 s when it reasons; only an answer a person waits for is asked without reasoning", async () => {
+test("a head is waited for at least 20 s when it reasons; every one of its turns is asked with a little reasoning", async () => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
   try {
     const store = new MemoryStateStore();
@@ -298,10 +298,7 @@ test("a head is waited for at least 20 s when it reasons; only an answer a perso
     await ask(turn('last'));
     await ask(turn('free'));
     await ask(turn('line', true));
-    const waiting = turn('line', true) as unknown as { turn: { waiting?: boolean } };
-    waiting.turn.waiting = true;
-    await ask(waiting as never);
-    assert.deepEqual(efforts, ['low', 'low', 'low', 'low', 'none']);
+    assert.deepEqual(efforts, ['low', 'low', 'low', 'low']);
     // the talk after the match is reasoned over too, and waited for as long
     const over = turn('free') as unknown as { turn?: unknown; facts?: unknown; after?: unknown };
     delete over.turn;

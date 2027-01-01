@@ -673,6 +673,10 @@ function claimed(t: TableState, ctx: TableCtx, from: Seat, line: TableLine): boo
   const newRole = said.role && had?.role !== said.role ? said.role : undefined;
   const c: Claim | undefined = newRole ? { by: from.id, role: newRole, day: t.day, wolves: [], goods: [], replies: [] } : had;
   if (!c) return false;
+  if (said.role || said.wolves.length || said.goods.length) {
+    const own = oneLine(line.text, VIEW_MAX.claimLine);
+    c.lines = [...(c.lines ?? []).filter((x) => x !== own), own].slice(-VIEW_MAX.claimLines);
+  }
   const fresh = said.wolves.filter((id) => !c.wolves.includes(id));
   const cleared = said.goods.filter((id) => !c.goods.includes(id));
   c.wolves.push(...fresh);

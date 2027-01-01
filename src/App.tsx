@@ -31,7 +31,7 @@ import { useFarewell } from './hooks/useFarewell';
 import { useWakeLock } from './hooks/useWakeLock';
 import { midTyping } from './utils/midTyping';
 import { emptyStory, type MatchStory, recordDay, recordNight } from './game/matchStory';
-import { emptyMinds, mindOf, nightThought, thoughtsForResult, type BotMinds } from './game/botMind';
+import { emitSoloTyping, emptyMinds, mindOf, nightThought, thoughtsForResult, type BotMinds } from './game/botMind';
 import { brainOn, isBrainTurn, nightLog, saidBallot, standInNote, standInSteps } from './game/botBrain';
 import { GHOST_QUIET_MS, ghostNightLog, isGhostTurn } from './game/botGhost';
 import { loadOldFriends, matchMemory, pickOldFriends, saveOldFriends } from './game/oldFriends';
@@ -2937,8 +2937,11 @@ export default function App() {
           const c = aiCtxRef.current;
           // ready-made lines are for a table without AI: with it on, a failed call or a spent budget is silence
           if (soloAiOn()) {
+            // a person is waiting: the dots go up as the bot starts to think
+            emitSoloTyping({ playerId: bot.id, channel, ms: LOW_WAIT_MS });
             const own = await askHidden(channel, bot, replyNth(channel));
             if (own && !stale()) sayHidden(channel, bot, own, `bot_${channel}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, true);
+            else emitSoloTyping({ playerId: bot.id, channel, ms: 0 });
             return;
           }
           let line: string;

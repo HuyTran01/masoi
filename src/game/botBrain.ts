@@ -27,7 +27,8 @@ const SYSTEM =
 
 const RULES =
   'Đêm bầy Sói cắn một người. Ngày cả làng bàn rồi bỏ phiếu treo một người, được bỏ phiếu trắng. ' +
-  'Sói thắng khi số Sói bằng số người còn lại, làng thắng khi hết Sói.';
+  'Sói thắng khi số Sói bằng số người còn lại, làng thắng khi hết Sói. ' +
+  'Đêm nào các vai cũng ra tay trong cùng đêm đó, sáng ra mới biết ai chết: người chết đêm đó vẫn có thể đã được soi, được che, hay đã kịp dùng quyền của mình.';
 
 /** How a claim is weighed, the same for every seat. */
 const WEIGH = [
@@ -46,6 +47,7 @@ export const CHAT = [
   '- Chữ quen miệng lâu lâu mới ra, không phải tin nào cũng có.',
   '- "Ông" hay "bà", "anh" hay "chị" là theo người được gọi, dù phần tả cách bạn gõ ghi "gọi bà" hay "gọi ông"; chưa rõ nam hay nữ thì gọi tên.',
   '- Điều ai đó vừa nói rõ trong chat thì đọc lấy, đừng hỏi lại.',
+  '- Đọc chữ tắt: "t" là tao, "m" là mày, "n" là nó, "mn" là mọi người, "k" hay "ko" là không, "r" là rồi, "v" hay "z" là vậy, "j" là gì, "đc" là được, "vs" là với, "TT" là Tiên Tri.',
   '- Bàn có người lạ, cả trẻ con: cáu thì cáu nhưng không văng tục.',
 ].join('\n');
 const END = 'Tự nghĩ xem bạn biết gì mà người khác không biết, ai đang muốn gì, phe mình cần gì lúc này, rồi tự quyết: thật hay dối, nói hay im.';
@@ -186,13 +188,15 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
     for (const d of deaths.filter((x) => x.round === r && x.how !== 'night' && x.how !== 'lynch')) past.push(`Ngày ${r} chết thêm: ${name(d.id)}.`);
   }
   for (const c of view.pinned ?? []) {
+    // what was read out of the lines loses which night each look was: the lines themselves go along
+    const words = c.lines?.length ? ` Nguyên văn: ${c.lines.map((t) => `"${t.replace(/"/g, '')}"`).join(' / ')}` : '';
     if (c.by === me.id) {
       // what it has told the village itself gets a line of its own: among the others' it was forgotten
-      known.push(`Bạn đã nói với cả làng (ngày ${c.day}): tự nhận ${ROLES[c.role].name.vi}${c.wolves.length ? `, bảo ${names(c.wolves)} là Sói` : ''}${c.goods.length ? `, bảo ${names(c.goods)} không phải Sói` : ''}.`);
+      known.push(`Bạn đã nói với cả làng (ngày ${c.day}): tự nhận ${ROLES[c.role].name.vi}${c.wolves.length ? `, bảo ${names(c.wolves)} là Sói` : ''}${c.goods.length ? `, bảo ${names(c.goods)} không phải Sói` : ''}.${words}`);
       for (const r of c.replies) past.push(`${name(r.id)} đáp lại bạn: "${r.text.replace(/"/g, '')}"`);
       continue;
     }
-    past.push(`Ngày ${c.day}: ${name(c.by)} tự nhận là ${ROLES[c.role].name.vi}${c.wolves.length ? `, bảo ${names(c.wolves)} là Sói` : ''}${c.goods.length ? `, bảo ${names(c.goods)} không phải Sói` : ''}.`);
+    past.push(`Ngày ${c.day}: ${name(c.by)} tự nhận là ${ROLES[c.role].name.vi}${c.wolves.length ? `, bảo ${names(c.wolves)} là Sói` : ''}${c.goods.length ? `, bảo ${names(c.goods)} không phải Sói` : ''}.${words}`);
     for (const r of c.replies) past.push(`${name(r.id)} đáp lại ${name(c.by)}: "${r.text.replace(/"/g, '')}"`);
   }
 
@@ -312,9 +316,6 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
     '"book" là sổ tay bạn mang sang các lượt sau: ghi lại điều đáng nhớ và điều bạn đang tính, dưới 80 chữ, thay cho sổ cũ.',
     `Trả: ${reply}`,
   ].join('\n');
-  // every turn thinks a little, or it repeats itself and misremembers; only while a living person waits for the answer
-  // is it asked without (half the wait). In the pack's channel that is a person's line being the last one.
-  const last = view.wolfChannel ? view.wolfTalk?.at(-1) : undefined;
-  const waited = view.turn?.waiting || Boolean(last?.by && !last.by.startsWith('bot_'));
-  return { system: SYSTEM, user, maxTokens: 700, temperature: 1, quick: view.kind !== 'night' && waited ? true : 'low' };
+  // every turn thinks a little: without it the head repeats itself, misremembers and walks past what it was asked
+  return { system: SYSTEM, user, maxTokens: 700, temperature: 1, quick: 'low' };
 }

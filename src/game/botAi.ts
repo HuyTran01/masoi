@@ -96,7 +96,7 @@ export interface BotAiView {
   history?: string[];
   /** Chat only: a couple of things to talk about, to take or leave. */
   /** Role claims made out loud, pinned for the whole match (botTable.ts). */
-  pinned?: Array<{ by: string; role: RoleId; day: number; said?: number; on?: Record<string, number>; wolves: string[]; goods: string[]; replies: Array<{ id: string; text: string }>; dead?: string }>;
+  pinned?: Array<{ by: string; role: RoleId; day: number; said?: number; on?: Record<string, number>; wolves: string[]; goods: string[]; replies: Array<{ id: string; text: string }>; lines?: string[]; dead?: string }>;
   /** Why this line is wanted now: named by a claim, a claim to react to, or the last call before the vote closes. */
   event?: { t: 'accused' | 'claim' | 'rally' | 'mustClaim' | 'voted' | 'moved'; by: string; at: string; clean?: boolean };
   /** What an unprompted line is about: drawn by the code, only worded by the model. */
@@ -137,7 +137,7 @@ export interface BotAiView {
   /** Seconds left in this phase. */
   left?: number;
   /** A day turn of the bot's own head (botDay.ts): why it has the floor. */
-  turn?: { why: 'line' | 'free' | 'vote' | 'last' | 'hit'; from?: string; text?: string; /** A person at the table is waiting for the answer. */ waiting?: boolean; /** Its ballot falls due on this turn too. */ due?: boolean; /** Its first word of the day may go with its ballot. */ say?: boolean };
+  turn?: { why: 'line' | 'free' | 'vote' | 'last' | 'hit'; from?: string; text?: string; /** Its ballot falls due on this turn too. */ due?: boolean; /** Its first word of the day may go with its ballot. */ say?: boolean };
   /** WOLF BOTS ONLY: the pack's secret night chat (never present for any other role). */
   wolfTalk?: Array<{ from: string; text: string; by?: string }>;
   /** Chat only, wolf bots only: the bot answers inside the pack's night channel (not at the table). */
@@ -590,6 +590,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
         wolves: known(c.wolves),
         goods: known(c.goods),
         replies: (Array.isArray(c.replies) ? c.replies : []).filter((x: any) => ids.has(String(x?.id))).slice(0, VIEW_MAX.replies).map((x: any) => ({ id: String(x.id), text: clean(x.text, VIEW_MAX.reply) })),
+        ...(Array.isArray(c.lines) && c.lines.length ? { lines: c.lines.slice(-VIEW_MAX.claimLines).map((x: unknown) => clean(stripBotTag(String(x ?? '')), VIEW_MAX.claimLine)) } : {}),
         ...(c.dead ? { dead: clean(c.dead, VIEW_MAX.dead) } : {}),
       }));
   }
@@ -618,7 +619,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   if (Array.isArray(r.nights)) view.nights = r.nights.slice(-VIEW_MAX.nights).map((x: unknown) => clean(x, VIEW_MAX.night)).filter(Boolean);
   const why = (['line', 'free', 'vote', 'last', 'hit'] as const).find((x) => x === r.turn?.why);
   if (kind === 'chat' && why) {
-    view.turn = { why, ...(r.turn.waiting === true ? { waiting: true } : {}), ...(r.turn.due === true ? { due: true } : {}), ...(r.turn.say === true ? { say: true } : {}), ...(r.turn.from ? { from: clean(stripBotTag(String(r.turn.from)), VIEW_MAX.name), text: clean(stripBotTag(String(r.turn.text ?? '')), VIEW_MAX.typed) } : {}) };
+    view.turn = { why, ...(r.turn.due === true ? { due: true } : {}), ...(r.turn.say === true ? { say: true } : {}), ...(r.turn.from ? { from: clean(stripBotTag(String(r.turn.from)), VIEW_MAX.name), text: clean(stripBotTag(String(r.turn.text ?? '')), VIEW_MAX.typed) } : {}) };
     if (Array.isArray(r.votes)) view.votes = r.votes.filter((v: any) => ids.has(String(v?.voter)) && (ids.has(String(v?.target)) || v?.target === ABSTAIN)).slice(0, MAX_PLAYERS).map((v: any) => ({ voter: String(v.voter), target: String(v.target) }));
   }
   if (Number(r.left) > 0) view.left = Math.min(VIEW_MAX.left, Math.floor(Number(r.left)));
@@ -1174,7 +1175,7 @@ function quoted(v: BotAiView): BotAiView {
     ...(v.denied ? { denied: unquote(v.denied) } : {}),
     ...(v.aside ? { aside: unquote(v.aside) } : {}),
     ...(v.acts ? { acts: v.acts.map(unquote) } : {}),
-    ...(v.pinned ? { pinned: v.pinned.map((c) => ({ ...c, replies: c.replies.map((x) => ({ ...x, text: unquote(x.text) })) })) } : {}),
+    ...(v.pinned ? { pinned: v.pinned.map((c) => ({ ...c, replies: c.replies.map((x) => ({ ...x, text: unquote(x.text) })), ...(c.lines ? { lines: c.lines.map(unquote) } : {}) })) } : {}),
     ...(v.history ? { history: v.history.map((h) => words(mem(unquote(h)))) } : {}),
     ...(m
       ? {

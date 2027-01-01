@@ -92,7 +92,8 @@ test('a ballot does not wait out a slow thought, and nothing of that thought is 
     const live = () => ({ day: 1, phase: Date.now() < ends ? 'day_voting' : 'dusk', endsAt: ends, dayStartedAt: 0, minds, seats: seats(4), votes, chat: [], table: { claims: [], acts: [] }, view: () => ({ players: [], self: { id: 'p1' }, chat: [] }), post: (_: string, line: { vi: string }) => void said.push(line.vi), vote: (voterId: string, targetId: string) => ((votes = [{ voterId, targetId }]), true) }) as unknown as LiveTable;
     const room = {
       live: (fn: (s: LiveTable) => unknown) => fn(live()),
-      ask: async () => {
+      ask: async (v: BotAiView) => {
+        turns.push(v.turn);
         const a = answers[asked++];
         await new Promise((r) => setTimeout(r, a.ms));
         // the slow one would name somebody else after the ballot
@@ -102,7 +103,8 @@ test('a ballot does not wait out a slow thought, and nothing of that thought is 
     } as unknown as BotRoom;
     // a turn of its own is running when the slot comes
     const turn = { botId: 'p1', why: 'free' as const, at: Date.now(), key: 'p1:t' };
-    minds.talk = { day: 1, seen: [], queue: [], busy: { 'p1:t': { bot: 'p1', at: Date.now(), asking: true, turn } }, had: {}, spoke: 0, free: 0, last: [] };
+    minds.talk = { day: 1, seen: [], queue: [], busy: { 'p1:t': { bot: 'p1', at: Date.now(), asking: true, turn } }, had: {}, talked: { p1: true }, spoke: 0, free: 0, last: [] };
+    const turns: Array<{ why?: string; say?: boolean } | undefined> = [];
     const talking = runDayTurn(room, turn);
     let slot: string | undefined;
     const voting = runDayTurn(room, { botId: 'p1', why: 'vote', at: Date.now() }).then((to) => {
@@ -114,6 +116,8 @@ test('a ballot does not wait out a slow thought, and nothing of that thought is 
     assert.equal(slot, 'p2');
     assert.deepEqual(votes, [{ voterId: 'p1', targetId: 'p2' }]);
     assert.deepEqual([said, kept.length], [[], 0]);
+    // the dropped thought never was: a bot not heard today may still send its line with this ballot
+    assert.equal(turns[1]?.say, true);
   } finally {
     mock.timers.reset();
   }

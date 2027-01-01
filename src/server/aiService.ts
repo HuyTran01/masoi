@@ -700,11 +700,10 @@ export function createAiService(o: {
       try {
         const p = buildBotAiPrompt(view);
         // a bot's own head reads a long prompt: it is waited for longer than a scripted line, whatever /admin says,
-        // and one that reasons longer still and with more room (2 in 30 spent 2,748 tokens without an answer)
+        // and it reasons, so it has more room (2 in 30 spent 2,748 tokens without an answer)
         const head = isBrainTurn(view) || isGhostTurn(view) || (view.kind === 'chat' && Boolean(view.after) && brainOn());
-        const reasons = head && p.quick === 'low';
-        const c = head ? { ...got.c, timeoutMs: Math.max(got.c.timeoutMs, reasons ? LOW_WAIT_MS : 12_000) } : got.c;
-        const r = await complete(c, p.system, p.user, reasons ? LOW_MAX_TOKENS - THINK_HEADROOM : p.maxTokens, p.temperature, p.quick).catch((err) => {
+        const c = head ? { ...got.c, timeoutMs: Math.max(got.c.timeoutMs, LOW_WAIT_MS) } : got.c;
+        const r = await complete(c, p.system, p.user, head ? LOW_MAX_TOKENS - THINK_HEADROOM : p.maxTokens, p.temperature, p.quick).catch((err) => {
           // a private turn can spend its whole budget reasoning and say nothing: once more without
           // (ponytail: that second request is not counted against the limits)
           if (view.kind !== 'think' || !/max_tokens/.test(err instanceof Error ? err.message : '')) throw err;
