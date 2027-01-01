@@ -5,6 +5,7 @@ import { addSaid, addThought, mindOf } from './botMind.ts';
 import { typingMs } from './botVoice.ts';
 import { personaOf } from './botPersona.ts';
 import { brainOn } from './botBrain.ts';
+import { parseClaim } from './claims.ts';
 import { A_QUESTION } from './botTable.ts';
 import type { BotRoom, LiveTable } from './botRun.ts';
 
@@ -40,7 +41,7 @@ export interface DayState {
   /** Bots that have had a turn with something to type today; another's first ballot carries one. */
   talked?: Record<string, true>;
   /** Lines written and still being typed: the next head reads them too. `person`: an answer somebody is waiting for. */
-  typed?: Array<{ by: string; text: string; person?: true }>;
+  typed?: Array<{ by: string; text: string; person?: true; claim?: true }>;
   /** The last chat line each bot has read today. */
   read?: Record<string, string>;
   /** Turns each bot has had today. */
@@ -209,8 +210,9 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
     t.queue.splice(t.queue.indexOf(turn), 1);
     if (turn.person) {
       (t.duel ??= {})[turn.botId] = now;
-      // nor does its own line still waiting for the floor go out beside the answer (a ballot cast with it stays)
-      t.typed = t.typed?.filter((l) => l.by !== turn.botId || l.person);
+      // nor does its own line still waiting for the floor go out beside the answer (a ballot cast with it stays); a
+      // claim is kept, and lands once the answer has been read
+      t.typed = t.typed?.filter((l) => l.by !== turn.botId || l.person || l.claim);
       for (const r of own)
         if (r.asking && !r.taken) {
           r.taken = true;
@@ -272,11 +274,22 @@ export function dayView(s: LiveTable, turn: Pick<DayTurn, 'botId' | 'why' | 'fro
 }
 
 /**
+ * A line claiming a role or telling a check, and its first today: the bot's own call, which a busy floor may delay but
+ * never swallow. A true claim and a false one alike: the card is not looked at.
+ */
+const claiming = (s: LiveTable, botId: string, text: string): boolean => {
+  if (s.table.claims.some((c) => c.by === botId && c.day === s.day)) return false;
+  const c = parseClaim(text, botId, s.seats);
+  return Boolean((c.role && c.role !== 'villager') || c.wolves.length || c.goods.length);
+};
+
+/**
  * One turn: ask, post what it said (if anything) once the floor is free, keep its notebook. Returns the ballot it
  * chose on its voting slot, for the caller to cast; on any other turn a changed ballot is cast here.
  */
 export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string | undefined> {
   let posted = false;
+  let unheard = false;
   try {
     const ballot = turn.why === 'vote' || turn.why === 'last';
     if (ballot) {
@@ -346,7 +359,9 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
     // it answered and cast nothing on a voting turn: its own choice, no stock pick stands in for it
     if (!d.vote && (ballot || (turn.takesBallot && !room.live((s) => s.votes.some((v) => v.voterId === turn.botId))))) room.hold?.(turn.botId);
     // a line of its own that would wait too long for the floor was never said: nor is anything written about it
-    const crowded = !turn.person && !ballot && Boolean(d.vi) && room.live((s) => floorAt(stateOf(s)) - room.now() > STALE_LINE_MS);
+    const crowded = !turn.person && !ballot && Boolean(d.vi) && room.live((s) => floorAt(stateOf(s)) - room.now() > STALE_LINE_MS && !claiming(s, turn.botId, d.vi!));
+    // it had something to say on a turn of its own: if that never lands, it has still not spoken today
+    unheard = !turn.person && !ballot && Boolean(d.vi);
     if (d.book && !crowded) room.keep((m) => (mindOf(m, turn.botId).book = d.book!.slice(0, BOOK_MAX)));
     const voting = room.live((s) => s.phase === 'day_voting');
     // what it said is filed line by line as each one lands: one dropped on the way was never said
@@ -368,15 +383,17 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
         // next one until that has been read. A line beside a ballot goes out only onto a free floor; any other waits
         // until the last one has been read
         const wait = turn.person && !i ? Math.max(300, Math.min(ms, 1500) - (room.now() - asked)) : Math.min(ms, turn.person ? 1500 : 3000);
+        // a claim waits only for the line before it to be read: not for the minute's ration, and it never goes stale
+        const claim = Boolean(room.live((s) => claiming(s, turn.botId, vi)));
         const start = room.live((s) => {
           if (s.phase !== phase) return;
           const t = stateOf(s);
           const now = room.now();
-          const free = !turn.person ? floorAt(t) : t.answered ? t.answered.at + readMs(t.answered.text) : t.spoke <= now ? t.spoke + JUST_MS : 0;
-          if (!turn.person && (ballot ? free > now + wait : free - now > STALE_LINE_MS)) return;
+          const free = !turn.person ? (claim ? t.spoke + readMs(t.said) : floorAt(t)) : t.answered ? t.answered.at + readMs(t.answered.text) : t.spoke <= now ? t.spoke + JUST_MS : 0;
+          if (!turn.person && !claim && (ballot ? free > now + wait : free - now > STALE_LINE_MS)) return;
           const lands = Math.max(now + wait, free);
           if (turn.person) t.answered = { at: lands, text: vi };
-          (t.typed ??= []).push({ by: turn.botId, text: vi, ...(turn.person ? { person: true as const } : {}) });
+          (t.typed ??= []).push({ by: turn.botId, text: vi, ...(turn.person ? { person: true as const } : {}), ...(claim ? { claim: true as const } : {}) });
           t.landed = [...(t.landed ?? []), lands].sort((a, b) => a - b).slice(-PER_MINUTE);
           if (lands >= t.spoke) (t.spoke = lands), (t.said = vi);
           return lands - wait;
@@ -387,9 +404,17 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
         await room.sleep(start - room.now() + (room.pace?.(wait) ?? wait));
         // an answer to a person went in front of it meanwhile: it waits until that has been read, or is old news
         const due = room.now();
-        const behind = () => (turn.person ? 0 : room.live((s) => { const a = stateOf(s).answered; return a ? a.at + readMs(a.text) - room.now() : 0; }) ?? 0);
+        const behind = () =>
+          turn.person
+            ? 0
+            : (room.live((s) => {
+                const t = stateOf(s);
+                // a claim kept while its own bot is called: after that answer
+                if (claim && Object.values(t.busy).some((r) => r.bot === turn.botId && r.person)) return 500;
+                return t.answered ? t.answered.at + readMs(t.answered.text) - room.now() : 0;
+              }) ?? 0);
         for (let ms = behind(); ms > 0; ms = behind()) {
-          if (room.now() + ms - due > STALE_LINE_MS) return void room.live((s) => { const t = stateOf(s); t.typed = t.typed?.filter((l) => l.by !== turn.botId || l.text !== vi); });
+          if (!claim && room.now() + ms - due > STALE_LINE_MS) return void room.live((s) => { const t = stateOf(s); t.typed = t.typed?.filter((l) => l.by !== turn.botId || l.text !== vi); });
           await room.sleep(ms);
         }
         room.live((s) => {
@@ -423,6 +448,8 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
     if (turn.person && !posted) room.typing({ playerId: turn.botId, channel: 'main', ms: 0 });
     room.live((s) => {
       const t = s.minds.talk;
+      // a line dropped on the way was never said: its ballot turn may still speak
+      if (t && unheard && !posted && !s.chat.some((c) => c.senderId === turn.botId && c.at >= s.dayStartedAt)) delete t.talked?.[turn.botId];
       if (!t || !turn.key) return;
       delete t.busy[turn.key];
     });
