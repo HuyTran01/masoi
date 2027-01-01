@@ -51,7 +51,7 @@ async function open(browser: Browser, device: typeof PHONE | typeof DESKTOP, dat
 }
 
 /** Teaser, next and back, swipe, Escape, the card, the Back button; the screen underneath stays as it was. */
-async function readHeads(page: Page, touch: boolean, first: string) {
+async function readHeads(page: Page, touch: boolean, first: string, ends?: string) {
   const sheet = page.getByTestId('mind-sheet');
   const person = page.getByTestId('mind-person');
   const idNow = () => person.getAttribute('data-player-id');
@@ -62,6 +62,8 @@ async function readHeads(page: Page, touch: boolean, first: string) {
   expect(await idNow()).toBe(first);
   // a line and a thought are shown whole, however long: the sheet scrolls, nothing is clamped
   expect(await sheet.locator('p').evaluateAll((all) => all.filter((p) => p.scrollHeight > p.clientHeight + 1).map((p) => p.textContent!.slice(-30)))).toEqual([]);
+  // nor cut on the way to the screen: the last words of the line and of the thought are both there
+  if (ends) expect(await sheet.locator('p', { hasText: ends }).count()).toBeGreaterThanOrEqual(2);
   // turning the page moves neither the sheet's top nor, so, its X
   const height = async () => Math.round((await sheet.boundingBox())!.height);
   const tall = await height();
@@ -114,7 +116,7 @@ for (const [name, device] of [['phone', PHONE], ['desktop', DESKTOP]] as const) 
     expect(kept).toHaveLength(1);
     expect(kept[0].bots).toContainEqual({ name: 'Kim Ngân', role: 'werewolf', code: 'player_lynched_me' });
     expect(JSON.stringify(kept)).not.toContain('thêm đêm');
-    await readHeads(page, name === 'phone', 'bot_7');
+    await readHeads(page, name === 'phone', 'bot_7', 'hết ý.');
     await page.getByTestId('gameover-rematch-btn').click();
     await expect(page.getByTestId('role-card')).toBeVisible();
     await expect(page.getByTestId('mind-sheet')).toHaveCount(0);

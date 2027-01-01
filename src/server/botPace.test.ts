@@ -8,6 +8,7 @@ import { personLines } from '../game/botPersona.ts';
 import { dueTurns, readMs, runDayTurn } from '../game/botDay.ts';
 import type { BotRoom, LiveTable } from '../game/botRun.ts';
 import { emptyMinds } from '../game/botMind.ts';
+import { cleanThoughts } from '../game/botStory.ts';
 import type { Player } from '../types/game.ts';
 
 const NAMES = ['Cu Tèo', 'Tuấn Kiệt', 'Lan Anh', 'Đức Huy', 'Minh Khôi', 'Bảo Trâm', 'Gia Bảo', 'Thảo Vy', 'Đức Anh', 'Thảo My', 'Quốc Trung', 'Hải Đăng', 'Ngọc Ánh', 'Thanh Trúc', 'Khánh Duy', 'Bích Ngọc', 'Hữu Phước', 'Kim Ngân', 'Nhật Minh', 'Trúc Lam'];
@@ -315,4 +316,38 @@ test('a line dropped for a busy floor was never said: the ballot turn may still 
     asked = t.asked;
   });
   assert.deepEqual(asked.map((a) => [a.self, a.say]), [['p1', undefined], ['p2', undefined], ['p1', true], ['p2', undefined]]);
+});
+
+test('A waits for the floor, an answer goes in front, B is queued behind A: all three have time to be read', async () => {
+  const [A, B, R] = ['câu của Kiệt đang chờ sàn nè mấy bà ơi', 'câu của Huy xếp ngay sau câu đó nha', 'tui đáp nè, tui nghi người hối chốt phiếu sớm nhất'];
+  const lines = await floorOf({ p1: [{ vi: A, think: 500 }], p3: [{ vi: B, think: 500 }], p2: [{ vi: R, think: 2000 }] }, async (t) => {
+    await t.pass(250);
+    Object.assign(t.talk(), { spoke: Date.now(), said: 'x '.repeat(10) });
+    t.run('p1');
+    t.run('p3');
+    await t.pass(2000);
+    t.say('Lan Anh nghi ai');
+    await t.pass(40_000);
+  });
+  assert.deepEqual(lines.map((c) => c.text), [R, A, B]);
+  for (const i of [1, 2]) assert.ok(lines[i].at - lines[i - 1].at + 250 >= readMs(lines[i - 1].text), `${lines[i].at - lines[i - 1].at} ms before line ${i + 1}`);
+});
+
+test('a person typing every three seconds does not hold a waiting line until it is dropped', async () => {
+  const lines = await floorOf({ p1: [{ vi: 'câu đang chờ của tui', think: 500 }] }, async (t) => {
+    await t.pass(250);
+    Object.assign(t.talk(), { spoke: Date.now(), said: 'x '.repeat(20) });
+    t.run('p1');
+    for (let i = 0; i < 12; i++) {
+      await t.pass(3000);
+      t.say('Huy ơi');
+    }
+  });
+  assert.deepEqual(lines.filter((c) => c.senderId === 'p1').map((c) => c.text), ['câu đang chờ của tui']);
+});
+
+test('the result screen keeps a thought as long as it is stored', () => {
+  const long = 'n'.repeat(240);
+  const [t] = cleanThoughts([{ playerId: 'p1', day: 1, when: 'dawn', think: long, said: long, at: 1 }], [{ id: 'p1' }] as never);
+  assert.deepEqual([t.think.length, t.said!.length], [240, 240]);
 });

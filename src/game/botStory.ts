@@ -7,7 +7,8 @@ import type { BotThought } from './botMind.ts';
 import type { MatchStory } from './matchStory.ts';
 import { ROLES } from './roles.ts';
 
-const TEXT_MAX = 200;
+/** As long as a thought is kept (THINK_MAX in botMind.ts): cut shorter here, the sheet ends it in the middle of a word. */
+const TEXT_MAX = 240;
 const WHEN = new Set<BotThought['when']>(['night', 'dawn', 'vote', 'revote']);
 
 type Seated = Pick<Player, 'id' | 'name' | 'roleId'>;

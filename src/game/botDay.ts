@@ -411,7 +411,10 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
                 const t = stateOf(s);
                 // a claim kept while its own bot is called: after that answer
                 if (claim && Object.values(t.busy).some((r) => r.bot === turn.botId && r.person)) return 500;
-                return t.answered ? t.answered.at + readMs(t.answered.text) - room.now() : 0;
+                // and the last bot line up, which may have landed late behind an answer (a person's words hold nobody: typing
+                // on and on would hold the line until it is stale)
+                const prev = s.chat.filter((c) => s.seats.some((p) => p.id === c.senderId && p.bot)).at(-1);
+                return Math.max(t.answered ? t.answered.at + readMs(t.answered.text) - room.now() : 0, prev ? prev.at + readMs(prev.text) - room.now() : 0);
               }) ?? 0);
         for (let ms = behind(); ms > 0; ms = behind()) {
           if (!claim && room.now() + ms - due > STALE_LINE_MS) return void room.live((s) => { const t = stateOf(s); t.typed = t.typed?.filter((l) => l.by !== turn.botId || l.text !== vi); });
