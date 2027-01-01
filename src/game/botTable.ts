@@ -495,6 +495,9 @@ function goesOn(text: string, seats: Seat[], from: Seat): boolean {
   return says !== 'greet' && says !== 'learn' && (asks(text) || COMEBACK.test(text));
 }
 
+/** Living bots whose ballot is on this seat. */
+const votersOf = (ctx: TableCtx, id: string) => ctx.seats.filter((s) => s.bot && s.alive && ctx.votes.some((v) => v.voterId === s.id && v.targetId === id));
+
 function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: number): void {
   // what they typed and nobody has started answering: still one answer, to all of it
   const mine = t.jobs.filter((j) => humanAnswer(j) && owedTo(j).pid === from.id && !following(j, from.id));
@@ -502,8 +505,8 @@ function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: 
   const before = mine.length ? owedTo(mine[0]) : undefined;
   const all = before ? [...before.text.split(' / '), text].slice(-BURST).join(' / ') : text;
   let asked = askedBots(text, ctx.seats, from).filter((a) => !reacting.has(a.seat.id)).map((a) => ({ seat: a.seat, part: a.part }));
-  // a line that asks nobody does not take the question away from whoever an earlier one asked
-  if (!asked.length)
+  // a line that asks nobody does not take the question away from whoever an earlier one asked; "sao vote t" does
+  if (!asked.length && !(ASKS_VOTERS.test(text) && votersOf(ctx, from.id).length))
     asked = mine.flatMap((j) => {
       const seat = owedTo(j).asked ? ctx.seats.find((s) => s.id === j.botId && s.alive) : undefined;
       return seat ? [{ seat, part: owedTo(j).part ?? owedTo(j).text }] : [];
@@ -524,7 +527,7 @@ function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: 
   if (call) count = 1;
   const onThem = ctx.votes.filter((v) => v.targetId === from.id).map((v) => ctx.seats.find((s) => s.id === v.voterId)?.name ?? '');
   if (!to && (ASKS_VOTERS.test(text) || (t.voting && (bareAsk(text, '') || (asksSomething(text) && (OF_BALLOT.test(text) || bareWhy(text, onThem))))))) {
-    const voters = ctx.seats.filter((s) => s.bot && s.alive && ctx.votes.some((v) => v.voterId === s.id && v.targetId === from.id));
+    const voters = votersOf(ctx, from.id);
     if (voters.length) {
       const asked = named.filter((s) => voters.includes(s));
       named = asked.length ? asked : [voters[Math.floor(ctx.rng() * voters.length) % voters.length]];
@@ -729,14 +732,17 @@ function reaction(t: TableState, ctx: TableCtx, from: Seat, line: TableLine): st
   if (line.id.startsWith(RETHINK_LINE) || line.id.startsWith('bot_claim') || ruleAsked(line.text)) return;
   const wait = () => ctx.now + pause(ctx, 2500 + ctx.rng() * 1500);
   const pending = !from.bot ? t.jobs.find((j) => following(j, from.id)) : undefined;
-  if (pending) {
+  // "sao vote t" is for whoever is voting them: not the answer to another bot's question, nor part of its follow-up
+  const voters = !from.bot && asksSomething(line.text) && ASKS_VOTERS.test(line.text) ? votersOf(ctx, from.id) : [];
+  const elsewhere = (id: string) => voters.length > 0 && ![...voters, ...namedIn(line.text, ctx.seats)].some((s) => s.id === id);
+  if (pending && !elsewhere(pending.botId)) {
     const why = owedTo(pending);
     why.text = [...why.text.split(' / '), line.text].slice(-BURST).join(' / ');
     pending.at = Math.max(pending.at, wait());
     return pending.botId;
   }
   const q = t.quiz?.[from.id];
-  if (!q) return;
+  if (!q || elsewhere(q.by)) return;
   // a question of their own, put to anybody (the asker too), is not their answer: it gets the ordinary reply
   if (ASKS_THEM.test(line.text) && askedSeats(line.text, ctx.seats.filter((s) => s.id !== from.id)).length) return;
   // somebody has answered this person since that was asked: "ý là sao?" carries on with them, and the question stays open
