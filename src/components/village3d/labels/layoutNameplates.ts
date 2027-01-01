@@ -354,16 +354,16 @@ export function layoutNameplates(
     const item = items.find((i) => i.id === p.id)!;
     const head = faces.find((f) => f.id === p.id) ?? { x: item.x, y: item.y, w: 0 };
     const y = at.y + at.h;
+    // only the plates the line could pass within 5px of: the rest cannot change the answer, and a phone runs this 15 times a second
+    const near = drawn.filter((o) => o !== at && o.x < Math.max(at.x + at.w, head.x + head.w) + 5 && o.x + o.w > Math.min(at.x, head.x) - 5 && o.y < Math.max(y, head.y) + 5 && o.y + o.h > Math.min(y, head.y) - 5);
     let best = -1;
     for (let off = 0; off <= p.w / 2 - 3 && best < 5; off += 1) {
       for (const x of [at.x + at.w / 2 - off, at.x + at.w / 2 + off]) {
         for (const toX of [0.5, 0.3, 0.7, 0.15, 0.85].map((k) => head.x + head.w * k)) {
           let clear = 5;
-          for (let t = 0; t <= 1 && clear > best; t += 1 / 40) {
+          for (let t = 0; t <= 1 && clear > best; t += 1 / 16) {
             const [px, py] = [x + (toX - x) * t, y + (head.y - y) * t];
-            for (const o of drawn) {
-              if (o !== at) clear = Math.min(clear, Math.hypot(Math.max(o.x - px, 0, px - o.x - o.w), Math.max(o.y - py, 0, py - o.y - o.h)));
-            }
+            for (const o of near) clear = Math.min(clear, Math.hypot(Math.max(o.x - px, 0, px - o.x - o.w), Math.max(o.y - py, 0, py - o.y - o.h)));
           }
           if (clear > best) [best, p.line] = [clear, { x, y, toX, toY: head.y }];
         }
