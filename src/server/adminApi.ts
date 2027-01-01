@@ -233,8 +233,9 @@ export function createAdminApi(o: {
       if (on && idle && !after && s.soloIpDailyLimit > 0 && seen > s.soloIpDailyLimit * 0.8) return json({ ok: false, code: 'CHAT_LIMIT', left });
       // only a view that really is of a finished match may use that purse
       if (after && !view.after) return json({ ok: false, code: 'BAD_INPUT' }, 400);
-      const decision = await o.ai.decide(view, 'solo');
-      return decision ? json({ ok: true, decision, left }) : json({ ok: false, code: 'AI_UNAVAILABLE', left });
+      let gone = false;
+      const decision = await o.ai.decide(view, 'solo', undefined, (up) => (gone = !up));
+      return decision ? json({ ok: true, decision, left }) : json({ ok: false, code: gone ? 'AI_DOWN' : 'AI_UNAVAILABLE', left });
     }
 
     if (!pathname.startsWith('/api/admin/')) return null;

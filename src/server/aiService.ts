@@ -684,12 +684,13 @@ export function createAiService(o: {
       }
     },
     /** One bot decision: null on any failure / illegal output / no budget (caller uses rule-based fallback). */
-    async decide(view: BotAiView, mode: 'solo' | 'online', match?: string | AiWho): Promise<BotAiDecision | null> {
+    async decide(view: BotAiView, mode: 'solo' | 'online', match?: string | AiWho, /** false: the model could not be had (a match's own budget running out is not that). */ heard?: (up: boolean) => void): Promise<BotAiDecision | null> {
       // Nobody to target (e.g. the Seer has checked everyone alive): skip the call, no budget spent; the caller's rule-based fallback handles it.
       if (!hasNightChoice(view)) return null;
       const got = await acquire(mode, match, Boolean(view.after));
       if ('why' in got) {
         if (got.cap) noteCap(mode, got.cap, view.kind);
+        if (got.cap && (mode === 'solo' || got.cap === 'daily')) heard?.(false);
         return null;
       }
       // a bot's own head reads a long prompt: it is waited for longer than a scripted line, whatever /admin says
@@ -708,10 +709,12 @@ export function createAiService(o: {
         if (!d) throw new AiCallError('invalid model output');
         metrics.ok++;
         logCall({ at: now(), mode, kind: view.kind, ok: true, ms: now() - t0 });
+        heard?.(true);
         return d;
       } catch (err) {
         metrics.failed++;
         const msg = reasonOf(err, c.apiKey);
+        heard?.(/invalid model output|max_tokens/.test(msg));
         o.source.reportError(msg);
         logCall({ at: now(), mode, kind: view.kind, ok: false, ms: now() - t0, reason: msg });
         return null;

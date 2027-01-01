@@ -1,5 +1,5 @@
 // One head per bot: what it is told, and that only its own words are ever said (botBrain.ts).
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildBaseView, buildBotAiPrompt, packFor, parseBotAiDecision, sanitizeBotAiView, type BotAiView } from '../game/botAi.ts';
 import { ROLES } from '../game/roles.ts';
@@ -7,7 +7,7 @@ import { drawTips } from '../game/roleTips.ts';
 import { personaOf } from '../game/botPersona.ts';
 import type { NightActions, Player, RoleId } from '../types/game.ts';
 import { nightLog, saidBallot, standInSteps } from '../game/botBrain.ts';
-import { askSoloNight, headsBites, refreshSoloAi } from '../game/soloAi.ts';
+import { askSoloAi, askSoloNight, headsBites, refreshSoloAi, soloAiOn } from '../game/soloAi.ts';
 import { resolveNightActions } from '../game/rules.ts';
 
 const NAMES = ['Mười Ớt', 'Bảo Châu', 'Thảo Vy', 'Minh Khôi', 'Quốc Huy', 'Đức Anh'];
@@ -168,4 +168,38 @@ test('a person in the pack picks A after the head picked B: A dies, the head sta
   assert.deepEqual(updatedPlayers.filter((p) => !p.isAlive).map((p) => p.name), ['A']);
   // a pack with no person in it: its head's answer is the bite
   assert.equal(headsBites({ wolfTargetId: 'p2', secondWolfTargetId: null }, head, false, false).wolfTargetId, 'p3');
+});
+
+test('Solo: four failures in a row switch the AI off for a minute; a wrong format does not count; no calls left is off', async () => {
+  const realFetch = globalThis.fetch;
+  let reply: () => Response = () => new Response('', { status: 502 });
+  globalThis.fetch = (async (url: string) => (String(url).includes('status') ? new Response(JSON.stringify({ solo: true })) : reply())) as typeof fetch;
+  mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  try {
+    await refreshSoloAi(true);
+    const ask = () => askSoloAi({} as BotAiView);
+    const json = (o: object) => () => new Response(JSON.stringify(o));
+    for (let i = 0; i < 3; i++) await ask();
+    reply = json({ ok: false, code: 'AI_UNAVAILABLE' });
+    await ask();
+    assert.equal(soloAiOn(), true, 'the model answered: nonsense is not the model being gone');
+    reply = json({ ok: false, code: 'AI_DOWN' });
+    for (let i = 0; i < 4; i++) await ask();
+    assert.equal(soloAiOn(), false);
+    mock.timers.tick(61_000);
+    assert.equal(soloAiOn(), true, 'one call tries it again');
+    await ask();
+    assert.equal(soloAiOn(), false);
+    mock.timers.tick(61_000);
+    reply = json({ ok: true, decision: { kind: 'chat' } });
+    await ask();
+    assert.equal(soloAiOn(), true);
+    reply = json({ ok: true, decision: { kind: 'chat' }, left: { idle: 0, all: 0 } });
+    await ask();
+    assert.equal(soloAiOn(), false);
+  } finally {
+    globalThis.fetch = realFetch;
+    mock.timers.reset();
+    await refreshSoloAi(true).catch(() => {});
+  }
 });
