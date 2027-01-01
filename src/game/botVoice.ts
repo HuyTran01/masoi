@@ -928,9 +928,34 @@ const anhAlone = (names: string[]): RegExp => {
   return new RegExp(`(?<![\\p{L}])([Ôô]ng|[Bb]à) Anh(?![\\p{L}])${rest.length ? `(?! (?:${rest.map((n) => escapeRe(n)).join('|')}))` : ''}`, 'gu');
 };
 
+// "hoài nghi", "suốt đêm" are other words
+const ALWAYS = / (?:hoài(?! (?:nghi|niệm|công))|miết|suốt(?! (?:\d|cả|đêm|ngày|buổi|ván|trận|mấy|từ)))(?![\p{L}])/gu;
+// what a player did at the table; "chỉ" only as pointing at somebody, not as "only"
+const DEED = /(?<![\p{L}])(?:[Vv]ote|[Pp]hiếu|[Đđ]ẩy|[Đđ]ổi|[Bb]ênh|[Dd]ồn|[Cc]à|[Cc]hốt|[Tt]heo (?:đám )?đông|[Tt]heo đuôi|[Cc]hỉ(?=(?: (?:mặt|tay|vào|t|tui|tôi|tao|tớ|mình|ông|bà|nó|người)(?![\p{L}])| \p{Lu})))(?![\p{L}])/u;
+
+// "sói mình chọn ai" is a Wolf talking; "là sói mình chọn nó" is "… is a wolf, I pick it" and stays
+const PACKS_OWN = /((?<!là )(?<![\p{L}])sói) (?:tụi mình|bọn mình|nhà mình|mình)(?= (?:chọn|cắn|giết|ăn|nhắm|xử)(?![\p{L}]))/giu;
+
+/**
+ * What the model keeps getting wrong in Vietnamese, put right the same way for every seat: "ông đổi hoài" for a thing
+ * done once or never (only the clause that tells of a deed loses the word, and only after the deed), and a "mình" that
+ * makes the speaker one of the Wolves.
+ */
+export function plainTalk(line: string, names: string[] = []): string {
+  const named = new Set(names.flatMap((n) => n.toLowerCase().split(' ')));
+  return line
+    .replace(PACKS_OWN, '$1')
+    .split(/([,.!?;…\n]+)/)
+    .map((part) => {
+      const at = part.search(DEED);
+      return at < 0 ? part : part.slice(0, at) + part.slice(at).replace(ALWAYS, (word) => (named.has(word.trim()) ? word : ''));
+    })
+    .join('');
+}
+
 /** Most people type without a capital or a full stop; the careful ones keep both. */
 export function styleLine(line: string, persona: Persona, names: string[] = []): string {
-  let s = line.trim().replace(/^["'“”«»]+|["'“”«»]+$/g, '').trim();
+  let s = plainTalk(line.trim().replace(/^["'“”«»]+|["'“”«»]+$/g, '').trim(), names);
   // nobody ends a chat line with a period; a careful writer keeps its capitals
   s = s.replace(/(?<![.…])\.(?=\s*$)/, '');
   if (persona.tidy) return s;

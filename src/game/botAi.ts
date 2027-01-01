@@ -8,7 +8,7 @@ import { aimedSeats, mentionsPlayer, namedSeats } from './autoGM.ts';
 import { roleClaims } from './claims.ts';
 export { parseClaim, roleClaims } from './claims.ts';
 import { witchCanPoison } from './rules.ts';
-import { flat, insults, isSilenceTalk, HUNCHES, shortNames } from './botVoice.ts';
+import { flat, insults, isSilenceTalk, HUNCHES, plainTalk, shortNames } from './botVoice.ts';
 import { callsMate, claimsAbsentRole, givesSelfAway } from './wolfTell.ts';
 import { personaOf, isWoman } from './botPersona.ts';
 import type { Says } from './botTable.ts';
@@ -1377,7 +1377,9 @@ function spokenWords(view: BotAiView, o: Record<string, any>): { vi: string | nu
   // Models drift between keys ("say"/"vi"/"en"/"message"/"text"): accept any of them for the one language in use.
   let vi = sanitizeChatLine(view.lang === 'both' ? (o.vi ?? o.say ?? o.message ?? o.text) : (o.say ?? o[view.lang] ?? o.message ?? o.text), view);
   let en = view.lang === 'both' ? sanitizeChatLine(o.en, view) : null;
-  if (!aloud(view)) return { vi, en, dropped: false };
+  // the line shown, for every seat; the checks below read what was written
+  const shown = vi && plainTalk(vi, view.players.map((p) => p.name));
+  if (!aloud(view)) return { vi: shown, en, dropped: false };
   const names = view.players.map((p) => p.name);
   const absent = view.deck
     ? Object.values(ROLES).filter((r) => !view.deck!.includes(r.id)).flatMap((r) => [r.name.vi, r.name.en, ...(r.id === 'villager' ? ['dân thường'] : [])])
@@ -1391,7 +1393,7 @@ function spokenWords(view: BotAiView, o: Record<string, any>): { vi: string | nu
   // a flat "not voting X" reads the habit out, but it is an answer: written again, not given up for a ready line
   const flatNo = [vi, en].find((x) => x !== null && spares(x));
   if (flatNo) return { vi: null, en: null, dropped: true, refused: flatNo };
-  if (!wolfSide(view)) return { vi, en, dropped: false };
+  if (!wolfSide(view)) return { vi: shown, en, dropped: false };
   // a packmate it has voted for in front of everybody, today or before, needs no cover: telling that ballot is only true
   const cast = [...(view.votes ?? []), ...(view.facts?.rounds.flatMap((r) => r.votes) ?? [])].filter((v) => v.voter === view.self.id).map((v) => v.target);
   const mate = (id: string) => covered(view).includes(id) && !cast.includes(id);
@@ -1401,7 +1403,7 @@ function spokenWords(view: BotAiView, o: Record<string, any>): { vi: string | nu
   const others = view.players.filter((p) => !mate(p.id)).flatMap((p) => [p.name, short.get(p.name) ?? p.name]);
   const called = [vi, en].find((x) => x !== null && callsMate(x, mates, { others, asked: view.replyTo?.text }));
   if (called) return { vi: null, en: null, dropped: true, refused: called };
-  return { vi, en, dropped: false };
+  return { vi: shown, en, dropped: false };
 }
 
 /** A stable index below `n` for one bot and round: both languages of a line, and a repeat of it, agree. */
