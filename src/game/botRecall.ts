@@ -23,6 +23,14 @@ export interface Recall {
   claims: Array<{ by: string; about: string[] }>;
   /** Who has moved a ballot, today or before. */
   moved: Set<string>;
+  /** Who has changed target twice or more, within a day or from one day to the next. */
+  often?: Set<string>;
+  /** Village lines of today per seat, when known. */
+  talked?: Map<string, number>;
+  /** No ballot has been cast today (left unset where today's ballots are not handed in). */
+  open?: boolean;
+  /** Everybody this head has ever held something against, when known. */
+  doubted?: Set<string>;
   /** Somebody was spared by a day that ended with nobody hanged. */
   tied: boolean;
   /** Village lines, oldest first. */
@@ -44,7 +52,11 @@ const bare = (s: string) => s.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{
 const only1 = (who: string[]) => (new Set(who).size === 1 ? who[0] : undefined);
 
 /** A reason about somebody may leave them out: "vote t hôm qua", "đổi phiếu hoài", "chết đêm đó". */
-const NO_SUBJECT = /^((?:(?:mà|rồi|với lại|còn|lại|cứ|cũng)\s+)*)(?=(?:(?:đã |từng )?voted? (?:t|tui|mình|tớ|me)(?![\p{L}])|(?:hôm qua|bữa qua|ngày \d+) (?:đã |cũng |lại )?(?:vote|bỏ phiếu cho)|(?:đã|từng) (?:vote|bỏ phiếu cho)|đổi phiếu (?:hoài|nữa|riết|liên tục|miết)|(?:(?:đã|mới|vừa) )?(?:khai|nhận) (?:là )?tiên tri|(?:(?:đã|bị) )?(?:chết|cắn) (?:trong )?đêm))/u;
+const NO_SUBJECT = /^((?:(?:mà|rồi|với lại|còn|lại|cứ|cũng)\s+)*)(?=(?:(?:đã |từng )?voted? (?:t|tui|mình|tớ|me)(?![\p{L}])|(?:hôm qua|bữa qua|ngày \d+) (?:đã |cũng |lại )?(?:vote|bỏ phiếu cho)|(?:đã|từng) (?:vote|bỏ phiếu cho)|đổi phiếu (?:hoài|nữa|riết|liên tục|miết|mãi|qua lại)|(?:(?:đã|mới|vừa) )?(?:khai|nhận) (?:là )?tiên tri|(?:(?:đã|bị) )?(?:chết|cắn) (?:trong )?đêm))/u;
+
+const QUIET = /(?<![\p{L}])(?:im (?:quá|re|ru|ỉm|lặng|thin thít)|ít nói|chả nói gì|chẳng nói gì)(?![\p{L}])/u;
+/** Words after "X nói" that say something about the talk and quote nothing. */
+const NO_QUOTE = /^(?:vậy|thế|gì|đúng|sai|sao|rồi|mà|đó|chưa|nhiều|ít|hay|thật|thiệt|đi|nghe|có|là|cũng|lại|tui|t|mình|em|ông|bà|nó|ai|dối|láo|xạo|dai|quá|gắt|hợp|chuyện|trước|xong|vài|linh|hết|luôn)$/u;
 
 /** `about`: the seat a reason is held against, when the text is one. */
 function lie(clause: string, before: string, r: Recall, about?: string): boolean {
@@ -72,6 +84,16 @@ function says(low: string, before: string, r: Recall, held?: string): boolean {
   };
   const whom = (word: string, at: number): string | undefined =>
     r.who.get(word) ?? (new RegExp(`^(?:${SELF})$`).test(word) ? r.self : new RegExp(`^(?:${HE})$`).test(word) ? he(at) : undefined);
+  // a question said to have been asked: the asker has to have one, naming the other or right after them
+  const asked = (by: string, to: string) => {
+    // (of the last ten lines: a question of a day ago is not the one meant)
+    const late = r.said.slice(-10);
+    return late.some(([a, t], i) => a === by && /\?|(?<![\p{L}])(?:hả|à|sao|gì|không|ko|chưa|hở|ai)(?![\p{L}])/iu.test(t) && ([...r.who].some(([as, full]) => full === to && bare(t).includes(bare(as))) || late.slice(Math.max(0, i - 2), i).some(([b]) => b === to)));
+  };
+  const mineAsk = new RegExp(`${L}(?:${SELF}|em)\\s+(?:(?:vừa|mới|có|đang)\\s+)?hỏi\\s+(?:(?:ông|bà|anh|chị|bạn)\\s+)?(${names})\\s+(?:đó|mà|rồi|á)${R}`, 'u').exec(low);
+  if (mineAsk && !UNSAID.test(low.slice(0, mineAsk.index)) && !asked(r.self, r.who.get(mineAsk[1])!)) return true;
+  const askMe = new RegExp(`${L}(${names})\\s+hỏi\\s+(?:${SELF}|em)\\s+(?:hả|à)${R}`, 'u').exec(low);
+  if (askMe && r.who.get(askMe[1]) !== r.self && !asked(r.who.get(askMe[1])!, r.self)) return true;
   // a question tells nothing
   if (/(?:\?|(?<![\p{L}])(?:hả|à))\s*(?:=\)+)?[.!)]*\s*$/u.test(low)) return false;
   const day = /(?<![\p{L}])(?:ngày|day) (\d+)(?![\p{L}\p{N}])/u.exec(low);
@@ -101,11 +123,38 @@ function says(low: string, before: string, r: Recall, held?: string): boolean {
     const d = atMe[1] ? Number(atMe[1]) : r.day - 1;
     if (d < 1 || d > r.day || (r.closed.includes(d) && !r.ballots.some((b) => b[1] === r.self && b[2] === d))) return true;
   }
-  // a ballot moved by somebody who never moved one
-  const moved = new RegExp(`${L}(${names}|${HE})${R}(?:\\s+(?:đã|mới|lại|cứ|toàn|đừng))*\\s+đổi phiếu(?:\\s+(?:nữa|hoài|riết|liên tục|miết))${R}`, 'u').exec(low);
+  // a ballot moved by somebody who never moved one; "hoài", "qua lại mãi" take two moves
+  const moved = new RegExp(`${L}(${names}|${HE})${R}(?:\\s+(?:đã|mới|lại|cứ|toàn|đừng))*\\s+đổi phiếu(?:\\s+((?:qua lại )?(?:hoài|riết|liên tục|miết|mãi)|nữa|qua lại))${R}`, 'u').exec(low);
   if (moved) {
     const by = whom(moved[1], moved.index);
-    if (by && !r.moved.has(by)) return true;
+    if (by && !(!/hoài|riết|liên tục|miết|mãi/.test(moved[2]) || !r.often ? r.moved : r.often).has(by)) return true;
+  }
+  // nobody has voted today, so nobody "is voting" or has "jumped over to" anybody
+  if (r.open && new RegExp(`${L}(?:đang vote|(?:nhảy|quay|chuyển) qua (?:dí|vote))\\s+(?:(?:ông|bà|anh|chị)\\s+)?(?:${names}|${SELF})${R}`, 'u').test(low) && !UNSAID.test(low)) return true;
+  // picking on the quiet is never kept as a reason, true or not; said aloud it has to be true
+  const quiet = QUIET.exec(low);
+  if (quiet && !UNSAID.test(low.slice(0, quiet.index))) {
+    if (held && !new RegExp(`${L}(?:${SELF})\\s+(?:\\p{L}+\\s+)?im${R}`, 'u').test(low)) return true;
+    const who = new RegExp(`${L}(${names})${R}(?:\\s+(?!(?:${names})${R})\\p{L}+){0,2}?\\s+$`, 'u').exec(low.slice(0, quiet.index));
+    if (who && (r.talked?.get(r.who.get(who[1])!) ?? 0) >= 3) return true;
+  }
+  const loud = new RegExp(`${L}(${names})(?:\\s+(?:với|và)\\s+(${names}))?\\s+(?:là\\s+)?(?:đang\\s+)?nói nhiều nhất${R}`, 'u').exec(low);
+  if (loud && r.talked && !UNSAID.test(low.slice(0, loud.index))) {
+    const second = [...r.talked.values()].sort((a, b) => b - a)[1] ?? 1;
+    if ([loud[1], loud[2]].some((x) => x && (r.talked!.get(r.who.get(x)!) ?? 0) < second)) return true;
+  }
+  // "t vẫn ngờ X" from a head that never held anything against X
+  const still = new RegExp(`${L}(?:${SELF}|em)\\s+(?:(?:vẫn|vẫn còn)\\s+(?:ngờ|nghi)|từ đầu (?:đã )?(?:ngờ|nghi))\\s+(${names})${R}`, 'u').exec(low) ?? new RegExp(`${L}(${names})\\s+(?:${SELF})\\s+vẫn (?:ngờ|nghi)${R}`, 'u').exec(low);
+  if (still && r.doubted && !UNSAID.test(low.slice(0, still.index))) {
+    const x = r.who.get(still[1])!;
+    if (!r.doubted.has(x) && !r.ballots.some((b) => b[0] === r.self && b[1] === x) && !r.said.some(([a, t]) => a === r.self && [...r.who].some(([as, full]) => full === x && bare(t).includes(bare(as))))) return true;
+  }
+  // "X nói đại" when the words are somebody else's and X only ever asked about them
+  const lent = new RegExp(`${L}(${names})${R}\\s+(?:nói|bảo|kêu)\\s+(\\p{L}+)(?=\\s+(?:á|hả)${R}|\\s*[,.!]|\\s*$)`, 'u').exec(low);
+  if (lent && !NO_QUOTE.test(lent[2]) && !r.who.has(lent[2]) && !UNSAID.test(low.slice(0, lent.index))) {
+    const x = r.who.get(lent[1])!;
+    const had = (t: string) => ` ${bare(t)} `.includes(` nói ${lent[2]} `);
+    if (x !== r.self && r.said.some(([a, t]) => a !== x && had(t)) && !r.said.some(([a, t]) => a === x && had(t) && !/\?|(?<![\p{L}])(?:sao|hả)(?![\p{L}])/iu.test(t))) return true;
   }
   // "em rút vì …" told as something done, by one whose ballot never moved; said while moving it, it is left alone
   const pulled = new RegExp(`${L}(?:${SELF}|em)\\s+(?:(?:đã|mới|vừa|có)\\s+)?(?:rút(?: phiếu)?|đổi phiếu)\\s+(?:vì|tại|do)${R}`, 'u').exec(low);
@@ -183,7 +232,7 @@ function says(low: string, before: string, r: Recall, held?: string): boolean {
 }
 
 // ("rút vì" is one thing said, so no cut there)
-const CLAUSES = /(?<=[.!?…;,])\s+|\s+(?=(?:mà|nhưng|but)(?![\p{L}]))|(?<!rút|phiếu)\s+(?=(?:vì|tại|do)(?![\p{L}]))/u;
+const CLAUSES = /(?<=[.!?…;,])\s+|\s+(?=(?:mà|nhưng|but)(?![\p{L}]))|(?<!rút|phiếu|lý|tự)\s+(?=(?:vì|tại|do)(?![\p{L}]))/u;
 
 /** The line says something that did not happen. */
 export function misremembers(text: string, r: Recall, about?: string): boolean {
@@ -213,6 +262,24 @@ export interface Known {
   names: Array<[string, string]>;
   rounds: Array<{ d: number; v: Array<[string, string]>; out: string | null }>;
   died?: Array<[string, number, string | undefined]>;
+  talked?: Array<[string, number]>;
+}
+
+/** "Đổi phiếu hoài" needs two changes: each move inside a day, and each day that opens on another name than the last one closed on. */
+function changers(rounds: Known['rounds'], switched: Array<{ day: number; by: string; from: string; to: string }>, day: number, today: Array<{ voterId: string; targetId: string }>, name: (id: string) => string): Set<string> {
+  const times = new Map<string, number>();
+  const last = new Map<string, string>();
+  const days = [...rounds, { d: day, v: today.map((v): [string, string] => [v.voterId, v.targetId]) }].sort((a, b) => a.d - b.d);
+  for (const r of days) {
+    for (const [by, to] of r.v) {
+      const moves = switched.filter((m) => m.day === r.d && m.by === by);
+      const first = name(moves[0]?.from ?? to);
+      const changed = moves.length + (first && last.get(by) && last.get(by) !== first ? 1 : 0);
+      times.set(by, (times.get(by) ?? 0) + changed);
+      if (name(to)) last.set(by, name(to));
+    }
+  }
+  return new Set([...times].filter(([, n]) => n >= 2).map(([by]) => name(by)));
 }
 
 export function recallOf(
@@ -220,7 +287,7 @@ export function recallOf(
   self: string,
   day: number,
   short: (names: string[]) => Map<string, string>,
-  now: { votes?: Array<{ voterId: string; targetId: string }>; said?: Array<{ senderId: string; text: string }> } = {}
+  now: { votes?: Array<{ voterId: string; targetId: string }>; said?: Array<{ senderId: string; text: string }>; doubted?: string[] } = {}
 ): Recall | undefined {
   if (!o.known) return undefined;
   const id = new Map(o.known.names);
@@ -246,6 +313,10 @@ export function recallOf(
     day,
     ballots,
     moved: new Set((o.switched ?? []).map((m) => name(m.by))),
+    often: changers(o.known.rounds.filter((r) => r.d < day), o.switched ?? [], day, now.votes ?? [], name),
+    talked: o.known.talked && new Map(o.known.talked.map(([x, n]) => [name(x), n])),
+    open: now.votes && !now.votes.length && !(o.switched ?? []).some((m) => m.day === day),
+    doubted: now.doubted && new Set(now.doubted.map(name)),
     closed: o.known.rounds.map((r) => r.d).filter((d) => d < day),
     claims: (o.claims ?? []).filter((c) => c.role === 'seer').map((c) => ({ by: name(c.by), about: [...c.wolves, ...c.goods].map(name) })),
     tied: o.known.rounds.some((r) => r.d < day && !r.out),
