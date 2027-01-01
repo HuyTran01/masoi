@@ -426,7 +426,7 @@ export function mindOf(store: BotMinds, botId: string): BotMind {
 }
 
 /** A head's thought runs to some 220 characters: cut shorter, the result screen ends it in the middle of a word. */
-const THINK_MAX = 240;
+export const THINK_MAX = 240;
 /** The whole list travels with every room:state after the match, so it stays well under 40 KB. */
 const THOUGHT_BYTES = 36_000;
 

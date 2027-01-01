@@ -17,7 +17,7 @@ import { buildGhostBrainPrompt, isGhostTurn } from './botGhost.ts';
 import { cleanOldFriend, type OldFriend } from './oldFriends.ts';
 import { cleanAfter, type AfterView } from './afterMatch.ts';
 import { buildAfterPrompt, buildGhostPrompt, buildHearPrompt, buildPackPrompt, buildSayPrompt, buildTalkPrompt, buildThinkPrompt, buildVotePrompt, seatOrder, asSaid } from './botDayPrompt.ts';
-import { VIEW_MAX, type BotMind, type HeadIn } from './botMind.ts';
+import { THINK_MAX, VIEW_MAX, type BotMind, type HeadIn } from './botMind.ts';
 import { CAMPFIRE_ABSTAIN_ID } from './agrouMechanics.ts';
 import type { AgrouEmoteId } from './agrouMechanics.ts';
 import type { Language, NightActions, Player, RoleId } from '../types/game.ts';
@@ -1608,8 +1608,8 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
   // the night, the pack, the day turns and the ghosts: each from the bot's own head
   const own = isBrainTurn(view) || isGhostTurn(view);
   if (own && typeof o.nghi === 'string') o.think = o.nghi;
-  const think = !blind && typeof o.think === 'string' ? clean(seats(o.think), 120) : '';
-  const thinkEn = think && typeof o.think_en === 'string' ? clean(seats(o.think_en), 120) : '';
+  const think = !blind && typeof o.think === 'string' ? clean(seats(o.think), THINK_MAX) : '';
+  const thinkEn = think && typeof o.think_en === 'string' ? clean(seats(o.think_en), THINK_MAX) : '';
 
   const book = isBrainTurn(view) ? clean(o.book, BOOK_MAX) : '';
   const kept = book ? { book } : {};
@@ -1622,7 +1622,7 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
     const blank = voting && typeof o.vote === 'string' && /^(?:(?:bỏ |bo )?(?:phiếu |phieu )?(?:trắng|trang|trống)|lửa trại(?: \(phiếu trắng\))?|bo_phieu_trang|skip_vote|blank(?: vote)?|abstain|skip)\.?$/i.test(o.vote.normalize('NFC').trim());
     const alive = new Set(view.players.filter((p) => p.alive).map((p) => p.id));
     const ballot = picked && picked !== view.self.id && alive.has(picked) ? picked : !picked && blank ? ABSTAIN : undefined;
-    const thought = view.turn ? clean(o.think, 120) : '';
+    const thought = view.turn ? clean(o.think, THINK_MAX) : '';
     Object.assign(kept, ballot ? { vote: ballot } : {}, thought ? { think: thought } : {});
     // its own words as written: no stock line, no second draft; only what is typed is said, never what is thought
     const line = (v: unknown) => clean(v, 200).replace(/^["«]+|["»]+$/g, '').replace(/[«»]/g, '');

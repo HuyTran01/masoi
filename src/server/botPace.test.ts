@@ -3,11 +3,11 @@ import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSoloView, refreshSoloAi } from '../game/soloAi.ts';
 import { createSoloTable } from '../game/soloTable.ts';
-import { buildBotAiPrompt, planBotVoteSlots, sanitizeBotAiView, type BotAiView } from '../game/botAi.ts';
+import { buildBaseView, buildBotAiPrompt, parseBotAiDecision, planBotVoteSlots, sanitizeBotAiView, type BotAiView } from '../game/botAi.ts';
 import { personLines } from '../game/botPersona.ts';
 import { dueTurns, readMs, runDayTurn } from '../game/botDay.ts';
 import type { BotRoom, LiveTable } from '../game/botRun.ts';
-import { emptyMinds } from '../game/botMind.ts';
+import { addThought, emptyMinds, nightThought, thoughtsForResult } from '../game/botMind.ts';
 import { cleanThoughts } from '../game/botStory.ts';
 import type { Player } from '../types/game.ts';
 
@@ -350,4 +350,22 @@ test('the result screen keeps a thought as long as it is stored', () => {
   const long = 'n'.repeat(240);
   const [t] = cleanThoughts([{ playerId: 'p1', day: 1, when: 'dawn', think: long, said: long, at: 1 }], [{ id: 'p1' }] as never);
   assert.deepEqual([t.think.length, t.said!.length], [240, 240]);
+});
+
+test('a thought of 230 letters gets from the raw answer of a head to the result screen with its last word', () => {
+  const players = NAMES.slice(0, 5).map((name, i) => ({ id: `p${i}`, name, avatar: '', roleId: i === 1 ? 'seer' : 'villager', isAlive: true, isBot: i > 0 })) as unknown as Player[];
+  const nghi = `${'còn đang nghĩ '.repeat(20).slice(0, 222)} hết ý.`.replace(/\s+/g, ' ');
+  const views: BotAiView[] = [
+    { ...buildBaseView('chat', 'vi', 2, players[1], players, []), turn: { why: 'free' } },
+    { ...buildBaseView('chat', 'vi', 2, players[1], players, []), turn: { why: 'vote' }, facts: { phase: 'day_voting' } as never },
+    { ...buildBaseView('night', 'vi', 2, players[1], players, []), step: 'seer' },
+  ];
+  for (const [i, view] of views.entries()) {
+    const d = parseBotAiDecision(view, JSON.stringify({ nghi, say: 'ừ', vote: 'trắng', target: NAMES[2] }))!;
+    const store = emptyMinds();
+    if (d.kind === 'night') nightThought(store, 'p1', 2, d);
+    else addThought(store, { playerId: 'p1', day: 2, when: 'dawn', think: (d as { think: string }).think });
+    const [shown] = cleanThoughts(thoughtsForResult(store, 'game_over'), players);
+    assert.ok(shown?.think.endsWith('hết ý.'), `view ${i}: ${shown?.think.length} letters`);
+  }
 });
