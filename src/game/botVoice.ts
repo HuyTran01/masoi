@@ -928,17 +928,28 @@ export function casualNames(line: string, names: string[], sex?: (name: string) 
 // words for somebody that guess nothing about them (botPersona.ts: a name says nothing about it)
 const ANYBODY = new Set(['m', 'mày', 'cậu', 'em']);
 const VOCATIVE = '(?:ơi|à|hả|nè|nha|nhé|ạ|đó)';
+// a word that hangs on the name: without the name it hangs on whoever was named last, or on nobody
+const JOINS = '(?:với|và|hay|hoặc|là|mà|thì|cũng|nữa|luôn)';
+// "t thấy Long làm bộ": after a speaker's "thấy" the name is what was seen, not a subject to drop
+const I_SAW = /(?<![\p{L}])(?:t|tui|tao|mình|tớ|tôi|em|anh|chị)\s+thấy\s+$/iu;
 
 /**
  * A person answered is spoken to, not about. Leading its clause the name just goes, as people drop a subject ("tại Lan
- * Anh làm bộ" → "tại làm bộ"). Elsewhere it is "m", "mày", "cậu" or "em" for a seat that says so, else "bạn" — but a
- * seat calling itself "em" or "anh" keeps the name. A name called out ("Lan Anh ơi", "…, Lan Anh") stays.
+ * Anh làm bộ" → "tại làm bộ") — only where nothing else can be read into the gap: nobody else named yet in the sentence,
+ * no word hanging on the name, not what "t thấy" saw. Otherwise it is "m", "mày", "cậu" or "em" for a seat that says
+ * so, else "bạn" — but a seat calling itself "em" or "anh" keeps the name. A name called out ("Lan Anh ơi", "…, Lan
+ * Anh") stays.
  */
 export function toYou(line: string, person: string, me: { goi: string; xung: string }, names: string[]): string {
   const called = [person, shortNames(names, false).get(person)].filter((n): n is string => Boolean(n));
   const name = `(?:(?<![\\p{L}])(?:ông|bà|anh|chị|con|thằng|cô|bạn|nhỏ|bé)\\s+)?(?<![\\p{L}])(?:${called.map(escapeRe).join('|')})(?![\\p{L}])`;
-  const leading = new RegExp(`(^|[,.!?;…]\\s*|(?<![\\p{L}])(?:tại|vì|do|thấy)\\s+)${name}\\s+(?!${VOCATIVE}(?![\\p{L}]))(?=\\p{L})`, 'giu');
-  const cut = line.normalize('NFC').replace(leading, '$1');
+  const leading = new RegExp(`(^|[,.!?;…]\\s*|(?<![\\p{L}])(?:tại|vì|do|thấy)\\s+)${name}\\s+(?!(?:${VOCATIVE}|${JOINS})(?![\\p{L}]))(?=\\p{L})`, 'giu');
+  const others = [...names, ...shortNames(names, false).values()].filter((n) => !called.includes(n));
+  const cut = line.normalize('NFC').replace(leading, (found: string, lead: string, at: number, all: string) => {
+    const before = all.slice(0, at) + lead;
+    const sentence = before.split(/[.!?…]/).pop() ?? '';
+    return I_SAW.test(before) || others.some((n) => hasName(sentence, n)) ? found : lead;
+  });
   if (me.xung === 'em' || me.xung === 'anh') return cut;
   const you = ANYBODY.has(me.goi) ? me.goi : 'bạn';
   return cut.replace(new RegExp(name, 'giu'), (found: string, at: number, all: string) => {

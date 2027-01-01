@@ -130,3 +130,23 @@ test('asked again, the model is taken at its word unless it says what it said be
   assert.equal(new Set(r.said).size, 3, r.said.join(' | '));
   assert.match(r.said[1], /k chắc/);
 });
+
+// dropping the name changed who the line was about: it goes only where nothing else can be read into the gap
+test('the name is dropped only where the line still says who it means, else it is said as "m" or "bạn"', () => {
+  const names = ['Long', 'Kiệt', 'Lan Anh'];
+  const lines: Array<[string, string]> = [
+    ['Kiệt im, Long né hoài', 'Kiệt im, {y} né hoài'],
+    ['Kiệt lạ, Long cũng lạ', 'Kiệt lạ, {y} cũng lạ'],
+    ['t ngờ Kiệt, Long nữa', 't ngờ Kiệt, {y} nữa'],
+    ['Long với Kiệt bênh nhau hoài', '{y} với Kiệt bênh nhau hoài'],
+    ['tại Long là sói á', 'tại {y} là sói á'],
+    ['Long hay Kiệt gì cũng lạ', '{y} hay Kiệt gì cũng lạ'],
+    ['Long mà sói thì t chịu', '{y} mà sói thì t chịu'],
+    ['t thấy Long làm bộ', 't thấy {y} làm bộ'],
+  ];
+  for (const [goi, y] of [['m', 'm'], ['ông', 'bạn']])
+    for (const [line, said] of lines) assert.equal(toYou(line, 'Long', { goi, xung: 't' }, names), said.replace('{y}', y), `${goi}: ${line}`);
+  for (const [line] of lines) assert.equal(toYou(line, 'Long', { goi: 'anh', xung: 'em' }, names), line, line);
+  // a sentence of its own starts clean
+  assert.equal(toYou('Kiệt im. Long né hoài', 'Long', { goi: 'ông', xung: 't' }, names), 'Kiệt im. né hoài');
+});
