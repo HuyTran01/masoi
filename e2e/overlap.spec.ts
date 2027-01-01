@@ -559,6 +559,31 @@ for (const [size, w, h] of [[20, 390, 844], [20, 360, 640], [12, 568, 320], [12,
         });
       });
       expect.soft(astray, `${phase}: numbers that read as somebody else's`).toEqual([]);
+      // A line from a moved number passes the other plates with at least 1px to spare. Only on the upright phones: on a
+      // 568x320 screen a number's only spot can leave its line no way round a neighbour.
+      if (size === 20) {
+        const grazed = await page.evaluate(() => {
+          const plates = [...document.querySelectorAll<HTMLElement>('[data-testid="player-nameplate"]')].filter((e) => e.style.display !== 'none');
+          const chip = (e: HTMLElement) => e.querySelector('[data-name]')!.parentElement!.parentElement!.getBoundingClientRect();
+          return plates.flatMap((e) => {
+            const line = e.querySelector<HTMLElement>('[data-leader]')!;
+            if (line.style.display !== 'block') return [];
+            const own = e.getBoundingClientRect();
+            const length = parseFloat(line.style.width);
+            const angle = parseFloat(line.style.transform.slice(7));
+            const [x, y] = [own.x + own.width / 2 + (parseFloat(line.style.marginLeft) || 0), own.bottom];
+            return plates.filter((o) => o !== e).flatMap((o) => {
+              const q = chip(o);
+              const near = Math.min(...Array.from({ length: 81 }, (_, k) => {
+                const [px, py] = [x + Math.cos(angle) * length * k / 80, y + Math.sin(angle) * length * k / 80];
+                return Math.hypot(Math.max(q.left - px, 0, px - q.right), Math.max(q.top - py, 0, py - q.bottom));
+              }));
+              return near < 3 ? [`the line of ${e.textContent} passes ${o.textContent} at ${near.toFixed(1)}px`] : [];
+            });
+          });
+        });
+        expect.soft(grazed, `${phase}: a line on another plate`).toEqual([]);
+      }
       if (phase === 'day') {
         // the count stays inside the button's rim (3px of border, 3px of inner ring), however full the table
         const spill = await page.getByTestId('hud-survivor-counter').evaluate((count) => {
@@ -639,7 +664,19 @@ for (const [size, w, h] of [[20, 390, 844], [20, 360, 640], [12, 568, 320], [12,
             }
             const over = [...lines.values()].map((l) => Math.max(left - Math.min(...l.map((r) => r.left)), Math.max(...l.map((r) => r.right)) - right));
             const cutShort = [...name.querySelectorAll<HTMLElement>('span')].some((s) => s.scrollWidth > s.clientWidth);
+            // the ink of each last letter stays inside the box that clips the word
+            const ink = document.createElement('canvas').getContext('2d')!;
+            const shaved = [...name.querySelectorAll<HTMLElement>('span')].flatMap((s) => {
+              const text = s.firstChild as Text;
+              const last = document.createRange();
+              last.setStart(text, text.length - 1);
+              last.setEnd(text, text.length);
+              ink.font = getComputedStyle(s).font;
+              const cut = last.getBoundingClientRect().left + ink.measureText(text.data.slice(-1)).actualBoundingBoxRight - s.getBoundingClientRect().right;
+              return cut > 0.2 ? [`${full}: last letter of ${text.data} shaved by ${cut.toFixed(1)}px`] : [];
+            });
             return [
+              ...shaved,
               ...(Math.max(...over) > 0.5 ? [`${full} over the rim by ${Math.max(...over).toFixed(1)}px`] : []),
               ...(lines.size > 2 ? [`${full} takes ${lines.size} lines`] : []),
               ...(cutShort ? [`${full} cut short`] : []),

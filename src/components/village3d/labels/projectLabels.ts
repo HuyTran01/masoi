@@ -213,16 +213,17 @@ export function projectLabels(
     const line = el.querySelector<HTMLElement>('[data-leader]');
     if (line) {
       // the line ends on the head itself: the anchor floats above it, and off to one side at the screen's edge
-      const head = faces.find((f) => f.id === item.id);
-      const dx = (head ? head.x + head.w / 2 : item.x) - (p.x + p.w / 2);
-      const dy = (head ? head.y : item.y) - (p.y + p.h);
-      line.style.display = p.leader ? 'block' : 'none';
+      const run = p.line;
+      const dx = run ? run.toX - run.x : 0;
+      const dy = run ? run.toY - run.y : 0;
+      line.style.display = run ? 'block' : 'none';
+      line.style.marginLeft = `${run ? run.x - Math.round(p.x + p.w / 2) : 0}px`;
       line.style.width = `${Math.hypot(dx, dy)}px`;
       line.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
       // small boxes along it: one box round a slanting line would wall off everything beside it
-      const steps = p.leader ? Math.ceil(Math.hypot(dx, dy) / 16) : 0;
+      const steps = run ? Math.ceil(Math.hypot(dx, dy) / 16) : 0;
       for (let k = 0; k < steps; k++) {
-        const [x, y] = [p.x + p.w / 2 + (dx * (dx < 0 ? k + 1 : k)) / steps, p.y + p.h + (dy * (dy < 0 ? k + 1 : k)) / steps];
+        const [x, y] = [(run?.x ?? 0) + (dx * (dx < 0 ? k + 1 : k)) / steps, (run?.y ?? 0) + (dy * (dy < 0 ? k + 1 : k)) / steps];
         leaders.push({ x, y, w: Math.abs(dx) / steps + 1, h: Math.abs(dy) / steps });
       }
     }

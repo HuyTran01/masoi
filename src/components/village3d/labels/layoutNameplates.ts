@@ -33,6 +33,8 @@ export interface Placed extends Rect {
   mode: PlateMode;
   /** Draw a 1px leader line back to the head when the plate moved far. */
   leader: boolean;
+  /** Where that line runs, from the foot of the plate to the owner's head. */
+  line?: { x: number; y: number; toX: number; toY: number };
 }
 
 export type LayoutMemory = Map<string, { offset: number; bad: number }>;
@@ -40,6 +42,8 @@ export type LayoutMemory = Map<string, { offset: number; bad: number }>;
 /** Places a focused plate (chosen, speaking...) may move to: straight up only, sideways reads as the neighbour's. */
 const FOCUS_OFFSETS: ReadonlyArray<readonly [number, number]> = [[0, 0], [0, -26], [0, -52], [0, -84]];
 export const PILL = { w: 28, h: 22 };
+/** A talker cut down to its number still shows the speaker beside it. */
+const SPOKEN_W = 37;
 const NAME_H = 24;
 const MARGIN = 6;
 
@@ -144,7 +148,7 @@ export function layoutNameplates(
     const half = Math.min(raw.x - MARGIN, viewport.w - MARGIN - raw.x);
     const item =
       raw.selected || raw.mode === 'pill' || half * 2 >= raw.w ? raw
-      : { ...raw, mode: 'pill' as const, ...PILL, speaking: false, mayor: false, hovered: false };
+      : { ...raw, mode: 'pill' as const, ...PILL, w: raw.speaking ? SPOKEN_W : PILL.w, speaking: false, mayor: false, hovered: false };
     const onBack = FOCUS_OFFSETS.length; // on its own torso: covers no face and cannot be read as anyone else's
     const chin = faces.find((f) => f.id === item.id);
     const delta = (offset: number): readonly [number, number] =>
@@ -252,7 +256,7 @@ export function layoutNameplates(
       // chin), and gives up the role line, then the name, before it gives up the place.
       const sizes: [number, number, PlateMode][] = [[item.w, item.h, item.mode]];
       if (item.mode === 'role') sizes.push([item.w, NAME_H, 'name']);
-      sizes.push([PILL.w, PILL.h, 'pill']);
+      sizes.push([item.speaking ? SPOKEN_W : PILL.w, PILL.h, 'pill']);
       const done = sizes.some(([w, h, mode]) => {
         const r = box(0, w, h);
         const [x0, y0] = [r.x, r.y];
@@ -289,7 +293,7 @@ export function layoutNameplates(
     // It may touch its neighbours and slide half its width, as long as it still reads as this puppet's. A full table on
     // a phone can leave a seat no such spot, and every chair needs its number: then it lies over the lantern string,
     // sits flush with the screen's edge, and last of all stands away with a line down to its owner.
-    const wide = raw.mode === 'pill' ? Math.max(PILL.w, raw.w) : PILL.w; // a number with its speaker is wider
+    const wide = raw.mode === 'pill' ? Math.max(PILL.w, raw.w) : raw.speaking ? SPOKEN_W : PILL.w; // a number with its speaker is wider
     // Straight over another head, or on the spot where another's number belongs, it would read as theirs.
     const theirs = (r: Rect) =>
       above(r) ||
@@ -338,6 +342,33 @@ export function layoutNameplates(
     // and where not even that fits, the nearest spot that still reads as this puppet's, on a line
     const last = line ?? near.find(({ r, moved }) => inside(r) && usable(r, true) && (!moved || own(r)))?.r;
     if (last) put(last, true);
+  }
+  // A line from a moved plate keeps off the other plates: it may leave any point of the plate's foot and end anywhere
+  // across its owner's head. 5px from the middle of a 2px line with its dark rim leaves 1px clear, with room for
+  // rounding and a plate drawn a little wider than it was counted. Measured where the plates are drawn: on a whole
+  // pixel at the middle of their foot.
+  const drawn = placed.map((p) => ({ ...p, x: Math.round(p.x + p.w / 2) - p.w / 2, y: Math.round(p.y + p.h) - p.h }));
+  for (const [n, p] of placed.entries()) {
+    if (!p.leader) continue;
+    const at = drawn[n];
+    const item = items.find((i) => i.id === p.id)!;
+    const head = faces.find((f) => f.id === p.id) ?? { x: item.x, y: item.y, w: 0 };
+    const y = at.y + at.h;
+    let best = -1;
+    for (let off = 0; off <= p.w / 2 - 3 && best < 5; off += 1) {
+      for (const x of [at.x + at.w / 2 - off, at.x + at.w / 2 + off]) {
+        for (const toX of [0.5, 0.3, 0.7, 0.15, 0.85].map((k) => head.x + head.w * k)) {
+          let clear = 5;
+          for (let t = 0; t <= 1 && clear > best; t += 1 / 40) {
+            const [px, py] = [x + (toX - x) * t, y + (head.y - y) * t];
+            for (const o of drawn) {
+              if (o !== at) clear = Math.min(clear, Math.hypot(Math.max(o.x - px, 0, px - o.x - o.w), Math.max(o.y - py, 0, py - o.y - o.h)));
+            }
+          }
+          if (clear > best) [best, p.line] = [clear, { x, y, toX, toY: head.y }];
+        }
+      }
+    }
   }
   return { placed, memory };
 }
