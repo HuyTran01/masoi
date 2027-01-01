@@ -60,6 +60,8 @@ async function readHeads(page: Page, touch: boolean, first: string) {
   await page.getByTestId('mind-teaser').click();
   await expect(sheet).toBeVisible();
   expect(await idNow()).toBe(first);
+  // a line and a thought are shown whole, however long: the sheet scrolls, nothing is clamped
+  expect(await sheet.locator('p').evaluateAll((all) => all.filter((p) => p.scrollHeight > p.clientHeight + 1).map((p) => p.textContent!.slice(-30)))).toEqual([]);
   // turning the page moves neither the sheet's top nor, so, its X
   const height = async () => Math.round((await sheet.boundingBox())!.height);
   const tall = await height();
@@ -97,7 +99,11 @@ async function readHeads(page: Page, touch: boolean, first: string) {
 
 for (const [name, device] of [['phone', PHONE], ['desktop', DESKTOP]] as const) {
   test(`Solo result on a ${name}: read the heads, then play again`, async ({ browser }) => {
-    const page = await open(browser, device, fixtureFinishedSolo(8));
+    const data = fixtureFinishedSolo(8);
+    // as long as a line or a thought is ever kept
+    const long = 'tui thấy nó lạ lắm nha, để coi thêm '.repeat(8).slice(0, 233) + ' hết ý.';
+    for (const t of data.botMinds!.thoughts) if (t.playerId === 'bot_7') (t.think = long), t.said && (t.said = long);
+    const page = await open(browser, device, data);
     await page.goto('/');
     await expect(page.getByTestId('game-over-modal')).toBeVisible({ timeout: 30_000 });
     // only bots with something to read carry the mark

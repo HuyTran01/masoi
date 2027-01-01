@@ -167,7 +167,7 @@ export function BotMindSheet({ table, order, lang, startId, startAt, onClose }: 
                       {t.said && (
                         // out loud: shell paper with an ink line and a tail, on the left like the chat
                         <div className="flex items-center gap-2">
-                          <p className={`min-w-0 max-w-[85%] rounded-[14px] rounded-bl-none border-2 border-ink bg-ivory px-3 py-1.5 text-body leading-snug text-ink [overflow-wrap:anywhere] line-clamp-5 ${split ? 'border-dashed' : ''}`}>
+                          <p className={`min-w-0 max-w-[85%] rounded-[14px] rounded-bl-none border-2 border-ink bg-ivory px-3 py-1.5 text-body leading-snug text-ink [overflow-wrap:anywhere] ${split ? 'border-dashed' : ''}`}>
                             <span className="sr-only">{name} {tx.said}: </span>
                             {t.said}
                           </p>
@@ -183,7 +183,7 @@ export function BotMindSheet({ table, order, lang, startId, startAt, onClose }: 
                         // kept to itself: a night-coloured cloud, slanted, on the right
                         <div className="flex justify-end">
                           <div className={`relative mb-2 max-w-[85%] rounded-[20px] border-2 bg-indigo-900 px-3.5 py-2 text-ivory ${split ? 'border-son outline outline-2 outline-son' : 'border-ink'}`}>
-                            <p className="text-body italic leading-snug [overflow-wrap:anywhere] line-clamp-5">
+                            <p className="text-body italic leading-snug [overflow-wrap:anywhere]">
                               <span className="sr-only">{name} {tx.thought}: </span>
                               {withMe(t.think, me?.name ?? '')}
                             </p>
