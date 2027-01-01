@@ -205,7 +205,7 @@ import { GHOST_REPLIERS, isTalk, canSeeGhostChat, canSeeWolfChat, replyMayUseAi,
 import { createReplyLane, REPLY_QUIET_MS, type ReplyLane } from './game/replyLane';
 import { isPackRole, packBiteWish, soloSpeakers, tabSpeakers } from './game/chatChannels';
 import { inVoice } from './game/botVoice';
-import { aiPackBites, askSoloAi, askSoloNight, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts, soloLeft } from './game/soloAi';
+import { aiPackBites, askSoloAi, askSoloNight, headsBites, buildSoloGhostView, buildSoloView, cursedWolfSince, noteCursedBites, nightDecisionToActions, refreshSoloAi, restoreCursedWolfSince, serializeCursedWolfSince, soloAiOn, soloFacts, soloLeft } from './game/soloAi';
 import { UI_TEXT } from './utils/i18n';
 import { MENU_TEXT } from './utils/i18nMenu';
 import { sound } from './utils/sound';
@@ -4434,6 +4434,7 @@ export default function App() {
       return nightDecisionToActions(d);
     };
     const humanIs = (r: RoleId) => me.isAlive && me.roleId === r;
+    const personInPack = me.isAlive && isPlayerAwakeForNightStep(me, 'werewolf', round);
     if (round === 1 && !humanIs('doppelganger')) {
       const a = aiOf('doppelganger');
       if (a?.doppelgangerTargetId) resolvedDoppelTarget = a.doppelgangerTargetId;
@@ -4453,7 +4454,7 @@ export default function App() {
     {
       // The human witch already decided about the victim on screen: keep it.
       const a = humanIs('witch') && tonightWolfVictimId ? null : aiOf('werewolf');
-      if (a) ({ wolfTargetId: wolfTarget, secondWolfTargetId: secondTarget } = aiPackBites({ wolfTargetId: wolfTarget, secondWolfTargetId: secondTarget }, a, wolfPupFrenzy));
+      if (a) ({ wolfTargetId: wolfTarget, secondWolfTargetId: secondTarget } = headsBites({ wolfTargetId: wolfTarget, secondWolfTargetId: secondTarget }, a, personInPack, wolfPupFrenzy));
     }
     if (!humanIs('witch') && livingWitches.length > 0) {
       const a = aiOf('witch');
@@ -4468,7 +4469,7 @@ export default function App() {
       if (a?.seerTargetId) resolvedSeerTarget = a.seerTargetId;
     }
     // Which bot night steps came from the LLM (dev builds also trace it for QA: it reveals which roles still act).
-    const botSteps = nightSchedule.filter((st) => !isPlayerAwakeForNightStep(me, st.key, round) && players.some((p) => p.isBot && p.isAlive && isPlayerAwakeForNightStep(p, st.key, round))).map((st) => st.key);
+    const botSteps = nightSchedule.filter((st) => !(me.isAlive && isPlayerAwakeForNightStep(me, st.key, round)) && players.some((p) => p.isBot && p.isAlive && isPlayerAwakeForNightStep(p, st.key, round))).map((st) => st.key);
     if (import.meta.env?.DEV) {
       const w = window as unknown as { __nightAi?: Array<{ round: number; ai: string[]; script: string[] }> };
       (w.__nightAi ??= []).push({ round, ai: aiSteps, script: botSteps.filter((k) => !aiSteps.includes(k)) });
@@ -4502,9 +4503,11 @@ export default function App() {
     const night = nightAiRef.current.key === `${matchInstanceIdRef.current}:${round}` ? nightAiRef.current : null;
     // (steps played before a reload have no answer left to compare with)
     const stood = heads ? standInSteps(botSteps.filter((k) => nightSchedule.findIndex((st) => st.key === k) >= (night?.from ?? 0)), actions, aiDone) : new Set<string>();
+    // the pack's head is not heard over a person in the pack: then its notebook speaks of a bite that may not be
+    const outvoted = heads && personInPack && standInSteps(['werewolf'], actions, aiDone).size > 0;
     for (const [k, d] of aiDone) {
       const who = night?.who.get(k);
-      if (!who || stood.has(k) || d.kind !== 'night') continue;
+      if (!who || stood.has(k) || (k === 'werewolf' && outvoted) || d.kind !== 'night') continue;
       nightThought(botMindsRef.current, who, round, d);
       if (d.book) mindOf(botMindsRef.current, who).book = d.book;
     }

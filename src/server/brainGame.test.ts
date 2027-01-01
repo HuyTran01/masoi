@@ -610,6 +610,7 @@ test('Solo, 20 seats on the default clock: every bot gets a turn to speak that d
     const speakers = new Set<string>();
     const votes: Array<{ voterId: string; targetId: string }> = [];
     let ballotCalls = 0;
+    const answered = new Map<string, number>();
     const table = createSoloTable({
       matchId: () => 1, round: () => 1, lang: () => 'vi', phase: () => phase as never, players: () => players, messages: () => messages,
       votes: () => votes, brain: () => null, mayorId: () => null, mem: () => undefined, dayStartedAt: () => started, endsAt: () => ends, minds: () => minds,
@@ -624,6 +625,7 @@ test('Solo, 20 seats on the default clock: every bot gets a turn to speak that d
         if (view.turn?.why === 'vote' || view.turn?.why === 'last') ballotCalls++;
         if (canSpeak) speakers.add(view.self.id);
         await new Promise((r) => setTimeout(r, 3000));
+        if (view.turn?.why === 'vote' || view.turn?.why === 'last') answered.set(view.self.id, Date.now());
         return { kind: 'chat', ...(canSpeak ? { vi: `câu của ${view.self.name}`, en: 'x' } : { vi: '' }), ...(view.turn?.why === 'vote' || view.turn?.why === 'last' ? { vote: 'p0' } : {}) };
       },
       replyNth: () => 0, act: () => {}, sleep: (ms) => new Promise<void>((r) => setTimeout(r, ms)),
@@ -657,8 +659,13 @@ test('Solo, 20 seats on the default clock: every bot gets a turn to speak that d
       const line = messages.find((m) => m.senderId === p.id);
       assert.ok(line, `${p.name} was given the turn but no line landed`);
     }
-    // a ballot never waits for its line to be typed: it is cast as soon as the model answers
-    for (const [id, at] of cast) assert.ok(at - slot.get(id)! <= 3500, `${id} waited ${at - slot.get(id)!} ms to vote`);
+    // a ballot never waits for its line to be typed (1.5 s at least): it is cast as soon as the model answers. Counted
+    // from the answer, as a slot falling while the bot answers a talking turn rightly waits for that one first
+    for (const [id, at] of cast) {
+      // (a bot that voted on an earlier turn is done the moment its slot falls)
+      const waited = at - Math.max(slot.get(id)!, answered.get(id) ?? 0);
+      assert.ok(waited < 1500, `${id} waited ${waited} ms to vote`);
+    }
     const inTime = posted.filter((at) => at <= ends).length;
     console.log(`${inTime} of ${posted.length} lines of the vote landed inside its 25 s`);
     const gaps = posted.slice(1).map((at, i) => at - posted[i]);

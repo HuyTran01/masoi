@@ -7,7 +7,8 @@ import { drawTips } from '../game/roleTips.ts';
 import { personaOf } from '../game/botPersona.ts';
 import type { NightActions, Player, RoleId } from '../types/game.ts';
 import { nightLog, saidBallot, standInSteps } from '../game/botBrain.ts';
-import { askSoloNight, refreshSoloAi } from '../game/soloAi.ts';
+import { askSoloNight, headsBites, refreshSoloAi } from '../game/soloAi.ts';
+import { resolveNightActions } from '../game/rules.ts';
 
 const NAMES = ['Mười Ớt', 'Bảo Châu', 'Thảo Vy', 'Minh Khôi', 'Quốc Huy', 'Đức Anh'];
 const players = NAMES.map((name, i) => ({ id: `p${i}`, name, avatar: '', roleId: i < 2 ? 'werewolf' : i === 2 ? 'seer' : 'villager', isAlive: i !== 5, isBot: i > 0 })) as unknown as Player[];
@@ -157,4 +158,14 @@ test('Solo: a failed night call is asked again, three times at most, and not onc
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test('a person in the pack picks A after the head picked B: A dies, the head stands in only where the person left nothing', () => {
+  const seats = ['Tui', 'Bạn Sói', 'A', 'B'].map((name, i) => ({ id: `p${i}`, name, avatar: '', roleId: i < 2 ? 'werewolf' : 'villager', isAlive: true, isBot: i > 0 })) as unknown as Player[];
+  const head = { wolfTargetId: 'p3' };
+  const bites = headsBites({ wolfTargetId: 'p2', secondWolfTargetId: null }, head, true, false);
+  const { updatedPlayers } = resolveNightActions(seats, { ...bites } as NightActions, { roundNumber: 2 });
+  assert.deepEqual(updatedPlayers.filter((p) => !p.isAlive).map((p) => p.name), ['A']);
+  // a pack with no person in it: its head's answer is the bite
+  assert.equal(headsBites({ wolfTargetId: 'p2', secondWolfTargetId: null }, head, false, false).wolfTargetId, 'p3');
 });

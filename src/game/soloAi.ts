@@ -202,6 +202,18 @@ export function buildSoloGhostView(i: SoloViewInput): BotAiView {
   return view;
 }
 
+/**
+ * The head's answer over the bites already down. With a person in the pack it is not laid over them: soloPackBites has
+ * put the head's pick where they left nothing, and theirs stands.
+ */
+export const headsBites = (
+  bites: { wolfTargetId?: string | null; secondWolfTargetId?: string | null },
+  ai: { wolfTargetId?: string | null; secondWolfTargetId?: string | null },
+  person: boolean,
+  frenzy: boolean
+): { wolfTargetId: string | null; secondWolfTargetId: string | null } =>
+  person ? { wolfTargetId: bites.wolfTargetId ?? null, secondWolfTargetId: bites.secondWolfTargetId ?? null } : aiPackBites(bites, ai, frenzy);
+
 /** Merge an AI wolf answer over the scripted targets; on a frenzy night a collision swaps so the pack still bites two. */
 export function aiPackBites(
   scripted: { wolfTargetId?: string | null; secondWolfTargetId?: string | null },
