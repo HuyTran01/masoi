@@ -1,4 +1,4 @@
-// Asked why it votes somebody, a bot says the reason it holds, to them, and never that they are the quiet one.
+// Asked why it votes somebody: the reason a bot holds is its own thought, and no code ever says it for it.
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSoloTable } from '../game/soloTable.ts';
@@ -15,7 +15,7 @@ const flush = async () => {
 };
 
 /** Bot p1 votes the person and holds `reason`; the model writes `drafts` in turn. Returns what p1 answered and what it was asked. */
-async function asked(drafts: string[], question = 'sao vote t', reason = REASON, times = 1) {
+async function asked(drafts: Array<string | null>, question = 'sao vote t', reason = REASON, role = 'villager') {
   const realFetch = globalThis.fetch;
   const realRandom = Math.random;
   let seed = 7;
@@ -24,7 +24,7 @@ async function asked(drafts: string[], question = 'sao vote t', reason = REASON,
   await refreshSoloAi(true);
   globalThis.fetch = realFetch;
   mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_800_000_000_000 });
-  const players = NAMES.map((name, i) => ({ id: `p${i}`, name, avatar: '', roleId: i > 5 ? 'werewolf' : 'villager', isAlive: true, isBot: i > 0 })) as unknown as Player[];
+  const players = NAMES.map((name, i) => ({ id: `p${i}`, name, avatar: '', roleId: i > 5 ? 'werewolf' : i === 1 ? role : 'villager', isAlive: true, isBot: i > 0 })) as unknown as Player[];
   const minds = emptyMinds();
   const messages: ChatMessage[] = [];
   const said: string[] = [];
@@ -40,7 +40,7 @@ async function asked(drafts: string[], question = 'sao vote t', reason = REASON,
       if (view.self.id !== 'p1' || !view.replyTo) return null;
       views.push(view);
       const vi = drafts[Math.min(views.length, drafts.length) - 1];
-      return { kind: 'chat', vi, en: vi } as never;
+      return (vi && { kind: 'chat', vi, en: vi }) as never;
     },
     replyNth: () => 0, act: () => {}, sleep: (ms) => new Promise<void>((r) => setTimeout(r, ms)),
   });
@@ -56,10 +56,8 @@ async function asked(drafts: string[], question = 'sao vote t', reason = REASON,
     await wait(1000);
     const mind = mindOf(minds, 'p1');
     Object.assign(mind, { day: 1, vote: { target: 'p0', why: reason, sure: 3 } });
-    for (let i = 0; i < times; i++) {
-      messages.push({ id: `h${i}`, senderId: 'p0', senderName: NAMES[0], text: question, timestamp: Date.now() });
-      await wait(12_000);
-    }
+    messages.push({ id: 'h0', senderId: 'p0', senderName: NAMES[0], text: question, timestamp: Date.now() });
+    await wait(12_000);
     return { said, views };
   } finally {
     mock.timers.reset();
@@ -69,18 +67,18 @@ async function asked(drafts: string[], question = 'sao vote t', reason = REASON,
 
 const shows = (said: string[], words: RegExp) => assert.match(said.join(' | ').toLowerCase(), words);
 
-test('the first answer with nothing of the reason held is given the reason at once, with no second call', async () => {
-  for (const question of ['sao vote t', 'ủa vote t chi v']) {
-    const r = await asked(['k chắc'], question);
-    assert.equal(r.views.length, 1, question);
-    assert.equal(r.said.length, 1, question);
-    shows(r.said, /làm bộ ngây thơ/);
+test('a Seer that has not claimed is never made to say what it saw', async () => {
+  const seen = 'soi ra Lan Anh là sói rồi';
+  for (const draft of ['k chắc', 'ngờ thôi', null]) {
+    const r = await asked([draft], 'sao vote t', seen, 'seer');
+    assert.ok(r.said.length, String(draft));
+    assert.doesNotMatch(r.said.join(' | '), /soi|sói/i, String(draft));
   }
 });
 
-test('words any reason has ("ngờ", "thấy", "lạ", "cấn") do not count as giving it', async () => {
-  const reason = 'Đức Huy cứ đẩy người khác, mình thấy ngờ ngợ';
-  for (const draft of ['ngờ m', 'thấy lạ, cấn', 't nghi, vote thôi']) shows((await asked([draft], 'sao vote t', reason)).said, /đẩy người khác/);
+test('the reason held stays a thought: the line written is the line said', async () => {
+  const r = await asked(['k chắc']);
+  assert.deepEqual(r.said, ['k chắc']);
 });
 
 test('a person is never told they are the quiet one', async () => {
@@ -122,13 +120,6 @@ test('being quiet is never why a person is suspected', () => {
 test('a held reason about their keeping quiet is not read to a person either', async () => {
   const r = await asked(['k chắc', 'k chắc'], 'sao vote t', 'Lan Anh im re từ nãy');
   assert.doesNotMatch(r.said.join(' '), /im re|ít nói|im im/);
-});
-
-test('asked again, the model is taken at its word unless it says what it said before', async () => {
-  const r = await asked(['k chắc'], 'sao vote t', REASON, 3);
-  assert.equal(r.said.length, 3, r.said.join(' | '));
-  assert.equal(new Set(r.said).size, 3, r.said.join(' | '));
-  assert.match(r.said[1], /k chắc/);
 });
 
 // dropping the name changed who the line was about: it goes only where nothing else can be read into the gap
