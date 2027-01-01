@@ -115,6 +115,7 @@ export function buildOnlineBotView(
   if (step) view.step = step;
   const wolfSince = match.cursedWolfSince?.[bot.id];
   view.pack = packFor(bot, hideNewWolves(match.players, match.cursedWolfSince, match.round), wolfSince, match.round);
+  view.pups = view.pack?.filter((id) => match.players.some((p) => p.id === id && p.roleId === 'wolf_pup'));
   // the roles as dealt: a turned Cursed or a Doppelganger's heir would name what happened in the night
   if (match.roleDeck?.length) view.deck = [...match.roleDeck];
   if (!view.pack && wolfSince !== undefined && (bot.roleId === 'werewolf' || bot.roleId === 'wolf_pup')) view.newWolf = true;

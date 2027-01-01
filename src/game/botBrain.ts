@@ -74,6 +74,7 @@ export function nightLog(before: Player[], after: Player[], a: NightActions, rou
       if (a.witchHealTargetId) did.push(`bạn dùng bình cứu cho ${nm(a.witchHealTargetId)}`);
       if (a.witchPoisonTargetId) did.push(`bạn dùng bình độc lên ${nm(a.witchPoisonTargetId)}`);
     }
+    if (p.roleId === 'cursed' && after.find((x) => x.id === p.id)?.roleId === 'werewolf') did.push('bạn là Bán Sói và bị Sói cắn nên không chết mà hóa Ma Sói');
     if (p.roleId === 'hunter') did.push(a.hunterTargetId ? `bạn ghim ${nm(a.hunterTargetId)}` : 'bạn không ghim ai');
     if (p.roleId === 'cupid' && a.cupidLovers) did.push(`bạn ghép đôi ${a.cupidLovers.map(nm).join(' với ')}`);
     if (p.roleId === 'doppelganger' && a.doppelgangerTargetId) did.push(`bạn chép vai của ${nm(a.doppelgangerTargetId)}`);
@@ -147,16 +148,28 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   const bare = (n: string) => n.replace(/[«»]/g, '');
   const short = shortNames(view.players.map((p) => bare(p.name)), false, true);
   const called = (n: string) => (short.get(bare(n)) === bare(n) ? n : `${n} (hay gọi ${short.get(bare(n))})`);
+  // the numbers over the heads: people call each other by them ("vote số 7")
+  const seated = (p: { id: string; name: string }) => {
+    const at = `${p.name} (#${view.players.findIndex((x) => x.id === p.id) + 1})`;
+    return called(p.name).replace(p.name, at);
+  };
   const inOrder = (ids: string[]) => seats.filter((p) => ids.includes(p.id)).map((p) => p.id);
 
   const known: string[] = [];
   const mates = view.pack?.filter((id) => id !== me.id) ?? [];
-  if (view.pack) known.push(mates.length ? `Đồng bọn Sói của bạn: ${names(mates)}.` : 'Bạn là Sói duy nhất còn lại.');
+  const mate = (id: string) => `${name(id)}${view.pups?.includes(id) ? ' (Sói Con)' : ''}`;
+  if (view.pack) known.push(mates.length ? `Đồng bọn Sói của bạn: ${mates.map(mate).join(', ')}.` : 'Bạn là Sói duy nhất còn lại.');
   if (view.newWolf) known.push('Bạn vừa bị Sói cắn nên thành Sói, chưa biết đồng bọn là ai.');
   if (view.lover) known.push(`Bạn và ${name(view.lover)} là một đôi yêu nhau: một người chết thì người kia chết theo.`);
   for (const s of view.seen ?? []) known.push(`${s.night ? `Đêm ${s.night} ` : ''}bạn soi ${name(s.id)}: ${s.wolf ? 'là Sói' : 'không phải Sói'}.`);
   if (view.lives) known.push(view.lives > 1 ? 'Bạn là Già Làng còn hai mạng: Sói cắn lần đầu bạn chưa chết.' : 'Bạn đã bị Sói cắn một lần, chỉ còn một mạng.');
   known.push(...(view.nights ?? []));
+  // what a person's own screen keeps showing, read off this seat's own record
+  const own = (view.nights ?? []).join(' ');
+  if (me.roleId !== 'doppelganger' && own.includes('bạn chép vai của')) known.push('Bạn vốn là Nhân Bản: người bạn chép đã chết nên giờ bạn mang vai và phe của họ.');
+  // its night turn says this itself
+  if (me.roleId === 'witch' && view.step !== 'witch' && !view.sealed)
+    known.push(`Bình cứu ${own.includes('bạn dùng bình cứu') ? 'đã dùng' : 'còn'}, bình độc ${own.includes('bạn dùng bình độc') ? 'đã dùng' : 'còn'}.`);
 
   const past: string[] = [];
   const f = view.facts;
@@ -252,7 +265,7 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
       ...(voting
         ? [`Phiếu hiện tại: ${view.votes?.length ? view.votes.map((v) => `${name(v.voter)} → ${who(v.target)}`).join('; ') : 'chưa ai bỏ'}. Phiếu của bạn: ${view.myVote ? who(view.myVote) : 'chưa bỏ'}.`]
         : []),
-      t.why === 'line' ? `${t.from} vừa nhắn: "${t.text}".` : t.why === 'hit' ? `${t.from} vừa ${t.text} vào bạn.` : t.why === 'vote' ? 'Tới lượt bạn bỏ phiếu.' : t.why === 'last' ? 'Sắp hết giờ mà bạn chưa bỏ phiếu: đây là lượt cuối.' : 'Chưa ai hỏi riêng bạn, muốn nói gì thì nói.',
+      t.why === 'line' ? `${t.from} vừa nhắn: "${t.text}".` : t.why === 'hit' ? `${t.from} vừa ${t.text} vào bạn.` : t.why === 'vote' ? 'Tới lượt bạn bỏ phiếu.' : t.why === 'last' ? 'Sắp hết giờ mà bạn chưa bỏ phiếu: đây là lượt cuối.' : 'Chưa ai hỏi riêng bạn.',
       ...(t.due ? ['Tới lượt bạn bỏ phiếu luôn trong lượt này.'] : []),
       ...(!ballot ? ['Muốn nói thì nói, không thì im.'] : t.say ? ['Hôm nay bạn chưa nhắn gì trong chat, muốn nhắn kèm phiếu thì nhắn.'] : ['Lượt này chỉ bỏ phiếu, không nhắn.']),
     ].join('\n');
@@ -283,7 +296,7 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
     ...known,
     ...(view.acts?.length ? [`Cả làng vừa thấy: ${view.acts.join('; ')}.`] : []),
     ...memory,
-    `Còn sống: ${alive.map((p) => called(p.name)).join(', ')}.${dead.length ? ` Đã chết: ${dead.map((p) => p.name).join(', ')}.` : ''}${view.mayorId ? ` Thị Trưởng: ${name(view.mayorId)}.` : ''}`,
+    `Còn sống: ${alive.map(seated).join(', ')}.${dead.length ? ` Đã chết: ${dead.map(seated).join(', ')}.` : ''}${view.mayorId ? ` Thị Trưởng: ${name(view.mayorId)}${view.mayorId === me.id ? ' (chính bạn)' : ''}.` : ''}`,
     ...(who2 ? [who2] : []),
     ...(past.length ? ['Chuyện cả làng đã biết:', ...past] : []),
     ...(view.book ? ['Sổ tay của bạn (bạn tự ghi, chỉ bạn đọc):', view.book] : []),
@@ -293,10 +306,13 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
     ...(view.left ? [`Còn khoảng ${view.left} giây.`] : []),
     // only a turn with something to type is told how people type
     ...(reply.includes('"say"') ? [CHAT] : []),
-    END,
+    // a turn with nothing to type is not asked whether to speak
+    reply.includes('"say"') ? END : END.replace(': thật hay dối, nói hay im', ''),
     ...(en ? ['Bàn này nói tiếng Anh: "say" và "nghi" viết bằng tiếng Anh. "say" ngắn như người ta gõ lúc chơi, thường 3 tới 10 từ.'] : []),
     '"book" là sổ tay bạn mang sang các lượt sau: ghi lại điều đáng nhớ và điều bạn đang tính, dưới 80 chữ, thay cho sổ cũ.',
     `Trả: ${reply}`,
   ].join('\n');
-  return { system: SYSTEM, user, maxTokens: 700, temperature: 1, quick: 'low' };
+  // talk is asked without reasoning: half the wait, the same voice. A ballot-only turn and the night think a little
+  // (a person answered while a ballot is owed is still talk: somebody is waiting)
+  return { system: SYSTEM, user, maxTokens: 700, temperature: 1, quick: view.kind === 'night' || view.turn?.why === 'vote' || view.turn?.why === 'last' ? 'low' : true };
 }

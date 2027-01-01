@@ -699,7 +699,9 @@ export function buildAfterPrompt(v: BotAiView): BotAiPrompt {
   const user = [
     // the same person as at the table: the two lines the bot's own head is told
     personLines(nm(me).replace(/[«»]/g, ''), v.lang, v.players.map((x) => x.name.replace(/[«»]/g, ''))),
-    vi ? VI_RULES : EN_RULES,
+    // no seat is marked "(nữ)" here: told who is a man or a woman instead, the rest are called by name
+    vi ? VI_RULES.replace('; người có "(nữ)" thì gọi là bà, còn lại là ông', '') : EN_RULES,
+    ...(vi ? ([['Nam', v.players.filter((p) => p.nam)], ['Nữ', v.players.filter((p) => p.nu)]] as const).filter(([, list]) => list.length).map(([k, list]) => `${k}: ${list.map((p) => nm(p.id)).join(', ')}.`) : []),
     vi ? `Ván vừa xong, bài đã lật hết. ${winner}. Bạn cầm vai ${roleOf(me)}.` : `The match is over and every card is up. ${winner}. You were the ${roleOf(me)}.`,
     ...(side ? [vi ? `Phe của bạn: ${side.wolf ? 'Sói' : 'Dân'}, vừa ${side.won ? 'THẮNG' : 'THUA'}.` : `Your side: ${side.wolf ? 'Werewolves' : 'village'}, which just ${side.won ? 'WON' : 'LOST'}.`] : []),
     ...whole,
