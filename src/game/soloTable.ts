@@ -61,6 +61,14 @@ const GREET_WAIT_MS = 9000;
 const ANSWER_WAIT_MS = 18_000;
 
 export function createSoloTable(h: SoloHost) {
+  /** A claim counts for the scripted heads once its line is up: lined up, it may still be too late to be said. */
+  const claiming = new Map<string, RoleId>();
+  const post = (msg: ChatMessage): void => {
+    const role = /^bot_(claim|seed)/.test(msg.id) ? claiming.get(msg.senderId) : undefined;
+    const brain = h.brain();
+    if (role && brain) hearClaim(brain, msg.senderId, role);
+    h.post(msg);
+  };
   /** The day now running, or null outside it. */
   /** A bot Seer's real checks; undefined for every other role. */
   const checks = (id: string) => {
@@ -115,7 +123,7 @@ export function createSoloTable(h: SoloHost) {
       },
       post: (botId, line, msgId) => {
         const bot = h.players().find((p) => p.id === botId)!;
-        h.post({ id: msgId, senderId: botId, senderName: bot.name, text: h.lang() === 'en' ? (line.en ?? line.vi) : line.vi, timestamp: Date.now() });
+        post({ id: msgId, senderId: botId, senderName: bot.name, text: h.lang() === 'en' ? (line.en ?? line.vi) : line.vi, timestamp: Date.now() });
       },
       vote: h.vote,
     };
@@ -176,8 +184,7 @@ export function createSoloTable(h: SoloHost) {
       return s ? fn(s) : undefined;
     },
     claim: (botId, why) => {
-      const brain = h.brain();
-      if (brain && why.claim) hearClaim(brain, botId, why.claim);
+      if (why.claim) claiming.set(botId, why.claim);
       // a caught Wolf is claimed by the table's own turn (botRun.ts); any other claim is written here
       if (!why.claim || parseClaim(why.vi, botId, h.players(), 'seer').wolves.length) return true;
       void sayClaim(matchId, round, botId, why.claim, why.about);
@@ -220,7 +227,7 @@ export function createSoloTable(h: SoloHost) {
     await h.sleep(ms);
     const bot = h.players().find((p) => p.id === botId && p.isAlive);
     if (!now() || !bot) return;
-    h.post({ id: `bot_claim${own ? '' : '_can'}_${Date.now().toString(36)}_${botId}`, senderId: botId, senderName: bot.name, text: h.lang() === 'en' ? (en ?? line.vi!) : line.vi!, timestamp: Date.now() });
+    post({ id: `bot_claim${own ? '' : '_can'}_${Date.now().toString(36)}_${botId}`, senderId: botId, senderName: bot.name, text: h.lang() === 'en' ? (en ?? line.vi!) : line.vi!, timestamp: Date.now() });
   };
 
   /**
