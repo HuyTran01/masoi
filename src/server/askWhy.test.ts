@@ -27,16 +27,25 @@ async function vote(seed: number) {
   const messages: ChatMessage[] = [];
   const said: Array<{ at: number; by: string; id: string }> = [];
   const calls: Array<{ at: number; kind: string }> = [];
+  // the ballot each answer to the person was written from, against the one held when it went out
+  const wrote = new Map<string, string | undefined>();
+  const stale: string[] = [];
+  const holds = (id: string) => votes.find((v) => v.voterId === id)?.targetId;
   let votes = [1, 2, 3, 4].map((i) => ({ voterId: `p${i}`, targetId: 'p0' }));
   const started = Date.now();
   let n = 0;
   const table = createSoloTable({
     matchId: () => 1, round: () => 1, lang: () => 'vi', phase: () => 'day_voting', players: () => players, messages: () => messages,
     votes: () => votes, brain: () => null, mayorId: () => null, mem: () => undefined, dayStartedAt: () => started, endsAt: () => started + 45_000, minds: () => minds,
-    post: (msg) => (messages.push(msg), said.push({ at: Date.now(), by: msg.senderId, id: msg.id })),
+    post: (msg) => {
+      messages.push(msg);
+      said.push({ at: Date.now(), by: msg.senderId, id: msg.id });
+      if (msg.id.startsWith('bot_reply') && wrote.has(msg.senderId) && wrote.get(msg.senderId) !== holds(msg.senderId)) stale.push(msg.senderId);
+    },
     vote: (voterId, targetId) => ((votes = [...votes.filter((v) => v.voterId !== voterId), { voterId, targetId }]), true),
     ask: async (view: BotAiView) => {
       calls.push({ at: Date.now(), kind: view.hear ? 'hear' : view.kind });
+      if (view.replyTo && !view.replyTo.bot) wrote.set(view.self.id, holds(view.self.id));
       await new Promise((r) => setTimeout(r, 1300));
       if (view.hear) return { kind: 'hear', loai: 'ly', trung: [], y: 'nói có lý' } as never;
       return view.kind === 'chat' ? ({ kind: 'chat', vi: `chắc tại ${++n} thôi á`, en: `guess ${n}` } as never) : null;
@@ -60,7 +69,7 @@ async function vote(seed: number) {
     Math.random = realRandom;
   };
   await wait(2000);
-  return { wait, type, said, calls, minds, votes: () => votes, done };
+  return { wait, type, said, calls, minds, stale, votes: () => votes, done };
 }
 
 const LOOK = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
@@ -113,6 +122,23 @@ test('a bare question is answered without hearing anybody out; one that argues i
       assert.ok(both.calls.some((c) => c.kind === 'hear' && c.at >= asked), 'and heard out');
     } finally {
       both.done();
+    }
+  }
+});
+
+test('an answer to the person is never said from a ballot the bot has just left', async () => {
+  for (const seed of LOOK) {
+    for (const after of [250, 1000, 2000]) {
+      const t = await vote(seed);
+      try {
+        t.type('vote Đức Huy đi, t dân mà, treo t phí lắm');
+        await t.wait(after);
+        for (const id of Object.keys(t.minds.table!.weighing ?? {}).slice(0, 1)) t.type(`${NAMES[Number(id.slice(1))]} sao vote t`);
+        await t.wait(15_000);
+        assert.deepEqual(t.stale, [], `seed ${seed}, asked ${after} ms into the re-think`);
+      } finally {
+        t.done();
+      }
     }
   }
 });

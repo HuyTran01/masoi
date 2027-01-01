@@ -1797,6 +1797,8 @@ async function rethink(room: BotRoom, job: TableJob): Promise<void> {
   });
   const own = Boolean(line && (line === checked.line || line === checked.rough));
   const head = `${RETHINK_LINE}${moved ? 'moved' : 'said'}${own ? '' : '_can'}`;
+  // an answer to the person is being written from the ballot held now: that one is said before this one moves
+  for (let i = 0; i < 40 && answered() && room.live((s) => s.table.busy[job.botId] !== undefined); i++) await room.sleep(250);
   // a phase about to close gets the ballot first for somebody who has wavered aloud: typing must not cost the move.
   // Anybody else moves only with its line, a moment apart from the last one, or keeps the ballot it had.
   if (moved && voiced && !answered() && (room.live((s) => (s.endsAt ? s.endsAt - room.now() : Infinity)) ?? 0) < 6000) room.live(move);
