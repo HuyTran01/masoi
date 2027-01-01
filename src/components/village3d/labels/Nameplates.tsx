@@ -133,7 +133,7 @@ export function Nameplates({
               labelElsRef.current[idx] = el;
             }}
             style={{ display: 'none', left: 0, top: 0 }}
-            className="group absolute flex flex-col items-center transition-transform duration-[90ms] motion-reduce:transition-none"
+            className="group absolute flex flex-col items-center transition-transform duration-[90ms] motion-reduce:transition-none motion-reduce:[&_*]:transition-none"
           >
             <span data-leader className="absolute left-1/2 top-full hidden h-px origin-left bg-[#1E1A17]" />
             {/* Icon only, right above its sender: a sentence covered the neighbour and it was unclear whose it was. */}

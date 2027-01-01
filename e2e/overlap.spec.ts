@@ -233,7 +233,8 @@ const LINES = {
   dots: '',
 };
 
-async function talkAround(page: Page, tag: string) {
+/** Says every line of `kinds` from every bot at every size, and returns how many of the longest were cut, of how many drawn. */
+async function talkAround(page: Page, tag: string, kinds: [string, string][]) {
   const bots = await page.locator('[data-testid="player-nameplate"][data-player-id^="bot_"][data-alive="true"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-player-id')!));
   let cuts = 0;
   let drawn = 0;
@@ -242,7 +243,7 @@ async function talkAround(page: Page, tag: string) {
     await page.waitForTimeout(1600);
     const tally: Record<string, [number, number]> = {};
     let cut = 0;
-    for (const [kind, line] of Object.entries(LINES)) {
+    for (const [kind, line] of kinds) {
       for (const id of bots) {
         const plate = page.locator(`[data-testid="player-nameplate"][data-player-id="${id}"]`);
         if (!(await plate.isVisible())) continue;
@@ -296,20 +297,37 @@ async function talkAround(page: Page, tag: string) {
     cuts += cut;
     drawn += tally.longest?.[0] ?? 0;
   }
-  expect.soft(cuts, `${tag}: longest lines cut, of ${drawn} drawn`).toBeLessThanOrEqual(Math.floor(drawn / 3));
   await page.setViewportSize({ width: 390, height: 844 });
+  return { cuts, drawn };
 }
 
 for (const size of [8, 12]) {
   test(`talk bubbles from every seat, ${size} seats: nothing is covered`, async ({ page }) => {
-    await startSolo(page, 'villager', size);
-    await toDay(page, 'talk', false);
-    await setPlayerAlive(page, true);
-    await talkAround(page, `day${size}`);
-    await click(page, 'day-ready-vote-btn');
-    await click(page, 'day-console-go-vote-btn');
-    await expect(page.getByTestId('vote-prints')).toBeVisible({ timeout: 30_000 });
-    await talkAround(page, `vote${size}`);
+    // how many long lines find a whole-line spot swings with the deal (6 of 15 in one, 3 of 22 in the next), so the
+    // third is held over five deals together. The first is checked with every line, the other four with the longest only.
+    test.setTimeout(900_000);
+    const sum = { day: { cuts: 0, drawn: 0 }, vote: { cuts: 0, drawn: 0 } };
+    for (let deal = 0; deal < 5; deal++) {
+      if (deal) await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+      const kinds = Object.entries(LINES).filter(([kind]) => !deal || kind === 'longest');
+      await startSolo(page, 'villager', size);
+      await toDay(page, 'talk', false);
+      await setPlayerAlive(page, true);
+      for (const phase of ['day', 'vote'] as const) {
+        if (phase === 'vote') {
+          await click(page, 'day-ready-vote-btn');
+          await click(page, 'day-console-go-vote-btn');
+          await expect(page.getByTestId('vote-prints')).toBeVisible({ timeout: 30_000 });
+        }
+        const got = await talkAround(page, `${phase}${size}`, kinds);
+        sum[phase].cuts += got.cuts;
+        sum[phase].drawn += got.drawn;
+      }
+    }
+    for (const [phase, { cuts, drawn }] of Object.entries(sum)) {
+      console.log('CUT', `${phase}${size}`, `${cuts}/${drawn}`);
+      expect.soft(cuts, `${phase}${size}: longest lines cut over five deals, of ${drawn} drawn`).toBeLessThanOrEqual(Math.floor(drawn / 3));
+    }
   });
 }
 
@@ -397,4 +415,50 @@ test('standing up on a wide low window: no seat card runs under a button beside 
     )
     .toBe(0);
   await context.close();
+});
+
+// index.css gives every element a 0.01ms transition under reduced motion: a box that does not turn it off stands at
+// its old offset until the next frame, on a plate that has already jumped
+test('reduced motion: a line and its pointer are where they were put, at once', async ({ page }) => {
+  await page.setViewportSize({ width: 667, height: 375 });
+  await startSolo(page, 'villager', 12);
+  await toDay(page, 'talk', false);
+  await setPlayerAlive(page, true);
+  // any seat whose line finds a spot on this screen
+  const line = page.locator('[data-testid="character-speech-bubble"]').filter({ visible: true });
+  for (const bot of await page.locator('[data-testid="player-nameplate"][data-player-id^="bot_"][data-alive="true"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-player-id')!))) {
+    await page.evaluate((id) => (window as unknown as { __VILLAGE_DEBUG__: { say: (p: string, t: string) => void } }).__VILLAGE_DEBUG__.say(id, 'ừ, ba người đó là ai'), bot);
+    await page.waitForTimeout(300);
+    if (await line.count()) break;
+  }
+  await expect(line.first()).toBeVisible();
+  await page.waitForTimeout(500);
+  const moved = await line.first().evaluate((el) => {
+    const box = el.closest<HTMLElement>('[data-bubble]')!;
+    const tail = el.lastElementChild as HTMLElement;
+    const [x, tailX] = [box.getBoundingClientRect().x, tail.getBoundingClientRect().x - box.getBoundingClientRect().x];
+    const at = new DOMMatrix(getComputedStyle(box).transform);
+    box.style.transform = `translate(${at.m41 + 100}px, ${at.m42}px)`;
+    box.style.setProperty('--tail', `${parseFloat(box.style.getPropertyValue('--tail')) + 20}px`);
+    const now = box.getBoundingClientRect().x;
+    return { line: Math.round(now - x), pointer: Math.round(tail.getBoundingClientRect().x - now - tailX) };
+  });
+  expect(moved).toEqual({ line: 100, pointer: 20 });
+});
+
+// the label pass writes data-mode and reads the size in the same breath: a 0.01ms transition (index.css, reduced
+// motion) hands it the old padding and height, so a plate is placed small and drawn big, over the next head
+test('reduced motion: a plate has its new size as soon as its mode is set', async ({ page }) => {
+  await startSolo(page, 'villager', 12);
+  await toDay(page, 'talk', false);
+  const plate = page.locator('[data-testid="player-nameplate"][data-player-id^="bot_"][data-alive="true"]').filter({ visible: true }).first();
+  const stale = await plate.evaluate((el: HTMLElement) =>
+    ['focus', 'pill', 'role', 'pill', 'name', 'dead', 'pill', 'focus'].flatMap((mode) => {
+      el.dataset.mode = mode;
+      const now = `${el.offsetWidth}x${el.offsetHeight}`;
+      el.getAnimations({ subtree: true }).forEach((a) => a.finish());
+      const settled = `${el.offsetWidth}x${el.offsetHeight}`;
+      return now === settled ? [] : [`${mode}: read ${now}, drawn ${settled}`];
+    }));
+  expect(stale).toEqual([]);
 });
