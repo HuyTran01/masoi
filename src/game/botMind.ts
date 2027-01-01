@@ -354,7 +354,6 @@ export interface BotMinds {
 export function dropLostCalls({ talk }: Pick<BotMinds, 'talk'>): void {
   if (!talk) return;
   talk.busy = {};
-  delete talk.asking;
   delete talk.thinking;
   delete talk.typed;
 }

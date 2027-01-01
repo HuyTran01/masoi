@@ -134,10 +134,10 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
     }
 
   // every few seconds somebody outside a person's back and forth may speak, whoever the person is talking to
-  if (!t.thinking && !t.queue.some((q) => !q.person) && now - t.floor >= (t.gap ?? FLOOR_MS) && t.free < bots.length * 3) {
-    // the talkative ones come round more often
-    const due = (id: string) => ((t.had[id] ?? 0) + 1) / personaOf(seatName(s, id)).chat + rng();
-    const free = (id: string) => (t.had[id] ?? 0) < PER_BOT && now - (t.duel?.[id] ?? -DUEL_MS) >= DUEL_MS && !t.queue.some((q) => q.botId === id) && !Object.values(t.busy).some((r) => r.bot === id);
+  if (!t.thinking && !t.queue.some((q) => q.why === 'free') && now - t.floor >= (t.gap ?? FLOOR_MS) && t.free < bots.length * 3) {
+    // whoever has had no turn yet goes first; after that the talkative ones come round more often
+    const due = (id: string) => (t.had[id] ? (t.had[id] + 1) / personaOf(seatName(s, id)).chat + rng() : rng() - 1);
+    const free = (id: string) => (t.had[id] ?? 0) < PER_BOT && now - (t.duel?.[id] ?? -DUEL_MS) >= DUEL_MS && !t.queue.some((q) => q.botId === id && q.person) && !Object.values(t.busy).some((r) => r.bot === id);
     const next = bots.filter((b) => free(b.id)).map((b) => ({ b, at: due(b.id) })).sort((a, b) => a.at - b.at)[0]?.b;
     if (next) {
       t.free++;
@@ -148,7 +148,9 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
   }
 
   const due: DayTurn[] = [];
-  for (const turn of [...t.queue].sort((a, b) => Number(Boolean(b.person)) - Number(Boolean(a.person)) || a.at - b.at)) {
+  // a person's first, then the floor, then bots answering bots
+  const rank = (q: DayTurn) => (q.person ? 0 : q.why === 'free' ? 1 : 2);
+  for (const turn of [...t.queue].sort((a, b) => rank(a) - rank(b) || a.at - b.at)) {
     const ordinary = !turn.person && turn.why !== 'last';
     // a person never waits for a line still being typed, only for an answer that bot is already writing
     if (turn.at > now || Object.values(t.busy).some((r) => r.bot === turn.botId && (r.asking || !turn.person))) continue;
@@ -219,14 +221,26 @@ export function dayView(s: LiveTable, turn: Pick<DayTurn, 'botId' | 'why' | 'fro
  */
 export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string | undefined> {
   try {
+    const ballot = turn.why === 'vote' || turn.why === 'last';
+    if (ballot) {
+      // one head, one thought at a time: a ballot turn waits for the bot's other turn, and one that voted is not asked again
+      const thinking = (s: LiveTable) => Object.entries(stateOf(s).busy).some(([key, r]) => key !== turn.key && r.bot === turn.botId && r.asking);
+      for (let i = 0; i < 40 && room.live(thinking); i++) await room.sleep(500);
+      if (room.live((s) => s.votes.some((v) => v.voterId === turn.botId))) return;
+      // a voting slot comes from the engine: marked here, so no other turn of this bot starts beside it
+      if (!turn.key)
+        room.live((s) => {
+          const t = stateOf(s);
+          turn.key = `${turn.botId}:${(t.seq = (t.seq ?? 0) + 1)}`;
+          t.busy[turn.key] = { bot: turn.botId, at: room.now(), asking: true };
+        });
+    }
     const view = room.live((s) => dayView(s, turn, room.now()));
     if (!view) return;
     // a ballot is never held back for lack of calls; an answer comes before talk
-    const ballot = turn.why === 'vote' || turn.why === 'last';
     const ask = () => room.ask(view, ballot ? 'vote' : turn.person ? 'owed' : 'chatter', turn.person).catch(() => null) as Promise<Extract<BotAiDecision, { kind: 'chat' }> | null>;
     // one more try while there is time, then silence: no stock line ever stands in for its head
     const d = (await ask()) ?? ((view.left ?? 60) > 10 ? await ask() : null);
-    // a voting slot comes from the engine with no key: it set nothing, so it clears nothing
     room.live((s) => {
       const t = stateOf(s);
       if (!turn.key) return;

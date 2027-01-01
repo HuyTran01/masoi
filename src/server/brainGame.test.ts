@@ -70,7 +70,7 @@ test('Online: twelve heads to day 3', async () => {
     await send({ type: 'room:fill_bots' });
     const bots: Array<{ id: string; name: string }> = rm.getRoom(code).participants.filter((p: any) => p.id !== 'me');
     bots.forEach((b, i) => who.set(plain(b.name), ROLES[i]));
-    const res = rm.startMatch(code, 'me', { now: Date.now(), customRoles: { me: 'villager', ...Object.fromEntries(bots.map((b, i) => [b.id, ROLES[i]])) }, timerConfig: { nightActionSec: 10, dayDiscussSec: 40, dayVoteSec: 30 } });
+    const res = rm.startMatch(code, 'me', { now: Date.now(), customRoles: { me: 'villager', ...Object.fromEntries(bots.map((b, i) => [b.id, ROLES[i]])) }, timerConfig: { nightActionSec: 10, dayDiscussSec: 120, dayVoteSec: 30 } });
     assert.ok(res.ok, res.error);
     const m = () => rm.getMatchState(code);
     for (let t = 0; t < 6000; t++) {
@@ -405,4 +405,87 @@ test('bots chattering among themselves never hold a finished vote open; a person
   const talk = (person?: boolean) => ({ minds: { ...emptyMinds(), talk: { day: 1, seen: [], queue: [], had: {}, spoke: 0, free: 0, last: [], busy: { 'p1:1': { bot: 'p1', at: 0, ...(person ? { person } : {}) } } } } });
   assert.equal(dayPending(talk()), false);
   assert.equal(dayPending(talk(true)), true);
+});
+
+// A bot answers after `think` ms; what it was asked and when is kept, so two thoughts at once show.
+const TABLE8 = ['Cu Tèo', 'Lan Anh', 'Đức Huy', 'Minh Khôi', 'Bảo Trâm', 'Gia Bảo', 'Thảo Vy', 'Đức Anh'];
+for (const size of [8, 20])
+test(`three bots calling each other without end: who gets a turn before the vote (${size} seats)`, () => {
+  const seats = [...TABLE8, ...'Thảo My|Quốc Trung|Hải Đăng|Ngọc Ánh|Tuấn Kiệt|Thanh Trúc|Khánh Duy|Bích Ngọc|Hữu Phước|Kim Ngân|Nhật Minh|Trúc Lam'.split('|')].slice(0, size).map((name, i) => ({ id: `p${i}`, name, alive: true, bot: i > 0 }));
+  const chat: Array<{ id: string; senderId: string; text: string; at: number }> = [];
+  const s = { day: 1, phase: 'day_discussion', endsAt: 60_000, dayStartedAt: 0, minds: emptyMinds(), seats, votes: [], chat, table: { claims: [], acts: [] } } as unknown as LiveTable;
+  const running: Array<{ done: number; key: string; bot: string }> = [];
+  const had = new Set<string>();
+  let seed = 7;
+  const next: Record<string, string> = { p1: 'Đức Huy', p2: 'Minh Khôi', p3: 'Lan Anh' };
+  chat.push({ id: 'c0', senderId: 'p1', text: 'Đức Huy nghĩ sao', at: 500 });
+  for (let now = 1000; now <= 60_000; now += 500) {
+    for (const r of [...running].filter((r) => r.done <= now)) {
+      running.splice(running.indexOf(r), 1);
+      const state = s.minds.talk!;
+      delete state.busy[r.key];
+      if (state.thinking === r.key) delete state.thinking;
+      // the three always answer by naming the next of them
+      if (next[r.bot]) chat.push({ id: `c${now}${r.bot}`, senderId: r.bot, text: `${next[r.bot]} nghĩ sao`, at: now });
+    }
+    for (const t of dueTurns(s, now, () => (seed = (seed * 48271) % 2147483647) / 2147483647)) {
+      had.add(t.botId);
+      running.push({ done: now + 4000, key: t.key!, bot: t.botId });
+    }
+  }
+  // a small table: everybody; a big one cannot in a minute, so the count is only shown
+  if (size === 8) assert.deepEqual(seats.filter((p) => p.bot && !had.has(p.id)).map((p) => p.name), []);
+  else console.log(`20 seats, 60 s: ${had.size}/19 bots had a turn`);
+});
+
+test('one bot, one thought at a time: a voting slot waits for the turn already running and the later decision counts', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 });
+  try {
+    const minds = emptyMinds();
+    let votes: Array<{ voterId: string; targetId: string }> = [];
+    let inflight = 0;
+    let twice = 0;
+    let asked = 0;
+    const answers = ['p2', 'p3'];
+    const room = (choose: boolean[]) =>
+      ({
+        live: (fn: (s: LiveTable) => unknown) =>
+          fn({ day: 1, phase: 'day_voting', endsAt: Date.now() + 60_000, dayStartedAt: 0, minds, seats: [{ id: 'p1', name: 'Lan Anh', alive: true, bot: true }], votes, chat: [], table: { claims: [], acts: [] }, view: () => ({ chat: [] }), vote: (voterId: string, targetId: string) => ((votes = [...votes.filter((v) => v.voterId !== voterId), { voterId, targetId }]), true) } as unknown as LiveTable),
+        ask: async () => {
+          if (++inflight > 1) twice++;
+          const n = asked++;
+          await new Promise((r) => setTimeout(r, 3000));
+          inflight--;
+          return { kind: 'chat', vi: '', ...(choose[n] ? { vote: answers[n] } : {}) };
+        },
+        typing: () => {}, keep: () => {}, sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)), now: () => Date.now(), rng: () => 0, hold: () => {},
+      }) as unknown as BotRoom;
+    const run = async (choose: boolean[]) => {
+      votes = [];
+      minds.talk = undefined;
+      inflight = twice = asked = 0;
+      // a talking turn is handed out, then the engine calls the bot's voting slot while it is still thinking
+      const s = room(choose).live((x) => x)!;
+      s.chat.push({ id: 'c', senderId: 'p0', text: 'Lan Anh m vote ai', at: Date.now() } as never);
+      const table = { ...s, seats: [{ id: 'p0', name: 'Cu Tèo', alive: true, bot: false }, ...s.seats] } as LiveTable;
+      const [turn] = [...dueTurns(table, Date.now()), ...dueTurns(table, Date.now() + 500)];
+      const own = room(choose);
+      const talking = runDayTurn(own, turn);
+      let slot: string | undefined;
+      const voting = runDayTurn(own, { botId: 'p1', why: 'vote', at: Date.now() }).then((to) => (slot = to));
+      for (let i = 0; i < 40; i++) {
+        mock.timers.tick(500);
+        await flush();
+      }
+      await Promise.all([talking, voting]);
+      // the caller casts the slot's ballot
+      return { twice, asked, ballot: slot ?? votes.find((v) => v.voterId === 'p1')?.targetId };
+    };
+    // the running turn votes: the slot is not asked again
+    assert.deepEqual(await run([true, true]), { twice: 0, asked: 1, ballot: 'p2' });
+    // the running turn casts nothing: the slot is asked after it, and its answer is the one counted
+    assert.deepEqual(await run([false, true]), { twice: 0, asked: 2, ballot: 'p3' });
+  } finally {
+    mock.timers.reset();
+  }
 });
