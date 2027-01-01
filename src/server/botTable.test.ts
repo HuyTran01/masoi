@@ -1099,3 +1099,17 @@ withClock('Online: what a person types straight after an answer, naming nobody, 
     Math.random = random;
   }
 });
+
+withClock('Online: asked why over and over, a bot gives its words at most twice', async () => {
+  const line = 'tui thấy chuyện này lạ lắm';
+  const t = day((v) => (v.replyTo && v.self.name.startsWith('Tuấn Kiệt') ? { kind: 'chat', vi: line } : null));
+  await run(3000);
+  for (let i = 0; i < 8; i++) {
+    t.say('Cyan', 'Tuấn Kiệt hôm qua sao bỏ người đó?');
+    await run(6000);
+  }
+  const own = t.mgr.getRoom(t.code)!.chatMessages.filter((c) => c.senderName.startsWith('Tuấn Kiệt'));
+  assert.equal(own.filter((c) => c.text === line).length, 2);
+  // the person is still answered, with something else
+  assert.ok(own.length >= 6, `${own.length} lines`);
+});

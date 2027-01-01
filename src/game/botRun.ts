@@ -1181,9 +1181,10 @@ export interface Closing {
 }
 const GRANTS_A_DAY = 2;
 
-/** Asked for a reason: the speaker may give the one it has already given, in the very same words if need be. */
+/** Asked for a reason: the speaker may give the one it has already given, in the very same words once more. */
 function asAskedAgain(rules: LineRules): Partial<LineRules> {
-  const mine = new Set(rules.said);
+  // words already posted twice stay barred: a third time is a stuck bot, whatever was asked
+  const mine = new Set(rules.said?.filter((x, i, all) => all.indexOf(x) === all.lastIndexOf(x)));
   return { said: undefined, looks: undefined, recent: rules.recent.filter((x) => !mine.has(x)), own: rules.own?.filter((x) => !mine.has(x)) };
 }
 
