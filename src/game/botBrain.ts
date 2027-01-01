@@ -312,7 +312,9 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
     '"book" là sổ tay bạn mang sang các lượt sau: ghi lại điều đáng nhớ và điều bạn đang tính, dưới 80 chữ, thay cho sổ cũ.',
     `Trả: ${reply}`,
   ].join('\n');
-  // talk is asked without reasoning: half the wait, the same voice. A ballot-only turn and the night think a little
-  // (a person answered while a ballot is owed is still talk: somebody is waiting)
-  return { system: SYSTEM, user, maxTokens: 700, temperature: 1, quick: view.kind === 'night' || view.turn?.why === 'vote' || view.turn?.why === 'last' ? 'low' : true };
+  // every turn thinks a little, or it repeats itself and misremembers; only while a living person waits for the answer
+  // is it asked without (half the wait). In the pack's channel that is a person's line being the last one.
+  const last = view.wolfChannel ? view.wolfTalk?.at(-1) : undefined;
+  const waited = view.turn?.waiting || Boolean(last?.by && !last.by.startsWith('bot_'));
+  return { system: SYSTEM, user, maxTokens: 700, temperature: 1, quick: view.kind !== 'night' && waited ? true : 'low' };
 }

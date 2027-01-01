@@ -199,7 +199,7 @@ import {
 } from './game/smartAI';
 import { botEyes } from './game/soloAi';
 import { dealSoloDeck } from './game/soloDeal';
-import { buildNightMemory, packFor, inferAct, plainName, planBotVoteSlots, CHOT_AI_WAIT_MS, REVOTE_COOLDOWN_MS, toWolfTalk, TALK_MAX, followsPack, apartLine, bareAgreement, breaksWord, keepsApart, packBallot, packDayWish, packHeld, packSwitchLine, packVoteWish, takeBackLine, type PackLine, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
+import { buildNightMemory, packFor, inferAct, plainName, planBotVoteSlots, CHOT_AI_WAIT_MS, LOW_WAIT_MS, REVOTE_COOLDOWN_MS, toWolfTalk, TALK_MAX, followsPack, apartLine, bareAgreement, breaksWord, keepsApart, packBallot, packDayWish, packHeld, packSwitchLine, packVoteWish, takeBackLine, type PackLine, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
 import { matchNote } from './utils/serverText';
 import { GHOST_REPLIERS, isTalk, canSeeGhostChat, canSeeWolfChat, replyMayUseAi, scriptedAfterMatchReply, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedPackVoted, tabAtPhaseChange, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, joinChat, writeDraft, carryDraft, type ChatChannel, type ChatDrafts, lastPackLine } from './game/chatChannels';
 import { createReplyLane, REPLY_QUIET_MS, type ReplyLane } from './game/replyLane';
@@ -1172,6 +1172,10 @@ export default function App() {
   const nightAiWaitedRef = useRef(false);
   const nightAiWaitingRef = useRef(false);
   const [nightAiWaiting, setNightAiWaiting] = useState(false); // same as the ref, for the night buttons
+  // This night turn is decided and nothing may move under it: confirmed (the Online server says so; Solo counts the
+  // round), or a Solo table waiting on its bots' heads — the Witch has already been told whom the person bit.
+  const nightDecided = gameMode === 'online' ? Boolean(onlineMatchView?.hasConfirmedNightStep) : nightConfirmedRound === round;
+  const nightLocked = nightDecided || (gameMode !== 'online' && nightAiWaiting);
   const nightAiWaitIdRef = useRef(0); // bumped to drop a wait whose jump must not run any more
   const factCtx = () => ({ phase: phaseRef.current === 'night' || phaseRef.current === 'day_discussion' || phaseRef.current === 'day_voting' ? phaseRef.current : undefined, since: dayStartedAtRef.current, votes: votesRef.current, deck: aiCtxRef.current.deck });
 
@@ -1868,7 +1872,7 @@ export default function App() {
   }, [shellState, gameMode, phase]);
 
   // ---- Solo night LLM decisions: asked up front, used even when the player skips / fast-forwards the night ----
-  const NIGHT_AI_SKIP_WAIT_MS = 7000;
+  const NIGHT_AI_SKIP_WAIT_MS = LOW_WAIT_MS + 2000;
   /** A bot's reason for its night move, as it answers: only while that night is still the one being played. */
   /** A view with what its bot's head plays from (botBrain.ts): its notebook, its night notes and what was claimed. */
   const withHead = (view: BotAiView): BotAiView => {
@@ -1944,7 +1948,7 @@ export default function App() {
     if (!ref.calls.has('witch') && tonightWolfVictimId && !isPlayerAwakeForNightStep(me, 'witch', round)) {
       const witch = players.find((p) => p.isBot && isPlayerAwakeForNightStep(p, 'witch', round));
       if (witch && nightSchedule.some((st) => st.key === 'witch')) {
-        void requestNightAi('witch', buildSoloView('night', { lang, round, players, messages: messagesRef.current, brain: aiBrainRef.current, mayorId, wolfPupFrenzy, bot: witch, actions: { wolfTargetId: tonightWolfVictimId, secondWolfTargetId: secondWolfTargetId ?? undefined } }, 'witch'));
+        void requestNightAi('witch', buildSoloView('night', { ...factCtx(), lang, round, players, messages: messagesRef.current, brain: aiBrainRef.current, mayorId, wolfPupFrenzy, bot: witch, actions: { wolfTargetId: tonightWolfVictimId, secondWolfTargetId: secondWolfTargetId ?? undefined } }, 'witch'));
       }
     }
     const pending = [...ref.calls].filter(([k]) => !ref.settled.has(k)).map(([, pr]) => pr);
@@ -2095,7 +2099,7 @@ export default function App() {
               stepKey,
               buildSoloView(
                 'night',
-                { lang, round, bot, players, messages: messagesRef.current, brain: aiBrainRef.current, mayorId, wolfPupFrenzy, actions: { ...currentActions, ...botUpdates } },
+                { ...factCtx(), lang, round, bot, players, messages: messagesRef.current, brain: aiBrainRef.current, mayorId, wolfPupFrenzy, actions: { ...currentActions, ...botUpdates } },
                 stepKey
               )
             );
@@ -5055,7 +5059,7 @@ export default function App() {
       // (so a plea made before the slot counts); if no answer comes in time the scripted pick is cast instead.
       const aiOn = soloAiOn();
       const bots = playersRef.current.filter((p) => p.isBot && p.isAlive && !votesRef.current.some((v) => v.voterId === p.id && v.targetId));
-      const slots = planBotVoteSlots(bots.length, timerConfig.dayVoteSec, aiOn);
+      const slots = planBotVoteSlots(bots.length, timerConfig.dayVoteSec, aiOn, Math.random, aiOn && soloTable.byBrain());
       botVoteSlotsRef.current = { key, pending: new Set(bots.map((b) => b.id)) };
       const stale = () => phaseRef.current !== 'day_voting' || matchInstanceIdRef.current !== mid || botVoteSlotsRef.current.key !== key;
       const scriptedPick = (botId: string): string | null => {
@@ -5640,7 +5644,7 @@ export default function App() {
           setEventBanner(`🛡️ ${t.antiCheatNightBadge}`);
           return;
         }
-        if (gameMode === 'online' && onlineMatchView?.hasConfirmedNightStep) {
+        if (nightLocked) {
           return;
         }
 
@@ -5888,7 +5892,7 @@ export default function App() {
       wolfPupFrenzy,
       tonightWolfVictimId,
       secondWolfTargetId,
-      onlineMatchView?.hasConfirmedNightStep,
+      nightLocked,
       witchHealTargetTonightId,
       witchPoisonTargetId,
       cupidLovers,
@@ -5909,14 +5913,14 @@ export default function App() {
   // Night-Aim Hunter "Không ghim": explicit empty mark (null) so bots never fill it in and no bullet is armed
   const handleHunterNoMark = useCallback(() => {
     if (phase !== 'night' || me.roleId !== 'hunter' || currentNightStep?.key !== 'hunter') return;
-    if (gameMode === 'online' && onlineMatchView?.hasConfirmedNightStep) return;
+    if (nightLocked) return;
     sound.playCardFlip();
     setHunterTargetTonightId(null);
     setSelectedTargetId(null);
     if (gameMode === 'online') {
       realtimeClient.sendNightAction(roomId, { actionType: 'hunter_mark', targetId: null });
     }
-  }, [phase, me.roleId, currentNightStep, gameMode, roomId, onlineMatchView?.hasConfirmedNightStep]);
+  }, [phase, me.roleId, currentNightStep, gameMode, roomId, nightLocked]);
 
   const handleConfirmSeerInspect = useCallback(() => {
     if (
@@ -5927,7 +5931,7 @@ export default function App() {
       currentNightStep?.key !== 'seer' ||
       hasInspectedTonight ||
       isSeerInspectPending ||
-      (gameMode === 'online' && onlineMatchView?.hasConfirmedNightStep)
+      nightLocked
     ) {
       return;
     }
@@ -7499,10 +7503,7 @@ export default function App() {
   })();
 
   // This night turn is decided: confirmed online, or (Solo) the player's skill film is playing before the night moves on.
-  const nightTurnDone =
-    gameMode === 'online'
-      ? Boolean(onlineMatchView?.hasConfirmedNightStep)
-      : skillCutsceneQueue.length > 0 && pendingNightAdvanceRef.current !== null;
+  const nightTurnDone = nightDecided || (gameMode !== 'online' && skillCutsceneQueue.length > 0 && pendingNightAdvanceRef.current !== null);
 
   const visibleWolfPackPicks =
     gameMode === 'online'
@@ -8010,7 +8011,7 @@ export default function App() {
                   handleAdvanceNightStep();
                 }}
                 onSelectWitchHealTarget={(victimId) => {
-                  if (gameMode === 'online' && onlineMatchView?.hasConfirmedNightStep) return;
+                  if (nightLocked) return;
                   if (victimId && victimId === witchPoisonTargetId) {
                     showActionWarning(
                       lang === 'vi'

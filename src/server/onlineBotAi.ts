@@ -6,7 +6,7 @@
 import { ASKERS, askers, ballotAsks, dayLimit, isBigTable, rankOf, shortOf } from '../game/bigTable.ts';
 import { getDyingWolfVictimsForWitch } from '../game/rules.ts';
 import { ROLES } from '../game/roles.ts';
-import { buildBaseView, buildPublicFacts, followsPack, hideNewWolves, inferAct, mentionsName, packFor, packVoteWish, plainName, replyFrom, TALK_MAX, toGhostTalk, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
+import { buildBaseView, buildPublicFacts, followsPack, hideNewWolves, inferAct, LOW_WAIT_MS, mentionsName, packFor, packVoteWish, plainName, replyFrom, TALK_MAX, toGhostTalk, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
 import { emptyMinds, mindOf, nightThought, type BotTyping } from '../game/botMind.ts';
 import { brainOn, isBrainTurn } from '../game/botBrain.ts';
 import { GHOST_LINES, GHOST_QUIET_MS, isGhostTurn, nightDeeds } from '../game/botGhost.ts';
@@ -195,7 +195,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
   const voteInflight = new Map<string, number>();
 
   /** What is left of a person's night step when a bot Wolf's head picks for the pack. */
-  const PACK_BITE_LEFT_MS = 10_000;
+  const PACK_BITE_LEFT_MS = LOW_WAIT_MS + 2000;
   /** With nobody on the line (a whole table waiting out its grace) the bots keep to their scripted play: no calls. */
   const decide = (code: string, view: BotAiView, matchId: number) =>
     rooms.getRoom(code)?.participants.some((p) => !p.isBot && p.connected !== false)
@@ -299,7 +299,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
   }
 
   /** How long a night answer may take: with less left, a failed call is not asked again. */
-  const NIGHT_ANSWER_MS = 8000;
+  const NIGHT_ANSWER_MS = 12_000;
 
   function launchNight(code: string, match: OnlineMatchState, room: RealtimeRoomState): void {
     const job = getBotOnlyNightStep(match);
@@ -315,7 +315,9 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     // The wolf pack is one decision; every other role has one actor.
     // which of the pack speaks for it goes round with the nights
     const actors = stepKey === 'werewolf' ? [job.actors[(match.round - 1) % job.actors.length]] : job.actors;
-    const wait = (o.nightThinkMs ?? (() => 0))(Math.max(0, match.phaseEndsAt - Date.now()));
+    // the human-like pause never leaves a head less than it needs: the answer must land inside the step
+    const left = Math.max(0, match.phaseEndsAt - Date.now());
+    const wait = Math.min((o.nightThinkMs ?? (() => 0))(left), Math.max(1000, left - LOW_WAIT_MS));
     const ends = match.phaseEndsAt;
     // a failed call is asked again while the step can still use it, three tries at most
     const ask = (view: BotAiView, tries = 1): void =>
@@ -388,7 +390,15 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     const short = Boolean(use && shortOf(use.cap, match.players.length));
     const brain = byBrain(code);
     // a seat that holds its ballot back gets a last turn of its own: the stock pick falls only after that
-    if (brain) for (const e of match.botVotePlan) e.at = Math.max(e.at, match.phaseEndsAt - 1500);
+    if (brain) {
+      for (const e of match.botVotePlan) e.at = Math.max(e.at, match.phaseEndsAt - 1500);
+      // and every head is asked while its answer can still arrive, in the planned order
+      const latest = Math.max(Date.now(), match.phaseEndsAt - LOW_WAIT_MS - 1000);
+      const waiting = match.botVotePlan.filter((e) => !e.asked);
+      const first = Math.min(...waiting.map((e) => e.askAt));
+      const end = Math.max(...waiting.map((e) => e.askAt));
+      if (end > latest) for (const e of waiting) e.askAt = Math.round(Math.min(first, latest) + ((e.askAt - first) * (latest - Math.min(first, latest))) / Math.max(1, end - first));
+    }
     if (!brain && (isBigTable(match.players.length) || short)) {
       const table = ((match.botMinds ??= emptyMinds()).table ??= newTable());
       const n = use?.cap ? ballotAsks(use.cap - AFTER_KEPT, match.players.length, match.round, use.spent) : ASKERS;

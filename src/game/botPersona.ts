@@ -180,8 +180,9 @@ export function castName(name: string, table: readonly string[] = []): string {
 export const personaOf = (name: string, table?: readonly string[]): Persona => PERSONAS[castName(name, table)];
 
 /** The person behind a seat, as the two lines that go into the model's instructions. */
-export function personLines(name: string, lang: 'vi' | 'en' | 'both', table?: readonly string[]): string {
-  const who = bare(name);
+export function personLines(name: string, lang: 'vi' | 'en' | 'both', table?: readonly string[], shown = name): string {
+  // who it is goes by the whole name; `shown` is how the table's lists call it
+  const who = bare(shown);
   const p = LIVES[castName(name, table)][lang === 'en' ? 'en' : 'vi'];
   const said = p.mauDoi.map((m) => `"${m}"`).join(', ');
   return lang === 'en'

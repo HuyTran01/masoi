@@ -73,7 +73,7 @@ test('Online, an English room: only the heads are asked, only their words reach 
       st.players.find((p: any) => p.id === 'me').isAlive = true;
       if (st.phase === 'day_discussion' && typed < st.round) {
         typed = st.round;
-        await send({ type: 'room:chat', text: `${plainOf(bots[3].name)} why are you so quiet? say something` });
+        await send({ type: 'room:chat', message: { text: `${plainOf(bots[3].name)} why are you so quiet? say something` } });
       }
       if (st.gate && t % 4 === 0) await send({ type: 'room:gate_ready', gate: st.gate.kind, round: st.round });
     }

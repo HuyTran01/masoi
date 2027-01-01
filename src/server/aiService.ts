@@ -1,7 +1,7 @@
 // Server-side LLM access for bots: settings, budget (daily / per match), provider calls with timeout.
 // The API key lives only in this module's settings object and never leaves the server (see adminApi toPublic).
 import crypto from 'node:crypto';
-import { buildBotAiPrompt, hasNightChoice, parseBotAiDecision, type BotAiDecision, type BotAiView } from '../game/botAi.ts';
+import { buildBotAiPrompt, hasNightChoice, LOW_WAIT_MS, parseBotAiDecision, type BotAiDecision, type BotAiView } from '../game/botAi.ts';
 import { isBrainTurn } from '../game/botBrain.ts';
 import { isGhostTurn } from '../game/botGhost.ts';
 import type { StateStore } from './stateStore.ts';
@@ -339,6 +339,8 @@ export const stripThink = (t: string): string => t.replace(/<think(?:ing)?>[\s\S
 
 /** Extra completion budget for OpenAI-compatible endpoints so thinking models can finish; non-thinking models stop early and don't use it. */
 export const THINK_HEADROOM = 2048;
+/** All the tokens a head's reasoning turn may spend, its answer included. */
+const LOW_MAX_TOKENS = 4000;
 
 /** Short reason for an HTTP error from an OpenAI-style endpoint (never echoes the key). */
 function httpReason(status: number, body: string): string {
@@ -693,13 +695,16 @@ export function createAiService(o: {
         if (got.cap && (mode === 'solo' || got.cap === 'daily')) heard?.(false);
         return null;
       }
-      // a bot's own head reads a long prompt: it is waited for longer than a scripted line, whatever /admin says
-      const c = isBrainTurn(view) || isGhostTurn(view) ? { ...got.c, timeoutMs: Math.max(got.c.timeoutMs, 12_000) } : got.c;
       metrics.calls++;
       const t0 = now();
       try {
         const p = buildBotAiPrompt(view);
-        const r = await complete(c, p.system, p.user, p.maxTokens, p.temperature, p.quick).catch((err) => {
+        // a bot's own head reads a long prompt: it is waited for longer than a scripted line, whatever /admin says,
+        // and one that reasons longer still and with more room (2 in 30 spent 2,748 tokens without an answer)
+        const head = isBrainTurn(view) || isGhostTurn(view);
+        const reasons = head && p.quick === 'low';
+        const c = head ? { ...got.c, timeoutMs: Math.max(got.c.timeoutMs, reasons ? LOW_WAIT_MS : 12_000) } : got.c;
+        const r = await complete(c, p.system, p.user, reasons ? LOW_MAX_TOKENS - THINK_HEADROOM : p.maxTokens, p.temperature, p.quick).catch((err) => {
           // a private turn can spend its whole budget reasoning and say nothing: once more without
           // (ponytail: that second request is not counted against the limits)
           if (view.kind !== 'think' || !/max_tokens/.test(err instanceof Error ? err.message : '')) throw err;
@@ -713,7 +718,7 @@ export function createAiService(o: {
         return d;
       } catch (err) {
         metrics.failed++;
-        const msg = reasonOf(err, c.apiKey);
+        const msg = reasonOf(err, got.c.apiKey);
         heard?.(/invalid model output|max_tokens/.test(msg));
         o.source.reportError(msg);
         logCall({ at: now(), mode, kind: view.kind, ok: false, ms: now() - t0, reason: msg });

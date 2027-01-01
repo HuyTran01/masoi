@@ -395,7 +395,6 @@ test('a person talking back and forth with one bot does not silence the table: t
       // the turn ends at once, as runDayTurn would leave it
       const state = s.minds.talk!;
       delete state.busy[t.key!];
-      if (state.thinking === t.key) delete state.thinking;
     }
   }
   assert.ok(others.size >= 6, `${others.size} turns for the others in a minute`);
@@ -425,7 +424,6 @@ test(`three bots calling each other without end: who gets a turn before the vote
       running.splice(running.indexOf(r), 1);
       const state = s.minds.talk!;
       delete state.busy[r.key];
-      if (state.thinking === r.key) delete state.thinking;
       // the three always answer by naming the next of them
       if (next[r.bot]) chat.push({ id: `c${now}${r.bot}`, senderId: r.bot, text: `${next[r.bot]} nghĩ sao`, at: now });
     }

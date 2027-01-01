@@ -413,7 +413,7 @@ export function createSoloTable(h: SoloHost) {
           const me = bot(botId);
           const pick = picks.find((x) => x.botId === botId);
           if (!on() || !me || !pick) return null;
-          const view = buildSoloView('chat', { lang: h.lang(), round: h.round(), bot: me, players: h.players(), messages: h.messages() });
+          const view = buildSoloView('chat', { lang: h.lang(), round: h.round(), bot: me, players: h.players(), messages: h.messages(), brain: h.brain() });
           view.book = h.minds().minds[botId]?.book;
           view.nights = h.minds().minds[botId]?.nights;
           view.after = { hook: pick.hook, winner, roles: Object.fromEntries(h.players().map((p) => [p.id, p.roleId])), ballots: matchBallots(story, h.players()), hangs: matchHangs(story, h.players()) };

@@ -177,7 +177,7 @@ test('Online: a pack reply casts no first ballot, which would show a Wolf voting
   );
 });
 
-test('Online: a person of the pack who has not picked is covered by a bot Wolf\'s head with ten seconds left', async () => {
+test('Online: a person of the pack who has not picked is covered by a bot Wolf\'s head while the step can still use its answer', async () => {
   const asked: Array<{ self: string; left: number }> = [];
   let choice = '';
   await wolfTable(
@@ -191,7 +191,7 @@ test('Online: a person of the pack who has not picked is covered by a bot Wolf\'
       await t.until(() => t.m().phase === 'night' && t.m().nightSchedule[t.m().nightStepIndex]?.key === 'werewolf');
       await t.until(() => t.m().nightSchedule[t.m().nightStepIndex]?.key !== 'werewolf' || t.m().phase !== 'night');
       assert.equal(asked.length, 1);
-      assert.ok(asked[0].left <= 10, `asked with ${asked[0].left}s left`);
+      assert.ok(asked[0].left >= 13 && asked[0].left <= 22, `asked with ${asked[0].left}s left`);
       assert.ok(t.bots.some((b) => b.id === asked[0].self));
       assert.equal(t.m().nightActions.wolfTargetId, choice);
     },
@@ -245,7 +245,7 @@ test('a reload while a bot is thinking: within ten seconds another bot has a tur
   await wolfTable(
     (v) => (v.kind === 'chat' && v.turn ? (lost.push(v.self.id), new Promise(() => {})) : null),
     async (t) => {
-      await t.until(() => t.m().phase === 'day_discussion' && t.m().botMinds?.talk?.thinking !== undefined);
+      await t.until(() => t.m().phase === 'day_discussion' && Object.values(t.m().botMinds?.talk?.busy ?? {}).some((r: any) => r.asking));
       const snap = structuredClone(t.mgr.exportSnapshot(t.code)!);
       const next = new RealtimeRoomManager();
       next.botAi = createOnlineBotAi({ rooms: next, onChange() {}, paceMs: () => 0, ai: { invalidate() {}, noteFallback() {}, peek: () => true, warm: () => Promise.resolve(), chatAllowed: () => true, decide: async (v: BotAiView) => (v.kind === 'chat' && v.turn ? (asked.push(v.self.id), { kind: 'chat', vi: 't nghe nè', en: 'here' }) : null) } as never });

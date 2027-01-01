@@ -371,7 +371,6 @@ export function dropLostCalls({ talk }: Pick<BotMinds, 'talk'>): void {
     talk.queue.unshift({ ...turn, why: turn.why === 'vote' ? 'last' : turn.why, at: 0 });
   }
   talk.busy = {};
-  delete talk.thinking;
   delete talk.typed;
   // the floor is free and nobody is typing: the table goes on at once
   talk.floor = talk.spoke = 0;

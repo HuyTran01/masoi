@@ -109,6 +109,39 @@ test('a bitten Witch head that uses no potion dies: no scripted heal is added', 
   expect((await seats(page)).find((p) => p.roleId === 'witch')!.isAlive).toBe(false);
 });
 
+test('the bite I locked in stands while the Witch head thinks, and the night is not told to it as a quiet one', async ({ page }) => {
+  await page.route('**/api/ai/status', (r) => r.fulfill({ json: { ok: true, solo: true, online: true } }));
+  const nights: { step: string; phase?: string; bitten?: string[] }[] = [];
+  await page.route('**/api/ai/solo', async (r) => {
+    const v = r.request().postDataJSON().view;
+    if (v.kind !== 'night') return r.fulfill({ json: { ok: false } });
+    nights.push({ step: v.step, phase: v.facts?.phase, bitten: v.witch?.victims });
+    await new Promise((res) => setTimeout(res, 6000));
+    await r.fulfill({ json: { ok: true, decision: { kind: 'night', step: v.step, heal: null, poison: null } } });
+  });
+  await table(page, ['werewolf', 'witch', ...villagers(6)], { phase: 'night', round: 2, nightStepIndex: 0 });
+  const prey = (await seats(page)).filter((p) => p.roleId === 'villager' && p.id.startsWith('bot_'));
+  await page.getByTestId(`dock-player-${prey[0].id}`).click();
+  await page.getByTestId('role-console-confirm-btn').click();
+  await expect
+    .poll(
+      async () => {
+        const skip = page.getByTestId('skip-skill-cutscene-btn').first();
+        if (await skip.isVisible()) await skip.click({ timeout: 800 }).catch(() => {});
+        return nights.some((n) => n.step === 'witch');
+      },
+      { timeout: 30_000 }
+    )
+    .toBe(true);
+  // the Witch has been told whom I bit: touching another seat now changes nothing
+  await page.getByTestId(`dock-player-${prey[1].id}`).click({ force: true, timeout: 3000 }).catch(() => {});
+  await dawn(page);
+  const after = await seats(page);
+  expect([after.find((p) => p.id === prey[0].id)!.isAlive, after.find((p) => p.id === prey[1].id)!.isAlive]).toEqual([false, true]);
+  expect(nights.find((n) => n.step === 'witch')!.bitten).toEqual([prey[0].id]);
+  expect(nights.map((n) => n.phase)).toEqual(nights.map(() => 'night'));
+});
+
 test('the Cupid head\'s pair stands, even where the script would have put me in it', async ({ page }) => {
   // every shuffle leaves the order as it is: the scripted pair is the first two seats, me included
   await page.addInitScript(() => (Math.random = () => 0.99));

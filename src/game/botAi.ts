@@ -137,7 +137,7 @@ export interface BotAiView {
   /** Seconds left in this phase. */
   left?: number;
   /** A day turn of the bot's own head (botDay.ts): why it has the floor. */
-  turn?: { why: 'line' | 'free' | 'vote' | 'last' | 'hit'; from?: string; text?: string; /** Its ballot falls due on this turn too. */ due?: boolean; /** Its first word of the day may go with its ballot. */ say?: boolean };
+  turn?: { why: 'line' | 'free' | 'vote' | 'last' | 'hit'; from?: string; text?: string; /** A person at the table is waiting for the answer. */ waiting?: boolean; /** Its ballot falls due on this turn too. */ due?: boolean; /** Its first word of the day may go with its ballot. */ say?: boolean };
   /** WOLF BOTS ONLY: the pack's secret night chat (never present for any other role). */
   wolfTalk?: Array<{ from: string; text: string; by?: string }>;
   /** Chat only, wolf bots only: the bot answers inside the pack's night channel (not at the table). */
@@ -618,7 +618,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   if (Array.isArray(r.nights)) view.nights = r.nights.slice(-VIEW_MAX.nights).map((x: unknown) => clean(x, VIEW_MAX.night)).filter(Boolean);
   const why = (['line', 'free', 'vote', 'last', 'hit'] as const).find((x) => x === r.turn?.why);
   if (kind === 'chat' && why) {
-    view.turn = { why, ...(r.turn.due === true ? { due: true } : {}), ...(r.turn.say === true ? { say: true } : {}), ...(r.turn.from ? { from: clean(stripBotTag(String(r.turn.from)), VIEW_MAX.name), text: clean(stripBotTag(String(r.turn.text ?? '')), VIEW_MAX.typed) } : {}) };
+    view.turn = { why, ...(r.turn.waiting === true ? { waiting: true } : {}), ...(r.turn.due === true ? { due: true } : {}), ...(r.turn.say === true ? { say: true } : {}), ...(r.turn.from ? { from: clean(stripBotTag(String(r.turn.from)), VIEW_MAX.name), text: clean(stripBotTag(String(r.turn.text ?? '')), VIEW_MAX.typed) } : {}) };
     if (Array.isArray(r.votes)) view.votes = r.votes.filter((v: any) => ids.has(String(v?.voter)) && (ids.has(String(v?.target)) || v?.target === ABSTAIN)).slice(0, MAX_PLAYERS).map((v: any) => ({ voter: String(v.voter), target: String(v.target) }));
   }
   if (Number(r.left) > 0) view.left = Math.min(VIEW_MAX.left, Math.floor(Number(r.left)));
@@ -964,11 +964,14 @@ export const VOTE_AI_WAIT_MAX_MS = 8000;
 /** The same wait for each undecided bot when the Solo player locks the vote ("Chốt"): never shorter than a normal slot. */
 export const CHOT_AI_WAIT_MS = VOTE_AI_WAIT_MAX_MS;
 
+/** A head's turn asked with a little reasoning: how long it is waited for (9 s median, 19 s worst measured). */
+export const LOW_WAIT_MS = 20_000;
+
 /**
  * Staggered day-vote schedule: one slot per bot, spread over the first half of the vote (capped), so bots decide one by
  * one like people. askAt = when its AI call starts, castAt = scripted fallback moment (askAt + wait when AI is on).
  */
-export function planBotVoteSlots(n: number, voteSec: number, aiOn: boolean, rng: () => number = Math.random): Array<{ askAt: number; castAt: number }> {
+export function planBotVoteSlots(n: number, voteSec: number, aiOn: boolean, rng: () => number = Math.random, head = false): Array<{ askAt: number; castAt: number }> {
   if (n <= 0) return [];
   const startMs = 1500;
   const windowMs = Math.max(startMs + 600, Math.min(voteSec * 500, 25_000));
@@ -979,6 +982,10 @@ export function planBotVoteSlots(n: number, voteSec: number, aiOn: boolean, rng:
   const at = Array.from({ length: n }, () => (rng() > 0.8 ? windowMs + rng() * (lateMs - windowMs) : startMs + rng() * (windowMs - startMs))).sort((a, b) => a - b);
   // never two ballots in the same breath
   for (let i = 1; i < n; i++) at[i] = Math.max(at[i], at[i - 1] + 400);
+  // a head thinks for seconds: every one is asked while its answer can still arrive, in the same order
+  const latest = Math.max(startMs + 600, voteSec * 1000 - LOW_WAIT_MS - 1000);
+  const end = at.at(-1)!;
+  if (head && end > latest) for (let i = 0; i < n; i++) at[i] = startMs + ((at[i] - startMs) * (latest - startMs)) / (end - startMs);
   const slots = at.map((t) => ({ askAt: Math.round(t), castAt: Math.round(t) + waitMs }));
   return slots.sort(() => rng() - 0.5); // which bot gets which slot is random
 }

@@ -271,15 +271,17 @@ test('a claim made just as a settings read lands is not mistaken for an empty bu
   }
 });
 
-test("a head is waited for at least 12 s; its talk is asked without reasoning, its ballot and its night with a little", async () => {
+test("a head is waited for at least 20 s when it reasons; only an answer a person waits for is asked without reasoning", async () => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
   try {
     const store = new MemoryStateStore();
     await store.setJSON('admin/ai', { ...ON, provider: 'openai', baseUrl: 'http://ai.gia/v1', model: 'gia', timeoutMs: 6000 });
     const efforts: string[] = [];
     const fetchImpl = (async (_u: unknown, init?: RequestInit) => {
-      efforts.push(JSON.parse(String(init?.body)).reasoning_effort ?? '');
-      await new Promise((r) => setTimeout(r, 9000));
+      const sent = JSON.parse(String(init?.body));
+      efforts.push(sent.reasoning_effort ?? '');
+      if (sent.reasoning_effort === 'low') assert.equal(sent.max_tokens, 4000);
+      await new Promise((r) => setTimeout(r, 15_000));
       return new Response(JSON.stringify({ choices: [{ message: { content: '{"say":"ừ","vote":"Bo"}' } }] }), { status: 200 });
     }) as typeof fetch;
     const ai = createAiService({ source: createLocalAiSource(store), fetchImpl });
@@ -289,14 +291,17 @@ test("a head is waited for at least 12 s; its talk is asked without reasoning, i
     const ask = async (view: never) => {
       const d = ai.decide(view, 'online');
       for (let i = 0; i < 20; i++) await flush();
-      mock.timers.tick(9500);
+      mock.timers.tick(15_500);
       return d;
     };
     assert.equal((await ask(turn('vote')) as { vote?: string } | null)?.vote, 'p1', 'the ballot was dropped');
     await ask(turn('last'));
     await ask(turn('free'));
     await ask(turn('line', true));
-    assert.deepEqual(efforts, ['low', 'low', 'none', 'none']);
+    const waiting = turn('line', true) as unknown as { turn: { waiting?: boolean } };
+    waiting.turn.waiting = true;
+    await ask(waiting as never);
+    assert.deepEqual(efforts, ['low', 'low', 'low', 'low', 'none']);
   } finally {
     mock.timers.reset();
   }
