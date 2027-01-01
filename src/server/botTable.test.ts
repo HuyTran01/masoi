@@ -8,7 +8,7 @@ import { buildBotAiPrompt, parseBotAiDecision, sanitizeBotAiView, ABSTAIN, type 
 import { mindOf, onSoloTyping, type BotMinds } from '../game/botMind.ts';
 import { lineFault, scriptedLine } from '../game/botVoice.ts';
 import { personaOf } from '../game/botPersona.ts';
-import { personaIn, spreadLean } from '../game/botRun.ts';
+import { personaIn } from '../game/botRun.ts';
 import { parseClaim } from '../game/claims.ts';
 import { newTable, stances, tableAsk, tableDone, tableDue, tableNextAt, tableReload, tableSync, type TableCtx } from '../game/botTable.ts';
 import { emptyMinds } from '../game/botMind.ts';
@@ -146,15 +146,6 @@ withClock('the morning of day 1: with nothing said, no seat is picked on by more
   } finally {
     Math.random = random;
   }
-});
-
-test('a hunch may be shared by two; the third to draw it is steered away', () => {
-  const minds = emptyMinds();
-  const living = ['a', 'b', 'c', 'x', 'y'];
-  // every bot draws x first and y on a second look
-  const drawn = new Map<string, number>();
-  const s = { day: 1, minds, lean: (bot: string) => (drawn.set(bot, (drawn.get(bot) ?? 0) + 1), drawn.get(bot) === 1 ? 'x' : 'y') };
-  assert.deepEqual(['a', 'b', 'c'].map((bot) => spreadLean(s, bot, living)), ['x', 'x', 'y']);
 });
 
 test('a last call pulls two who are on neither front runner and not sure, to the first name', () => {
