@@ -7,13 +7,15 @@ import { buildBotAiPrompt, sanitizeBotAiView } from '../game/botAi.ts';
 import { turn } from './talkRig.ts';
 
 const SAID = 'khôi chết sớm vậy ai biết gì đâu bà';
-const APED = 'ừ đúng á Linh, khôi chết sớm quá nên tui cũng chịu';
+// near verbatim: worth another draft. BONE only has the same bones: said as written when waited or called for
+const APED = 'khôi chết sớm vậy ai biết gì đâu á';
+const BONE = 'ừ đúng á, khôi chết sớm quá nên tui cũng chịu';
 const OWN_IDEA = 'hôm qua Vy đổi phiếu phút chót đó, hỏi Vy coi';
 
 test('a bot answering a bot: another idea is asked for, and aping twice means silence', async () => {
   const better = await turn({ who: 'Đức Huy', asker: 'Linh', asked: SAID, write: [APED, OWN_IDEA] });
   assert.equal(better.asked.length, 2);
-  assert.match(better.asked[1].redo ?? '', /khôi chết sớm quá/);
+  assert.match(better.asked[1].redo ?? '', /khôi chết sớm/);
   assert.equal(better.asked[1].aped, true);
   assert.match(better.line, /đổi phiếu/, better.line);
   const still = await turn({ who: 'Đức Huy', asker: 'Linh', asked: SAID, write: [APED, 'khôi chết sớm quá chừng, em chịu'] });
@@ -21,7 +23,7 @@ test('a bot answering a bot: another idea is asked for, and aping twice means si
 });
 
 test('a person waiting is still answered when the second draft apes too', async () => {
-  const got = await turn({ who: 'Đức Huy', asker: 'Tèo', asked: SAID, write: ['ừ đúng á Tèo, khôi chết sớm quá nên tui cũng chịu', 'thì khôi chết sớm quá, em chịu thôi'] });
+  const got = await turn({ who: 'Đức Huy', asker: 'Tèo', asked: SAID, write: [APED, 'thì khôi chết sớm quá, em chịu thôi'] });
   assert.equal(got.asked.length, 2);
   assert.match(got.line, /khôi chết sớm/, got.line);
 });
@@ -70,19 +72,42 @@ test('the second draft is told to bring another idea, not the same one reworded'
   assert.doesNotMatch(user, /giữ ý cũ/);
 });
 
-test('a few words of another handed back: a person waiting still hears it, with no second call; else it is not said', async () => {
+test('a few words of another handed back: said as written when waited or called for, with no second call', async () => {
   const said = 'Hải diễn hơi sâu';
   const nod = 'Hải diễn thật mà, đúng đó';
-  const person = await turn({ who: 'Đức Huy', asker: 'Tèo', asked: said, write: [nod, OWN_IDEA] });
-  assert.equal(person.asked.length, 1);
-  assert.match(person.line, /diễn thật/, person.line);
-  const bot = await turn({ who: 'Đức Huy', asker: 'Linh', asked: said, write: [nod, OWN_IDEA] });
-  assert.equal(bot.asked.length, 1);
-  assert.equal(bot.line, '', bot.line);
+  for (const asker of ['Tèo', 'Linh']) {
+    const got = await turn({ who: 'Đức Huy', asker, asked: said, write: [nod, OWN_IDEA] });
+    assert.equal(got.asked.length, 1);
+    assert.match(got.line, /diễn thật/, got.line);
+  }
+  const passing = await turn({ who: 'Đức Huy', asker: 'Linh', asked: said, why: { t: 'answer', from: 'Linh', text: said, toMe: false }, write: [nod, OWN_IDEA] });
+  assert.equal(passing.asked.length, 1);
+  assert.equal(passing.line, '', passing.line);
+});
+
+test('the four ways out of a copy', async () => {
+  const chat: Array<[string, string]> = [['Vy', SAID], ['Linh', 'ai đáng nghi']];
+  const go = (write: string[], why?: Parameters<typeof turn>[0]['why']) => turn({ who: 'Đức Huy', asker: 'Linh', asked: 'ai đáng nghi', chat: [...chat], write, why });
+  // nobody waits and nobody called: not said, and no second call
+  const idle = await go([BONE, OWN_IDEA], { t: 'answer', from: 'Linh', text: 'ai đáng nghi', toMe: false });
+  assert.deepEqual([idle.asked.length, idle.line], [1, '']);
+  // called, only the bones match: the first line as it is
+  const bones = await go([BONE, OWN_IDEA]);
+  assert.equal(bones.asked.length, 1);
+  assert.match(bones.line, /khôi chết sớm/, bones.line);
+  // near verbatim: written again once
+  const near = await go([APED, OWN_IDEA]);
+  assert.equal(near.asked.length, 2, near.line);
+  // the table is on it: never silent over this
+  for (const [write, calls] of [[[BONE], 1], [[APED, APED], 2]] as const) {
+    const cornered = await go([...write], { t: 'defend', by: ['Linh', 'Vy'], votes: 2 } as Parameters<typeof turn>[0]['why']);
+    assert.equal(cornered.asked.length, calls, cornered.line);
+    assert.notEqual(cornered.line, '');
+  }
 });
 
 test('a rewrite of a long echo goes through the memory door like any line', async () => {
-  const made = await turn({ who: 'Đức Huy', asker: 'Tèo', asked: SAID, write: ['ừ đúng á Tèo, khôi chết sớm quá nên tui cũng chịu', 'ngày 1 Tèo vote Đức Huy rõ ràng'] });
+  const made = await turn({ who: 'Đức Huy', asker: 'Tèo', asked: SAID, write: [APED, 'ngày 1 Tèo vote Đức Huy rõ ràng'] });
   assert.equal(made.asked.length, 2);
   assert.doesNotMatch(made.line, /vote Đức Huy/, made.line);
 });

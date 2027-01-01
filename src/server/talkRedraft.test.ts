@@ -7,9 +7,9 @@ const SAID = 't dân thiệt mà, treo t là mất một dân đó';
 const chat: Array<[string, string]> = [['Linh', 'khôi chết sớm vậy ai biết gì đâu bà']];
 const APED = 'khôi chết sớm quá nên tui cũng chịu ai biết gì đâu';
 
-test('unprompted chatter that copies and has no second draft stays quiet, it types no grunt from nowhere', async () => {
+test('unprompted chatter that copies stays quiet, with no second call and no grunt from nowhere', async () => {
   const got = await turn({ who: 'Đức Huy', asker: 'Linh', asked: '', chat: [...chat], why: { t: 'chat' }, write: [APED, ''] });
-  assert.equal(got.asked.length, 2);
+  assert.equal(got.asked.length, 1);
   assert.equal(got.line, '', got.line);
 });
 

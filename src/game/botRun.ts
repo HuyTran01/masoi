@@ -1031,8 +1031,13 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
     const again_why = why.t === 'answer' && ASKS_WHY.test(why.text);
     const parrot = (vi: string) => apes(vi, rules, !again_why);
     let fault: import('./botVoice.ts').LineFault | 'parrot' | 'denial' | null = (readOut && copies(sansResult(own.vi, rules), readOut)) || aped(sansProof(own.vi, rules)) ? 'echo' : (lineFault(own.vi, rules) ?? (nameOnly(own.vi) ? 'who' : stale(own.vi) ? 'repeat' : null));
-    // a copy, however else it was caught, is put right with another idea
+    const near = fault;
     if ((!fault || fault === 'echo' || fault === 'repeat') && parrot(own.vi)) fault = 'parrot';
+    // when only the bones of it match somebody's, a line waited or called for is said as written: in 45 blind pairs
+    // the rewrite was no better unless the line was near verbatim or the bot's own again
+    const waited = what === 'owed' || called;
+    const ownAgain = (vi: string) => Boolean(room.live((s) => parroting(sansProof(vi, rules), s.chat.filter((c) => c.senderId === job.botId).map((c) => c.text), s.seats.map((p) => plainName(p.name)))));
+    if (fault === 'parrot' && waited && !near && (again_why || !ownAgain(own.vi))) fault = null;
     if (!fault && readAgain(own.vi)) fault = 'repeat';
     // denying its own line or ballot is worse than any fault of manner
     const denied = denies(own.vi);
@@ -1045,15 +1050,17 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
         fault = null;
       }
     }
-    // somebody's few words handed back: not said. A person waiting gets the line as written: in 20 blind pairs the
-    // rewrite read no more like a person (6 to 11, 10 even) and made things up or drifted more often.
-    if (!fault && !opener && what !== 'owed' && nods(own.vi)) {
+    // somebody's few words handed back: not said. Whoever is waiting or calling gets the line as written: in 20 blind
+    // pairs the rewrite read no more like a person (6 to 11, 10 even) and made things up or drifted more often.
+    if (!fault && !opener && !waited && nods(own.vi)) {
       dropped.on?.(prep.view.self.name, 'parrot', own.vi);
       return;
     }
     if (fault) {
       dropped.on?.(prep.view.self.name, fault, own.vi);
       const aping = fault === 'parrot';
+      // nobody waits and nobody called: a copy is simply not said
+      if (aping && !waited) return;
       const anew = aping || fault === 'denial';
       // a second call only for words somebody is waiting for, or a copy that another idea can replace; whoever was
       // called out says the ready-made one
