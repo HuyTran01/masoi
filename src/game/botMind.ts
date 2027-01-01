@@ -353,9 +353,26 @@ export interface BotMinds {
 /** No bot call survives a reload: a mark left behind would keep a seat, or the whole table, waiting on it. */
 export function dropLostCalls({ talk }: Pick<BotMinds, 'talk'>): void {
   if (!talk) return;
+  // an answer a person waits for and a ballot are asked again, ahead of everything; small talk is dropped
+  for (const { turn, taken } of Object.values(talk.busy)) {
+    const ballot = turn?.why === 'vote' || turn?.why === 'last';
+    // `taken`: the answer to a person that took this vote over carries the ballot itself
+    if (!turn || taken || !(turn.person || ballot)) continue;
+    const held = talk.queue.findIndex((q) => q.botId === turn.botId);
+    if (talk.queue[held]?.person) {
+      // that bot already has a person's newer word waiting: one turn reads the chat and casts the vote
+      if (ballot || turn.takesBallot) talk.queue[held].takesBallot = true;
+      continue;
+    }
+    if (held >= 0) talk.queue.splice(held, 1);
+    // nobody is left waiting on a voting slot's answer: asked again as a last turn, which casts by itself
+    talk.queue.unshift({ ...turn, why: turn.why === 'vote' ? 'last' : turn.why, at: 0 });
+  }
   talk.busy = {};
   delete talk.thinking;
   delete talk.typed;
+  // the floor is free and nobody is typing: the table goes on at once
+  talk.floor = talk.spoke = 0;
 }
 
 const typingSubs = new Set<(e: BotTyping) => void>();
