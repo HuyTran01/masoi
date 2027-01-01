@@ -1558,7 +1558,7 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
   const think = !blind && typeof o.think === 'string' ? clean(seats(o.think), 120) : '';
   const thinkEn = think && typeof o.think_en === 'string' ? clean(seats(o.think_en), 120) : '';
 
-  const book = own ? clean(o.book, BOOK_MAX) : '';
+  const book = isBrainTurn(view) ? clean(o.book, BOOK_MAX) : '';
   const kept = book ? { book } : {};
 
   if (view.kind === 'chat' && own) {
