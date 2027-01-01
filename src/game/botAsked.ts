@@ -147,5 +147,18 @@ export function askedSeats<S extends { name: string }>(text: string, seats: S[])
     .map(([seat, f]) => ({ seat, part: [...f.parts].map((n) => typed.slice(...sentences[n]).trim()).join(' ') }));
 }
 
+// what may go with a name and still only call somebody, marks off
+const CALLING = new Set('oi e alo nay ne o a ha hey yo hi ong ba anh chi ban em cau m may dau'.split(' '));
+
+/** "Kiệt", "Kiệt ơi", "ê Kiệt", "@Kiệt", "kiet oi": this name and a call, nothing asked or said about them. */
+export function bareCall(text: string, name: string, names: string[]): boolean {
+  const plain = (s: string) => unaccented(s.normalize('NFC').toLowerCase()).replace(/(\p{L})\1{2,}/gu, '$1').split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ');
+  let rest = ` ${plain(text)} `;
+  let called = false;
+  for (const form of [name, shortNames(names).get(name) ?? name].map(plain))
+    while (rest.includes(` ${form} `)) (rest = rest.replace(` ${form} `, ' ')), (called = true);
+  return called && rest.split(' ').every((w) => !w || CALLING.has(w));
+}
+
 /** A name in a line is not a question ("… dân hay sói đó Vy."): it has to ask, or tell them to speak up. */
 export const ASKS_THEM = /[?？]|(?<![\p{L}])(?:sao|gì|nào|đâu|ai|hả|why|what|who)(?![\p{L}])|(?<![\p{L}])(?:không|ko|k|chưa|à|vậy|thế|v|z)[\s.!…=):]*$|(?<![\p{L}])(?:nói|giải thích|trả lời)[^,.!?]{0,20}(?<![\p{L}])(?:đi|coi)(?![\p{L}])/iu;

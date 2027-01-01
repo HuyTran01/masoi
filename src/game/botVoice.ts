@@ -1,4 +1,5 @@
 // How a bot's line may read: everyday, not a form letter, not an echo. Plus the lines used when the AI is off or late.
+import { ROLES } from './roles.ts';
 import { misremembers, type Recall } from './botRecall.ts';
 import { escapeRe } from './escapeRe.ts';
 import { askedSeats, ASKS_THEM } from './botAsked.ts';
@@ -10,6 +11,8 @@ import { PADDING, PERSONAS, personaOf, type Persona } from './botPersona.ts';
 /** Form-letter phrases nobody types in a group chat. */
 const BOILERPLATE =
   /chưa có (?:đủ )?căn cứ|lập luận|giải thích (?:cho )?(?:cụ thể|rõ ràng)|lý do cụ thể|cũng có lý,? (?:nên|cho nên)|cũng có lý,? mình|tiếc (?:cho|quá)|từ đầu (?:tới|đến) giờ|thuyết phục|quan sát thêm|để mọi người cùng|as an ai|makes a fair point|solid argument|concrete (?:reason|evidence)/i;
+/** Saying one is no part of this table: a model that took a call by name for a stranger's chat. */
+const NOT_HERE = /(?<!\p{L})(?:t|tui|tao|mình|tớ|em|tên)(?!\p{L})[^.,!?]{0,20}(?<!\p{L})(?:đâu|không|ko|k|chả|chẳng)\s+(?:(?:có|phải)\s+(?:tên\s+)?)?(?:ở\s+)?(?:ở|trong)\s+(?:cái\s+)?(?:nhóm|bàn|danh sách|ván|phòng)(?!\p{L})|not (?:even )?(?:in|part of) (?:this|the) (?:group|table|list|game)/iu;
 const VULGAR = /(?<!\p{L})(đụ|đkm|dkm|đm|đmm|dm|dmm|vcl|vl|vkl|cl|cmm|đcm|dcm|đéo|đếch|địt|lồn|cặc|đĩ|fuck\w*|shit)(?!\p{L})/iu;
 /** Said to somebody's face, these are for no bot's mouth: with marks or without, dotted or spaced out. */
 const INSULTS = ['ngu như', 'óc chó', 'đồ chó', 'như chó', 'đồ ngu', 'súc vật', 'súc sinh', 'mất dạy', 'khốn nạn', 'vô học', 'mẹ mày', 'má mày', 'bố mày', 'tổ cha', 'chết mẹ', 'câm mồm', 'câm họng', 'idiot', 'moron', 'stupid', 'retard', 'bitch', 'asshole', 'dumbass', 'stfu', 'kys'];
@@ -31,6 +34,29 @@ const NEVER_SPOKE = /chưa (?:hề )?(?:nói|lên tiếng|phát biểu)(?: đư�
 export const isSilenceTalk = (line: string): boolean => SILENCE.test(line);
 
 const words = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+// particles: a phrase is the same point with or without them
+const PARTICLES = new Set('ờ ừ ủa ơ hả á à v vậy thế ta trời nha nè đó đấy ạ luôn chứ nhỉ hen ha dữ z zậy'.split(' '));
+/** A call onto a name, or to close the ballot: many mouths saying it at once is what a table does. */
+const CALLS = /(?<![\p{L}])(?:chốt|dồn|vote|treo|bỏ)(?![\p{L}])/iu;
+
+// role and office names are names: "là Tiên Tri" is no phrase of three words
+const ROLE_NAMES = new RegExp(`(?<![\\p{L}])(?:${[...Object.values(ROLES).flatMap((r) => [r.name.vi, r.name.en]), 'Thị Trưởng', 'Trưởng Làng', 'mayor', 'sói', 'dân', 'wolf'].map((n) => escapeRe(n.split(' (')[0].toLowerCase())).sort((a, b) => b.length - a.length).join('|')})(?![\\p{L}])`, 'giu');
+
+/**
+ * Three words of meaning in a row (names aside) that two other people's lines already have. The second to say a thing
+ * is answering or agreeing; the third is a parrot.
+ */
+export function samePhrase(line: string, others: Array<{ who: string; text: string }>, names: string[]): boolean {
+  const named = new Set(names.flatMap(words));
+  if (CALLS.test(line) && (words(line).some((w) => named.has(w)) || /(?<![\p{L}])(?:chốt|đi|nha|mn)(?![\p{L}])/iu.test(line))) return false;
+  const runs = (s: string) => {
+    const w = words(s.toLowerCase().replace(ROLE_NAMES, ' ')).filter((x) => !PARTICLES.has(x) && !named.has(x));
+    return w.slice(2).map((_, i) => w.slice(i, i + 3).join(' '));
+  };
+  const theirs = others.map((o) => ({ who: o.who, runs: runs(o.text) }));
+  return runs(line).some((r) => new Set(theirs.filter((o) => o.runs.includes(r)).map((o) => o.who)).size > 1);
+}
 
 /** Four words in a row already said at the table lately. */
 export function echoes(line: string, recent: string[]): boolean {
@@ -817,7 +843,7 @@ export function lineFault(line: string, r: LineRules): LineFault | null {
   if (r.xung && wrongSelf(line, r.xung)) return 'self';
   if (r.xung && votedSelf(line, r.xung, r.truth)) return 'self';
   if (foul(line)) return 'vulgar';
-  if (BOILERPLATE.test(line)) return 'boilerplate';
+  if (BOILERPLATE.test(line) || NOT_HERE.test(line)) return 'boilerplate';
   if (namesItself(line, r)) return 'self';
   if (SILENCE.test(line)) {
     if (r.noSilence) return 'silence';
@@ -975,6 +1001,7 @@ export function typingMs(line: string, persona: Persona): number {
 // ---------- lines without the model ----------
 
 export type Intent =
+  | 'called'
   | 'dawnDeath'
   | 'dawnQuiet'
   | 'suspect'
@@ -1021,6 +1048,7 @@ export type Intent =
 type Line = { vi: string; en: string };
 // {t} = how I call myself, {m} = how I call you, {n} = a name, {w} = a reason
 export const POOLS: Record<Intent, Array<[string, string]>> = {
+  called: [['gì', 'what'], ['hả', 'huh'], ['sao {m}', 'what is it'], ['kêu gì {t}', 'you called?'], ['{t} nè', 'right here'], ['gì v', 'what']],
   dawnDeath: [['ơ {n} bay r', 'wait they got {n}?'], ['tội {n} ghê', 'poor {n}'], ['ủa sao cắn {n}', 'why {n} tho'], ['huhu {n}', 'rip {n}'], ['ác v, cắn {n} luôn', 'who bit {n}'], ['mất {n} r, căng', 'rip {n}, ok this is bad']],
   dawnQuiet: [['ủa k ai chết hả', 'wait nobody died?'], ['may quá, còn đủ cả làng', 'ok all still here, nice'], ['im re vậy mới ghê', 'quiet night, i dont trust it'], ['sói ngủ quên hả =))', 'wolves overslept lol']],
   suspect: [['{t} nghi {n} á, {w}', 'im looking at {n}, {w}'], ['{n} đi, {w}', '{n}. {w}'], ['để ý {n} đi, {w}', 'watch {n}, {w}'], ['{t} thấy {n} kỳ kỳ, {w}', '{n} feels off to me, {w}'], ['chắc {n} á, {w}', 'prob {n}, {w}']],
@@ -1098,6 +1126,7 @@ export const VOICE_OF: Record<string, Voice> = {
 
 export const VOICES: Record<Voice, Partial<Record<string, Array<[string, string]>>>> = {
   cut: {
+    called: [['gì', 'what'], ['hả', 'huh'], ['sao', 'yeah?']],
     proofWolf: [['{n} sói. {t} soi', '{n} wolf. checked'], ['soi r. {n} sói', 'checked. {n} wolf'], ['{t} soi {n}: sói', 'i checked {n}: wolf']],
     proofGood: [['{t} soi {n} ra dân', 'checked {n}: villager'], ['{t} soi {n}: dân', 'i checked {n}: villager'], ['soi {n} ra dân r', 'checked {n}, villager']],
     rule: [['{w}. v đó', '{w}. thats it']],
@@ -1117,6 +1146,7 @@ export const VOICES: Record<Voice, Partial<Record<string, Array<[string, string]
     noIdea: [['chưa có', 'nothing yet']],
   },
   nong: {
+    called: [['gì, nói lẹ', 'what, spit it out'], ['sao {m}', 'what'], ['gì đó', 'what now']],
     proofWolf: [['{t} soi {n} ra sói đó, chốt đi', 'i checked {n}, wolf, lock it'], ['nói thẳng: {n} là sói, {t} soi rồi', 'straight up: {n} is a wolf, i checked'], ['tiên tri là {t}, {n} là sói, hết', 'i am the seer, {n} is a wolf, done']],
     proofGood: [['{t} soi {n} ra dân đó, đừng cãi', 'i checked {n}, villager, no arguing'], ['nói thẳng: {t} soi {n} ra dân rồi', 'straight up: i checked {n}, a villager'], ['tiên tri là {t}, soi {n} ra dân, hết', 'i am the seer, checked {n}: villager, done']],
     rule: [['luật đó: {w}', 'rule is: {w}']],
@@ -1137,6 +1167,7 @@ export const VOICES: Record<Voice, Partial<Record<string, Array<[string, string]
     smalltalk: [['chốt lẹ đi trời', 'can we hurry up']],
   },
   mem: {
+    called: [['dạ', 'yes?'], ['{t} nghe nè', 'listening'], ['sao á', 'what is it']],
     proofWolf: [['{t} soi {n} ra sói thiệt mà', 'i really did check {n}, a wolf'], ['{n} là sói á, {t} soi rồi mà', '{n} is a wolf, i checked'], ['tin {t} đi, soi {n} ra sói đó', 'trust me, i checked {n}: wolf']],
     proofGood: [['{t} soi {n} ra dân thiệt mà', 'i really did check {n}, a villager'], ['{t} soi {n} rồi, ra dân á', 'i checked {n}, a villager'], ['tin {t} đi, soi {n} ra dân đó', 'trust me, i checked {n}: villager']],
     rule: [['nè {m}, {w} á', 'here you go: {w}']],
@@ -1156,6 +1187,7 @@ export const VOICES: Record<Voice, Partial<Record<string, Array<[string, string]
     noIdea: [['{t} chưa dám nghi ai', 'i dont wanna guess yet']],
   },
   khia: {
+    called: [['gì đây =))', 'what now lol'], ['kêu {t} chi', 'why call me'], ['nhớ {t} hả =))', 'miss me?']],
     proofWolf: [['soi {n} ra sói r, khỏi diễn', 'checked {n}: wolf, drop the act'], ['{n} sói nha, {t} soi tận mặt =))', '{n} is a wolf, saw it myself lol'], ['{t} tiên tri, {n} sói, cãi i', 'im seer, {n} wolf, argue']],
     proofGood: [['soi {n} ra dân r, đừng cãi =))', 'checked {n}: villager, no arguing'], ['{t} soi {n} tận mặt, ra dân nha', 'checked {n} myself: villager'], ['tiên tri {t} soi {n} ra dân, khỏi bàn', 'im seer, checked {n}: villager']],
     rule: [['nghe nè: {w}', 'listen up: {w}']],
@@ -1176,6 +1208,7 @@ export const VOICES: Record<Voice, Partial<Record<string, Array<[string, string]
     smalltalk: [['làng này diễn giỏi ghê', 'oscar for this whole village']],
   },
   ky: {
+    called: [['Gì vậy {m}?', 'What is it?'], ['{t} đây', 'Here.'], ['{m} hỏi gì?', 'What do you want to ask?']],
     proofWolf: [['{t} nhắc lại: soi {n} ra sói', 'once more: i checked {n}, wolf'], ['kết quả soi của {t}: {n} là sói', 'my check: {n} is a wolf'], ['{t} là tiên tri, {n} là sói, soi rõ rồi', 'i am the seer, {n} is a wolf, checked']],
     proofGood: [['{t} nhắc lại: soi {n} ra dân', 'once more: i checked {n}, villager'], ['kết quả soi của {t}: {n} là dân', 'my check: {n} is a villager'], ['{t} là tiên tri, soi {n} ra dân rõ rồi', 'i am the seer, checked {n}: villager']],
     rule: [['Luật thế này: {w}.', 'The rule: {w}.']],
@@ -1195,6 +1228,7 @@ export const VOICES: Record<Voice, Partial<Record<string, Array<[string, string]
     noIdea: [['Chưa có gì chắc cả.', 'Nothing solid yet.']],
   },
   nghi: {
+    called: [['sao gọi {t}?', 'why call me?'], ['gì đó {m}?', 'what is it?'], ['kêu {t} chi v?', 'why are you calling me?']],
     proofWolf: [['sao còn nghi? {t} soi {n} ra sói mà', 'why still doubt? i checked {n}: wolf'], ['{n} là sói, {t} soi rồi, ai cãi hộ vậy', '{n} is a wolf, i checked, who is defending them'], ['hỏi thiệt, {t} soi {n} ra sói sao không tin', 'seriously, i checked {n}: wolf, why not believe']],
     proofGood: [['sao còn nghi? {t} soi {n} ra dân mà', 'why still doubt? i checked {n}: villager'], ['{t} soi {n} ra dân rồi, đừng nghi oan', 'i checked {n}, a villager, do not doubt it'], ['hỏi thiệt, {t} soi {n} ra dân rồi mà', 'seriously, i checked {n}: villager already']],
     rule: [['{w}. hỏi chi vậy?', '{w}. why do you ask?']],

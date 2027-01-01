@@ -15,19 +15,20 @@ export interface Turn {
   write: string[];
   people?: string[];
   table?: ReturnType<typeof newTable>;
-  role?: 'villager' | 'werewolf';
+  role?: 'villager' | 'werewolf' | 'seer';
   /** The speaker's packmates: what the model writes then goes through the real reading of it. */
   pack?: string[];
   /** Ballots in, voter then target. */
   votes?: Array<[string, string]>;
   /** A line that goes up while this bot is still typing. */
-  meanwhile?: [string, string];
+  meanwhile?: [string, string] | Array<[string, string]>;
 }
 
 /** The line posted ('' when none) and the views the model was asked with. */
 export async function turn(t: Turn) {
   const chat = t.chat ?? [[t.asker, t.asked]];
-  const names = [...new Set([t.who, t.asker, ...chat.map((x) => x[0]), ...(t.votes ?? []).flat(), ...(t.pack ?? []), ...(t.meanwhile ? [t.meanwhile[0]] : [])])];
+  const typedOver = (t.meanwhile && (typeof t.meanwhile[0] === 'string' ? [t.meanwhile] : t.meanwhile)) as Array<[string, string]> ?? [];
+  const names = [...new Set([t.who, t.asker, ...chat.map((x) => x[0]), ...(t.votes ?? []).flat(), ...(t.pack ?? []), ...typedOver.map((x) => x[0])])];
   const id = (name: string) => `p${names.indexOf(name)}`;
   const posted: string[] = [];
   const asked: BotAiView[] = [];
@@ -45,7 +46,7 @@ export async function turn(t: Turn) {
       const say = t.write[Math.min(asked.push(v), t.write.length) - 1];
       return t.pack ? parseBotAiDecision(v, JSON.stringify({ say })) : { kind: 'chat', vi: say };
     },
-    typing: () => void (t.meanwhile && live.chat.push({ id: 'meanwhile', senderId: id(t.meanwhile[0]), text: t.meanwhile[1], at: 99_000 })), sleep: () => Promise.resolve(), pace: () => 0, now: () => 100_000, rng: () => 0.4, late: () => void late++,
+    typing: () => void live.chat.push(...typedOver.map(([who, text], i) => ({ id: `meanwhile_${i}`, senderId: id(who), text, at: 99_000 + i }))), sleep: () => Promise.resolve(), pace: () => 0, now: () => 100_000, rng: () => 0.4, late: () => void late++,
   };
   const human = (t.people ?? ['Tèo']).includes(t.asker);
   const says = human ? saysOf(t.asked) : undefined;
