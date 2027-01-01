@@ -5,7 +5,7 @@ import { buildSoloView, refreshSoloAi } from '../game/soloAi.ts';
 import { createSoloTable } from '../game/soloTable.ts';
 import { buildBotAiPrompt, planBotVoteSlots, sanitizeBotAiView, type BotAiView } from '../game/botAi.ts';
 import { personLines } from '../game/botPersona.ts';
-import { dueTurns, runDayTurn } from '../game/botDay.ts';
+import { dueTurns, readMs, runDayTurn } from '../game/botDay.ts';
 import type { BotRoom, LiveTable } from '../game/botRun.ts';
 import { emptyMinds } from '../game/botMind.ts';
 import type { Player } from '../types/game.ts';
@@ -46,22 +46,6 @@ test('Solo: the after-match view knows who died in the night', async () => {
   } finally {
     mock.timers.reset();
   }
-});
-
-test('slow answers: every bot of a 20-seat table still gets a turn inside a day of talk and vote', () => {
-  const chat: Array<{ id: string; senderId: string; text: string; at: number }> = [];
-  const s = { day: 1, phase: 'day_discussion', endsAt: 60_000, dayStartedAt: 0, minds: emptyMinds(), seats: seats(20), votes: [], chat, table: { claims: [], acts: [] } } as unknown as LiveTable;
-  const running: Array<{ done: number; key: string }> = [];
-  const had = new Set<string>();
-  let seed = 7;
-  for (let now = 1000; now <= 60_000; now += 500) {
-    for (const r of running.filter((r) => r.done === now)) delete s.minds.talk!.busy[r.key];
-    for (const t of dueTurns(s, now, () => (seed = (seed * 48271) % 2147483647) / 2147483647)) {
-      had.add(t.botId);
-      running.push({ done: now + 9000, key: t.key! });
-    }
-  }
-  assert.equal(had.size, 19);
 });
 
 test('a person asking a bot by name does not wait for what it is thinking over by itself', () => {
@@ -125,4 +109,58 @@ test('a ballot does not wait out a slow thought, and nothing of that thought is 
 
 test('heads are asked for their ballots while the answer can still arrive', () => {
   for (const sec of [25, 45, 120]) for (const n of [6, 19]) for (const s of planBotVoteSlots(n, sec, true, Math.random, true)) assert.ok(s.askAt <= Math.max(2100, sec * 1000 - 20_000), `${s.askAt} ms of ${sec} s`);
+});
+
+const lined = (endsAt: number, chat: Array<{ id: string; senderId: string; text: string; at: number }>, votes: Array<{ voterId: string; targetId: string }> = []) =>
+  ({ day: 1, phase: 'day_discussion', endsAt, dayStartedAt: 0, minds: emptyMinds(), seats: seats(8), votes, chat, table: { claims: [], acts: [] } }) as unknown as LiveTable;
+
+test('the next bot line lands once the one before it has had time to be read, and never over twelve a minute', () => {
+  assert.equal(readMs('ừ'), 4000);
+  assert.equal(readMs('một hai ba bốn năm sáu bảy tám chín mười'), 6000);
+  assert.equal(readMs('x '.repeat(60)), 9000);
+});
+
+test('a bot line calls one bot, the first it names; a person is answered by the ones they name', () => {
+  const chat: LiveTable['chat'] = [];
+  const s = lined(600_000, chat);
+  dueTurns(s, 1000, () => 0);
+  chat.push({ id: 'b', senderId: 'p2', text: 'Huy với Kiệt sao im vậy', at: 20_000 });
+  dueTurns(s, 20_000, () => 0);
+  assert.deepEqual(s.minds.talk!.queue.filter((q) => q.why === 'line').map((q) => q.botId), ['p3']);
+  s.minds.talk!.queue = [];
+  chat.push({ id: 'h', senderId: 'p0', text: 'Kiệt nghĩ sao', at: 30_000 });
+  dueTurns(s, 30_000, () => 0);
+  assert.deepEqual(s.minds.talk!.queue.filter((q) => q.person).map((q) => q.botId), ['p1']);
+});
+
+test('a thought of its own is not begun before there will be room to say it, and two think at once at most', () => {
+  const s = lined(600_000, []);
+  dueTurns(s, 1000, () => 0);
+  s.minds.talk!.spoke = 40_000;
+  assert.deepEqual(dueTurns(s, 20_000, () => 0), []);
+  s.minds.talk!.spoke = 20_000;
+  let asked = 0;
+  for (let now = 30_000; now <= 90_000; now += 500) asked += dueTurns(s, now, () => 0).length;
+  assert.equal(asked, 2);
+});
+
+test('the chat of the days before goes with every head, each line under its day, and no private channel', async () => {
+  const msg = (id: string, senderId: string, text: string, timestamp: number, extra: object = {}) => ({ id, senderId, senderName: senderId === 'gm' ? 'Quản Trò' : NAMES[Number(senderId.slice(1))], text, timestamp, ...extra });
+  const messages = [
+    msg('lobby', 'p0', 'vào lẹ đi', 1),
+    msg('sys_dawn_1_1', 'gm', 'Đêm 1 ...', 10, { isSystem: true }),
+    msg('a', 'p0', 'hôm qua tui nói Huy đáng ngờ', 11),
+    msg('w', 'p1', 'cắn Huy', 12, { isWolf: true }),
+    msg('g', 'p2', 'chết oan', 13, { isGhost: true }),
+    msg('sys_dawn_1_2', 'gm', 'Đêm 2 ...', 20, { isSystem: true }),
+    msg('b', 'p3', 'nay tính sao', 21),
+  ];
+  const players = NAMES.slice(0, 5).map((name, i) => ({ id: `p${i}`, name, avatar: '', roleId: i === 1 ? 'werewolf' : 'villager', isAlive: true, isBot: i > 0 })) as unknown as Player[];
+  const view = buildSoloView('chat', { lang: 'vi', round: 2, bot: players[4], players, messages: messages as never, since: 20 });
+  assert.deepEqual(view.past, [{ day: 1, from: 'Cu Tèo', text: 'hôm qua tui nói Huy đáng ngờ', by: 'p0' }]);
+  view.turn = { why: 'free' };
+  const prompt = buildBotAiPrompt(sanitizeBotAiView(JSON.parse(JSON.stringify(view)))!).user;
+  assert.match(prompt, /Chat cả làng các ngày trước[^\n]*\nNgày 1 · [^\n]*hôm qua tui nói Huy đáng ngờ/);
+  assert.ok(prompt.indexOf('Ngày 1 ·') < prompt.indexOf('nay tính sao'));
+  assert.doesNotMatch(prompt, /cắn Huy|chết oan|vào lẹ/);
 });

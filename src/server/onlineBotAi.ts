@@ -6,7 +6,7 @@
 import { ASKERS, askers, ballotAsks, dayLimit, isBigTable, rankOf, shortOf } from '../game/bigTable.ts';
 import { getDyingWolfVictimsForWitch } from '../game/rules.ts';
 import { ROLES } from '../game/roles.ts';
-import { buildBaseView, buildPublicFacts, followsPack, hideNewWolves, inferAct, LOW_WAIT_MS, mentionsName, packFor, packVoteWish, plainName, replyFrom, TALK_MAX, toGhostTalk, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
+import { buildBaseView, buildPublicFacts, followsPack, hideNewWolves, inferAct, LOW_WAIT_MS, mentionsName, packFor, packVoteWish, plainName, replyFrom, TALK_MAX, toGhostTalk, toViewChat, toPastTalk, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
 import { emptyMinds, mindOf, nightThought, type BotTyping } from '../game/botMind.ts';
 import { brainOn, isBrainTurn } from '../game/botBrain.ts';
 import { GHOST_LINES, GHOST_QUIET_MS, isGhostTurn, nightDeeds } from '../game/botGhost.ts';
@@ -127,6 +127,7 @@ export function buildOnlineBotView(
   view.nights = match.botMinds?.minds[bot.id]?.nights;
   if (brainOn()) {
     view.talk = toViewChat(room.chatMessages.filter((c) => c.timestamp >= (match.dayStartedAt ?? 0)), only, TALK_MAX, TALK_MAX);
+    view.past = toPastTalk(room.chatMessages, match.dayStartedAt ?? 0, only, match.matchId);
     // a Wolf's head keeps hearing its own channel, by day too
     if (view.pack) view.wolfTalk = toWolfTalk(room.chatMessages, only, TALK_MAX);
   }

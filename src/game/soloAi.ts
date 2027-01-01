@@ -9,6 +9,7 @@ import {
   hideNewWolves,
   type PublicFacts,
   toGhostTalk,
+  toPastTalk,
   toViewChat,
   toWolfTalk,
   type BotAiDecision,
@@ -61,7 +62,7 @@ export function refreshSoloAi(force = false): Promise<boolean> {
 /** The request has to pass the endpoint's ceiling (VIEW_MAX.body): a day long enough to pass it drops its oldest lines. */
 export function fitView(view: BotAiView): BotAiView {
   const big = () => new TextEncoder().encode(JSON.stringify(view)).length > VIEW_MAX.body - 1000;
-  for (const key of ['talk', 'wolfTalk'] as const)
+  for (const key of ['past', 'talk', 'wolfTalk'] as const)
     while (big() && (view[key]?.length ?? 0) > VIEW_MAX.longLines) view = { ...view, [key]: view[key]!.slice(VIEW_MAX.longLines) };
   return view;
 }
@@ -198,6 +199,7 @@ export function buildSoloView(kind: BotAiView['kind'], i: SoloViewInput, step?: 
   view.facts = soloFacts(i);
   if (brainOn()) {
     view.talk = toViewChat(i.messages.filter((m) => m.timestamp >= (i.since ?? 0)), i.lang, TALK_MAX, TALK_MAX);
+    view.past = toPastTalk(i.messages, i.since ?? 0, i.lang);
     if (view.pack) view.wolfTalk = toWolfTalk(i.messages, i.lang, TALK_MAX);
   }
   if (kind !== 'night' && i.phase === 'day_voting' && i.votes) view.myVote = i.votes.find((v) => v.voterId === i.bot.id && v.targetId)?.targetId ?? null;

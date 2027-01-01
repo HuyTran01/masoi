@@ -474,6 +474,7 @@ export const VIEW_MAX = {
   claims: 4,
   replies: 2,
   claimLines: 3,
+  past: 40,
   claimLine: 160,
   /** Days of ballots and of "earlier days". */
   days: 3,

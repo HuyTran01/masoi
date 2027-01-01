@@ -45,8 +45,10 @@ export interface DayState {
   read?: Record<string, string>;
   /** Turns each bot has had today. */
   had: Record<string, number>;
-  /** When the last line landed, and until when somebody is typing. */
+  /** When the last line landed (or will: it is being typed), what it said, and the landings of the last minute. */
   spoke: number;
+  said?: string;
+  landed?: number[];
   free: number;
   /** The floor has its own clock: when it was last handed to somebody, and how long until the next. */
   floor?: number;
@@ -59,12 +61,19 @@ export interface DayState {
 // ponytail: rough numbers for how often a table talks; tune them from real matches
 const PER_BOT = 8;
 const FLOOR_MS = 7000;
-/** Lines of the table land at least this far apart. */
-const APART_MS = 1500;
+/** The next bot line lands once the one before it has had time to be read. */
+export const readMs = (text = ''): number => Math.min(9000, Math.max(4000, 2500 + 350 * text.split(/\s+/).filter(Boolean).length));
+/** And never more bot lines than this in one minute, however short they are. */
+const PER_MINUTE = 12;
+/** About how long a head takes: a turn of its own starts only if the floor will be free by then. */
+const THINK_MS = 9000;
+/** A line that would wait longer than this for the floor is old news: it is dropped. */
+const STALE_LINE_MS = 12_000;
+const floorAt = (t: DayState): number => Math.max(t.spoke + readMs(t.said), t.landed && t.landed.length >= PER_MINUTE ? t.landed[0] + 60_000 : 0);
 /** Seconds an answer may take: with less left, a failed call is not asked again. */
 const ANSWER_S = 12;
-/** Heads thinking of their own accord at once: three, and a quarter of the bots on a big table. */
-const thinkers = (bots: number) => Math.max(3, Math.ceil(bots / 4));
+/** Heads thinking of their own accord at once, on any table: a big one just hears each of them less often. */
+const THINKERS = 2;
 const STALE_MS = 30_000;
 /** A bot that answered a person this lately leaves the floor to the others. */
 const DUEL_MS = 15_000;
@@ -87,7 +96,7 @@ const stateOf = (s: LiveTable): DayState => {
 
 const PROPS = { tomato: 'ném cà chua', egg: 'ném trứng', water: 'tạt nước', rose: 'tặng hoa hồng' } as const;
 /** How many bots one line of a person brings in at once; the rest read it on their own next turn. */
-const AT_ONCE = 3;
+const AT_ONCE = 2;
 
 /** The turns to start now. Lines not yet heard put their bots in the queue; a quiet table hands somebody the floor. */
 export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.random): DayTurn[] {
@@ -119,8 +128,12 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
     t.seen = [...t.seen.slice(-199), line.id];
     // said while no head was listening (the model was gone): the script answered it then, nobody answers it twice
     if (now - line.at > STALE_MS) continue;
-    t.spoke = Math.max(t.spoke, now);
     const speaker = s.seats.find((p) => p.id === line.senderId);
+    // a person's words are read like anybody's before a bot says something of its own
+    if (now >= t.spoke) {
+      t.spoke = now;
+      if (speaker && !speaker.bot) t.said = line.text;
+    }
     if (!speaker) continue;
     const table = s.seats.map((p) => plainName(p.name));
     const others = bots.filter((b) => b.id !== speaker.id);
@@ -135,9 +148,17 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
     const asking = others.filter((b) => b.id === asked?.senderId);
     // the ones named first, then those voting the speaker, then the one asking; one of the voters always.
     // A person's line that names nobody still moves somebody at once: two when it asks, else one
-    const concerned = [...new Set([...named, ...least(voting), ...asking])];
-    const picked = concerned.length ? concerned.slice(0, person ? AT_ONCE : 2) : person ? least(others).slice(0, A_QUESTION.test(line.text) ? 2 : 1) : [];
-    if (voting.length && !picked.some((b) => voting.includes(b))) picked[picked.length - 1] = least(voting)[0];
+    // a bot's line calls one bot, the first it names: the others read it on a turn of their own
+    const where = (b: (typeof others)[number]) => {
+      const words = line.text.toLowerCase();
+      const full = plainName(b.name).toLowerCase();
+      const i = words.indexOf(full);
+      return i >= 0 ? i : words.indexOf(full.split(' ').at(-1)!);
+    };
+    // a person who names bots is answered by them
+    const concerned = person ? (named.length ? named : [...new Set([...least(voting), ...asking])]) : [...named].sort((a, b) => where(a) - where(b));
+    const picked = concerned.length ? concerned.slice(0, person ? AT_ONCE : 1) : person ? least(others).slice(0, A_QUESTION.test(line.text) ? 2 : 1) : [];
+    if (!named.length && voting.length && !picked.some((b) => voting.includes(b))) picked[picked.length - 1] = least(voting)[0];
     for (const [i, b] of picked.entries()) {
       if (!person && (t.had[b.id] ?? 0) >= PER_BOT) continue;
       queue({ botId: b.id, why: 'line', from: plainName(speaker.name), text: line.text, ...(person ? { person: true } : {}), at: now + (person ? 200 + i * 1500 : 1500 + rng() * 3000) });
@@ -152,7 +173,7 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
     }
 
   // every few seconds somebody outside a person's back and forth may speak, whoever the person is talking to
-  if (thinking < thinkers(bots.length) && !t.queue.some((q) => q.why === 'free') && now - t.floor >= (t.gap ?? FLOOR_MS) && t.free < bots.length * 3) {
+  if (thinking < THINKERS && !t.queue.some((q) => q.why === 'free') && now - t.floor >= (t.gap ?? FLOOR_MS) && t.free < bots.length * 3) {
     // whoever has had no turn yet goes first; after that the talkative ones come round more often
     const due = (id: string) => (t.had[id] ? (t.had[id] + 1) / personaOf(seatName(s, id), s.seats.map((p) => p.name)).chat + rng() : rng() - 1);
     const free = (id: string) => (t.had[id] ?? 0) < PER_BOT && now - (t.duel?.[id] ?? -DUEL_MS) >= DUEL_MS && !t.queue.some((q) => q.botId === id && q.person) && !Object.values(t.busy).some((r) => r.bot === id);
@@ -160,9 +181,7 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
     if (next) {
       t.free++;
       t.floor = now;
-      // while somebody has had no turn today the floor moves on quickly: a big table must get round to everybody
-      const pause = FLOOR_MS + rng() * 3000;
-      t.gap = bots.some((b) => b.id !== next.id && !t.had[b.id]) ? APART_MS + pause / 10 : pause;
+      t.gap = FLOOR_MS + rng() * 3000;
       queue({ botId: next.id, why: 'free', at: now });
     }
   }
@@ -176,7 +195,8 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
     const own = Object.values(t.busy).filter((r) => r.bot === turn.botId);
     // what the bot is thinking over by itself never makes a person wait: the answer to them replaces it
     if (turn.at > now || own.some((r) => (turn.person ? r.asking && r.person : true))) continue;
-    if (ordinary && thinking >= thinkers(bots.length)) continue;
+    // a thought of its own is not begun before there will be room to say it
+    if (ordinary && (thinking >= THINKERS || floorAt(t) > now + THINK_MS)) continue;
     if (!bots.some((b) => b.id === turn.botId)) {
       t.queue.splice(t.queue.indexOf(turn), 1);
       continue;
@@ -318,13 +338,15 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
     if (!room.live((s) => !ballot || (s.phase === 'day_voting' && !s.votes.some((v) => v.voterId === turn.botId)))) return;
     // it answered and cast nothing on a voting turn: its own choice, no stock pick stands in for it
     if (!d.vote && (ballot || (turn.takesBallot && !room.live((s) => s.votes.some((v) => v.voterId === turn.botId))))) room.hold?.(turn.botId);
-    if (d.book) room.keep((m) => (mindOf(m, turn.botId).book = d.book!.slice(0, BOOK_MAX)));
+    // a line of its own that would wait too long for the floor was never said: nor is anything written about it
+    const crowded = !turn.person && !ballot && Boolean(d.vi) && room.live((s) => floorAt(stateOf(s)) - room.now() > STALE_LINE_MS);
+    if (d.book && !crowded) room.keep((m) => (mindOf(m, turn.botId).book = d.book!.slice(0, BOOK_MAX)));
     const voting = room.live((s) => s.phase === 'day_voting');
     // what it said is filed line by line as each one lands: one dropped on the way was never said
     let filed: number | undefined;
-    if (d.think) room.keep((m) => void (filed = addThought(m, { playerId: turn.botId, day: m.talk?.day ?? 1, when: voting ? 'vote' : 'dawn', think: d.think! })?.at));
+    if (d.think && !crowded) room.keep((m) => void (filed = addThought(m, { playerId: turn.botId, day: m.talk?.day ?? 1, when: voting ? 'vote' : 'dawn', think: d.think! })?.at));
     // a ballot is pressed, not spoken: only a bot's first word of the day goes out with it
-    const text = speaks ? (ballot ? d.vi?.replace(/\n/g, ' ') : d.vi) : undefined;
+    const text = speaks && !crowded ? (ballot ? d.vi?.replace(/\n/g, ' ') : d.vi) : undefined;
     const send = async (said: string) => {
       const name = room.live((s) => seatName(s, turn.botId));
       const phase = room.live((s) => s.phase);
@@ -335,17 +357,20 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
         const sent = room.live((s) => stateOf(s).typed?.some((l) => l.by === turn.botId && l.text === vi) || s.chat.some((c) => c.senderId === turn.botId && c.at >= s.dayStartedAt && (c.text === vi || c.text === en[i])));
         if (sent) continue;
         const ms = typingMs(vi, personaOf(name ?? '', room.live((s) => s.seats.map((p) => p.name))));
-        // one at a time, a second and a half apart at least; an answer to a person waits for none
-        // (for a person the model's own time already was typing time: they have waited it)
-        const wait = turn.person && !i ? Math.max(300, Math.min(ms, 1500) - (room.now() - asked)) : turn.person ? Math.min(ms, 1500) : Math.max(APART_MS, Math.min(ms, 3000));
+        // an answer to a person waits for nobody (for them the model's own time already was typing time). A line
+        // beside a ballot goes out only onto a free floor; any other waits until the last one has been read
+        const wait = turn.person && !i ? Math.max(300, Math.min(ms, 1500) - (room.now() - asked)) : Math.min(ms, turn.person ? 1500 : 3000);
         const start = room.live((s) => {
           if (s.phase !== phase) return;
           const t = stateOf(s);
+          const now = room.now();
+          const free = floorAt(t);
+          if (!turn.person && (ballot ? free > now + wait : free - now > STALE_LINE_MS)) return;
+          const lands = Math.max(now + wait, turn.person ? 0 : free);
           (t.typed ??= []).push({ by: turn.botId, text: vi });
-          // lines beside ballots are typed at the same time by many: only their landing is spaced
-          const from = Math.max(room.now(), turn.person ? 0 : ballot ? t.spoke + APART_MS - wait : t.spoke > room.now() ? t.spoke : 0);
-          t.spoke = Math.max(t.spoke, from + wait);
-          return from;
+          t.landed = [...(t.landed ?? []), lands].sort((a, b) => a - b).slice(-PER_MINUTE);
+          if (lands >= t.spoke) (t.spoke = lands), (t.said = vi);
+          return lands - wait;
         });
         if (start === undefined) break;
         room.typing({ playerId: turn.botId, channel: 'main', ms });

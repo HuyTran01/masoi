@@ -40,10 +40,10 @@ const WEIGH = [
 /** How people type while they play, the living and the dead. */
 export const CHAT = [
   'Cách người ta chat lúc chơi:',
-  '- Đọc thấy gì thì bật ra phản ứng trước: ngạc nhiên, nghi, cười, bực. Nhiều tin chỉ hai ba chữ.',
+  '- Phản ứng như người thật: ngạc nhiên, nghi, cười, bực. Nói ít thôi: có điều mới, có lý do hay có câu cần đáp thì hẵng nhắn, và nhắn trọn ý trong một tin.',
   '- Không thuyết trình suy nghĩ của mình, không nhắc lại điều ai cũng vừa đọc, không lịch sự đều đều.',
   '- Không gọi tên người ta ở mọi câu, không chèn "bạn" hay "mn" cho đủ câu. Nói về người thứ ba thì gọi tên trống, "nó", "ổng", "bả".',
-  '- Ý nào mình nói rồi thì thôi, không nói lại bằng chữ khác.',
+  '- Ý nào mình hay người khác vừa nói rồi thì thôi, không nói lại bằng chữ khác.',
   '- Chữ quen miệng lâu lâu mới ra, không phải tin nào cũng có.',
   '- "Ông" hay "bà", "anh" hay "chị" là theo người được gọi, dù phần tả cách bạn gõ ghi "gọi bà" hay "gọi ông"; chưa rõ nam hay nữ thì gọi tên.',
   '- Điều ai đó vừa nói rõ trong chat thì đọc lấy, đừng hỏi lại.',
@@ -234,6 +234,9 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
       ? [...say('Chat hôm nay bạn đã đọc ở lượt trước, cũ trước mới sau', talk.slice(0, cut)), ...(view.fresh ? say('Tin mới từ lượt đó tới giờ', talk.slice(cut)) : ['Từ lượt đó tới giờ không có tin mới.'])]
       : say(view.kind === 'night' ? 'Chat cả làng ngày vừa qua, cũ trước mới sau' : 'Chat cả làng hôm nay, cũ trước mới sau', talk);
 
+  // the days before this one: what a player can scroll back to
+  const before = view.past?.length ? ['Chat cả làng các ngày trước, cũ trước mới sau:', ...view.past.map((c) => `Ngày ${c.day} · ${c.from === me.name ? 'Bạn' : c.from}: "${c.text}"`)] : [];
+
   let now: string;
   let reply: string;
   if (view.kind === 'night') {
@@ -273,7 +276,7 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
       ...(t.due ? ['Tới lượt bạn bỏ phiếu luôn trong lượt này.'] : []),
       ...(!ballot ? ['Muốn nói thì nói, không thì im.'] : t.say ? ['Hôm nay bạn chưa nhắn gì trong chat, muốn nhắn kèm phiếu thì nhắn.'] : ['Lượt này chỉ bỏ phiếu, không nhắn.']),
     ].join('\n');
-    const line = ballot && !t.say ? '' : `,"say":"<tin nhắn bạn gõ trên điện thoại giữa ván; thường một tin, đang hăng hay đang bị tố thì hai ba tin cụt liền nhau, mỗi tin một dòng; để trống nếu im>"${view.lang === 'both' ? ',"say_en":"<câu đó bằng tiếng Anh>"' : ''}`;
+    const line = ballot && !t.say ? '' : `,"say":"<tin nhắn bạn gõ trên điện thoại giữa ván: một tin, nói trọn một ý; để trống nếu không có gì mới>"${view.lang === 'both' ? ',"say_en":"<câu đó bằng tiếng Anh>"' : ''}`;
     reply = `{"nghi":"<bạn đang tính gì, một hai câu ngắn>"${line}${voting ? ',"vote":"<tên người bạn bỏ phiếu treo | trắng | giữ nguyên>"' : ''},"book":"<sổ tay mới>"}`;
   } else {
     const last = view.wolfTalk?.at(-1);
@@ -304,6 +307,7 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
     ...(who2 ? [who2] : []),
     ...(past.length ? ['Chuyện cả làng đã biết:', ...past] : []),
     ...(view.book ? ['Sổ tay của bạn (bạn tự ghi, chỉ bạn đọc):', view.book] : []),
+    ...before,
     ...heard,
     ...say('Chat của bầy Sói', view.wolfTalk ?? []),
     now,

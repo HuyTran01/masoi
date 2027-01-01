@@ -129,6 +129,8 @@ export interface BotAiView {
   book?: string;
   /** For the bot's own head: today's whole talk (at night, the day just gone), and what it did every night. */
   talk?: BotAiView['chat'];
+  /** The village chat of the days before, oldest first, each line under its day. */
+  past?: Array<{ day: number; from: string; text: string; by?: string }>;
   nights?: string[];
   /** How many of the last lines of `talk` came in since this bot's last turn today. */
   fresh?: number;
@@ -283,6 +285,30 @@ export function toViewChat(
   return pub
     .filter((m) => keep.has(m))
     .map((m, i, all) => ({ from: m.isSystem ? 'GM' : viewName(m.senderName), text: clean(stripBotTag((lang === 'en' && m.textEn) || m.text), m.isSystem ? VIEW_MAX.notice : lineMax(m.senderId, all.length - 1 - i)), sys: m.isSystem || undefined, ...(m.isSystem ? {} : { by: m.senderId }) }));
+}
+
+/**
+ * The last village lines said before `since`, each under its day, read off the dawn notices around them: what a player
+ * can scroll back to. Lines older than the first dawn still held are lobby talk, or a day trimmed away.
+ */
+export function toPastTalk(
+  msgs: Array<{ id?: string; senderId: string; senderName: string; text: string; textEn?: string; timestamp: number; isSystem?: boolean; isGhost?: boolean; isWolf?: boolean }>,
+  since: number,
+  lang?: string,
+  matchId?: string | number
+): NonNullable<BotAiView['past']> {
+  const dawn = matchId === undefined ? 'sys_dawn_' : `sys_dawn_${matchId}_`;
+  const first = msgs.find((m) => m.isSystem && m.id?.startsWith(dawn));
+  let day = first ? Number(first.id!.split('_').at(-1)) - 1 : 0;
+  const out: NonNullable<BotAiView['past']> = [];
+  for (const m of msgs) {
+    if (m.isSystem) {
+      if (m.id?.startsWith(dawn)) day = Number(m.id.split('_').at(-1));
+    } else if (day > 0 && m.timestamp < since && !m.isGhost && !m.isWolf && m.text) {
+      out.push({ day, from: viewName(m.senderName), text: clean(stripBotTag((lang === 'en' && m.textEn) || m.text), LINE_MAX), by: m.senderId });
+    }
+  }
+  return out.slice(-VIEW_MAX.past);
 }
 
 /** The pack's secret night chat for a WOLF bot's view (callers must only use it when the bot is a wolf). */
@@ -616,6 +642,11 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   if (r.book) view.book = clean(r.book, BOOK_MAX) || undefined;
   const bounded = (v: unknown) => (Array.isArray(v) ? v.slice(-VIEW_MAX.talk) : []).map((c: any) => ({ from: clean(stripBotTag(String(c?.from ?? '')), VIEW_MAX.name) || '?', text: clean(stripBotTag(String(c?.text ?? '')), c?.sys ? VIEW_MAX.notice : VIEW_MAX.line), sys: Boolean(c?.sys) || undefined, ...byOf(c) })).filter((c) => c.text && !(c.sys && PRIVATE_SYS.test(c.text)));
   if (Array.isArray(r.talk)) view.talk = bounded(r.talk);
+  if (Array.isArray(r.past))
+    view.past = r.past
+      .slice(-VIEW_MAX.past)
+      .map((c: any) => ({ day: Math.max(1, Math.floor(Number(c?.day)) || 1), from: clean(stripBotTag(String(c?.from ?? '')), VIEW_MAX.name) || '?', text: clean(stripBotTag(String(c?.text ?? '')), VIEW_MAX.line), ...byOf(c) }))
+      .filter((c: { text: string }) => c.text);
   if (Array.isArray(r.nights)) view.nights = r.nights.slice(-VIEW_MAX.nights).map((x: unknown) => clean(x, VIEW_MAX.night)).filter(Boolean);
   const why = (['line', 'free', 'vote', 'last', 'hit'] as const).find((x) => x === r.turn?.why);
   if (kind === 'chat' && why) {
@@ -1158,6 +1189,7 @@ function quoted(v: BotAiView): BotAiView {
     players: v.players.map((p) => ({ ...p, name: named(p.name) })),
     chat: v.chat.map((c) => (c.sys ? { ...c, text: unquote(c.text) } : line(c))),
     ...(v.talk ? { talk: v.talk.map((c) => (c.sys ? { ...c, text: unquote(c.text) } : line(c))) } : {}),
+    ...(v.past ? { past: v.past.map((c) => ({ ...line(c), day: c.day })) } : {}),
     ...(v.nights ? { nights: v.nights.map(mem) } : {}),
     ...(v.wolfTalk ? { wolfTalk: v.wolfTalk.map(line) } : {}),
     ...(v.ghostTalk ? { ghostTalk: v.ghostTalk.map(line) } : {}),
