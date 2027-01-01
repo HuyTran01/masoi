@@ -126,6 +126,8 @@ export interface BotAiView {
   book?: string;
   /** Seconds left in this phase. */
   left?: number;
+  /** A day turn of the bot's own head (botDay.ts): why it has the floor. */
+  turn?: { why: 'line' | 'free' | 'vote' | 'last'; from?: string; text?: string };
   /** WOLF BOTS ONLY: the pack's secret night chat (never present for any other role). */
   wolfTalk?: Array<{ from: string; text: string; by?: string }>;
   /** Chat only, wolf bots only: the bot answers inside the pack's night channel (not at the table). */
@@ -209,7 +211,7 @@ export type BotAiDecision =
   | { kind: 'hear'; loai: HeardKind; trung: string[]; y: string }
   | { kind: 'think'; head: HeadIn }
   /** `torn`: asked of somebody about to let go, the sentence of doubt said before the closing one. */
-  | { kind: 'chat'; vi?: string; en?: string; act?: BotAct; torn?: { vi?: string; en?: string }; /** How the answer it asked for reads. */ doc?: 'xuoi' | 'ne' | 'vo_ly'; /** The line that was thrown out, to be written again: never to be said. */ refused?: string; book?: string; /** It chose to say nothing. */ quiet?: boolean };
+  | { kind: 'chat'; vi?: string; en?: string; act?: BotAct; torn?: { vi?: string; en?: string }; /** How the answer it asked for reads. */ doc?: 'xuoi' | 'ne' | 'vo_ly'; /** The line that was thrown out, to be written again: never to be said. */ refused?: string; book?: string; /** It chose to say nothing. */ quiet?: boolean; /** A day turn: the ballot it chose, and its private thought. */ vote?: string; think?: string };
 
 export const ABSTAIN = CAMPFIRE_ABSTAIN_ID;
 const againOf = (a: any): { again?: Again } => (Number(a?.n) > 0 ? { again: { n: Math.min(9, Math.floor(Number(a.n))), said: (Array.isArray(a.said) ? a.said : []).slice(-2).map((x: unknown) => clean(String(x), 160)), how: (['snap', 'laugh', 'dodge', 'askBack'] as const).find((x) => x === a.how) ?? 'laugh' } } : {});
@@ -569,6 +571,13 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   }
   if (r.seed) view.seed = clean(r.seed, 64) || undefined;
   if (r.book) view.book = clean(r.book, BOOK_MAX) || undefined;
+  const why = (['line', 'free', 'vote', 'last'] as const).find((x) => x === r.turn?.why);
+  if (kind === 'chat' && why) {
+    view.turn = { why, ...(r.turn.from ? { from: clean(stripBotTag(String(r.turn.from)), 24), text: clean(stripBotTag(String(r.turn.text ?? '')), 200) } : {}) };
+    // the whole talk, not the last few lines: the bot follows it and decides for itself
+    view.chat = (Array.isArray(r.chat) ? r.chat.slice(-40) : []).map((c: any) => ({ from: clean(stripBotTag(String(c?.from ?? '')), 24) || '?', text: clean(stripBotTag(String(c?.text ?? '')), 200), ...byOf(c) })).filter((c: { text: string }) => c.text);
+    if (Array.isArray(r.votes)) view.votes = r.votes.filter((v: any) => ids.has(String(v?.voter)) && (ids.has(String(v?.target)) || v?.target === ABSTAIN)).slice(0, MAX_PLAYERS).map((v: any) => ({ voter: String(v.voter), target: String(v.target) }));
+  }
   if (Number(r.left) > 0) view.left = Math.min(600, Math.floor(Number(r.left)));
   if (Array.isArray(r.worn)) view.worn = r.worn.slice(0, 12).map((h: unknown) => clean(h, 30)).filter(Boolean);
   if (kind !== 'night' && (r.myVote === null || r.myVote === ABSTAIN || ids.has(String(r.myVote)))) view.myVote = r.myVote === undefined ? undefined : r.myVote;
@@ -1101,6 +1110,7 @@ function quoted(v: BotAiView): BotAiView {
     ...(v.ghostTalk ? { ghostTalk: v.ghostTalk.map(line) } : {}),
     ...(v.replyTo ? { replyTo: { ...v.replyTo, ...line(v.replyTo), ...(v.replyTo.part ? { part: unquote(v.replyTo.part) } : {}), ...(v.replyTo.again ? { again: { ...v.replyTo.again, said: v.replyTo.again.said.map(unquote) } } : {}), ...(v.replyTo.follow ? { follow: { ...v.replyTo.follow, q: unquote(v.replyTo.follow.q) } } : {}) } } : {}),
     ...(v.hitBy ? { hitBy: { ...v.hitBy, from: named(v.hitBy.from) } } : {}),
+    ...(v.turn?.from ? { turn: { ...v.turn, from: named(v.turn.from), text: unquote(v.turn.text ?? '') } } : {}),
     ...(v.args ? { args: v.args.map(line) } : {}),
     ...(v.plea ? { plea: v.plea.map((q) => ({ ...q, text: unquote(q.text) })) } : {}),
     ...(v.hear ? { hear: v.hear.map(why) } : {}),
@@ -1513,6 +1523,13 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
   const kept = book ? { book } : {};
 
   if (view.kind === 'chat' && isBrainTurn(view)) {
+    // the ballot is its own: any living seat but itself, blank, or left as it is
+    const picked = view.turn && view.facts?.phase === 'day_voting' ? id(o.vote) : undefined;
+    const blank = view.turn && view.facts?.phase === 'day_voting' && typeof o.vote === 'string' && /^(trắng|trang|bỏ trắng|phiếu trắng|abstain|skip)$/i.test(o.vote.trim());
+    const alive = new Set(view.players.filter((p) => p.alive).map((p) => p.id));
+    const ballot = picked && picked !== view.self.id && alive.has(picked) ? picked : !picked && blank ? ABSTAIN : undefined;
+    const thought = view.turn ? clean(o.think, 120) : '';
+    Object.assign(kept, ballot ? { vote: ballot } : {}, thought ? { think: thought } : {});
     // its own words as written: no stock line, no second draft; only what is typed is said, never what is thought
     const line = (v: unknown) => clean(v, 200).replace(/^["«]+|["»]+$/g, '').replace(/[«»]/g, '');
     const vi = line(o.say);

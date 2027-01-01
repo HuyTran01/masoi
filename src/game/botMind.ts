@@ -3,6 +3,7 @@
 // Seer saw, what the wolves did and what each bot really thinks.
 import { HUNCHES } from './botVoice.ts';
 import type { TableState, Why } from './botTable.ts';
+import type { DayState } from './botDay.ts';
 import type { PastMemory } from './oldFriends.ts';
 import type { Phase, RoleId } from '../types/game.ts';
 
@@ -338,6 +339,8 @@ export interface BotMinds {
   thoughts: BotThought[];
   /** Who is about to talk or think again (botTable.ts). */
   table?: TableState;
+  /** Whose turn it is on a day played by the bots' own heads (botDay.ts). */
+  talk?: DayState;
   /** Solo only: what is still to be put on the table and when (soloTable.ts), so a reload loses none of it. */
   due?: Array<{ round: number; botId: string; why: Why; at: number; /** Waits for this claimer's claim to be on the chat. */ after?: string }>;
   /** Solo only: what some bots may tease the player about from earlier matches, and who already has (oldFriends.ts). */

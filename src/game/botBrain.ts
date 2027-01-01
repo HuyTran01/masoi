@@ -2,6 +2,7 @@
 // Nothing here says what to answer: the code keeps the rules of the game, the model does the playing.
 // `think` and `say` are two boxes, and nothing is ever copied from one to the other.
 import { ROLES } from './roles.ts';
+import type { RoleId } from '../types/game.ts';
 import { personaOf } from './botPersona.ts';
 import { nightCandidates, poisonAllowed, type BotAiPrompt, type BotAiView } from './botAi.ts';
 
@@ -10,8 +11,8 @@ export const brainOn = (): boolean => !(typeof process !== 'undefined' && proces
 
 /** Turns the brain plays so far: the night, and the wolves' own channel (nobody outside the pack hears either). */
 // ponytail: Vietnamese tables only, an English one keeps the old prompts until this one is written in English too
-export const isBrainTurn = (v: Pick<BotAiView, 'kind' | 'lang' | 'wolfChannel' | 'after' | 'ghostChannel'>): boolean =>
-  brainOn() && v.lang !== 'en' && (v.kind === 'night' || (v.kind === 'chat' && Boolean(v.wolfChannel) && !v.after && !v.ghostChannel));
+export const isBrainTurn = (v: Pick<BotAiView, 'kind' | 'lang' | 'wolfChannel' | 'turn' | 'after' | 'ghostChannel'>): boolean =>
+  brainOn() && v.lang !== 'en' && (v.kind === 'night' || (v.kind === 'chat' && Boolean(v.wolfChannel || v.turn) && !v.after && !v.ghostChannel));
 
 const SYSTEM =
   'Bạn là một người thật đang chơi Ma Sói online với bạn bè. Bạn tự nghĩ, tự quyết, chơi để phe mình thắng. ' +
@@ -21,6 +22,9 @@ const SYSTEM =
 const RULES =
   'Đêm bầy Sói cắn một người. Ngày cả làng bàn rồi bỏ phiếu treo một người, được bỏ phiếu trắng. ' +
   'Sói thắng khi số Sói bằng số người còn lại, làng thắng khi hết Sói.';
+
+/** Other players' experience of a role and of reasoning at this game: a slot for roleTips.ts (branch cam-nang). */
+const tipsFor = (_role: RoleId): string[] => [];
 
 /** `view` has been through `quoted`: names sit in «», typed words in "". */
 export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
@@ -77,6 +81,19 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
                     ];
     now = `Đang là đêm ${view.round}. Tới lượt bạn: ${what}`;
     reply = `{"think":"<nghĩ thầm, không ai thấy>",${keys},"book":"<sổ tay mới>"}`;
+  } else if (view.turn) {
+    const t = view.turn;
+    const voting = f?.phase === 'day_voting';
+    const who = (id: string) => (view.players.some((p) => p.id === id) ? name(id) : 'trắng');
+    now = [
+      voting ? `Đang là ngày ${view.round}, cả làng đang bỏ phiếu treo người.` : `Đang là ngày ${view.round}, cả làng đang bàn, chưa tới giờ bỏ phiếu.`,
+      ...(voting
+        ? [`Phiếu hiện tại: ${view.votes?.length ? view.votes.map((v) => `${name(v.voter)} → ${who(v.target)}`).join('; ') : 'chưa ai bỏ'}. Phiếu của bạn: ${view.myVote ? who(view.myVote) : 'chưa bỏ'}.`]
+        : []),
+      t.why === 'line' ? `${t.from} vừa nhắn: "${t.text}".` : t.why === 'vote' ? 'Tới lượt bạn bỏ phiếu.' : t.why === 'last' ? 'Sắp hết giờ mà bạn chưa bỏ phiếu: đây là lượt cuối.' : 'Bàn đang yên, bạn muốn nói gì thì nói.',
+      'Muốn nói thì nói, không thì im.',
+    ].join('\n');
+    reply = `{"think":"<nghĩ thầm, không ai thấy>","say":"<câu bạn nhắn cho cả làng, để trống nếu im>"${view.lang === 'both' ? ',"say_en":"<câu đó bằng tiếng Anh>"' : ''}${voting ? ',"vote":"<tên người bạn bỏ phiếu treo | trắng | giữ nguyên>"' : ''},"book":"<sổ tay mới>"}`;
   } else {
     const last = view.wolfTalk?.at(-1);
     now =
@@ -92,11 +109,12 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
     'Các vai trong ván:',
     ...deck.map((r) => `- ${ROLES[r].name.vi}: ${ROLES[r].description.vi}`),
     `Bạn cầm: ${role.name.vi}.`,
+    ...tipsFor(me.roleId),
     ...known,
     `Còn sống: ${alive.map((p) => p.name).join(', ')}.${dead.length ? ` Đã chết: ${dead.map((p) => p.name).join(', ')}.` : ''}${view.mayorId ? ` Thị Trưởng: ${name(view.mayorId)}.` : ''}`,
     ...(past.length ? ['Chuyện cả làng đã biết:', ...past] : []),
     ...(view.book ? ['Sổ tay của bạn (bạn tự ghi, chỉ bạn đọc):', view.book] : []),
-    ...say('Chat cả làng gần đây', view.chat),
+    ...say(view.turn ? 'Chat cả làng, cũ trước mới sau' : 'Chat cả làng gần đây', view.chat),
     ...say('Chat của bầy Sói', view.wolfTalk ?? []),
     now,
     ...(view.left ? [`Còn khoảng ${view.left} giây.`] : []),

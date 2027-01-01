@@ -5012,7 +5012,16 @@ export default function App() {
         if (!botNow) return void botVoteSlotsRef.current.pending.delete(botId);
         let target: string | null = null;
         let decided: BotAiDecision | null = null;
-        const turn = aiOn ? soloTable.turn(botId) : { ask: false, head: undefined };
+        // a head of its own votes on its own turn: nothing picks for it while it can still answer
+        const own = aiOn && soloTable.byBrain();
+        const turn = aiOn && !own ? soloTable.turn(botId) : { ask: false, head: undefined };
+        if (own) {
+          const picked = await Promise.race([soloTable.ballot(botId), new Promise<null>((r) => window.setTimeout(() => r(null), via === 'chot' ? CHOT_AI_WAIT_MS : 30_000))]);
+          if (stale() || !botVoteSlotsRef.current.pending.has(botId)) return;
+          // it held its ballot back: the table gives it a last turn before time runs out
+          if (picked === undefined) return;
+          if (picked && (picked === CAMPFIRE_ABSTAIN_ID || playersRef.current.some((p) => p.id === picked && p.isAlive && p.id !== botId))) target = picked;
+        }
         if (turn.ask) {
           const c = aiCtxRef.current;
           const view = soloTable.dress(buildSoloView('vote', {
@@ -5043,9 +5052,10 @@ export default function App() {
         // The answer can arrive while paused: cast once the game is running again.
         after(0, () => {
           if (stale() || !botVoteSlotsRef.current.pending.has(botId)) return;
-          // what the pack was asked for moves an AI ballot by name: its words are in no question
-          const own = target ?? turn.head;
-          const pick = own && soloPack().some((p) => p.id === botId) ? soloPackVote(botId, own, mayor, votesRef.current) : (own ?? scriptedPick(botId));
+          // what the pack was asked for moves an AI ballot by name: its words are in no question. A head of its own has
+          // read the pack's channel itself
+          const held = target ?? turn.head;
+          const pick = held && !own && soloPack().some((p) => p.id === botId) ? soloPackVote(botId, held, mayor, votesRef.current) : (held ?? scriptedPick(botId));
           if (pick) cast(botId, pick, decided);
         });
       };

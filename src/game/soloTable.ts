@@ -8,6 +8,7 @@ import { casualNames, scriptedLine, shortNames, styleLine, typingMs } from './bo
 import { parseClaim } from './claims.ts';
 import { ROLES } from './roles.ts';
 import { emitSoloTyping, type BotMinds } from './botMind.ts';
+import { dayByBrain, dayPending, dueTurns, runDayTurn } from './botDay.ts';
 import { matchBallots, matchHangs, pickReactors, runAfterTalk } from './afterMatch.ts';
 import { memoryLine, oldTalkOnly, tellsStory, type PastMemory } from './oldFriends.ts';
 import type { MatchStory } from './matchStory.ts';
@@ -321,6 +322,9 @@ export function createSoloTable(h: SoloHost) {
     brain.wolfBluffPlan.hasClaimed = brain.publicClaims.some(theirs);
   };
 
+  /** The day is played by the bots' own heads (botDay.ts): AI on, and a table this is written for. */
+  const byBrain = (): boolean => soloAiOn() && dayByBrain(h.lang() === 'en');
+
   /** Shows the table what has happened and starts what is due. Call it every few hundred ms while the day runs. */
   const tick = (): void => {
     const s = live();
@@ -332,7 +336,7 @@ export function createSoloTable(h: SoloHost) {
       return;
     }
     const matchId = h.matchId();
-    if (greeted !== matchId && s.day === 1 && s.phase === 'day_discussion' && !s.minds.mentioned?.length) {
+    if (!byBrain() && greeted !== matchId && s.day === 1 && s.phase === 'day_discussion' && !s.minds.mentioned?.length) {
       const seatOf = (name: string) => s.seats.find((p) => p.bot && p.alive && p.name === name)?.id;
       const memory = s.minds.friends?.find((f) => seatOf(f.name));
       if (memory) {
@@ -362,6 +366,14 @@ export function createSoloTable(h: SoloHost) {
       checks,
       rng: Math.random,
     });
+    if (byBrain()) {
+      // the table is only read for what was claimed out loud: no job of it is run, no prepared line is said
+      s.table.jobs = [];
+      s.minds.due = [];
+      const own = room(h.matchId(), h.round());
+      for (const turn of dueTurns(s, now)) void runDayTurn(own, turn);
+      return;
+    }
     // a claim joins the table only when its time comes: a seat holding one must not sit out the small talk before it
     // a counter-claim waits until the claim it argues with has been posted, then as long as reading it takes
     for (const w of due()) if (w.after && w.round === s.day && h.brain()?.publicClaims.some((c) => c.speakerId === w.after && c.claimedRole === 'seer' && !c.unheard)) (w.at = Math.max(w.at, now + 3000 + Math.random() * 2000)), delete w.after;
@@ -417,7 +429,10 @@ export function createSoloTable(h: SoloHost) {
       due().push({ round: h.round(), botId, why, at: Date.now() + delayMs });
     },
     /** Somebody still has an argument to weigh or a person to answer. */
-    pending: (): boolean => Boolean(h.minds().table && tablePending(h.minds().table!)),
+    pending: (): boolean => Boolean(h.minds().table && tablePending(h.minds().table!)) || dayPending({ minds: h.minds() }),
+    byBrain,
+    /** A bot's slot to vote on such a day: what it says goes out, and the ballot it chose comes back. */
+    ballot: (botId: string): Promise<string | undefined> => runDayTurn(room(h.matchId(), h.round()), { botId, why: 'vote', at: Date.now() }),
     /** The player ends the vote: whatever is waiting to be weighed is weighed now. */
     hurry: (): void => {
       const t = h.minds().table;

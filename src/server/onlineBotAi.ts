@@ -9,6 +9,7 @@ import { ROLES } from '../game/roles.ts';
 import { buildBaseView, buildPublicFacts, followsPack, hideNewWolves, inferAct, mentionsName, packFor, packVoteWish, plainName, replyFrom, toGhostTalk, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
 import { emptyMinds, mindOf, nightThought, type BotTyping } from '../game/botMind.ts';
 import { brainOn } from '../game/botBrain.ts';
+import { dayByBrain, dayPending, dueTurns, nextTurnAt, runDayTurn } from '../game/botDay.ts';
 import { matchBallots, matchHangs, pickReactors, runAfterTalk } from '../game/afterMatch.ts';
 import { ballotWords, blindBallot, dressView, lateLine, recordVote, runTableJob, shoutsVote, type AskFor, type BotRoom, type LiveTable } from '../game/botRun.ts';
 import { CAMPFIRE_ABSTAIN_ID } from '../game/agrouMechanics.ts';
@@ -260,7 +261,10 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     const expect = { matchId: match.matchId, round: match.round };
     const use = ai.matchUse?.(budgetOf(code, match.matchId));
     const short = Boolean(use && shortOf(use.cap, match.players.length));
-    if (isBigTable(match.players.length) || short) {
+    const brain = byBrain(code);
+    // a seat that holds its ballot back gets a last turn of its own: the stock pick falls only after that
+    if (brain) for (const e of match.botVotePlan) e.at = Math.max(e.at, match.phaseEndsAt - 1500);
+    if (!brain && (isBigTable(match.players.length) || short)) {
       const table = ((match.botMinds ??= emptyMinds()).table ??= newTable());
       const n = use?.cap ? ballotAsks(use.cap - AFTER_KEPT, match.players.length, match.round, use.spent) : ASKERS;
       const asked = askers({ matchKey: `${match.matchId}`, day: match.round, seats: seatsOf(match), votes: match.dayVotes, chat: publicLines(room), table }, 'vote', n);
@@ -280,6 +284,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
   }
 
   function askVote(code: string, expect: { matchId: number; round: number }, botId: string): void {
+    if (byBrain(code)) return brainVote(code, expect, botId);
     let view: BotAiView | null = null;
     rooms.withLive(code, (r, m) => {
       if (m.phase !== 'day_voting' || m.matchId !== expect.matchId || m.round !== expect.round) return false;
@@ -312,6 +317,29 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         });
         if (changed) o.onChange(code, { state: true });
         else ai.noteFallback('online', 'vote', 'đã qua bước này / không hợp lệ');
+      })
+      .finally(() => voteDone(code));
+  }
+
+  /** Its slot to vote: the same head as any other turn; what it says goes out, and the ballot is the one it chose. */
+  function brainVote(code: string, expect: { matchId: number; round: number }, botId: string): void {
+    const asked = rooms.withLive(code, (_r, m) => {
+      const ent = m.botVotePlan?.find((x) => x.botId === botId);
+      if (m.matchId !== expect.matchId || m.round !== expect.round || m.phase !== 'day_voting' || !ent || ent.asked) return false;
+      return (ent.asked = true);
+    });
+    if (!asked) return;
+    voteInflight.set(code, (voteInflight.get(code) ?? 0) + 1);
+    void runDayTurn(botRoom(code, expect), { botId, why: 'vote', at: Date.now() })
+      .then((to) => {
+        if (!to) return;
+        const changed = rooms.withLive(code, (r, m, bridge) => {
+          if (m.dayVotes.some((v) => v.voterId === botId && v.targetId) || !applyBotAiVote(m, bridge, expect, botId, to)) return false;
+          const name = (id: string) => plainName(m.players.find((p) => p.id === id)?.name ?? '?');
+          recordVote((m.botMinds ??= emptyMinds()), botId, m.round, to, { secret: true, names: name, en: oneLang(r) === 'en' });
+          return true;
+        });
+        if (changed) o.onChange(code, { state: true });
       })
       .finally(() => voteDone(code));
   }
@@ -548,6 +576,9 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
   }
 
   /** Shows the table what has happened, starts what is due, and sets one timer for what comes next. */
+  /** The day is played by the bots' own heads (botDay.ts): AI on, and a table this is written for. */
+  const byBrain = (code: string): boolean => ai.peek('online') === true && dayByBrain(oneLang(rooms.getRoom(code) ?? { chatMessages: [] }) === 'en');
+
   function runTable(code: string): void {
     clearTimeout(tableTimers.get(code));
     tableTimers.delete(code);
@@ -555,6 +586,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     let expect = { matchId: 0, round: 0 };
     let nextAt: number | null = null;
     let unanswered = false;
+    const brain = byBrain(code);
     rooms.withLive(code, (room, match) => {
       if (match.phase === 'lobby' || match.phase === 'game_over') return false;
       const minds = (match.botMinds ??= emptyMinds());
@@ -578,6 +610,13 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         rng: () => rooms.rng(),
         pace: (ms) => o.paceMs?.(ms) ?? 0,
       });
+      if (brain) {
+        // the table is only read for what was claimed out loud: no job of it is run, no prepared line is said
+        table.jobs = [];
+        unanswered = false;
+        match.botDayLines = undefined;
+        return false;
+      }
       if (!dayPhase(match)) return false;
       // what the rule-based bots prepared this morning (a Seer's claim): said at the table's pace, in the bot's own words
       // not the same moment every dawn
@@ -589,6 +628,16 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       return false;
     });
     if (unanswered) answerLate(code, expect.matchId);
+    if (brain) {
+      const room = botRoom(code, expect);
+      const turns = room.live((s) => dueTurns(s, Date.now(), () => rooms.rng())) ?? [];
+      for (const turn of turns)
+        void runDayTurn(room, turn).finally(() => {
+          runTable(code);
+          o.onIdle?.(code);
+        });
+      nextAt = room.live((s) => nextTurnAt(s, Date.now())) ?? null;
+    }
     // a finished turn frees its seat: whatever waited for it starts now
     for (const job of jobs) void runTableJob(botRoom(code, expect), job).finally(() => {
       runTable(code);
@@ -842,7 +891,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     wantsChat: () => ai.peek('online') !== false,
     busy: (code) => {
       const table = rooms.getMatchState(code)?.botMinds?.table;
-      return (voteInflight.get(code) ?? 0) > 0 || Boolean(table && tablePending(table));
+      const minds = rooms.getMatchState(code)?.botMinds;
+      return (voteInflight.get(code) ?? 0) > 0 || Boolean(table && tablePending(table)) || Boolean(minds && dayPending({ minds }));
     },
     hear(code) {
       // Deferred like poke; after a DO wake-up the settings are read first, so the answer can still come from the AI.
