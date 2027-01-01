@@ -169,6 +169,29 @@ test('a restart drops the seats marked as writing, and asks again for a night st
   );
 });
 
+test('a reload while a bot is thinking: within ten seconds another bot speaks', async () => {
+  let hung = 0;
+  await wolfTable(
+    (v) => (v.kind === 'chat' && v.turn ? (hung++, new Promise(() => {})) : null),
+    async (t) => {
+      await t.until(() => t.m().phase === 'day_discussion' && t.m().botMinds?.talk?.thinking !== undefined);
+      const snap = structuredClone(t.mgr.exportSnapshot(t.code)!);
+      const next = new RealtimeRoomManager();
+      next.botAi = createOnlineBotAi({ rooms: next, onChange() {}, paceMs: () => 0, ai: { invalidate() {}, noteFallback() {}, peek: () => true, warm: () => Promise.resolve(), chatAllowed: () => true, decide: async (v: BotAiView) => (v.kind === 'chat' && v.turn ? { kind: 'chat', vi: 't nghe nè', en: 'here' } : null) } as never });
+      next.importAllSnapshots([snap]);
+      next.createOrJoinRoom(t.code, { id: 'u_a', name: 'Cyan', avatar: '🙂', elo: 1500 });
+      for (let i = 0; i < 10; i++) {
+        mock.timers.tick(1000);
+        (next as any).markHere?.(t.code, 'u_a');
+        next.tickRoom(t.code, Date.now());
+        passGate(next, t.code);
+        await flush();
+      }
+      assert.ok(next.getRoom(t.code)!.chatMessages.some((c) => c.text === 't nghe nè'), 'nobody spoke');
+    },
+  );
+});
+
 const players = ['Đức Anh', 'Tuấn Kiệt', 'Minh Khôi', 'Cyan'].map((name, i) => ({ id: `p${i}`, name, alive: true }));
 const voting = { kind: 'chat', lang: 'vi', round: 2, self: { id: 'p2', name: 'Minh Khôi', roleId: 'werewolf' }, pack: ['p2'], players, chat: [], seed: 's', turn: { why: 'vote' }, facts: { phase: 'day_voting', deaths: [], rounds: [] }, wolfTalk: [{ from: 'Cyan', text: 'vote Kiệt đi' }] } as unknown as BotAiView;
 

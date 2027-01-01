@@ -40,7 +40,7 @@ import { createSoloTable } from './game/soloTable';
 import { fillBallots } from './game/botDay.ts';
 import { tableReload } from './game/botTable';
 import { nightBot } from './game/bigTable';
-import { doomedMate } from './game/botMind';
+import { doomedMate, dropLostCalls } from './game/botMind';
 import { readFinishedSolo, writeFinishedSolo } from './components/story/finishedSolo';
 
 // Only Game Masters open these screens (GMAssistantView, gm/*, the player card).
@@ -6337,8 +6337,7 @@ export default function App() {
     setTutorialTips(Boolean(savedMatchSnapshot.tutorial));
     storyRef.current = savedMatchSnapshot.story ?? null;
     botMindsRef.current = savedMatchSnapshot.botMinds ?? emptyMinds();
-    // no bot call survives a reload: a seat left marked as writing would sit its turns out
-    if (botMindsRef.current.talk) botMindsRef.current.talk.busy = {};
+    dropLostCalls(botMindsRef.current);
     if (botMindsRef.current.table) tableReload(botMindsRef.current.table);
     gallowsDefenseScheduledRoundRef.current = -1;
     setGameMode('ai_practice');

@@ -4,6 +4,7 @@ import { sanitizeRolePool } from '../game/rules.ts';
 import { isValidMapBiome, type AgrouMapBiome } from '../game/agrouMechanics.ts';
 import { canSeeWolfChat, channelOfMessage } from '../game/chatChannels.ts';
 import { tableReload } from '../game/botTable.ts';
+import { dropLostCalls } from '../game/botMind.ts';
 import { POSE_KEEP_MS } from '../game/remotePoseSmoothing.ts';
 import { netEntry } from './loginLimits.ts';
 import { cleanText, faceOf, safeName } from './names.ts';
@@ -912,7 +913,10 @@ export class RealtimeRoomManager {
       // no bot call survives a restart: a seat left marked as writing would hold up its answer, and an early close
       const minds = this.matchStates.get(code)?.botMinds;
       if (minds?.table) tableReload(minds.table);
-      if (minds?.talk) minds.talk.busy = {};
+      if (minds) dropLostCalls(minds);
+      // a night step that was asked and never answered is asked again
+      const live = this.matchStates.get(code);
+      if (live && live.botAiNightDone !== live.botAiNightKey) delete live.botAiNightKey;
       const hadConnectedHuman = room.participants.some((p) => !p.isBot && p.connected !== false);
       for (const p of room.participants) {
         if (p.isBot) continue;

@@ -252,6 +252,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     if (started.has(key) || match.botAiNightKey === key) return;
     if (ai.peek('online') === undefined) return; // config not loaded yet: retry on the next poke
     started.add(key);
+    match.botAiNightKey = key;
     if (!ai.peek('online')) return;
     const expect = { matchId: match.matchId, round: match.round, stepIndex: match.nightStepIndex };
     const stepKey = job.step.key;
@@ -268,8 +269,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           code,
           (_r, m, bridge) => {
             if (!applyBotAiNightDecision(m, bridge, expect, d)) return false;
-            // kept with the match, and only once answered: a restart mid-call asks again
-            m.botAiNightKey = key;
+            // answered: a restart does not ask for this step again
+            m.botAiNightDone = key;
             if (view.self) nightThought((m.botMinds ??= emptyMinds()), view.self.id, expect.round, d);
             if (d.book) mindOf((m.botMinds ??= emptyMinds()), view.self.id).book = d.book;
             return true;

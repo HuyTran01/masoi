@@ -250,6 +250,7 @@ export interface OnlineMatchState {
   voteExtensions?: number;
   /** Last night/vote keys already sent to the LLM (persisted in snapshot so DO hibernation never re-triggers them). */
   botAiNightKey?: string;
+  botAiNightDone?: string;
   botAiVoteKey?: string;
   /** What each living bot secretly did in the night that just ended (own actions only; see buildNightMemory). */
   botNightMemory?: Record<string, string[]>;

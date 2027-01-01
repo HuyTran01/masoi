@@ -350,6 +350,15 @@ export interface BotMinds {
   mentioned?: string[];
 }
 
+/** No bot call survives a reload: a mark left behind would keep a seat, or the whole table, waiting on it. */
+export function dropLostCalls({ talk }: Pick<BotMinds, 'talk'>): void {
+  if (!talk) return;
+  talk.busy = {};
+  delete talk.asking;
+  delete talk.thinking;
+  delete talk.typed;
+}
+
 const typingSubs = new Set<(e: BotTyping) => void>();
 /** Solo: the screen listens for the bots typing (Online sends the same object as room:typing). */
 export function onSoloTyping(fn: (e: BotTyping) => void): () => void {

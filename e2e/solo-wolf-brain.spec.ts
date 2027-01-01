@@ -79,3 +79,42 @@ test('a Wolf who picks nothing is covered by a bot head, and the pack speaks and
   for (const m of wolfLines) expect(m.text).toBe('ừ thì đổi');
   expect(shown).not.toMatch(/đổi phiếu|thôi t vote|theo bầy/i);
 });
+
+test('a reload while a bot is thinking: within ten seconds another bot speaks', async ({ page }) => {
+  test.setTimeout(150_000);
+  page.setDefaultTimeout(8000);
+  let back = false;
+  let hung = 0;
+  await page.route('**/api/ai/status', (r) => r.fulfill({ json: { ok: true, solo: true, online: true } }));
+  await page.route('**/api/ai/solo', async (r) => {
+    const v = r.request().postDataJSON().view;
+    if (v.kind !== 'chat' || !v.turn) return r.fulfill({ json: { ok: false } });
+    if (!back) return void hung++; // never answered: the reload loses the call
+    return r.fulfill({ json: { ok: true, decision: { kind: 'chat', vi: 't nghe nè', en: 'here' } } });
+  });
+  await page.addInitScript(() => {
+    localStorage.setItem('werewolf_pref_role', 'villager');
+    localStorage.setItem('werewolf_pref_village_size', '8');
+    localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 10, botStepSec: 3, dayDiscussSec: 120, dayVoteSec: 60 }));
+  });
+  await page.addInitScript({ path: 'e2e/quiet-audio.js' });
+  await page.goto('/');
+  await page.getByTestId('title-quick-play-ai-btn').click();
+  await page.getByTestId('role-card').click();
+  await page.getByTestId('role-card-enter-match-btn').click();
+  const day = page.getByTestId('day-discussion-console');
+  const dismiss = async () => {
+    for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn']) {
+      const b = page.getByTestId(id).first();
+      if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
+    }
+    return day.isVisible();
+  };
+  await expect.poll(dismiss, { timeout: 90_000, intervals: [700] }).toBe(true);
+  await expect.poll(() => hung, { timeout: 30_000 }).toBeGreaterThan(0);
+  await expect.poll(async () => (await snap(page)).botMinds?.talk?.thinking ?? null, { timeout: 8000 }).not.toBeNull();
+  back = true;
+  await page.reload();
+  await expect.poll(dismiss, { timeout: 30_000, intervals: [500] }).toBe(true);
+  await expect.poll(async () => ((await snap(page)).messages ?? []).filter((m: { text: string }) => m.text === 't nghe nè').length, { timeout: 10_000, intervals: [500] }).toBeGreaterThan(0);
+});
