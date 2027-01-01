@@ -190,11 +190,14 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
     reply = `{"nghi":"<bạn đang tính gì, một hai câu ngắn>"${line}${voting ? ',"vote":"<tên người bạn bỏ phiếu treo | trắng | giữ nguyên>"' : ''},"book":"<sổ tay mới>"}`;
   } else {
     const last = view.wolfTalk?.at(-1);
+    // while the village votes, its ballot can be moved from in here
+    const voting = f?.phase === 'day_voting';
     now =
       `Bạn đang ở kênh kín của bầy Sói, chỉ Sói đọc được. Bây giờ là ${f?.phase === 'night' ? `đêm ${view.round}` : `ban ngày, ngày ${view.round}`}. ` +
       (last && last.by !== me.id ? `${last.from} vừa nhắn.` : 'Chưa ai nhắn gì thêm.') +
-      ' Muốn nói thì nói, không thì im.';
-    reply = `{"nghi":"<bạn đang tính gì, một hai câu ngắn>","say":"<câu bạn nhắn, để trống nếu im>"${view.lang === 'both' ? ',"say_en":"<câu đó bằng tiếng Anh>"' : ''},"book":"<sổ tay mới>"}`;
+      ' Muốn nói thì nói, không thì im.' +
+      (voting ? `\nCả làng đang bỏ phiếu treo người. Phiếu hiện tại: ${view.votes?.length ? view.votes.map((v) => `${name(v.voter)} → ${who(v.target)}`).join('; ') : 'chưa ai bỏ'}. Phiếu của bạn: ${view.myVote ? who(view.myVote) : 'chưa bỏ'}.` : '');
+    reply = `{"nghi":"<bạn đang tính gì, một hai câu ngắn>","say":"<câu bạn nhắn, để trống nếu im>"${view.lang === 'both' ? ',"say_en":"<câu đó bằng tiếng Anh>"' : ''}${voting ? ',"vote":"<tên người bạn bỏ phiếu treo | trắng | giữ nguyên>"' : ''},"book":"<sổ tay mới>"}`;
   }
 
   const user = [

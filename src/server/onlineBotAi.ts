@@ -21,6 +21,7 @@ import { createReplyLane, type ReplyLane } from '../game/replyLane.ts';
 import type { Player } from '../types/game.ts';
 import {
   applyBotAiNightDecision,
+  applyBotPackBite,
   applyBotAiVote,
   asPlayed, botSeerMemory,
   getBotOnlyNightStep,
@@ -181,6 +182,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
   const matchByRoom = new Map<string, number>();
   const voteInflight = new Map<string, number>();
 
+  /** What is left of a person's night step when a bot Wolf's head picks for the pack. */
+  const PACK_BITE_LEFT_MS = 10_000;
   /** With nobody on the line (a whole table waiting out its grace) the bots keep to their scripted play: no calls. */
   const decide = (code: string, view: BotAiView, matchId: number) =>
     rooms.getRoom(code)?.participants.some((p) => !p.isBot && p.connected !== false)
@@ -191,6 +194,56 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     // Bound memory: keys of finished matches are useless.
     for (const k of started) if (k.startsWith(`${code}:`) && !k.startsWith(`${code}:${matchId}:`)) started.delete(k);
   };
+
+  /**
+   * A person is in the pack: theirs is the bite. Should they still not have picked with ten seconds left, one bot Wolf's
+   * own head (it read the pack's channel) picks, not the script.
+   */
+  function launchPackBite(code: string, match: OnlineMatchState): void {
+    const step = match.phase === 'night' && !match.gate ? match.nightSchedule[match.nightStepIndex] : undefined;
+    if (step?.key !== 'werewolf' || !ownWords(code)) return;
+    const pack = match.players.filter((p) => p.isAlive && isInPack(match, p));
+    const bots = pack.filter((p) => isAuto(match, p));
+    const key = `${code}:${match.matchId}:${match.round}:h${match.nightStepIndex}`;
+    if (!bots.length || bots.length === pack.length || started.has(key)) return;
+    started.add(key);
+    const expect = { matchId: match.matchId, round: match.round, stepIndex: match.nightStepIndex };
+    const botId = bots[(match.round - 1) % bots.length].id;
+    setTimeout(() => {
+      let view: BotAiView | null = null;
+      rooms.withLive(code, (room, m) => {
+        const bot = m.players.find((p) => p.id === botId);
+        const picked = m.players.some((p) => !isAuto(m, p) && m.wolfPackPicks[p.id]?.primary);
+        if (bot && !picked && m.matchId === expect.matchId && m.phase === 'night' && m.nightStepIndex === expect.stepIndex) view = buildOnlineBotView('night', room, m, bot, 'werewolf');
+        return false;
+      });
+      if (!view) return;
+      const asked = view as BotAiView;
+      void decide(code, asked, expect.matchId)
+        .then((d) => d ?? decide(code, asked, expect.matchId))
+        .then((d) => {
+          if (d?.kind !== 'night') return;
+          const changed = rooms.withLive(
+            code,
+            (_r, m) => {
+              if (!applyBotPackBite(m, expect, d)) return false;
+              nightThought((m.botMinds ??= emptyMinds()), botId, expect.round, d);
+              if (d.book) mindOf(m.botMinds, botId).book = d.book;
+              return true;
+            },
+            { silent: true }
+          );
+          if (changed) o.onChange(code, {});
+        });
+    }, Math.max(0, match.phaseEndsAt - Date.now() - PACK_BITE_LEFT_MS));
+  }
+
+  /** With the brain playing and calls left, every line under a bot's name is its own. */
+  function ownWords(code: string): boolean {
+    const room = rooms.getRoom(code);
+    const match = rooms.getMatchState(code);
+    return Boolean(room && match && brainOn() && oneLang(room) !== 'en' && ai.peek('online') === true && ai.chatAllowed?.(budgetOf(code, match.matchId), 0, 1) !== false);
+  }
 
   function launchNight(code: string, match: OnlineMatchState, room: RealtimeRoomState): void {
     const job = getBotOnlyNightStep(match);
@@ -204,7 +257,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     const expect = { matchId: match.matchId, round: match.round, stepIndex: match.nightStepIndex };
     const stepKey = job.step.key;
     // The wolf pack is one decision; every other role has one actor.
-    const actors = stepKey === 'werewolf' ? job.actors.slice(0, 1) : job.actors;
+    // which of the pack speaks for it goes round with the nights
+    const actors = stepKey === 'werewolf' ? [job.actors[(match.round - 1) % job.actors.length]] : job.actors;
     const wait = (o.nightThinkMs ?? (() => 0))(Math.max(0, match.phaseEndsAt - Date.now()));
     const ask = (view: BotAiView, again = isBrainTurn(view)): void =>
       void decide(code, view, match.matchId).then((d) => {
@@ -215,6 +269,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           code,
           (_r, m, bridge) => {
             if (!applyBotAiNightDecision(m, bridge, expect, d)) return false;
+            // answered: a restart does not ask for this step again
+            m.botAiNightDone = key;
             if (view.self) nightThought((m.botMinds ??= emptyMinds()), view.self.id, expect.round, d);
             if (d.book) mindOf((m.botMinds ??= emptyMinds()), view.self.id).book = d.book;
             return true;
@@ -777,8 +833,11 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       // After the match people are all at one table again: with more than one of them there, the bots stay out.
       if (match.phase === 'game_over' && room.participants.filter((x) => !x.isBot && x.connected !== false).length > 1) return true;
       const prey = match.players.filter((p) => p.isAlive && p.roleId !== 'werewolf' && p.roleId !== 'wolf_pup');
-      const wish = channel === 'wolf' && match.phase === 'day_voting' ? packWishToday(match, room.chatMessages) : null;
-      for (const bot of repliers(match, channel, last.text, owed.many)) {
+      const heads = channel === 'wolf' && ownWords(code);
+      const wish = channel === 'wolf' && match.phase === 'day_voting' && !heads ? packWishToday(match, room.chatMessages) : null;
+      // each Wolf decides its own ballot, so each one hears what is asked while the vote is open
+      const hearing = heads && match.phase === 'day_voting' ? match.players.filter((p) => speaksFor(match, p) && inChannel(match, channel, p)) : repliers(match, channel, last.text, owed.many);
+      for (const bot of hearing) {
         // A ballot already in does not move on pack talk, so no model is asked: it might promise to.
         const current = wish ? match.dayVotes.find((v) => v.voterId === bot.id)?.targetId : undefined;
         const stuck = Boolean(wish && current && ((wish.target && wish.target !== current) || wish.spare.includes(current)));
@@ -791,6 +850,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           if (channel === 'wolf') {
             view.wolfChannel = true;
             view.wolfTalk = toWolfTalk(room.chatMessages, oneLang(room), brainOn() ? TALK_MAX : undefined);
+            if (match.phase === 'day_voting') view.votes = match.dayVotes.map((v) => ({ voter: v.voterId, target: v.targetId }));
           }
         }
         jobs.push({
@@ -830,6 +890,15 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     );
   }
 
+  /** The ballot a Wolf moved from the pack's channel, on its own say-so. */
+  function castPackVote(code: string, j: AnswerJob, target: string): void {
+    const done = rooms.withLive(code, (_r, m, bridge) => {
+      if (m.dayVotes.some((v) => v.voterId === j.bot.id && v.targetId === target)) return false;
+      return applyBotAiVote(m, bridge, j.expect, j.bot.id, target);
+    });
+    if (done) o.onChange(code, { state: true });
+  }
+
   async function answer(code: string, channel: ChatChannel, j: AnswerJob, i: number): Promise<void> {
     const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
     let d: Awaited<ReturnType<AiService['decide']>> = null;
@@ -854,6 +923,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         return false;
       });
     }
+    if (channel === 'wolf' && d?.kind === 'chat' && d.vote) castPackVote(code, j, d.vote);
     if (d?.kind === 'chat' && d.quiet) return;
     // A canned line arrives after a moment, like somebody typing it.
     // A dropped line is treated exactly like a model that failed: same canned line, same pace, whoever speaks.
@@ -869,6 +939,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       if (!live) return null;
       const lastBot = [...room.chatMessages].reverse().find((c) => c.senderId.startsWith('bot_') && channelOfMessage(c) === channel)?.text;
       const own = said && live.id === j.bot.id ? said : null;
+      // a head wrote this turn: nobody else says a stock line in its place
+      if (!own && j.view && isBrainTurn(j.view)) return null;
       // after the match a ready-made line is for a table without AI: with it on, a turn that failed is silence
       if (!own && channel === 'main' && m.phase === 'game_over' && (ai.peek('online') === true || room.chatMessages.some((c) => c.id.startsWith('bot_after_')))) return null;
       const canned = () => (channel === 'wolf' ? packLine(j, live, m.phase, castName(m, live.id), lastBot) : channel === 'ghost' ? scriptedGhostReply(j.humanText, Math.random, lastBot) : scriptedAfterMatchReply(lastBot));
@@ -893,8 +965,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       (_room, m, bridge) => {
         if (m.matchId !== j.expect.matchId || (channel !== 'main' && m.phase === 'game_over')) return false;
         // read at the moment it is posted: two packmates composing at once must not both take the last place
-        // at night the brain's own words stand: nothing rewrites them to follow the pack (by day a ballot already in still binds)
-        const line = channel === 'wolf' && !(ready.own && brainOn() && m.phase === 'night') ? packSay(m, _room.chatMessages, ready.live.id, ready.line as { vi: string; en: string }, () => scriptedPackVoted(castName(m, ready.live.id) ?? null)) : ready.line;
+        // a head's own words stand: nothing rewrites them to follow the pack
+        const line = channel === 'wolf' && !(ready.own && j.view && isBrainTurn(j.view)) ? packSay(m, _room.chatMessages, ready.live.id, ready.line as { vi: string; en: string }, () => scriptedPackVoted(castName(m, ready.live.id) ?? null)) : ready.line;
         msg = {
           id: j.id,
           senderId: ready.live.id,
@@ -918,6 +990,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
   const hooks: BotAiHooks = {
     // False once the settings are read and AI is off: ballots then fall without waiting for an answer.
     wantsChat: () => ai.peek('online') !== false,
+    ownWords,
     busy: (code) => {
       const table = rooms.getMatchState(code)?.botMinds?.table;
       const minds = rooms.getMatchState(code)?.botMinds;
@@ -967,6 +1040,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           forget(code, match.matchId);
           openPack(code, match);
           launchNight(code, match, room);
+          launchPackBite(code, match);
           launchVotes(code, match, room);
           return false;
         });

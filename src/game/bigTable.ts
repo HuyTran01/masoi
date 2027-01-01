@@ -31,8 +31,11 @@ export function rankOf(what: AskFor, view: BotAiView, person: boolean | undefine
  */
 export const nightAsker = <T>(actors: T[], round: number, seats: number): T | undefined => actors[isBigTable(seats) ? (round - 1) % actors.length : 0];
 /** The one bot asked for a shared night step. The question asked ahead and the step itself both take it from here. */
-export const nightBot = (players: Player[], step: NightStepKey, round: number): Player | undefined =>
-  nightAsker(players.filter((p) => p.isBot && isPlayerAwakeForNightStep(p, step, round)), round, players.length);
+export const nightBot = (players: Player[], step: NightStepKey, round: number): Player | undefined => {
+  // which of the pack is asked goes round with the nights, at a table of any size
+  const actors = players.filter((p) => p.isBot && isPlayerAwakeForNightStep(p, step, round));
+  return actors[(round - 1) % actors.length];
+};
 /** Bots a day that get a ballot from the model. */
 export const ASKERS = 10;
 /**
