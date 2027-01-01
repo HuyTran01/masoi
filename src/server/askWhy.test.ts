@@ -142,3 +142,28 @@ test('an answer to the person is never said from a ballot the bot has just left'
     }
   }
 });
+
+// asked and nothing else: answered, nothing to weigh. One word of its own and it is answered, then weighed.
+const BARE = ['Lan Anh sao vote t', 'ủa vote t chi v ông', 'sao lại nghi t', 'ai vote t vậy', 'giải thích đi'];
+const ARGUES = ['đoán mò mà vote t hả', 'vote bừa hả', 'sao vote t, t có nói gì đâu', 'có bằng chứng gì mà vote t', 'sao vote t, t dân mà'];
+const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
+
+test('a bare question about the ballot is only answered; one with anything of its own is answered and then weighed', async () => {
+  const wrong: string[] = [];
+  for (const [lines, weighs] of [[BARE, false], [ARGUES, true]] as const) {
+    for (const line of lines.flatMap((l) => [l, plain(l)])) {
+      const t = await vote(1);
+      try {
+        await t.wait(6000);
+        const asked = t.type(line);
+        await t.wait(20_000);
+        const answered = t.said.some((l) => l.at > asked && l.at - asked <= 8000 && l.id.startsWith('bot_reply'));
+        const weighed = t.calls.some((c) => c.kind === 'hear' && c.at >= asked);
+        if (!answered || weighed !== weighs) wrong.push(`${line}: answered ${answered}, weighed ${weighed}`);
+      } finally {
+        t.done();
+      }
+    }
+  }
+  assert.deepEqual(wrong, []);
+});
