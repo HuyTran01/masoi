@@ -474,8 +474,6 @@ function opensWith(text: string, name: string, all: string[]): boolean {
 
 /** How many people can be owed an answer at once: a table full of people must not keep the bots talking non-stop. */
 const OWED_PEOPLE = 3;
-/** Lines of one burst the answer is written to, newest kept. */
-const BURST = 5;
 
 const owedTo = (j: TableJob) => j.why as Extract<Why, { t: 'answer' }>;
 
@@ -500,7 +498,7 @@ function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: 
   const mine = t.jobs.filter((j) => humanAnswer(j) && owedTo(j).pid === from.id && !following(j, from.id));
   const reacting = new Set(t.jobs.filter((j) => following(j, from.id)).map((j) => j.botId));
   const before = mine.length ? owedTo(mine[0]) : undefined;
-  const all = before ? [...before.text.split(' / '), text].slice(-BURST).join(' / ') : text;
+  const all = before ? [...before.text.split(' / '), text].slice(-VIEW_MAX.burst).join(' / ') : text;
   let asked = askedBots(text, ctx.seats, from).filter((a) => !reacting.has(a.seat.id)).map((a) => ({ seat: a.seat, part: a.part }));
   // a line that asks nobody does not take the question away from whoever an earlier one asked
   if (!asked.length)
@@ -731,7 +729,7 @@ function reaction(t: TableState, ctx: TableCtx, from: Seat, line: TableLine): st
   const pending = !from.bot ? t.jobs.find((j) => following(j, from.id)) : undefined;
   if (pending) {
     const why = owedTo(pending);
-    why.text = [...why.text.split(' / '), line.text].slice(-BURST).join(' / ');
+    why.text = [...why.text.split(' / '), line.text].slice(-VIEW_MAX.burst).join(' / ');
     pending.at = Math.max(pending.at, wait());
     return pending.botId;
   }

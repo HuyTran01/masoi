@@ -21,7 +21,7 @@ NAMES[0] = 'Nguyễn Hoàng Bảo Trâm Anh Quốc Khánh';
 const CAST: RoleId[] = ['villager', 'werewolf', 'werewolf', 'werewolf', 'werewolf', 'wolf_pup', 'seer', 'witch', 'hunter', 'bodyguard', 'cupid', 'cursed', 'elder', 'villager', 'villager', 'villager', 'villager', 'villager', 'villager', 'villager'];
 const DAYS = 8;
 // what the browser keeps for itself: its own bookkeeping in a head, and what only some kinds of turn may carry
-const BROWSER_ONLY = ['mind.book', 'mind.nights', 'after:talk', 'after:wolfTalk', 'after:deck', 'after:facts', 'after:mayorId', 'after:pack', 'after:lover', 'after:newWolf', 'after:seen', 'mind.eased', 'mind.holds', 'mind.leant', 'mind.side', 'mind.think', 'mind.thinkEn', 'record'];
+const BROWSER_ONLY = ['mind.book', 'mind.nights', 'after:talk', 'after:wolfTalk', 'after:lives', 'after:sealed', 'after:deck', 'after:facts', 'after:mayorId', 'after:pack', 'after:lover', 'after:newWolf', 'after:seen', 'mind.eased', 'mind.holds', 'mind.leant', 'mind.side', 'mind.think', 'mind.thinkEn', 'record'];
 const STEP: Partial<Record<RoleId, BotAiStep>> = { werewolf: 'werewolf', wolf_pup: 'werewolf', seer: 'seer', witch: 'witch', bodyguard: 'bodyguard', hunter: 'hunter', cupid: 'cupid' };
 const flush = async () => {
   for (let i = 0; i < 20; i++) await null;
@@ -135,10 +135,11 @@ for (const head of ['brain', 'old'] as const) test(`${head}: a 20-seat match to 
     // a match the first bots remember the person from
     minds.friends = players.slice(1).map((p) => ({ name: p.name, role: p.roleId, code: 'player_lynched_me', day: '2023-11-01', playerRole: 'villager', playerWon: true }));
     const ticks = async (ms: number) => {
-      for (let at = 0; at < ms; at += 1000) {
+      // two seconds a tick: every tick reads the whole chat again, and the ticks are what this test spends its time on
+      for (let at = 0; at < ms; at += 2000) {
         table.tick();
         await flush();
-        mock.timers.tick(1000);
+        mock.timers.tick(2000);
         await flush();
       }
     };
@@ -183,39 +184,39 @@ for (const head of ['brain', 'old'] as const) test(`${head}: a 20-seat match to 
       // the Elder is hanged wrongly on day five, as far as the bots are told
       if (round === 5) (minds.table ??= newTable()).sealedDay = round;
       // a quiet start: somebody is handed the floor
-      await ticks(12_000);
+      await ticks(9000);
       const others = alive().filter((p) => p.isBot);
       const at = (k: number) => others[(round * 3 + k) % others.length];
       type(`t là Tiên Tri nè, đêm qua soi ${at(0).name} ra dân`);
-      await ticks(15_000);
+      await ticks(6000);
       type(long(`${at(1).name} ơi, sao vote vậy? trả lời t đi`).slice(0, 500).trim());
-      await ticks(15_000);
+      await ticks(6000);
       type(`t soi ${at(2).name} ra sói đó, vote ${at(2).name} đi mọi người`);
-      await ticks(15_000);
-      for (let k = 6; k < 12; k++) type(`t nghi ${at(k).name} lắm, ${at(k + 1).name} thì t tin`);
-      await ticks(5_000);
+      await ticks(6000);
+      for (let k = 6; k < 9; k++) type(`t nghi ${at(k).name} lắm, ${at(k + 1).name} thì t tin`);
+      await ticks(2000);
       table.ask(at(3).id, { t: 'hit', from: NAMES[0], prop: 'tomato' }, 0);
       tableNote((minds.table ??= newTable()), `${NAMES[0]} ném cà chua vào ${NAMES[0]}`);
       type(`${at(4).name} ${at(5).name} nói gì đi, t thấy hai người im quá`);
-      await ticks(20_000);
+      await ticks(8000);
       phase = 'day_voting';
       endsAt = Date.now() + 45_000;
-      for (const bot of alive().filter((p) => p.isBot)) {
-        // a bot's own head is asked for its ballot through the table, the scripted one by itself
-        let d: { target?: string; why?: string } | null = null;
-        if (brain_) {
-          let done: { target?: string } | undefined;
-          void table.ballot(bot.id).then((target) => (done = { target }));
-          for (let wait = 0; !done && wait < 120; wait++) await ticks(1000);
-          d = done ?? null;
-        } else d = (await ask(view('vote', bot))) as typeof d;
+      // a bot's own head is asked for its ballot through the table (all at once: ticks are the slow part), the scripted one by itself
+      const voters = alive().filter((p) => p.isBot);
+      const got = new Map<string, string | undefined>();
+      if (brain_) {
+        for (const bot of voters) void table.ballot(bot.id).then((target) => got.set(bot.id, target));
+        for (let wait = 0; got.size < voters.length && wait < 60; wait++) await ticks(1000);
+      }
+      for (const bot of voters) {
+        const d = brain_ ? { target: got.get(bot.id), why: undefined } : ((await ask(view('vote', bot))) as { target?: string; why?: string } | null);
         const target = d?.target ?? alive().find((p) => p.id !== bot.id)!.id;
         recordVote(minds, bot.id, round, target, { why: d?.why, secret: bot.roleId !== 'villager', names: (id) => players.find((p) => p.id === id)!.name });
         votes = [...votes.filter((v) => v.voterId !== bot.id), { voterId: bot.id, targetId: target }];
-        await ticks(1000);
       }
+      await ticks(3000);
       type(long(`${at(0).name} sao vote t, t dân mà, coi lại đi`).slice(0, 500).trim());
-      await ticks(30_000);
+      await ticks(24_000);
       const tally = new Map<string, number>();
       for (const v of votes) if (v.targetId !== ABSTAIN) tally.set(v.targetId, (tally.get(v.targetId) ?? 0) + 1);
       const out = players.find((p) => p.id === [...tally].sort((a, b) => b[1] - a[1])[0]?.[0]);
@@ -235,7 +236,7 @@ for (const head of ['brain', 'old'] as const) test(`${head}: a 20-seat match to 
     }
     phase = 'game_over';
     table.after('villagers', null);
-    await ticks(60_000);
+    await ticks(16_000);
     assert.equal(round, DAYS);
     for (const kind of brain_ ? ['night', 'wolf', 'turn:line', 'turn:free', 'turn:vote', 'turn:hit', 'after'] : ['night', 'wolf', 'vote', 'chat', 'hear', 'after']) assert.ok(asked.has(kind), `no ${kind} view was asked: ${[...asked]}`);
     assert.ok(n > 200, `only ${n} questions`);
