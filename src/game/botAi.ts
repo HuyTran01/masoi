@@ -33,7 +33,7 @@ export interface BotAiView {
   step?: BotAiStep;
   self: { id: string; name: string; roleId: RoleId };
   /** `nu`: a woman of the cast, so a Vietnamese prompt can say so. */
-  players: Array<{ id: string; name: string; alive: boolean; nu?: boolean }>;
+  players: Array<{ id: string; name: string; alive: boolean; nu?: boolean; /** A man of the bot cast; neither = a person. */ nam?: boolean }>;
   /** Words of its own it has used enough this match: left out of how it is described. */
   worn?: string[];
   /** Living wolf pack (incl. self) when the bot is a wolf: lets one call decide for the whole pack. */
@@ -130,7 +130,7 @@ export interface BotAiView {
   /** Seconds left in this phase. */
   left?: number;
   /** A day turn of the bot's own head (botDay.ts): why it has the floor. */
-  turn?: { why: 'line' | 'free' | 'vote' | 'last'; from?: string; text?: string };
+  turn?: { why: 'line' | 'free' | 'vote' | 'last' | 'hit'; from?: string; text?: string };
   /** WOLF BOTS ONLY: the pack's secret night chat (never present for any other role). */
   wolfTalk?: Array<{ from: string; text: string; by?: string }>;
   /** Chat only, wolf bots only: the bot answers inside the pack's night channel (not at the table). */
@@ -332,7 +332,7 @@ export function buildBaseView(
     lang,
     round,
     self: { id: bot.id, name: plainName(bot.name), roleId: bot.roleId },
-    players: players.map((p) => ({ id: p.id, name: plainName(p.name), alive: p.isAlive, ...(p.isBot && isWoman(plainName(p.name)) ? { nu: true } : {}) })),
+    players: players.map((p) => ({ id: p.id, name: plainName(p.name), alive: p.isAlive, ...(p.isBot ? (isWoman(plainName(p.name)) ? { nu: true } : { nam: true }) : {}) })),
     deck: players.map((p) => p.roleId),
     chat,
     mayorId: mayorId ?? null,
@@ -395,7 +395,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
     const id = String(p?.id ?? '');
     if (!ID_RE.test(id) || ids.has(id)) return null;
     ids.add(id);
-    players.push({ id, name: clean(stripBotTag(String(p?.name ?? '')), 24) || 'Player', alive: Boolean(p?.alive), ...(p?.nu ? { nu: true } : {}) });
+    players.push({ id, name: clean(stripBotTag(String(p?.name ?? '')), 24) || 'Player', alive: Boolean(p?.alive), ...(p?.nu ? { nu: true } : {}), ...(p?.nam ? { nam: true } : {}) });
   }
   const selfId = String(r.self?.id ?? '');
   const roleId = String(r.self?.roleId ?? '') as RoleId;
@@ -581,7 +581,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   const bounded = (v: unknown) => (Array.isArray(v) ? v.slice(-TALK_MAX) : []).map((c: any) => ({ from: clean(stripBotTag(String(c?.from ?? '')), 24) || '?', text: clean(stripBotTag(String(c?.text ?? '')), 200), sys: Boolean(c?.sys) || undefined, ...byOf(c) })).filter((c) => c.text && !(c.sys && PRIVATE_SYS.test(c.text)));
   if (Array.isArray(r.talk)) view.talk = bounded(r.talk);
   if (Array.isArray(r.nights)) view.nights = r.nights.slice(-40).map((x: unknown) => clean(x, 160)).filter(Boolean);
-  const why = (['line', 'free', 'vote', 'last'] as const).find((x) => x === r.turn?.why);
+  const why = (['line', 'free', 'vote', 'last', 'hit'] as const).find((x) => x === r.turn?.why);
   if (kind === 'chat' && why) {
     view.turn = { why, ...(r.turn.from ? { from: clean(stripBotTag(String(r.turn.from)), 24), text: clean(stripBotTag(String(r.turn.text ?? '')), 200) } : {}) };
     if (Array.isArray(r.votes)) view.votes = r.votes.filter((v: any) => ids.has(String(v?.voter)) && (ids.has(String(v?.target)) || v?.target === ABSTAIN)).slice(0, MAX_PLAYERS).map((v: any) => ({ voter: String(v.voter), target: String(v.target) }));

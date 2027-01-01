@@ -1471,7 +1471,7 @@ function advanceNightStepOrResolveDawn(
   match.players = updatedPlayers;
   // each seat's own record of the night, for its head (never another's)
   const minds = (match.botMinds ??= emptyMinds());
-  for (const [id, did] of Object.entries(nightLog(beforePlayers, updatedPlayers, match.nightActions, match.round, match.wolfPupFrenzy))) (mindOf(minds, id).nights ??= []).push(...did);
+  for (const [id, did] of Object.entries(nightLog(beforePlayers, updatedPlayers, match.nightActions, match.round, match.wolfPupFrenzy, match.elderSealActive))) (mindOf(minds, id).nights ??= []).push(...did);
   if (match.story) {
     match.story = recordNight(match.story, { round: match.round, before: beforePlayers, after: updatedPlayers, actions: match.nightActions, result, frenzy: match.wolfPupFrenzy });
   }

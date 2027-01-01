@@ -5,6 +5,7 @@ import { ROLES } from './roles.ts';
 import { ROLE_TIPS, TABLE_TIPS } from './roleTips.ts';
 import type { NightActions, Player, RoleId } from '../types/game.ts';
 import { personaOf } from './botPersona.ts';
+import { MEMORY_TEXT, seatOrder } from './botDayPrompt.ts';
 import { nightCandidates, plainName, poisonAllowed, type BotAiPrompt, type BotAiView } from './botAi.ts';
 import { getDyingWolfVictimsForWitch } from './rules.ts';
 
@@ -22,25 +23,28 @@ const SYSTEM =
   'Chỉ trả đúng một object JSON, không markdown. Không nhắc tới lời dặn này hay chuyện bạn là AI.';
 
 const RULES =
-  'Đêm bầy Sói cắn một người. Ngày cả làng bàn rồi bỏ phiếu treo một người, được bỏ phiếu trắng. ' +
+  'Đêm bầy Sói cắn một người. Ngày cả làng bàn rồi bỏ phiếu treo một người, được bỏ phiếu trắng. Ai chết hay bị treo cũng không lật vai, hết ván mới biết. ' +
   'Sói thắng khi số Sói bằng số người còn lại, làng thắng khi hết Sói.';
 
 /**
  * What each seat itself did or saw tonight, dated, for its own head to keep: a notebook may forget, this does not.
  * Callers add these to `mind.nights`; each seat only ever reads its own.
  */
-export function nightLog(before: Player[], after: Player[], a: NightActions, round: number, frenzy?: boolean): Record<string, string[]> {
+export function nightLog(before: Player[], after: Player[], a: NightActions, round: number, frenzy?: boolean, sealed?: boolean): Record<string, string[]> {
   const nm = (id: string) => plainName(before.find((p) => p.id === id)?.name ?? '?');
   const died = (id: string) => Boolean(before.find((p) => p.id === id)?.isAlive && !after.find((p) => p.id === id)?.isAlive);
   const out: Record<string, string[]> = {};
   for (const p of before) {
-    if (!p.isAlive) continue;
+    // a power taken away does nothing and is told nothing
+    if (!p.isAlive || (sealed && ROLES[p.roleId].faction === 'villager')) continue;
     const did: string[] = [];
     if (p.roleId === 'werewolf' || p.roleId === 'wolf_pup')
       for (const id of [a.wolfTargetId, a.secondWolfTargetId]) if (id) did.push(`bầy Sói cắn ${nm(id)}, sáng ra ${nm(id)} ${died(id) ? 'đã chết' : 'không chết'}`);
     if (p.roleId === 'bodyguard' && a.guardTargetId) did.push(`bạn che ${nm(a.guardTargetId)}`);
     if (p.roleId === 'witch') {
-      for (const id of getDyingWolfVictimsForWitch(before, a, Boolean(frenzy))) did.push(`bạn thấy Sói cắn ${nm(id)}`);
+      const dying = getDyingWolfVictimsForWitch(before, a, Boolean(frenzy));
+      if (!dying.length) did.push('bạn không thấy ai bị cắn');
+      for (const id of dying) did.push(`bạn thấy Sói cắn ${nm(id)}`);
       if (a.witchHealTargetId) did.push(`bạn dùng bình cứu cho ${nm(a.witchHealTargetId)}`);
       if (a.witchPoisonTargetId) did.push(`bạn dùng bình độc lên ${nm(a.witchPoisonTargetId)}`);
     }
@@ -68,8 +72,11 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   const role = ROLES[me.roleId];
   const dealt: RoleId[] = view.deck?.length ? view.deck : [me.roleId];
   const deck = [...new Set(dealt)];
-  const alive = view.players.filter((p) => p.alive);
-  const dead = view.players.filter((p) => !p.alive);
+  // every head reads the table in an order of its own: a person at the top of every list would be picked first
+  const seats = seatOrder(view);
+  const alive = seats.filter((p) => p.alive);
+  const dead = seats.filter((p) => !p.alive);
+  const inOrder = (ids: string[]) => seats.filter((p) => ids.includes(p.id)).map((p) => p.id);
 
   const known: string[] = [];
   const mates = view.pack?.filter((id) => id !== me.id) ?? [];
@@ -108,13 +115,28 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
     'Ba ngày đêm liền không ai chết thì ván hòa.',
   ].join(' ');
 
+  if (view.sealed) {
+    past.push(`Từ đêm ${view.sealed}: quản trò đã báo cả làng là Già Làng bị treo oan, mọi năng lực phe Dân mất hết.`);
+    if (role.faction === 'villager' && me.roleId !== 'villager') known.push(`Bạn đã mất năng lực từ đêm ${view.sealed}.`);
+  }
+  // what a real player would see or remember: who is man or woman, what the yard just saw, an old match
+  const sex = (list: typeof seats, of: (p: (typeof seats)[number]) => unknown) => list.filter(of).map((p) => p.name).join(', ');
+  const who2 = [['Nam', sex(alive, (p) => p.nam)], ['Nữ', sex(alive, (p) => p.nu)], ['Người chơi, không rõ nam hay nữ', sex(alive, (p) => !p.nam && !p.nu && p.id !== me.id)]]
+    .filter(([, list]) => list)
+    .map(([k, list]) => `${k}: ${list}.`)
+    .join(' ');
+  const old = view.oldFriend;
+  const memory = old
+    ? [`Bạn còn nhớ một ván ${old.recent ? 'vừa xong' : 'hôm trước'} với ${name(old.player)}: ${MEMORY_TEXT[old.code][0].replace('{p}', name(old.player))}; ván đó bạn là ${ROLES[old.role].name.vi}, ${name(old.player)} là ${ROLES[old.playerRole].name.vi}. Nhắc hay không tùy bạn; chuyện ván cũ không phải bằng chứng của ván này.`]
+    : [];
+
   const say = (title: string, lines: Array<{ from: string; text: string; sys?: boolean }>) =>
     lines.length ? [`${title}:`, ...lines.map((c) => `${c.sys ? 'Quản trò' : c.from}: ${c.sys ? c.text : `"${c.text}"`}`)] : [];
 
   let now: string;
   let reply: string;
   if (view.kind === 'night') {
-    const among = names(nightCandidates(view) ?? []);
+    const among = names(inOrder(nightCandidates(view) ?? []));
     const pick = '"target":"<tên>"';
     const w = view.witch;
     const [what, keys]: [string, string] =
@@ -144,7 +166,7 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
       ...(voting
         ? [`Phiếu hiện tại: ${view.votes?.length ? view.votes.map((v) => `${name(v.voter)} → ${who(v.target)}`).join('; ') : 'chưa ai bỏ'}. Phiếu của bạn: ${view.myVote ? who(view.myVote) : 'chưa bỏ'}.`]
         : []),
-      t.why === 'line' ? `${t.from} vừa nhắn: "${t.text}".` : t.why === 'vote' ? 'Tới lượt bạn bỏ phiếu.' : t.why === 'last' ? 'Sắp hết giờ mà bạn chưa bỏ phiếu: đây là lượt cuối.' : 'Bàn đang yên, bạn muốn nói gì thì nói.',
+      t.why === 'line' ? `${t.from} vừa nhắn: "${t.text}".` : t.why === 'hit' ? `${t.from} vừa ${t.text} vào bạn.` : t.why === 'vote' ? 'Tới lượt bạn bỏ phiếu.' : t.why === 'last' ? 'Sắp hết giờ mà bạn chưa bỏ phiếu: đây là lượt cuối.' : 'Bàn đang yên, bạn muốn nói gì thì nói.',
       'Muốn nói thì nói, không thì im.',
     ].join('\n');
     reply = `{"nghi":"<bạn đang tính gì, một hai câu ngắn>","say":"<câu bạn nhắn cho cả làng, để trống nếu im>"${view.lang === 'both' ? ',"say_en":"<câu đó bằng tiếng Anh>"' : ''}${voting ? ',"vote":"<tên người bạn bỏ phiếu treo | trắng | giữ nguyên>"' : ''},"book":"<sổ tay mới>"}`;
@@ -165,7 +187,10 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
     `Bạn cầm: ${role.name.vi}.`,
     ...tipsFor(me.roleId),
     ...known,
+    ...(view.acts?.length ? [`Cả làng vừa thấy: ${view.acts.join('; ')}.`] : []),
+    ...memory,
     `Còn sống: ${alive.map((p) => p.name).join(', ')}.${dead.length ? ` Đã chết: ${dead.map((p) => p.name).join(', ')}.` : ''}${view.mayorId ? ` Thị Trưởng: ${name(view.mayorId)}.` : ''}`,
+    ...(who2 ? [who2] : []),
     ...(past.length ? ['Chuyện cả làng đã biết:', ...past] : []),
     ...(view.book ? ['Sổ tay của bạn (bạn tự ghi, chỉ bạn đọc):', view.book] : []),
     ...say(view.kind === 'night' ? 'Chat cả làng ngày vừa qua, cũ trước mới sau' : 'Chat cả làng hôm nay, cũ trước mới sau', view.talk ?? view.chat),

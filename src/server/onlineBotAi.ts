@@ -127,6 +127,8 @@ export function buildOnlineBotView(
     if (view.pack) view.wolfTalk = toWolfTalk(room.chatMessages, only, TALK_MAX);
   }
   view.pinned = match.botMinds?.table?.claims;
+  view.sealed = match.botMinds?.table?.sealedDay ?? (match.elderSealActive ? match.round : undefined);
+  view.acts = match.botMinds?.table?.acts;
   if (match.phaseEndsAt > Date.now()) view.left = Math.round((match.phaseEndsAt - Date.now()) / 1000);
   if (bot.roleId === 'seer') view.seen = seerChecks(match, bot.id);
   if (step === 'witch') {
@@ -339,12 +341,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     voteInflight.set(code, (voteInflight.get(code) ?? 0) + 1);
     void runDayTurn(botRoom(code, expect), { botId, why: 'vote', at: Date.now() })
       .then((to) => {
-        // it holds its ballot back: its stock pick is off, a last turn of its own is still to come
-        if (to === undefined)
-          rooms.withLive(code, (_r, m) => {
-            if (m.matchId === expect.matchId && m.round === expect.round) m.botVotePlan = m.botVotePlan?.filter((e) => e.botId !== botId);
-            return false;
-          });
+        // nothing chosen: it held its ballot (hold, below) or the call failed and the stock pick still falls
         if (!to) return;
         const changed = rooms.withLive(code, (r, m, bridge) => {
           if (m.dayVotes.some((v) => v.voterId === botId && v.targetId) || !applyBotAiVote(m, bridge, expect, botId, to)) return false;
@@ -467,6 +464,11 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         if (shown) o.onChange(code, { state: true });
       },
       act: (botId, act, text) => doAct(code, expect, botId, act, text),
+      hold: (botId) =>
+        void rooms.withLive(code, (_r, m) => {
+          if (m.matchId === expect.matchId && m.round === expect.round) m.botVotePlan = m.botVotePlan?.filter((e) => e.botId !== botId);
+          return false;
+        }),
       late: () => answerLate(code, expect.matchId),
       dry: (what) => ai.peek('online') === true && ai.chatAllowed?.(budgetOf(code, expect.matchId), 0, 1, reserve(code, what)) === false,
       ask: async (view, what, person) => {
@@ -624,8 +626,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
         pace: (ms) => o.paceMs?.(ms) ?? 0,
       });
       if (brain) {
-        // the table is only read for what was claimed out loud: no job of it is run, no prepared line is said
-        table.jobs = [];
+        // the table is only read for what was claimed out loud and thrown: dueTurns takes those, no prepared line is said
         unanswered = false;
         match.botDayLines = undefined;
         return false;

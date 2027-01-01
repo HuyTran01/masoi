@@ -68,6 +68,8 @@ export interface BotRoom {
   act?(botId: string, act: BotAct | null | undefined, text: string): void;
   /** A person is owed an answer and whoever was to give it cannot any more: any living bot says something small. */
   late(): void;
+  /** The bot's head answered and holds its ballot back: its stock pick is off. */
+  hold?(botId: string): void;
   /** A scripted line with a role claim is about to be said: false drops it. */
   claim?(botId: string, why: Extract<Why, { t: 'seed' }>): boolean;
 }

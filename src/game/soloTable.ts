@@ -18,6 +18,8 @@ import { hearClaim, type AIMatchBrain, type ScheduledBotBeat } from './smartAI.t
 import type { ChatMessage, Language, Phase, Player, RoleId } from '../types/game.ts';
 
 export interface SoloHost {
+  /** The bot's head holds its ballot back: its stock pick is off. */
+  hold?(botId: string): void;
   matchId(): number;
   round(): number;
   lang(): Language;
@@ -190,6 +192,7 @@ export function createSoloTable(h: SoloHost) {
       const s = h.matchId() === matchId && h.round() === round ? live() : null;
       return s ? fn(s) : undefined;
     },
+    hold: (botId) => h.hold?.(botId),
     claim: (botId, why) => {
       if (why.claim) claiming.set(botId, why.claim);
       // a caught Wolf is claimed by the table's own turn (botRun.ts); any other claim is written here
@@ -370,8 +373,7 @@ export function createSoloTable(h: SoloHost) {
       rng: Math.random,
     });
     if (byBrain()) {
-      // the table is only read for what was claimed out loud: no job of it is run, no prepared line is said
-      s.table.jobs = [];
+      // the table is only read for what was claimed out loud and thrown: dueTurns takes those, no prepared line is said
       s.minds.due = [];
       const own = room(h.matchId(), h.round());
       for (const turn of dueTurns(s, now)) void runDayTurn(own, turn);

@@ -9,7 +9,9 @@ import { createSoloTable } from '../game/soloTable.ts';
 import { refreshSoloAi } from '../game/soloAi.ts';
 import { buildBotAiPrompt, parseBotAiDecision, sanitizeBotAiView, type BotAiView } from '../game/botAi.ts';
 import { emptyMinds } from '../game/botMind.ts';
-import { dueTurns } from '../game/botDay.ts';
+import { tallyVotesWithMayor } from '../game/rules.ts';
+import { dueTurns, fillBallots, runDayTurn } from '../game/botDay.ts';
+import type { BotRoom } from '../game/botRun.ts';
 import type { LiveTable } from '../game/botRun.ts';
 import type { ChatMessage, Player, RoleId } from '../types/game.ts';
 
@@ -189,12 +191,112 @@ test('a person asking "sao vote t" always reaches the bot voting them', () => {
     ['another bot is about to go on', [['p2', 'Cu Tèo nói đi']], 'sao vote t'],
     ['they have just asked somebody else', [['p0', 'Đức Huy sao im v']], 'ủa sao vote t'],
     ['they name somebody else in the same breath', [], 'sao vote t, t thấy Đức Huy mới lạ'],
+    ['three others are named and the voter is not', [], 'Đức Huy Minh Khôi Bảo Trâm nói xem, sao vote t'],
   ];
   for (const [scene, earlier, said] of scenes)
     for (let seed = 0; seed < 20; seed++) {
       const chat = [...earlier, ['p0', said] as [string, string]].map(([senderId, text], i) => ({ id: `c${i}`, senderId, text, at: 1000 + i }));
-      const s = { day: 1, phase: 'day_voting', endsAt: 90_000, dayStartedAt: 0, minds: emptyMinds(), seats, votes, chat } as unknown as LiveTable;
+      const s = { day: 1, phase: 'day_voting', endsAt: 90_000, dayStartedAt: 0, minds: emptyMinds(), seats, votes, chat, table: { claims: [], acts: [] } } as unknown as LiveTable;
       const due = [2000, 9000].flatMap((now) => dueTurns(s, now, () => (seed % 7) / 7));
       assert.ok(due.some((t) => t.botId === 'p1' && t.person), `${scene}: ${due.map((t) => t.botId)}`);
+      // one line of a person does not set the whole table thinking at once
+      assert.ok(due.filter((t) => t.person).length <= 3, scene);
     }
+});
+
+/** An eight-seat Online match, all bots but an idle person, with `model` standing in for the AI. */
+async function onlineMatch(model: (user: string) => Response, perMatchLimit = 2000, days = 3): Promise<any> {
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_800_000_000_000 });
+  const realFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = (async (_u: unknown, init?: RequestInit) => model(JSON.parse(String(init?.body)).messages.at(-1).content)) as typeof fetch;
+    const store = new MemoryStateStore();
+    await store.setJSON('admin/ai', { ...DEFAULT_AI_SETTINGS, enabled: true, provider: 'openai', baseUrl: 'http://ai.gia/v1', model: 'gia', dailyLimit: 100000, netDailyLimit: 100000, perMatchLimit });
+    const core = createRealtimeCore({ store, disableRateLimits: true, noSnapshotTimer: true });
+    await core.ready;
+    const rm = core.roomManager as any;
+    const h = core.onConnection({ readyState: WS_OPEN, close() {}, send: () => {} } as any, '10.0.0.1');
+    const send = async (o: object) => {
+      await h.onMessage(JSON.stringify({ code: 'HONG', ...o }));
+      await flush();
+    };
+    await send({ type: 'room:join', user: { id: 'me', name: 'Cu Tèo' }, villageSize: 8 });
+    await send({ type: 'room:fill_bots' });
+    const bots: Array<{ id: string }> = rm.getRoom('HONG').participants.filter((p: any) => p.id !== 'me');
+    const roles: RoleId[] = ['werewolf', 'werewolf', 'seer', 'bodyguard', 'villager', 'villager', 'villager'];
+    const res = rm.startMatch('HONG', 'me', { now: Date.now(), customRoles: { me: 'villager', ...Object.fromEntries(bots.map((b, i) => [b.id, roles[i]])) }, timerConfig: { nightActionSec: 10, dayDiscussSec: 30, dayVoteSec: 30 } });
+    assert.ok(res.ok, res.error);
+    const m = () => rm.getMatchState('HONG');
+    for (let t = 0; t < 8000 * Math.min(days, 8) && m().phase !== 'game_over' && (m().publicLog?.rounds.length ?? 0) < days; t++) {
+      mock.timers.tick(250);
+      await flush();
+      await core.tick(Date.now());
+      await flush();
+      const st = m();
+      if (st.gate && t % 4 === 0) await send({ type: 'room:gate_ready', gate: st.gate.kind, round: st.round });
+    }
+    const out = m();
+    core.closeAll();
+    return out;
+  } finally {
+    globalThis.fetch = realFetch;
+    mock.timers.reset();
+  }
+}
+const answer = (o: object) => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(o) } }], usage: { prompt_tokens: 10, completion_tokens: 5 } }), { status: 200, headers: { 'content-type': 'application/json' } });
+const botBallots = (st: any) => st.publicLog.rounds.map((r: any) => r.votes.filter((v: any) => v.voterId !== 'me' && !v.auto).length);
+
+// a legal night move and, by day, silence with the ballot held back
+const held = (user: string) => answer({ nghi: 'x', say: '', vote: 'giữ', book: 'x', target: /trong: «([^»]+)»/.exec(user)?.[1] ?? null, heal: null, poison: null });
+
+test('Online: AI on but out of calls, the stock ballots still fall', async () => {
+  // the first call of the match is the only one it may have
+  const st = await onlineMatch(held, 1);
+  assert.ok(botBallots(st)[0] >= 5, `ballots ${botBallots(st)}`);
+});
+
+test('Online: every day call failing, the stock ballots still fall', async () => {
+  const st = await onlineMatch((user) => (user.includes('Đang là ngày') ? new Response('down', { status: 500 }) : held(user)));
+  assert.ok(botBallots(st)[0] >= 5, `ballots ${botBallots(st)}`);
+});
+
+test('Online: a ballot a bot holds back itself is cast by nobody', async () => {
+  const st = await onlineMatch(held);
+  assert.deepEqual(botBallots(st).slice(0, 2), [0, 0]);
+});
+
+test('Solo: a ballot a bot cast itself is counted, whatever the stock tally would have picked', () => {
+  const own = [{ voterId: 'p1', targetId: 'p2' }];
+  const picks = [{ voterId: 'p1', targetId: 'p3' }, { voterId: 'p4', targetId: 'p3' }];
+  assert.deepEqual(fillBallots(own, new Set(['p1', 'p4']), picks), [...own, picks[1]]);
+  // five ballots on the screen, every voter still down as pending: the count is five, not none
+  const shown = [1, 2, 3, 4, 5].map((i) => ({ voterId: `p${i}`, targetId: 'p0' }));
+  const other = shown.map((v) => ({ ...v, targetId: 'p6' }));
+  assert.deepEqual(tallyVotesWithMayor(fillBallots(shown, new Set(shown.map((v) => v.voterId)), other), null).counts, { p0: 5 });
+});
+
+test('Solo: a head holds its ballot back only by answering; a failed call leaves the stock pick on', async () => {
+  const run = async (reply: object | null) => {
+    const held: string[] = [];
+    const room = {
+      live: (fn: (s: LiveTable) => unknown) => fn({ day: 1, phase: 'day_voting', endsAt: 60_000, minds: emptyMinds(), seats: [], votes: [], chat: [], table: { claims: [], acts: [] }, view: () => ({}) } as unknown as LiveTable),
+      ask: async () => reply, typing: () => {}, keep: () => {}, sleep: async () => {}, now: () => 0, rng: () => 0, hold: (id: string) => held.push(id),
+    } as unknown as BotRoom;
+    const ballot = await runDayTurn(room, { botId: 'p1', why: 'vote', at: 0 });
+    return { ballot, held };
+  };
+  assert.deepEqual(await run(null), { ballot: undefined, held: [] });
+  assert.deepEqual(await run({ kind: 'chat', vi: '' }), { ballot: undefined, held: ['p1'] });
+  assert.deepEqual(await run({ kind: 'chat', vi: '', vote: 'p2' }), { ballot: 'p2', held: [] });
+});
+
+test('Online: the AI failing from the second day on, the match still reaches a result', async () => {
+  let down = false;
+  const st = await onlineMatch((user) => {
+    down ||= user.includes('Đang là ngày 2');
+    return down ? new Response('down', { status: 500 }) : held(user);
+  }, 2000, 99);
+  assert.equal(st.phase, 'game_over', `round ${st.round}`);
+  // and the village went on voting once the AI was gone
+  assert.ok(botBallots(st).slice(2).some((n: number) => n > 0), `ballots ${botBallots(st)}`);
 });

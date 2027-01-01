@@ -9,8 +9,8 @@ import type { BotRoom, LiveTable } from './botRun.ts';
 
 export interface DayTurn {
   botId: string;
-  /** line: somebody said something that reaches it; free: a quiet table; vote: its slot to vote; last: time is nearly up. */
-  why: 'line' | 'free' | 'vote' | 'last';
+  /** line: somebody said something that reaches it; hit: a person threw something at it; free: a quiet table; vote: its slot to vote; last: time is nearly up. */
+  why: 'line' | 'free' | 'vote' | 'last' | 'hit';
   from?: string;
   text?: string;
   /** A person is waiting for it. */
@@ -51,6 +51,10 @@ const stateOf = (s: LiveTable): DayState => {
   return (s.minds.talk = fresh);
 };
 
+const PROPS = { tomato: 'ném cà chua', egg: 'ném trứng', water: 'tạt nước', rose: 'tặng hoa hồng' } as const;
+/** How many bots one line of a person brings in at once; the rest read it on their own next turn. */
+const AT_ONCE = 3;
+
 /** The turns to start now. Lines not yet heard put their bots in the queue; a quiet table hands somebody the floor. */
 export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.random): DayTurn[] {
   const t = stateOf(s);
@@ -65,6 +69,11 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
     else if (turn.person || !t.queue[held].person) t.queue[held] = { ...turn, at: Math.min(turn.at, t.queue[held].at) };
   };
 
+  // something thrown at a bot is put to it like a word to it; no other job of the scripted table runs
+  for (const j of s.table.jobs ?? [])
+    if (j.why?.t === 'hit') queue({ botId: j.botId, why: 'hit', from: j.why.from, text: PROPS[j.why.prop], person: true, at: now });
+  s.table.jobs = [];
+
   for (const line of s.chat) {
     if (line.at < s.dayStartedAt || t.seen.includes(line.id)) continue;
     t.seen = [...t.seen.slice(-199), line.id];
@@ -78,13 +87,15 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
     // Nobody guesses whom a person's words are for: everybody they may concern hears them and decides for itself (named,
     // voting the speaker, or lately talking to them); when that is nobody, somebody or other picks it up
     const before = s.chat.slice(0, s.chat.indexOf(line)).slice(-6);
-    const concerned = others.filter(
-      (b) => named.includes(b) || (person && (s.votes.some((v) => v.voterId === b.id && v.targetId === speaker.id) || before.some((c) => c.senderId === b.id && mentionsName(c.text, plainName(speaker.name), table))))
-    );
-    const picked = concerned.length ? concerned : person ? least(others).slice(0, 2) : [];
-    for (const [i, b] of picked.slice(0, person ? picked.length : 2).entries()) {
+    const voting = others.filter((b) => person && s.votes.some((v) => v.voterId === b.id && v.targetId === speaker.id));
+    const asking = others.filter((b) => person && before.some((c) => c.senderId === b.id && mentionsName(c.text, plainName(speaker.name), table)));
+    // the ones named first, then those voting the speaker, then those lately talking to them; one of the voters always
+    const concerned = [...new Set([...named, ...least(voting), ...asking])];
+    const picked = concerned.length ? concerned.slice(0, person ? AT_ONCE : 2) : person ? least(others).slice(0, 2) : [];
+    if (voting.length && !picked.some((b) => voting.includes(b))) picked[picked.length - 1] = least(voting)[0];
+    for (const [i, b] of picked.entries()) {
       if (!person && (t.had[b.id] ?? 0) >= PER_BOT) continue;
-      queue({ botId: b.id, why: 'line', from: plainName(speaker.name), text: line.text, ...(person ? { person: true } : {}), at: now + (person ? 200 + Math.min(i, 3) * 1500 : 1500 + rng() * 3000) });
+      queue({ botId: b.id, why: 'line', from: plainName(speaker.name), text: line.text, ...(person ? { person: true } : {}), at: now + (person ? 200 + i * 1500 : 1500 + rng() * 3000) });
     }
   }
 
@@ -127,6 +138,12 @@ export const nextTurnAt = (s: LiveTable, now: number): number => {
   return Math.max(now + 500, Number.isFinite(soonest) && soonest > now ? soonest : now + 1000);
 };
 
+/** The tally of a Solo day: the stock picks stand in for the bots still `pending`. */
+export const fillBallots = <V extends { voterId: string; targetId: string }>(votes: V[], pending: Set<string>, picks: V[]): V[] => [
+  ...votes,
+  ...picks.filter((v) => pending.has(v.voterId) && !votes.some((a) => a.voterId === v.voterId && a.targetId)),
+];
+
 /** Somebody's turn is still running or a person is still waiting for one. */
 export const dayPending = (s: Pick<LiveTable, 'minds'>): boolean => Boolean(s.minds.talk && (Object.keys(s.minds.talk.busy).length || s.minds.talk.queue.some((q) => q.person)));
 
@@ -138,6 +155,12 @@ export function dayView(s: LiveTable, turn: Pick<DayTurn, 'botId' | 'why' | 'fro
   view.book = s.minds.minds[turn.botId]?.book;
   view.nights = s.minds.minds[turn.botId]?.nights;
   view.pinned = s.table.claims;
+  view.sealed = s.table.sealedDay;
+  view.acts = s.table.acts;
+  // an old match with the person: something it remembers, on the first day
+  const old = s.day === 1 ? s.minds.friends?.find((f) => f.name === seatName(s, turn.botId)) : undefined;
+  const person = s.seats.find((p) => !p.bot);
+  if (old && person) view.oldFriend = { ...old, player: person.id };
   view.votes = s.votes.map((v) => ({ voter: v.voterId, target: v.targetId }));
   if (s.phase === 'day_voting') view.myVote = s.votes.find((v) => v.voterId === turn.botId)?.targetId ?? null;
   else delete view.myVote;
@@ -157,6 +180,8 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
     // one more try while there is time, then silence: no stock line ever stands in for its head
     const d = (await ask()) ?? ((view.left ?? 60) > 10 ? await ask() : null);
     if (!d || d.kind !== 'chat') return;
+    // it answered and cast nothing on a voting turn: its own choice, no stock pick stands in for it
+    if (!d.vote && (turn.why === 'vote' || turn.why === 'last')) room.hold?.(turn.botId);
     if (d.book) room.keep((m) => (mindOf(m, turn.botId).book = d.book!.slice(0, BOOK_MAX)));
     const voting = room.live((s) => s.phase === 'day_voting');
     if (d.think) room.keep((m) => addThought(m, { playerId: turn.botId, day: m.talk?.day ?? 1, when: voting ? 'vote' : 'dawn', think: d.think!, ...(d.vi ? { said: d.vi } : {}) }));
