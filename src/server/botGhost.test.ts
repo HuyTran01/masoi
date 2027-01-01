@@ -68,6 +68,9 @@ test('a ghost is told what the dead see and what it did, and no task', () => {
   assert.deepEqual(parseBotAiDecision(view, '{"say":"","book":"z"}'), { kind: 'chat', quiet: true });
   view.ghostTalk!.push({ from: view.self.name, text: 'tui chết rồi nè', by: view.self.id });
   assert.match(buildBotAiPrompt(view).user, /Bạn: "tui chết rồi nè"/);
+  const asked = buildBotAiPrompt(view).user.split('\n');
+  const at = (start: string) => asked.findIndex((l) => l.startsWith(start));
+  assert.ok(at('Cách người ta chat') > at('Kênh Hồn Ma') && at('Ai trong kênh này cũng thấy') === at('Nhắn thì ngắn') - 1, asked.join('\n'));
   const english = buildBotAiPrompt({ ...view, lang: 'en' }).user;
   for (const must of ['Bàn này nói tiếng Anh', 'Cách bạn nhắn: ', '(tiếng Anh: Werewolf)']) assert.ok(english.includes(must), must);
 });
