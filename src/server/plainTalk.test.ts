@@ -41,3 +41,18 @@ test('it is the line shown, for a model\'s answer and for a ready one, tidy typi
   for (const name of ['Trâm', 'Ngân', 'Đức Anh', 'Bảo', 'Thu Hà'])
     assert.equal(styleLine('ông vote theo t hoài', personaOf(name), names), 'ông vote theo t', name);
 });
+
+test('"sói mình chọn" reads as one of the pack: "mình" goes, for a villager and a wolf alike', () => {
+  for (const [said, shown] of [
+    ['ủa sói mình chọn ai kiểu gì ta', 'ủa sói chọn ai kiểu gì ta'],
+    ['Sói tụi mình cắn ai vậy', 'Sói cắn ai vậy'],
+    ['không biết sói bọn mình giết Khôi làm gì, sói nhà mình nhắm ai', 'không biết sói giết Khôi làm gì, sói nhắm ai'],
+  ]) assert.equal(plainTalk(said, names), shown, said);
+  for (const line of [
+    'Bảo là sói mình nghĩ vậy',
+    'Bảo là sói mình chọn treo nó',
+    'sói mà mình chọn nhầm thì chết',
+    'nghi Trâm là sói, mình chọn Trâm',
+    'sói mình cắnn',
+  ]) assert.equal(plainTalk(line, names), line);
+});
