@@ -229,6 +229,17 @@ for (const [width, height] of [[390, 844], [360, 640], [844, 390]]) {
   });
 }
 
+test('the line under the verdict finds room: the thought over the card goes', async ({ browser }) => {
+  const page = await open(browser, PHONE, fixtureFinishedSolo(12));
+  await page.goto('/');
+  const peek = page.getByTestId('mind-peek');
+  await expect(peek).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('mind-teaser')).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 1300 });
+  await expect(page.getByTestId('mind-teaser')).toBeVisible();
+  await expect(peek).toHaveCount(0, { timeout: 500 });
+});
+
 test('a frame that comes as its time runs out does not put the thought back for good', async ({ browser }) => {
   const page = await open(browser, PHONE, fixtureFinishedSolo(12));
   // when the five seconds are up, the frames already asked for run at once: before React has cleared anything

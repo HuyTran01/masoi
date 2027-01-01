@@ -88,6 +88,7 @@ export function ThoughtPeek({ held, reading, peek, onUp }: { held: boolean; read
     // it follows its card for as long as it is up: the panel goes on laying itself out after the first look
     const place = () => {
       if (gone) return;
+      if (!next.needed()) return done(); // the line under the verdict found room after all: one place for it, not two
       const picture = card?.firstElementChild?.getBoundingClientRect();
       const box = scroller?.getBoundingClientRect();
       if (!picture || picture.height < 36 || (box && (picture.top < box.top - 1 || picture.bottom > box.bottom + 1))) return done();
