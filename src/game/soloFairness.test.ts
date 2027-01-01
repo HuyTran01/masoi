@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { computeSmartBotNightAction, createAIMatchBrain, generateHumanChatResponses, generateScheduledDiscussionBeats } from './smartAI.ts';
+import { computeSmartBotDayVotes } from './autoGM.ts';
 import type { Player, RoleId } from '../types/game.ts';
 
 const seeded = (seed: number) => () => {
@@ -77,4 +78,14 @@ test('a false Seer claim by the player is answered, and costs no more than a Wol
   const replies = generateHumanChatResponses(brain, 'Tôi là Tiên Tri, soi Ghe2 là sói', players, 1, 'vi', seeded(4));
   assert.ok(replies.some((r) => r.speakerId === 'p1'), 'the real Seer answers');
   assert.ok(brain.publicSuspicion.p0 <= 0, `suspicion on the player: ${brain.publicSuspicion.p0}`);
+});
+
+test('a scripted bot that suspects several seats does not always vote the lowest one', () => {
+  const signals = { suspectsByVoter: { p3: ['p0', 'p1', 'p2'] }, alliesByVoter: {}, suspectsSilentVoters: [], silentPlayerIds: [], seerClaims: [] };
+  for (const role of ['villager', 'werewolf', 'traitor'] as const) {
+    const players = table(['villager', 'villager', 'villager', role, 'villager']);
+    const picked = new Set<string>();
+    for (let i = 0; i < 200; i++) picked.add(computeSmartBotDayVotes(players, [], null, signals).find((v) => v.voterId === 'p3')!.targetId);
+    assert.ok(['p0', 'p1', 'p2'].every((id) => picked.has(id)), `${role}: ${[...picked]}`);
+  }
 });
