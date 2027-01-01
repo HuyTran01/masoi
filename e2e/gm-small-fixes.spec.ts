@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { forgetMatch } from './forget.ts';
 
 // Small moderator-screen fixes found by QA.
 const tap = (page: Page, id: string) => page.getByTestId(id).click();
@@ -183,7 +184,7 @@ test('the deck of a started real-card match is there again in the next room', as
   await tap(page, 'gm-start-match-btn');
   await expect(page.getByTestId('gm-enter-night-btn')).toBeVisible();
 
-  await page.evaluate(() => sessionStorage.clear()); // another evening: a new room on the same device
+  await forgetMatch(page); // another evening: a new room on the same device
   await openTable(page);
   await tap(page, 'gm-mode-physical-cards-btn');
   await expect(witches).toHaveText(kept[0]);

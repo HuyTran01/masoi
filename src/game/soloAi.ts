@@ -159,7 +159,7 @@ export function buildSoloView(kind: BotAiView['kind'], i: SoloViewInput, step?: 
   if (kind === 'vote' && i.revote) view.revote = i.revote;
   if (kind === 'chat' && i.hitBy) view.hitBy = i.hitBy;
   view.facts = soloFacts(i);
-  if (brainOn() && i.lang !== 'en') {
+  if (brainOn()) {
     view.talk = toViewChat(i.messages.filter((m) => m.timestamp >= (i.since ?? 0)), i.lang, TALK_MAX, TALK_MAX);
     if (view.pack) view.wolfTalk = toWolfTalk(i.messages, i.lang, TALK_MAX);
   }

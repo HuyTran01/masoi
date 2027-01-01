@@ -420,6 +420,8 @@ export const VIEW_MAX = {
   line: 200,
   /** A GM announcement: the dusk one lists every ballot, twenty seats of names. */
   notice: 2000,
+  /** Lines a person typed in a row that one answer is written to (botTable.ts joins them with " / "). */
+  burst: 5,
   /** What a person typed, kept whole where it is answered or weighed. */
   typed: 500,
   /** A reason in a bot's head, or behind a ballot. */

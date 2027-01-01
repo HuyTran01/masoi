@@ -14,7 +14,7 @@ const flush = async () => {
 const short = (name: string) => name.replace(/^Bot |\s*\(.*\)/g, '');
 
 /** A table of twelve with the person a Wolf; `decide` is the model. Calls `fn` once it stands, on mock time. */
-async function wolfTable(decide: (v: BotAiView, t: Table) => unknown, fn: (t: Table) => Promise<void>, allowed: (reserve: number) => boolean = () => true) {
+async function wolfTable(decide: (v: BotAiView, t: Table) => unknown, fn: (t: Table) => Promise<void>, lang?: 'en', allowed: (reserve: number) => boolean = () => true) {
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
   const real = Math.random;
   try {
@@ -23,7 +23,7 @@ async function wolfTable(decide: (v: BotAiView, t: Table) => unknown, fn: (t: Ta
       Math.random = () => ((s = (s * 48271) % 2147483647), s / 2147483647);
       const mgr = new RealtimeRoomManager();
       const code = `W${seed}AAA`;
-      mgr.createOrJoinRoom(code, { id: 'u_a', name: 'Cyan', avatar: '🙂', elo: 1500 }, { villageSize: 12, timerConfig: { nightActionSec: 25, dayDiscussSec: 20, dayVoteSec: 60 } });
+      mgr.createOrJoinRoom(code, { id: 'u_a', name: 'Cyan', avatar: '🙂', elo: 1500, lang }, { villageSize: 12, timerConfig: { nightActionSec: 25, dayDiscussSec: 20, dayVoteSec: 60 } });
       mgr.fillBots(code, 'u_a');
       const t = {} as Table;
       mgr.botAi = createOnlineBotAi({ rooms: mgr, onChange() {}, paceMs: (ms) => ms, ai: { invalidate() {}, noteFallback() {}, peek: () => true, warm: () => Promise.resolve(), chatAllowed: (_k: unknown, _n = 0, _share = 1, reserve = 0) => allowed(reserve), decide: async (v: BotAiView) => decide(v, t) } as never });
@@ -116,8 +116,37 @@ test('Online: with calls left but kept for ballots and nights, the pack channel 
       await t.step(15);
       assert.deepEqual(t.wolfLines().map((c) => c.text), []);
     },
+    undefined,
     // anything that must leave calls behind is refused: talk, never a ballot or a night move
     (reserve) => reserve === 0,
+  );
+});
+
+test('Online, an English room: nothing prepared under a bot Wolf\'s name, and what is typed moves no ballot for it', async () => {
+  const views: BotAiView[] = [];
+  await wolfTable(
+    (v, t) => {
+      if (v.kind !== 'chat') return null;
+      views.push(v);
+      if (v.wolfChannel) return { kind: 'chat', vi: 'let me see' };
+      if (v.facts?.phase === 'day_voting' && t.bots.some((b) => b.id === v.self.id)) return { kind: 'chat', vi: 'hm', vote: t.prey()[0].id };
+      return { kind: 'chat', quiet: true };
+    },
+    async (t) => {
+      const [wolf] = t.bots;
+      t.say('who do we bite?');
+      await t.step(6);
+      await t.until(() => t.m().phase === 'day_voting' && ballot(t, wolf.id) !== undefined);
+      const held = ballot(t, wolf.id);
+      assert.equal(held, t.prey()[0].id);
+      t.say(`vote ${short(t.prey()[1].name)}, everyone`);
+      await t.step(12);
+      const lines = t.wolfLines().map((c) => c.text);
+      assert.ok(views.some((v) => v.wolfChannel && v.lang === 'en'), 'no head heard the pack channel');
+      assert.deepEqual(lines.filter((x) => x !== 'let me see'), []);
+      if (t.m().phase === 'day_voting') assert.equal(ballot(t, wolf.id), held, 'the ballot moved on the person\'s word');
+    },
+    'en',
   );
 });
 

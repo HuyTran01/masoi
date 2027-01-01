@@ -187,17 +187,21 @@ export function SeatTile({
   const rowSize = Math.max(10, Math.min(12, (width - portrait - (badge ? 30 : 12)) / (longest * 0.6)));
   // A card squeezed beside the buttons: the name may lie over the frame, so an eight-letter word still reads at 10px.
   const bleed = !row && width < 52 ? `self-stretch ${selected ? '-mx-1' : '-mx-0.5'}` : 'w-full';
+  // Two-line cards: two words share a line only if both fit inside the rim, else the second goes under. A single long
+  // word may still reach over the frame, centred: a flex row spreads the overflow both ways, a text line does not.
+  const stack = Boolean(nameBand && !single);
   const nameLine = (named || nameBand) && (
     <span
       data-seat-name
-      className={`block ${bleed} overflow-hidden text-center font-semibold ${single ? 'truncate' : 'line-clamp-2'} ${row && badge ? 'px-2.5' : width >= 80 ? 'px-0.5' : width < 66 ? 'tracking-[-0.07em]' : 'tracking-tight'} ${!player.isAlive ? 'line-through' : ''}`}
+      className={`${stack ? 'flex flex-wrap content-start justify-center gap-x-[0.25em] px-[3px]' : single ? 'block truncate' : 'block line-clamp-2'} ${bleed} overflow-hidden text-center font-semibold ${row && badge ? 'px-2.5' : width >= 80 ? (stack ? '' : 'px-0.5') : width < 66 ? 'tracking-[-0.07em]' : 'tracking-tight'} ${stack ? 'pt-px -mt-px' : ''} ${!player.isAlive ? 'line-through' : ''}`}
       // under a phone card the name has a fixed two lines, so marks never move it
-      style={row ? { fontSize: rowSize, lineHeight: '14px' } : { fontSize: nameSize, lineHeight: `${single ? 15 : nameBand ? 12 : width >= 100 ? 18 : 14}px`, height: single ? 15 : nameBand ? 24 : undefined, marginTop: single ? -1 : undefined }}
+      style={row ? { fontSize: rowSize, lineHeight: '14px' } : { fontSize: nameSize, lineHeight: `${single || nameBand ? 15 : width >= 100 ? 18 : 14}px`, height: single ? 15 : nameBand ? 31 : undefined, marginTop: single ? -1 : undefined }}
     >
       {single ? name : name.split(' ').map((word, i) => (
         <React.Fragment key={i}>
           {i > 0 && ' '}
-          <span className="inline-block max-w-full overflow-hidden text-ellipsis whitespace-nowrap align-bottom [text-decoration:inherit]">{word}</span>
+          {/* 1px of room round the line, taken back by the margin: a stacked mark can reach just past it */}
+          <span className={`inline-block ${stack ? 'shrink-0 max-w-[calc(100%+6px)]' : 'max-w-full'} overflow-hidden text-ellipsis whitespace-nowrap align-bottom py-px -my-px [text-decoration:inherit]`}>{word}</span>
         </React.Fragment>
       ))}
     </span>

@@ -26,7 +26,10 @@ const know = (all: string[]) => all.forEach((n) => n.replace(/\(.*?\)/g, '').spl
 const SAID = ['hmm that is odd', 'say something then', 'not sure yet', 'let us see the votes', 'too quiet over there'];
 /** A model that only writes English, so anything Vietnamese was written by the code. */
 let turn = 0;
+// (a bot's own head is asked in Vietnamese and told to type in English: botBrain.ts)
+const OWN_HEAD = 'Bạn là một người thật đang chơi Ma Sói';
 function answer(prompt: string): string {
+  if (prompt.startsWith(OWN_HEAD)) return JSON.stringify({ nghi: 'watching', say: `${SAID[++turn % SAID.length]} ${turn % 50}`, vote: 'blank', book: 'watch' });
   const tag = /\[(THINK|VOTE|CHAT|AFTER|HEAR|SAY)\]/.exec(prompt)?.[1] ?? 'NIGHT';
   const seats = [...prompt.matchAll(/«([^»]{1,30})»/g)].map((m) => m[1]);
   const labels = [...prompt.matchAll(/\bP\d+\b/g)].map((m) => m[0]);
@@ -59,7 +62,7 @@ for (const ai of [true, false])
       await store.setJSON('admin/ai', { ...DEFAULT_AI_SETTINGS, enabled: ai, online: true, solo: true, provider: 'workers_ai', model: 'x', perMatchLimit: 1000, dailyLimit: 100000, netDailyLimit: 100000 });
       const run = async (_model: string, input: any) => {
         const prompt: string = input.messages.map((x: any) => x.content).join('\n');
-        for (const l of prompt.replace(/«[^»]*»/g, '«»').split('\n')) see('prompt', l);
+        if (!prompt.startsWith(OWN_HEAD)) for (const l of prompt.replace(/«[^»]*»/g, '«»').split('\n')) see('prompt', l);
         return { response: answer(prompt) };
       };
       const core = createRealtimeCore({ store, disableRateLimits: true, noSnapshotTimer: true, ai: { runWorkersAi: run } } as any);
@@ -179,7 +182,7 @@ for (const ai of [true, false])
         vote,
         ask: async (view: BotAiView) => {
           const { system, user } = buildBotAiPrompt(view);
-          for (const l of `${system}\n${user}`.replace(/«[^»]*»/g, '«»').split('\n')) see('prompt', l);
+          if (!system.startsWith(OWN_HEAD)) for (const l of `${system}\n${user}`.replace(/«[^»]*»/g, '«»').split('\n')) see('prompt', l);
           return parseBotAiDecision(view, answer(`${system}\n${user}`));
         },
         replyNth: () => 0,

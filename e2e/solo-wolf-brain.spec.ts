@@ -4,7 +4,8 @@ import { expect, test, type Page } from '@playwright/test';
 
 const snap = (page: Page) => page.evaluate(() => JSON.parse(sessionStorage.getItem('werewolf_active_match_v1') ?? 'null'));
 
-test('a Wolf who picks nothing is covered by a bot head, and the pack speaks and votes only as it chose', async ({ page }) => {
+for (const lang of ['vi', 'en'])
+test(`${lang}: a Wolf who picks nothing is covered by a bot head, and the pack speaks and votes only as it chose`, async ({ page }) => {
   test.setTimeout(200_000);
   page.setDefaultTimeout(8000);
   let prey = '';
@@ -27,12 +28,13 @@ test('a Wolf who picks nothing is covered by a bot head, and the pack speaks and
     prey = others[0];
     return ok({ kind: 'chat', quiet: true, ...(voting && v.self.roleId === 'werewolf' ? { vote: prey } : {}) });
   });
-  await page.addInitScript(() => {
+  await page.addInitScript((lang) => {
+    localStorage.setItem('werewolf_lang', lang);
     localStorage.setItem('werewolf_pref_role', 'werewolf');
     localStorage.setItem('werewolf_pref_village_size', '8');
     localStorage.setItem('werewolf_pref_role_pool', JSON.stringify(['werewolf', 'werewolf', 'werewolf', 'villager', 'villager', 'villager', 'villager', 'villager']));
     localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 20, botStepSec: 3, dayDiscussSec: 90, dayVoteSec: 60 }));
-  });
+  }, lang);
   await page.addInitScript({ path: 'e2e/quiet-audio.js' });
   await page.goto('/');
   await page.getByTestId('title-quick-play-ai-btn').click();
@@ -69,15 +71,15 @@ test('a Wolf who picks nothing is covered by a bot head, and the pack speaks and
   await page.getByTestId('hud-chat-btn').click();
   await page.getByTestId('chat-wolf-tab-btn').click();
   const box = page.getByTestId('chat-drawer').locator('input, textarea').first();
-  await box.fill(`vote ${name} đi`);
+  await box.fill(lang === 'en' ? `vote ${name}` : `vote ${name} đi`);
   await box.press('Enter');
   await expect.poll(async () => Object.entries(await ballots()).filter(([id, to]) => mates.includes(id) && to === moveTo).length, { timeout: 25_000 }).toBe(mates.length);
   await page.waitForTimeout(3000);
   const wolfLines = ((await snap(page)).messages ?? []).filter((m: { isWolf?: boolean; senderId: string }) => m.isWolf && m.senderId.startsWith('bot_'));
   const shown = await page.getByTestId('chat-drawer').innerText();
   console.log('SAID', said.length, 'DRAWER', shown.replace(/\s+/g, ' ').slice(0, 500));
-  for (const m of wolfLines) expect(m.text).toBe('ừ thì đổi');
-  expect(shown).not.toMatch(/đổi phiếu|thôi t vote|theo bầy/i);
+  for (const m of wolfLines) expect(m.text).toBe(lang === 'en' ? 'ok then' : 'ừ thì đổi');
+  expect(shown).not.toMatch(/đổi phiếu|thôi t vote|theo bầy|switching|changing my vote|with the pack/i);
 });
 
 test('a reload while a bot is thinking: within ten seconds another bot speaks', async ({ page }) => {

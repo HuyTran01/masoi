@@ -14,9 +14,9 @@ import { getDyingWolfVictimsForWitch } from './rules.ts';
 export const brainOn = (): boolean => !(typeof process !== 'undefined' && process.env?.MASOI_BRAIN === 'old');
 
 /** Turns the brain plays so far: the night, and the wolves' own channel (nobody outside the pack hears either). */
-// ponytail: Vietnamese tables only, an English one keeps the old prompts until this one is written in English too
+// an English table gets the same Vietnamese prompt, told to type in English (below)
 export const isBrainTurn = (v: Pick<BotAiView, 'kind' | 'lang' | 'wolfChannel' | 'turn' | 'after' | 'ghostChannel'>): boolean =>
-  brainOn() && v.lang !== 'en' && (v.kind === 'night' || (v.kind === 'chat' && Boolean(v.wolfChannel || v.turn) && !v.after && !v.ghostChannel));
+  brainOn() && (v.kind === 'night' || (v.kind === 'chat' && Boolean(v.wolfChannel || v.turn) && !v.after && !v.ghostChannel));
 
 const SYSTEM =
   'Bạn là một người thật đang chơi Ma Sói online với bạn bè. Bạn tự nghĩ, tự quyết, chơi để phe mình thắng. ' +
@@ -65,6 +65,8 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   const names = (ids: string[]) => ids.map(name).join(', ');
   const me = view.self;
   const persona = personaOf(me.name.replace(/[«»]/g, ''));
+  const en = view.lang === 'en';
+  const roleName = (r: RoleId) => `${ROLES[r].name.vi}${en ? ` (tiếng Anh: ${ROLES[r].name.en})` : ''}`;
   // how much it talks is how often; every message is a short one
   const often = persona.chat >= 0.7 ? ', hay nhắn nhiều tin' : persona.chat <= 0.45 ? ', ít khi nhắn' : '';
   // "ông", "bà", "anh" go by the one spoken to, never by the speaker's habit
@@ -72,7 +74,7 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   const calls = pair ? `gọi người khác ${pair} tùy họ là nam hay nữ, chưa rõ thì gọi tên hoặc "bạn"` : `gọi người khác "${persona.goi}"`;
   const role = ROLES[me.roleId];
   // the facts of its role come whole; the experience is drawn for this seat in this match, never an order
-  const tips = drawTips(me.roleId, `${view.seed}:${me.id}`, 'vi');
+  const tips = drawTips(me.roleId, `${view.seed}:${me.id}`, en ? 'en' : 'vi');
   const dealt: RoleId[] = view.deck?.length ? view.deck : [me.roleId];
   const deck = [...new Set(dealt)];
   // every head reads the table in an order of its own: a person at the top of every list would be picked first
@@ -201,11 +203,11 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   }
 
   const user = [
-    `Bạn là ${me.name}. Tính bạn: ${persona.tinh}${often}. Tin nào bạn gõ cũng ngắn, thường 3 tới 10 chữ. Bạn hay xưng "${persona.xung}", ${calls}.`,
+    `Bạn là ${me.name}. Tính bạn: ${persona.tinh}${often}. Tin nào bạn gõ cũng ngắn, thường 3 tới 10 chữ. ${en ? `Cách bạn nhắn: ${persona.en}.` : `Bạn hay xưng "${persona.xung}", ${calls}.`}`,
     rules,
     'Bộ bài chia ván này (ai cũng xem được; vai không có tên ở đây thì ván này không có):',
-    ...deck.map((r) => `- ${dealt.filter((x) => x === r).length} ${ROLES[r].name.vi}: ${ROLES[r].description.vi}`),
-    `Bạn cầm: ${role.name.vi}.`,
+    ...deck.map((r) => `- ${dealt.filter((x) => x === r).length} ${roleName(r)}: ${ROLES[r].description.vi}`),
+    `Bạn cầm: ${roleName(me.roleId)}.`,
     ...tips.rules,
     'Kinh nghiệm người chơi khác kể lại, dùng hay không tùy bạn:',
     ...[...tips.table, ...tips.role].map((x) => `- ${x}`),
@@ -221,6 +223,7 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
     now,
     ...(view.left ? [`Còn khoảng ${view.left} giây.`] : []),
     'Tự nghĩ xem bạn biết gì mà người khác không biết, ai đang muốn gì, phe mình cần gì lúc này, rồi tự quyết. Nhắn thì như đang chat, không văn vẻ.',
+    ...(en ? ['Bàn này nói tiếng Anh: "say" và "nghi" viết bằng tiếng Anh. "say" ngắn như người ta gõ lúc chơi, thường 3 tới 10 từ.'] : []),
     '"book" là sổ tay bạn mang sang các lượt sau: ghi lại điều đáng nhớ và điều bạn đang tính, dưới 80 chữ, thay cho sổ cũ.',
     `Trả: ${reply}`,
   ].join('\n');
