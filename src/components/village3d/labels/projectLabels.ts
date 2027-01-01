@@ -212,8 +212,10 @@ export function projectLabels(
     el.style.transform = `translate3d(${Math.round(p.x + p.w / 2)}px, ${Math.round(p.y + p.h + (rides.get(item.id) ?? 0))}px, 0) translate(-50%, -100%)`;
     const line = el.querySelector<HTMLElement>('[data-leader]');
     if (line) {
-      const dx = item.x - (p.x + p.w / 2);
-      const dy = item.y - (p.y + p.h);
+      // the line ends on the head itself: the anchor floats above it, and off to one side at the screen's edge
+      const head = faces.find((f) => f.id === item.id);
+      const dx = (head ? head.x + head.w / 2 : item.x) - (p.x + p.w / 2);
+      const dy = (head ? head.y : item.y) - (p.y + p.h);
       line.style.display = p.leader ? 'block' : 'none';
       line.style.width = `${Math.hypot(dx, dy)}px`;
       line.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
