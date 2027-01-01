@@ -515,7 +515,7 @@ export function buildTalkPrompt(v: BotAiView): BotAiPrompt {
       : `You just ${v.event.t === 'moved' ? 'moved your vote to' : 'voted to hang'} «${v.event.at}». Tell the table in one very short line in your own voice, naming them, with your reason if you like.`;
   } else if (v.event?.t === 'rally') {
     const i = [...`${v.self.id}:${v.round}`].reduce((n, c) => n + c.charCodeAt(0), 0) % 3;
-    const why = (vi ? ['dồn cho chắc', 'phiếu đang đông bên đó rồi', 'sắp hết giờ, chốt đại đi'] : ['pile up so it sticks', 'that is where the votes already are', 'time is nearly up, just pick'])[i];
+    const why = (vi ? ['muốn phiếu gom một chỗ', 'người này đang bị nhiều phiếu', 'không còn thời gian cân thêm'] : ['pile up so it sticks', 'that is where the votes already are', 'time is nearly up, just pick'])[i];
     task = vi ? `Sắp hết giờ bỏ phiếu. Hô một câu ngắn rủ dồn phiếu vào «${v.event.at}», ý: ${why}.` : `The vote is about to close. One short call to pile onto «${v.event.at}», the point: ${why}.`;
   } else if (v.defend) {
     const by = v.defend.by.map(nm).join(', ');

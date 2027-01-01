@@ -98,9 +98,9 @@ export function drawIntent(log: IntentLog, c: IntentCtx, rng: () => number): Dra
     add('tease', 2.5, `Chọc ${nm(s.by)}: vừa đổi phiếu từ ${from} sang ${to}.`, `Tease ${nm(s.by)}: just moved their vote from ${was} to ${now}.`, s.by);
   }
   const first = c.votes.find((v) => v.voterId !== c.me && v.targetId !== ABSTAIN);
-  if (first) add('tease', 2, `Chọc ${nm(first.voterId)}: bỏ phiếu vào ${nm(first.targetId)} nhanh nhất bàn.`, `Tease ${nm(first.voterId)}: fastest ballot at the table, on ${nm(first.targetId)}.`, first.voterId);
+  if (first) add('tease', 2, `Chọc ${nm(first.voterId)}: là người bỏ phiếu đầu tiên, vào ${nm(first.targetId)}.`, `Tease ${nm(first.voterId)}: fastest ballot at the table, on ${nm(first.targetId)}.`, first.voterId);
   const hot = c.argued.filter((a) => a.by !== c.me && alive.has(a.by)).pop();
-  if (hot) add('tease', 2, `Chọc ${nm(hot.by)}: nãy giờ cãi gắt chuyện ${nm(hot.at)}.`, `Tease ${nm(hot.by)}: has been going hard at ${nm(hot.at)}.`, hot.by);
+  if (hot) add('tease', 2, `Chọc ${nm(hot.by)}: đang hăng chuyện ${nm(hot.at)}.`, `Tease ${nm(hot.by)}: has been going hard at ${nm(hot.at)}.`, hot.by);
   const act = c.acts[c.acts.length - 1];
   const actor = act ? [...alive.values()].find((s) => act.startsWith(`${s.name} `)) : undefined;
   if (act && actor) add('tease', 2, `Ngoài sân vừa có: ${act.split(mine).join(ME)}. Nói một câu về chuyện đó, chọc ${actor.name}.`, `In the yard just now: ${act.split(mine).join(ME)}. Say something about it at ${actor.name}.`, actor.id);
@@ -124,7 +124,7 @@ export function drawIntent(log: IntentLog, c: IntentCtx, rng: () => number): Dra
     ways('mourn', 1.5, [
       [`Tiếc ${dead}, người chết đêm qua.`, `Feel sorry for ${dead}, who died last night.`],
       [`Báo cho cả bàn ${dead} mất rồi và hỏi có ai biết gì không.`, `Tell the table ${dead} is gone and ask whether anybody knows anything.`],
-      [`${dead} đi sớm quá: nói bạn hơi rén cho đêm tới.`, `${dead} went early: say you are a bit nervous about tonight.`],
+      [`Nghĩ tới đêm nay sau cái chết của ${dead}: nói bạn thấy sao, bằng chữ của bạn.`, `Think of tonight after what happened to ${dead}: say how you feel about it, in your own words.`],
       [`Đùa nhẹ một câu tiễn ${dead}.`, `See ${dead} off with a light joke.`],
     ]);
     ways('whyBitten', 1.5, [
@@ -136,7 +136,7 @@ export function drawIntent(log: IntentLog, c: IntentCtx, rng: () => number): Dra
     ways('whoGains', 1.5, [
       [`Nói ${dead} chết thì ai được lợi.${novi}`, `Say who gains from ${dead} dying.${noen}`],
       [`${dead} chết rồi: rủ mỗi người nói một câu để nghe giọng nhau.`, `${dead} is dead: get everybody to say one thing so you can hear them.`],
-      [`${dead} chết rồi: bảo hôm nay đừng vội treo ai, mất thêm dân là căng.`, `${dead} is dead: say not to rush a hanging, the village cannot lose many more.`],
+      [`${dead} chết rồi: khuyên hôm nay chưa nên treo ai, vì phe Dân không còn nhiều người để mất.`, `${dead} is dead: say not to rush a hanging, the village cannot lose many more.`],
       [`${dead} chết rồi: nói bạn sẽ để ý xem ai phản ứng lạ.`, `${dead} is dead: say you will watch who reacts oddly.`],
     ]);
   } else if (!c.nightDone && c.day > 1) add('quiet', 2, 'Đoán vì sao đêm qua không ai chết.', 'Guess why nobody died last night.');
@@ -144,7 +144,7 @@ export function drawIntent(log: IntentLog, c: IntentCtx, rng: () => number): Dra
   if (c.claim) add('claim', c.claim.today ? 5 : 1, `${c.claim.by === c.me ? 'Bạn đã khai vai' : `${nm(c.claim.by)}${alive.has(c.claim.by) ? ' (vẫn đang sống)' : ''} đã khai vai`}${c.claim.at ? ` và chỉ ${c.claim.at === c.me ? 'bạn' : nm(c.claim.at)}` : ''}. Nói một câu về lời khai đó: tin, ngờ, hoặc hỏi người trong cuộc.`, `A role was claimed${c.claim.at ? ` naming ${c.claim.at === c.me ? 'you' : nm(c.claim.at)}` : ''}. Say whether you buy it, or question somebody in it.`);
 
   ways('blind', 0.7, [
-    ['Kêu chưa có manh mối gì, chắc phải đoán mò.', 'Say there is nothing to go on and it will have to be a guess.'],
+    ['Thú thật là bạn chưa có gì để bám, phiếu của bạn chỉ là đoán.', 'Admit you have nothing to go on, your vote will only be a guess.'],
     ['Đề nghị hôm nay bỏ phiếu trắng.', 'Suggest a blank vote today.'],
     ['Hỏi một người xem họ định bỏ cho ai, vì bạn chưa có ý gì.', 'Ask somebody where their vote is going, you have no idea yourself.'],
     ['Giục mọi người đừng để tới phút chót mới bỏ phiếu.', 'Tell people not to leave their votes to the last minute.'],
@@ -158,32 +158,32 @@ export function drawIntent(log: IntentLog, c: IntentCtx, rng: () => number): Dra
     ]);
   ways('iAmVillager', 0.5, [
     ['Tự khai bạn là dân, dù chẳng ai hỏi.', 'Say you are a plain villager, unasked.'],
-    ['Bảo ai nghi bạn thì cứ hỏi thẳng, bạn không giấu gì.', 'Tell whoever doubts you to ask straight out, you hide nothing.'],
-    ['Kể là đêm qua bạn ngủ một mạch, chẳng biết gì.', 'Say you slept right through the night and know nothing.'],
-    ['Than là cầm bài dân chán, chỉ biết ngồi đoán.', 'Grumble that a plain card only lets you guess.'],
+    ['Mời ai đang ngờ bạn cứ hỏi, bạn sẵn lòng trả lời.', 'Invite whoever doubts you to ask, you will answer.'],
+    ['Kể rằng đêm qua bạn không hay biết chuyện gì.', 'Say you noticed nothing at all last night.'],
+    ['Than chuyện lá Dân không cho bạn biết thêm điều gì.', 'Grumble that a plain card tells you nothing extra.'],
   ]);
   ways('deck', c.day === 1 ? 1 : 0.4, [
     ['Đoán xem ván này mấy Sói, có những vai gì.', 'Guess how many wolves and which roles are in this game.'],
     ['Hỏi cả bàn ván này có những vai nào.', 'Ask the table which roles are in this game.'],
-    ['Đoán xem ván này xong nhanh hay còn dây dưa.', 'Guess whether this match ends fast or drags on.'],
-    ['Nói bàn cỡ này thì Sói dễ hay khó trốn.', 'Say whether a table this size makes hiding easy or hard for a wolf.'],
+    ['Đoán xem ván này kết thúc sớm hay muộn.', 'Guess whether this match ends fast or drags on.'],
+    ['Nêu ý kiến: số người cỡ này có lợi cho Sói hay cho Dân.', 'Say whether a table this size helps the wolves or the village.'],
   ]);
   // a slip, a dodge, a lazy argument: anybody does one now and then, somebody who wants to be hanged far more often
   const lure = c.lure ? 8 : 1;
   if (c.lines.some((l) => l.from === c.me)) add('slip', 0.15 * lure, 'Lỡ miệng nói trái với câu bạn vừa nhắn.', 'Slip up: say something that contradicts your last line.');
-  add('dodge', 0.2 * lure, 'Né tránh: trả lời lấp lửng, như đang giấu gì đó.', 'Be evasive, as if you were hiding something.');
+  add('dodge', 0.2 * lure, 'Né tránh: nói lấp lửng, không đi thẳng vào chuyện.', 'Be evasive, as if you were hiding something.');
   ways('sigh', 0.7, [
-    ['Than là ván này rối quá.', 'Grumble that this match is a muddle.'],
-    ['Than là nãy giờ toàn nói chung chung, chẳng ai đưa được gì.', 'Grumble that everybody talks in generalities.'],
-    ['Than là nghĩ mãi không ra ai.', 'Grumble that you have thought and thought and got nobody.'],
-    ['Than là lúc nào cũng phải đề phòng, mệt.', 'Grumble that having to watch everyone is tiring.'],
+    ['Than về chuyện ván này khó lần ra đầu mối.', 'Grumble that this match is a muddle.'],
+    ['Phàn nàn rằng cả bàn chưa đưa ra được điều gì cụ thể.', 'Grumble that everybody talks in generalities.'],
+    ['Than chuyện bạn cân tới cân lui vẫn chưa chọn được người.', 'Grumble that you have thought and thought and got nobody.'],
+    ['Than chuyện chơi trò này phải canh chừng nhau.', 'Grumble that having to watch everyone is tiring.'],
   ]);
   ways('offtopic', 0.4, [
-    ['Nói một chuyện ngoài lề: đang đói bụng.', 'Say something off topic: you are hungry.'],
-    ['Nói một chuyện ngoài lề: mạng bên bạn đang lag.', 'Say something off topic: your connection is lagging.'],
-    ['Nói một chuyện ngoài lề: vừa đi lấy nước quay lại.', 'Say something off topic: you just got back with a drink.'],
+    ['Nói một chuyện ngoài lề về cái bụng của bạn lúc này.', 'Say something off topic: you are hungry.'],
+    ['Nói một chuyện ngoài lề về đường truyền bên bạn không ổn.', 'Say something off topic: your connection is lagging.'],
+    ['Nói một chuyện ngoài lề: bạn mới rời máy một lát rồi quay lại.', 'Say something off topic: you just got back with a drink.'],
     ['Nói một chuyện ngoài lề về đống lửa hay trời tối ngoài sân.', 'Say something off topic about the campfire or the dark yard.'],
-    ['Nói một chuyện ngoài lề: buồn ngủ quá.', 'Say something off topic: you are sleepy.'],
+    ['Nói một chuyện ngoài lề về việc bạn đang thèm ngủ.', 'Say something off topic: you are sleepy.'],
   ]);
 
   // no kind twice in four lines; the stock remarks once a day; nobody a third line in a row; the person is nobody's
