@@ -279,12 +279,12 @@ test('menus on a phone: hold to change the table size, tap the code to copy, fri
   await size.press('Enter');
   await page.getByTestId('custom-player-count-inc').click();
   await expect(size).toHaveValue('7'); // one tap, one seat
-  const inc = await box(page, 'custom-player-count-inc');
-  await page.mouse.move(inc.x + inc.width / 2, inc.y + inc.height / 2);
+  // hover() waits for the sheet to stand still and for the button to be what is under the pointer
+  await page.getByTestId('custom-player-count-inc').hover();
   await page.mouse.down();
-  await page.waitForTimeout(1600);
+  // held until it gets there: how many steps fit in a fixed 1.6 s depends on the machine
+  await expect.poll(async () => Number(await size.inputValue())).toBeGreaterThanOrEqual(14);
   await page.mouse.up();
-  expect(Number(await size.inputValue())).toBeGreaterThanOrEqual(14);
 
   await page.goto('/');
   await page.getByTestId('title-play-online-btn').click();

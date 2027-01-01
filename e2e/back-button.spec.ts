@@ -1,4 +1,5 @@
 import { test, expect, devices, type Page } from '@playwright/test';
+import { fixtureFinishedSolo } from './botFixture.ts';
 
 // Android Back closes what is on top and never throws the player out of a room or a match (L6).
 test.use({ ...devices['Pixel 5'], viewport: { width: 390, height: 844 } });
@@ -353,22 +354,14 @@ test('Game Master table: Back over setup, QR, night, day, the drop question and 
 });
 
 test('result screen: Back closes the story scroll, then stays on the result', async ({ page }) => {
-  test.setTimeout(240_000);
-  await page.addInitScript(() => localStorage.setItem('werewolf_pref_village_size', '4')); // decided by the second morning
-  await startSolo(page, 'villager');
-  await expect
-    .poll(async () => {
-      if (await page.getByTestId('game-over-modal').isVisible()) return true;
-      // Choose a seat once: a confirm with nothing chosen is a blank vote, and tied days drag on.
-      if (!(await page.locator('[data-testid^="dock-player-"][aria-pressed="true"]').count()))
-        await page.locator('[data-testid^="dock-player-"]:not([disabled])').last().click({ timeout: 800 }).catch(() => {});
-      for (const id of ['gm-announcement-continue-btn', 'night-death-continue-btn', 'skip-skill-cutscene-btn', 'blindfold-skip-step-btn', 'blindfold-skip-night-btn', 'role-console-confirm-btn', 'day-console-go-vote-btn', 'voting-console-confirm-btn']) {
-        const b = page.getByTestId(id).first();
-        if (await b.isVisible()) await b.click({ timeout: 800 }).catch(() => {});
-      }
-      return false;
-    }, { timeout: 200_000, intervals: [500] })
-    .toBe(true);
+  // a finished match put in place, not played: how long a real one takes is up to the deal and the votes
+  await page.addInitScript((solo) => {
+    if (sessionStorage.getItem('seeded')) return;
+    sessionStorage.setItem('seeded', '1');
+    sessionStorage.setItem('werewolf_finished_solo', solo);
+  }, JSON.stringify(fixtureFinishedSolo(8)));
+  await open(page);
+  await expect(page.getByTestId('game-over-modal')).toBeVisible({ timeout: 30_000 });
   for (let i = 0; i < 2; i++) {
     await tap(page, 'gameover-story-btn');
     await expect(page.getByTestId('story-scroll')).toBeVisible();
