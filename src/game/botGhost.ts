@@ -3,7 +3,6 @@
 import { ROLES } from './roles.ts';
 import { personaOf } from './botPersona.ts';
 import { brainOn } from './botBrain.ts';
-import { VIEW_MAX } from './botMind.ts';
 import { plainName, type BotAiPrompt, type BotAiView } from './botAi.ts';
 import type { NightActions, Player } from '../types/game.ts';
 
@@ -13,7 +12,7 @@ export const isGhostTurn = (v: Pick<BotAiView, 'kind' | 'lang' | 'ghostChannel'>
 /** A ghost channel quiet for this long, with a person in it, hands one ghost the floor. */
 export const GHOST_QUIET_MS = 45_000;
 /** Lines of the ghost channel a ghost reads. */
-export const GHOST_LINES = VIEW_MAX.ghost;
+export const GHOST_LINES = 20; // = VIEW_MAX.ghost, written out: botMind.ts and this file import each other
 
 /** What was done in a night, as somebody watching every seat saw it. */
 export function nightDeeds(players: Player[], a: NightActions): string[] {

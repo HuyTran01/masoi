@@ -259,7 +259,8 @@ test('after the match: the Tanner that won always speaks, and counts and "vote t
   assert.equal(posted.length, 1);
   assert.equal(afterFault(posted[0], view(0)), false, posted[0]);
   const user = buildAfterPrompt(view(0)).user;
-  assert.match(user, /phải hiểu: bạn muốn bị treo/);
+  assert.match(user, /Bạn là Kẻ Chán Đời, muốn bị treo/);
+  assert.doesNotMatch(user, /phải hiểu|Cảm xúc/);
   assert.doesNotMatch(user, /Vài câu đúng giọng|Phiếu dính tới bạn|Làng đã treo/);
   assert.equal(afterFault('vote t làm chi', view(1)), true);
   assert.equal(afterFault('vote t làm chi', view(0)), false);
@@ -267,7 +268,7 @@ test('after the match: the Tanner that won always speaks, and counts and "vote t
   assert.equal(afterFault(`${NAMES[1]} vote t một lần là đủ`, view(0)), false);
 });
 
-test('after the match: every hook names its feeling and no day, and a Wolf never sounds wronged', () => {
+test('after the match: the bot is told no feeling and no day, and a Wolf never sounds wronged', () => {
   const view = (self: number, roleId: RoleId, hook: object, winner: string) =>
     ({ kind: 'chat', lang: 'vi', round: 3, chat: [], self: { id: `p${self}`, name: NAMES[self], roleId }, players: NAMES.slice(0, 3).map((name, i) => ({ id: `p${i}`, name, alive: true })),
       after: { hook, winner, roles: { p0: 'werewolf', p1: 'villager', p2: 'villager' }, ballots: [[1, 'p1', 'p0'], [1, 'p0', 'p2']], hangs: [[1, 'p0']] } }) as unknown as BotAiView;
@@ -277,7 +278,7 @@ test('after the match: every hook names its feeling and no day, and a Wolf never
   assert.equal(afterFault(`${NAMES[0]} bênh t mà`, view(1, 'villager', { t: 'trusted_wolf', who: 'p0' }, 'werewolves')), true);
   for (const h of [{ t: 'wolf_caught', day: 1, by: ['p1'] }, { t: 'wolf_won', since: 2, feat: { k: 'hung', day: 1, who: 'p2' } }]) {
     const user = buildAfterPrompt(view(0, 'werewolf', h, h.t === 'wolf_won' ? 'werewolves' : 'villagers')).user;
-    assert.match(user, /Cảm xúc của bạn lúc này: /);
+    assert.doesNotMatch(user, /Cảm xúc|phải hiểu|Chỉ nói chuyện đó|đáng khoe/);
     assert.doesNotMatch(user, /(?:ngày|đêm) \d/);
   }
 });
