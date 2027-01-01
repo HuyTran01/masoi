@@ -179,7 +179,7 @@ export function layoutNameplates(
     const others = faces.filter((f) => f.id !== undefined && f.id !== item.id);
     const mine = (r: Rect) => {
       const d = away(r, chin ?? { x: item.x, y: item.y, w: 0, h: 0 });
-      return others.every((f) => away(r, f) > d);
+      return others.every((f) => away(r, f) > d + 3); // a near tie reads either way
     };
     // straight over another head a plate that stands on a line reads as that head's
     const above = (r: Rect) => others.some((f) => overlaps(r, { x: f.x - f.w * 0.3, y: f.y - 28, w: f.w * 1.6, h: 28 }, -3));
@@ -193,6 +193,16 @@ export function layoutNameplates(
     // A focused (wide) plate keeps off the heads where other seat numbers go.
     const heads = isFocus(item) ? items.filter((i) => i.id !== item.id && i.mode === 'pill').map((i) => ({ x: i.x - PILL.w / 2, y: i.y - PILL.h, w: PILL.w, h: PILL.h })) : [];
     const roomy = (r: Rect) => free(r) && !heads.some((h) => overlaps(r, h, 3));
+    // The lantern string crosses the spot over its head: a talker stays by it, just under the string, if that still
+    // clears its face, and only climbs above the string on a line when it does not.
+    if (isFocus(item) && cord && chin && overlaps(box(0, item.w, item.h), cord)) {
+      const under = { ...box(0, item.w, item.h), y: cord.y + cord.h };
+      if (under.y + under.h <= chin.y && free(under)) {
+        placed.push({ id: item.id, mode: item.mode, leader: false, ...under });
+        memory.delete(item.id);
+        continue;
+      }
+    }
     // A focused plate may move anywhere that still reads as its own puppet's; an ordinary one only sits on its
     // head or torso, and a seat number only on the head.
     const noBack = item.footY === undefined || item.mode === 'role';
@@ -317,7 +327,7 @@ export function layoutNameplates(
       });
     const cost = (r: Rect) => (through(r) ? 1000 : 0) + Math.abs(r.x + r.w / 2 - item.x) * 2 + Math.abs(r.y + r.h - item.y);
     const line = [0, 1, 2, 3]
-      .flatMap((row) => [0, -14, 14, -28, 28, -42, 42, -56, 56].map((dx) => ({
+      .flatMap((row) => [0, -14, 14, -28, 28, -42, 42, -56, 56, -70, 70, -84, 84].map((dx) => ({
         x: Math.max(2, Math.min(viewport.w - 2 - wide, item.x + dx - wide / 2)),
         y: item.y - PILL.h - row * 26,
         w: wide,

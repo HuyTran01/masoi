@@ -508,12 +508,13 @@ for (const size of [8, 12]) {
 }
 
 // The owner plays 20 seats and calls chairs by number: on a phone every living seat keeps one, by day and at the vote.
-for (const [w, h] of [[390, 844], [360, 640]]) {
-  test(`20 seats at ${w}x${h}: every living seat shows its number, day and vote`, async ({ page }) => {
-    await page.setViewportSize({ width: w, height: h });
-    await startSolo(page, 'villager', 20);
+// The small sideways phones run 12 seats, where the clock and the lantern string leave the far chairs little room.
+for (const [size, w, h] of [[20, 390, 844], [20, 360, 640], [12, 568, 320], [12, 667, 375]]) {
+  test(`${size} seats at ${w}x${h}: every living seat shows its number, day and vote`, async ({ page }) => {
+    await startSolo(page, 'villager', size);
     await toDay(page, 'talk', false);
     await setPlayerAlive(page, true);
+    await page.setViewportSize({ width: w, height: h });
     for (const phase of ['day', 'vote']) {
       if (phase === 'vote') {
         await click(page, 'day-ready-vote-btn');
@@ -530,7 +531,7 @@ for (const [w, h] of [[390, 844], [360, 640]]) {
         await page.waitForTimeout(900);
         got = await seats();
       }
-      expect(got.living, 'a table still mostly alive').toBeGreaterThan(15);
+      expect(got.living, 'a table still mostly alive').toBeGreaterThan(size * 0.7);
       expect.soft(got.without, `${phase}: living seats with no number`).toEqual([]);
       // and no number was found by laying it on somebody: another plate, a face or a button
       const found = await overlaps(page);
