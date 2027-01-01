@@ -26,7 +26,7 @@ const brainOnly = (asked: Array<{ system: string; user: string }>) => {
     assert.match(p.system, /^Bạn là một người thật đang chơi Ma Sói/, p.user.slice(-200));
     assert.match(p.user, /Bàn này nói tiếng Anh/);
     assert.match(p.user, /Ma Sói \(tiếng Anh: Werewolf\)/);
-    assert.match(p.user, /Cách bạn nhắn: /);
+    assert.match(p.user, /How you type: /);
     assert.doesNotMatch(p.user, /Bạn hay xưng/);
     // no Vietnamese way of addressing, and the short length holds in English too
     assert.doesNotMatch(p.user, /gọi người khác/);

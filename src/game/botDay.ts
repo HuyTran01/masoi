@@ -14,6 +14,8 @@ export interface DayTurn {
   why: 'line' | 'free' | 'vote' | 'last' | 'hit';
   /** Set when the turn is handed out, for it to clear its own marks. */
   key?: string;
+  /** A person asked while the bot was thinking about its ballot: this turn casts it. */
+  takesBallot?: boolean;
   from?: string;
   text?: string;
   /** A person is waiting for it. */
@@ -29,7 +31,8 @@ export interface DayState {
    * Running turns, by the turn's own key: a bot can be typing one line while answering another, and each turn only
    * ever clears what it set itself.
    */
-  busy: Record<string, { bot: string; at: number; asking?: true; person?: boolean }>;
+  /** `ballot`: a turn only asked for a vote; `taken`: a person's line took that vote over, its answer is dropped. */
+  busy: Record<string, { bot: string; at: number; asking?: true; person?: boolean; ballot?: boolean; taken?: true }>;
   /** The key of the ordinary turn a model is answering: one head thinks at a time. */
   thinking?: string;
   seq?: number;
@@ -136,7 +139,7 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
   // every few seconds somebody outside a person's back and forth may speak, whoever the person is talking to
   if (!t.thinking && !t.queue.some((q) => q.why === 'free') && now - t.floor >= (t.gap ?? FLOOR_MS) && t.free < bots.length * 3) {
     // whoever has had no turn yet goes first; after that the talkative ones come round more often
-    const due = (id: string) => (t.had[id] ? (t.had[id] + 1) / personaOf(seatName(s, id)).chat + rng() : rng() - 1);
+    const due = (id: string) => (t.had[id] ? (t.had[id] + 1) / personaOf(seatName(s, id), s.seats.map((p) => p.name)).chat + rng() : rng() - 1);
     const free = (id: string) => (t.had[id] ?? 0) < PER_BOT && now - (t.duel?.[id] ?? -DUEL_MS) >= DUEL_MS && !t.queue.some((q) => q.botId === id && q.person) && !Object.values(t.busy).some((r) => r.bot === id);
     const next = bots.filter((b) => free(b.id)).map((b) => ({ b, at: due(b.id) })).sort((a, b) => a.at - b.at)[0]?.b;
     if (next) {
@@ -153,16 +156,21 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
   for (const turn of [...t.queue].sort((a, b) => rank(a) - rank(b) || a.at - b.at)) {
     const ordinary = !turn.person && turn.why !== 'last';
     // a person never waits for a line still being typed, only for an answer that bot is already writing
-    if (turn.at > now || Object.values(t.busy).some((r) => r.bot === turn.botId && (r.asking || !turn.person))) continue;
+    const own = Object.values(t.busy).filter((r) => r.bot === turn.botId);
+    // a ballot being thought about never makes a person wait: the answer takes the vote along
+    if (turn.at > now || own.some((r) => (turn.person ? r.asking && !r.ballot : true))) continue;
     if (ordinary && t.thinking) continue;
     if (!bots.some((b) => b.id === turn.botId)) {
       t.queue.splice(t.queue.indexOf(turn), 1);
       continue;
     }
     t.queue.splice(t.queue.indexOf(turn), 1);
-    if (turn.person) (t.duel ??= {})[turn.botId] = now;
+    if (turn.person) {
+      (t.duel ??= {})[turn.botId] = now;
+      for (const r of own) if (r.ballot && r.asking && !r.taken) (r.taken = true), (turn.takesBallot = true);
+    }
     turn.key = `${turn.botId}:${(t.seq = (t.seq ?? 0) + 1)}`;
-    t.busy[turn.key] = { bot: turn.botId, at: now, asking: true, ...(turn.person ? { person: true } : {}) };
+    t.busy[turn.key] = { bot: turn.botId, at: now, asking: true, ...(turn.person ? { person: true } : {}), ...(turn.why === 'last' ? { ballot: true } : {}) };
     if (ordinary) t.thinking = turn.key;
     t.had[turn.botId] = (t.had[turn.botId] ?? 0) + 1;
     due.push(turn);
@@ -187,10 +195,10 @@ export const fillBallots = <V extends { voterId: string; targetId: string }>(vot
 export const dayPending = (s: Pick<LiveTable, 'minds'>): boolean => Boolean(s.minds.talk && [...Object.values(s.minds.talk.busy), ...s.minds.talk.queue].some((r) => r.person));
 
 /** What this bot is shown on its turn: its own seat's view, the whole chat, the board, the clock and its notebook. */
-export function dayView(s: LiveTable, turn: Pick<DayTurn, 'botId' | 'why' | 'from' | 'text'>, now: number): BotAiView | null {
+export function dayView(s: LiveTable, turn: Pick<DayTurn, 'botId' | 'why' | 'from' | 'text' | 'takesBallot'>, now: number): BotAiView | null {
   const view = s.view('chat', turn.botId);
   if (!view) return null;
-  view.turn = { why: turn.why, ...(turn.from ? { from: turn.from, text: turn.text } : {}) };
+  view.turn = { why: turn.why, ...(turn.takesBallot ? { due: true } : {}), ...(turn.from ? { from: turn.from, text: turn.text } : {}) };
   view.book = s.minds.minds[turn.botId]?.book;
   view.nights = s.minds.minds[turn.botId]?.nights;
   view.pinned = s.table.claims;
@@ -232,49 +240,65 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
         room.live((s) => {
           const t = stateOf(s);
           turn.key = `${turn.botId}:${(t.seq = (t.seq ?? 0) + 1)}`;
-          t.busy[turn.key] = { bot: turn.botId, at: room.now(), asking: true };
+          t.busy[turn.key] = { bot: turn.botId, at: room.now(), asking: true, ballot: true };
         });
     }
+    const asked = room.now();
     const view = room.live((s) => dayView(s, turn, room.now()));
     if (!view) return;
     // a ballot is never held back for lack of calls; an answer comes before talk
     const ask = () => room.ask(view, ballot ? 'vote' : turn.person ? 'owed' : 'chatter', turn.person).catch(() => null) as Promise<Extract<BotAiDecision, { kind: 'chat' }> | null>;
     // one more try while there is time, then silence: no stock line ever stands in for its head
     const d = (await ask()) ?? ((view.left ?? 60) > 10 ? await ask() : null);
-    room.live((s) => {
+    const taken = room.live((s) => {
       const t = stateOf(s);
-      if (!turn.key) return;
-      delete t.busy[turn.key]?.asking;
+      const run = turn.key ? t.busy[turn.key] : undefined;
+      if (run) delete run.asking;
       if (t.thinking === turn.key) delete t.thinking;
+      return run?.taken;
     });
+    if (taken) {
+      // the turn answering the person casts the ballot: wait for it, so the caller sees what it did
+      const answering = (s: LiveTable) => Object.values(stateOf(s).busy).some((r) => r.bot === turn.botId && r.asking);
+      for (let i = 0; i < 40 && room.live(answering); i++) await room.sleep(500);
+      return;
+    }
     if (!d || d.kind !== 'chat') return;
     // it answered and cast nothing on a voting turn: its own choice, no stock pick stands in for it
-    if (!d.vote && (turn.why === 'vote' || turn.why === 'last')) room.hold?.(turn.botId);
+    if (!d.vote && (ballot || (turn.takesBallot && !room.live((s) => s.votes.some((v) => v.voterId === turn.botId))))) room.hold?.(turn.botId);
     if (d.book) room.keep((m) => (mindOf(m, turn.botId).book = d.book!.slice(0, BOOK_MAX)));
     const voting = room.live((s) => s.phase === 'day_voting');
-    if (d.think) room.keep((m) => addThought(m, { playerId: turn.botId, day: m.talk?.day ?? 1, when: voting ? 'vote' : 'dawn', think: d.think!, ...(d.vi ? { said: d.vi } : {}) }));
+    if (d.think) room.keep((m) => addThought(m, { playerId: turn.botId, day: m.talk?.day ?? 1, when: voting ? 'vote' : 'dawn', think: d.think!, ...(d.vi ? { said: d.vi.replace(/\n/g, ' ') } : {}) }));
     // a ballot is pressed, not spoken: a voting turn posts nothing
     if (d.vi && !ballot) {
       const name = room.live((s) => seatName(s, turn.botId));
-      const ms = typingMs(d.vi, personaOf(name ?? ''));
-      // one at a time: a line waits for the one being typed, an answer to a person waits for none
-      const wait = Math.min(ms, turn.person ? 1500 : 3000);
-      const start = room.live((s) => {
-        const t = stateOf(s);
-        (t.typed ??= []).push({ by: turn.botId, text: d.vi! });
-        const from = Math.max(room.now(), !turn.person && t.spoke > room.now() ? t.spoke : 0);
-        t.spoke = Math.max(t.spoke, from + wait);
-        return from;
-      }) ?? room.now();
-      room.typing({ playerId: turn.botId, channel: 'main', ms });
-      await room.sleep(start - room.now() + (room.pace?.(wait) ?? wait));
-      room.live((s) => {
-        const typed = stateOf(s).typed;
-        const mine = typed?.findIndex((l) => l.by === turn.botId && l.text === d.vi) ?? -1;
-        if (mine >= 0) typed!.splice(mine, 1);
-        if (!s.seats.some((p) => p.id === turn.botId && p.alive)) return;
-        s.post(turn.botId, { vi: d.vi!, en: d.en }, `bot_${turn.person ? 'reply' : 'talk'}_${s.matchKey}_${s.day}_${room.now().toString(36)}_${turn.botId}`);
-      });
+      const phase = room.live((s) => s.phase);
+      const en = (d.en ?? d.vi).split('\n');
+      // each message is typed and sent on its own, so others may speak in between; a phase that ends drops the rest
+      for (const [i, vi] of d.vi.split('\n').entries()) {
+        const ms = typingMs(vi, personaOf(name ?? '', room.live((s) => s.seats.map((p) => p.name))));
+        // one at a time: a line waits for the one being typed, an answer to a person waits for none
+        // (for a person the model's own time already was typing time: they have waited it)
+        const wait = turn.person && !i ? Math.max(300, Math.min(ms, 1500) - (room.now() - asked)) : Math.min(ms, turn.person ? 1500 : 3000);
+        const start = room.live((s) => {
+          if (s.phase !== phase) return;
+          const t = stateOf(s);
+          (t.typed ??= []).push({ by: turn.botId, text: vi });
+          const from = Math.max(room.now(), !turn.person && t.spoke > room.now() ? t.spoke : 0);
+          t.spoke = Math.max(t.spoke, from + wait);
+          return from;
+        });
+        if (start === undefined) break;
+        room.typing({ playerId: turn.botId, channel: 'main', ms });
+        await room.sleep(start - room.now() + (room.pace?.(wait) ?? wait));
+        room.live((s) => {
+          const typed = stateOf(s).typed;
+          const mine = typed?.findIndex((l) => l.by === turn.botId && l.text === vi) ?? -1;
+          if (mine >= 0) typed!.splice(mine, 1);
+          if ((i && s.phase !== phase) || !s.seats.some((p) => p.id === turn.botId && p.alive)) return;
+          s.post(turn.botId, { vi, en: en[i] ?? vi }, `bot_${turn.person ? 'reply' : 'talk'}_${s.matchKey}_${s.day}_${room.now().toString(36)}${i || ''}_${turn.botId}`);
+        });
+      }
       if (d.act) room.act?.(turn.botId, d.act, d.vi);
     }
     const vote = d.vote;

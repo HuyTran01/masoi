@@ -135,7 +135,7 @@ export interface BotAiView {
   /** Seconds left in this phase. */
   left?: number;
   /** A day turn of the bot's own head (botDay.ts): why it has the floor. */
-  turn?: { why: 'line' | 'free' | 'vote' | 'last' | 'hit'; from?: string; text?: string };
+  turn?: { why: 'line' | 'free' | 'vote' | 'last' | 'hit'; from?: string; text?: string; /** Its ballot falls due on this turn too. */ due?: boolean };
   /** WOLF BOTS ONLY: the pack's secret night chat (never present for any other role). */
   wolfTalk?: Array<{ from: string; text: string; by?: string }>;
   /** Chat only, wolf bots only: the bot answers inside the pack's night channel (not at the table). */
@@ -242,6 +242,9 @@ const PRIVATE_SYS = /Vai trò bí mật của bạn là|Your secret role is/i;
 /** A player asking for a joke: the bot then tells ONE complete short joke (setup + punchline) and heads back to the game. */
 export const JOKE_RE = /chuyện cười|kể (?:một |1 )?(?:chuyện )?(?:vui|đùa)|pha trò|\bjoke\b|funny story/i;
 const stripBotTag = (s: string): string => s.replace(/\s*\((?:bot|Bot)\)/g, '');
+
+/** Messages one day turn may send. */
+const SAY_MOST = 3;
 
 const clean = (s: unknown, max: number): string =>
   String(s ?? '')
@@ -606,7 +609,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
   if (Array.isArray(r.nights)) view.nights = r.nights.slice(-VIEW_MAX.nights).map((x: unknown) => clean(x, VIEW_MAX.night)).filter(Boolean);
   const why = (['line', 'free', 'vote', 'last', 'hit'] as const).find((x) => x === r.turn?.why);
   if (kind === 'chat' && why) {
-    view.turn = { why, ...(r.turn.from ? { from: clean(stripBotTag(String(r.turn.from)), VIEW_MAX.name), text: clean(stripBotTag(String(r.turn.text ?? '')), VIEW_MAX.typed) } : {}) };
+    view.turn = { why, ...(r.turn.due === true ? { due: true } : {}), ...(r.turn.from ? { from: clean(stripBotTag(String(r.turn.from)), VIEW_MAX.name), text: clean(stripBotTag(String(r.turn.text ?? '')), VIEW_MAX.typed) } : {}) };
     if (Array.isArray(r.votes)) view.votes = r.votes.filter((v: any) => ids.has(String(v?.voter)) && (ids.has(String(v?.target)) || v?.target === ABSTAIN)).slice(0, MAX_PLAYERS).map((v: any) => ({ voter: String(v.voter), target: String(v.target) }));
   }
   if (Number(r.left) > 0) view.left = Math.min(VIEW_MAX.left, Math.floor(Number(r.left)));
@@ -1279,7 +1282,8 @@ function buildNightPrompt(view: BotAiView): BotAiPrompt {
 // ---------- decision parsing ----------
 
 function tryParseObj(raw: string): Record<string, any> | null {
-  for (const cand of [raw, raw.replace(/\r?\n/g, '\\n').replace(/\t/g, '\\t')]) {
+  // (line breaks and tabs are escaped inside strings only: a model writes them raw there when it sends two messages)
+  for (const cand of [raw, raw.replace(/"(?:[^"\\]|\\[\s\S])*"/g, (s) => s.replace(/\r?\n/g, '\\n').replace(/\t/g, '\\t'))]) {
     try {
       const o = JSON.parse(cand);
       if (o && typeof o === 'object' && !Array.isArray(o)) return o;
@@ -1573,9 +1577,14 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
     Object.assign(kept, ballot ? { vote: ballot } : {}, thought ? { think: thought } : {});
     // its own words as written: no stock line, no second draft; only what is typed is said, never what is thought
     const line = (v: unknown) => clean(v, 200).replace(/^["«]+|["»]+$/g, '').replace(/[«»]/g, '');
-    const vi = line(o.say);
+    // a day turn may send up to three messages, a line each; the pack's channel gets one
+    const said = (v: unknown) => {
+      const parts = String(v ?? '').split(/[\r\n]+/).map(line).filter(Boolean);
+      return view.turn ? parts.slice(0, SAY_MOST).join('\n') : parts.join(' ');
+    };
+    const vi = said(o.say);
     if (!vi) return { kind: 'chat', quiet: true, ...kept };
-    return { kind: 'chat', vi, en: (view.lang === 'both' && line(o.say_en)) || vi, ...kept };
+    return { kind: 'chat', vi, en: (view.lang === 'both' && said(o.say_en)) || vi, ...kept };
   }
 
   if (view.kind === 'chat') {

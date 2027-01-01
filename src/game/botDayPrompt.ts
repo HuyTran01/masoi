@@ -1,11 +1,11 @@
 // Day-time prompts: one person's chat in their own words, written from their own head (botMind.ts).
 // The role rules live in botAi.ts: by the time a view gets here, a line the village reads carries no wolf knowledge.
-import { CHAT } from './botGhost.ts';
+import { CHAT } from './botBrain.ts';
 import { escapeRe } from './escapeRe.ts';
 import { ROLES } from './roles.ts';
 import { oldTalkOnly } from './oldFriends.ts';
 import { ruleAsked } from './botRules.ts';
-import { withoutHabits, personaOf, type Persona, type Pushed } from './botPersona.ts';
+import { withoutHabits, personaOf, personLines, type Persona, type Pushed } from './botPersona.ts';
 import { bones, callsDead, gutOnly, shortNames } from './botVoice.ts';
 import { ABSTAIN, JOKE_RE, goalFor, habitLine, mentionsName, plainName, type Again, type BotAiPrompt, type BotAiView, type SayTask } from './botAi.ts';
 import type { RoleId } from '../types/game.ts';
@@ -624,7 +624,6 @@ function asideTask(v: BotAiView, vi: boolean): string {
 export function buildAfterPrompt(v: BotAiView): BotAiPrompt {
   const vi = v.lang !== 'en';
   const both = v.lang === 'both';
-  const p = personaOf(v.self.name.replace(/[«»]/g, ''));
   const nm = nameOf(v);
   const a = v.after!;
   const roleOf = (id: string) => (a.roles[id] ? ROLES[a.roles[id]].name[vi ? 'vi' : 'en'] : '?');
@@ -676,7 +675,9 @@ export function buildAfterPrompt(v: BotAiView): BotAiPrompt {
     ? 'Muốn nói gì thì nói, theo tính của bạn: một câu ngắn như đang chat, dưới 14 chữ. Nhắc tới chuyện ván thì đúng như bài đã lật ở trên.'
     : 'Say whatever you like, the way your temper would: one short line as typed in a chat, under 14 words. What you say about the match has to fit the cards above.';
   const user = [
-    who(v, p, vi, false),
+    // the same person as at the table: the two lines the bot's own head is told
+    personLines(nm(me).replace(/[«»]/g, ''), v.lang, v.players.map((x) => x.name.replace(/[«»]/g, ''))),
+    vi ? VI_RULES : EN_RULES,
     vi ? `Ván vừa xong, bài đã lật hết. ${winner}. Bạn cầm vai ${roleOf(me)}.` : `The match is over and every card is up. ${winner}. You were the ${roleOf(me)}.`,
     ...(side ? [vi ? `Phe của bạn: ${side.wolf ? 'Sói' : 'Dân'}, vừa ${side.won ? 'THẮNG' : 'THUA'}.` : `Your side: ${side.wolf ? 'Werewolves' : 'village'}, which just ${side.won ? 'WON' : 'LOST'}.`] : []),
     `${vi ? 'Chuyện của bạn' : 'What happened to you'}: ${fact}`,

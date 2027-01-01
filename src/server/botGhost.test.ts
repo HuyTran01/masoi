@@ -62,7 +62,7 @@ test('a ghost is told what the dead see and what it did, and no task', () => {
   assert.equal(quick, 'low');
   assert.equal(view.wolfTalk, undefined);
   // what it wrote alive is marked as a guess made blind, and no ghost turn writes over it
-  for (const must of ['Sói ván này: «Wendy», «Minh Khôi».', 'cũng thấy hết vai y như bạn', 'khi chưa biết vai ai', 'thường 3 tới 10 chữ', 'Cách người ta chat lúc chơi:']) assert.ok(user.includes(must), `${must}\n${user}`);
+  for (const must of ['Sói ván này: «Wendy», «Minh Khôi».', 'cũng thấy hết vai y như bạn', 'khi chưa biết vai ai', 'Bạn là «Thảo Vy», ', 'Cách bạn gõ: ', 'Cách người ta chat lúc chơi:']) assert.ok(user.includes(must), `${must}\n${user}`);
   assert.doesNotMatch(user, /"book"/);
   assert.deepEqual(parseBotAiDecision(view, '{"nghi":"x","say":"ừ oan thật","book":"y"}'), { kind: 'chat', vi: 'ừ oan thật', en: 'ừ oan thật' });
   assert.deepEqual(parseBotAiDecision(view, '{"say":"","book":"z"}'), { kind: 'chat', quiet: true });
@@ -72,7 +72,7 @@ test('a ghost is told what the dead see and what it did, and no task', () => {
   const at = (start: string) => asked.findIndex((l) => l.startsWith(start));
   assert.ok(at('Cách người ta chat') > at('Kênh Hồn Ma') && at('Ai trong kênh này cũng thấy') === at('Nhắn thì ngắn') - 1, asked.join('\n'));
   const english = buildBotAiPrompt({ ...view, lang: 'en' }).user;
-  for (const must of ['Bàn này nói tiếng Anh', 'Cách bạn nhắn: ', '(tiếng Anh: Werewolf)']) assert.ok(english.includes(must), must);
+  for (const must of ['Bàn này nói tiếng Anh', 'How you type: ', '(tiếng Anh: Werewolf)']) assert.ok(english.includes(must), must);
 });
 
 test('Solo: the server reads a ghost view as built, and takes from it nothing a living bot alone may hold', () => {

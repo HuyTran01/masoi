@@ -4,7 +4,7 @@
 import { ROLES } from './roles.ts';
 import { drawTips } from './roleTips.ts';
 import type { NightActions, Player, RoleId } from '../types/game.ts';
-import { personaOf } from './botPersona.ts';
+import { personLines } from './botPersona.ts';
 import { shortNames } from './botVoice.ts';
 import { MEMORY_TEXT, seatOrder } from './botDayPrompt.ts';
 import { nightCandidates, plainName, poisonAllowed, type BotAiPrompt, type BotAiView } from './botAi.ts';
@@ -26,6 +26,27 @@ const SYSTEM =
 const RULES =
   'Đêm bầy Sói cắn một người. Ngày cả làng bàn rồi bỏ phiếu treo một người, được bỏ phiếu trắng. ' +
   'Sói thắng khi số Sói bằng số người còn lại, làng thắng khi hết Sói.';
+
+/** How a claim is weighed, the same for every seat. */
+const WEIGH = [
+  'Cân lời khai:',
+  '- So lời khai với bộ bài. Vai chỉ có một lá mà hai người cùng nhận thì chắc chắn có đứa nói dối. Một người nhận mà không ai nhận lại thì nhiều khả năng là thật, vì người cầm lá thật ít khi ngồi yên cho đứa khác mạo danh; chưa rõ có ai nhận lại không thì hỏi được.',
+  '- Khai sớm hay khai muộn, nói gấp hay nói chậm, tự nó không cho biết thật hay giả.',
+  '- Bị chỉ mặt là Sói thì người ngay hay Sói đều cãi; Sói còn có thể nhận bừa một vai để thoát. Lảng đi thì cả bàn càng tin lời tố.',
+].join('\n');
+/** How people type while they play, the living and the dead. */
+export const CHAT = [
+  'Cách người ta chat lúc chơi:',
+  '- Đọc thấy gì thì bật ra phản ứng trước: ngạc nhiên, nghi, cười, bực. Nhiều tin chỉ hai ba chữ.',
+  '- Không thuyết trình suy nghĩ của mình, không nhắc lại điều ai cũng vừa đọc, không lịch sự đều đều.',
+  '- Không gọi tên người ta ở mọi câu, không chèn "bạn" hay "mn" cho đủ câu. Nói về người thứ ba thì gọi tên trống, "nó", "ổng", "bả".',
+  '- Ý nào mình nói rồi thì thôi, không nói lại bằng chữ khác.',
+  '- Chữ quen miệng lâu lâu mới ra, không phải tin nào cũng có.',
+  '- "Ông" hay "bà", "anh" hay "chị" là theo người được gọi, dù phần tả cách bạn gõ ghi "gọi bà" hay "gọi ông"; chưa rõ nam hay nữ thì gọi tên.',
+  '- Điều ai đó vừa nói rõ trong chat thì đọc lấy, đừng hỏi lại.',
+  '- Bàn có người lạ, cả trẻ con: cáu thì cáu nhưng không văng tục.',
+].join('\n');
+const END = 'Tự nghĩ xem bạn biết gì mà người khác không biết, ai đang muốn gì, phe mình cần gì lúc này, rồi tự quyết: thật hay dối, nói hay im.';
 
 /**
  * What each seat itself did or saw tonight, dated, for its own head to keep: a notebook may forget, this does not.
@@ -64,14 +85,11 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   const name = (id: string) => view.players.find((p) => p.id === id)?.name ?? '?';
   const names = (ids: string[]) => ids.map(name).join(', ');
   const me = view.self;
-  const persona = personaOf(me.name.replace(/[«»]/g, ''));
   const en = view.lang === 'en';
   const roleName = (r: RoleId) => `${ROLES[r].name.vi}${en ? ` (tiếng Anh: ${ROLES[r].name.en})` : ''}`;
-  // how much it talks is how often; every message is a short one
-  const often = persona.chat >= 0.7 ? ', hay nhắn nhiều tin' : persona.chat <= 0.45 ? ', ít khi nhắn' : '';
-  // "ông", "bà", "anh" go by the one spoken to, never by the speaker's habit
-  const pair = persona.goi === 'ông' || persona.goi === 'bà' ? '"ông" hay "bà"' : persona.goi === 'anh' ? '"anh" hay "chị"' : '';
-  const calls = pair ? `gọi người khác ${pair} tùy họ là nam hay nữ, chưa rõ thì gọi tên hoặc "bạn"` : `gọi người khác "${persona.goi}"`;
+  // the whole table's names, so two seats never borrow the same person
+  const table = view.players.map((x) => x.name.replace(/[«»]/g, ''));
+  const you = personLines(me.name.replace(/[«»]/g, ''), view.lang, table);
   const role = ROLES[me.roleId];
   // the facts of its role come whole; the experience is drawn for this seat in this match, never an order
   const tips = drawTips(me.roleId, `${view.seed}:${me.id}`, en ? 'en' : 'vi');
@@ -112,6 +130,12 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
     for (const d of deaths.filter((x) => x.round === r && x.how !== 'night' && x.how !== 'lynch')) past.push(`Ngày ${r} chết thêm: ${name(d.id)}.`);
   }
   for (const c of view.pinned ?? []) {
+    if (c.by === me.id) {
+      // what it has told the village itself gets a line of its own: among the others' it was forgotten
+      known.push(`Bạn đã nói với cả làng (ngày ${c.day}): tự nhận ${ROLES[c.role].name.vi}${c.wolves.length ? `, bảo ${names(c.wolves)} là Sói` : ''}${c.goods.length ? `, bảo ${names(c.goods)} không phải Sói` : ''}.`);
+      for (const r of c.replies) past.push(`${name(r.id)} đáp lại bạn: "${r.text.replace(/"/g, '')}"`);
+      continue;
+    }
     past.push(`Ngày ${c.day}: ${name(c.by)} tự nhận là ${ROLES[c.role].name.vi}${c.wolves.length ? `, bảo ${names(c.wolves)} là Sói` : ''}${c.goods.length ? `, bảo ${names(c.goods)} không phải Sói` : ''}.`);
     for (const r of c.replies) past.push(`${name(r.id)} đáp lại ${name(c.by)}: "${r.text.replace(/"/g, '')}"`);
   }
@@ -186,9 +210,10 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
         ? [`Phiếu hiện tại: ${view.votes?.length ? view.votes.map((v) => `${name(v.voter)} → ${who(v.target)}`).join('; ') : 'chưa ai bỏ'}. Phiếu của bạn: ${view.myVote ? who(view.myVote) : 'chưa bỏ'}.`]
         : []),
       t.why === 'line' ? `${t.from} vừa nhắn: "${t.text}".` : t.why === 'hit' ? `${t.from} vừa ${t.text} vào bạn.` : t.why === 'vote' ? 'Tới lượt bạn bỏ phiếu.' : t.why === 'last' ? 'Sắp hết giờ mà bạn chưa bỏ phiếu: đây là lượt cuối.' : 'Chưa ai hỏi riêng bạn, muốn nói gì thì nói.',
+      ...(t.due ? ['Tới lượt bạn bỏ phiếu luôn trong lượt này.'] : []),
       ...(ballot ? ['Lượt này chỉ bỏ phiếu, không nhắn.'] : ['Muốn nói thì nói, không thì im.']),
     ].join('\n');
-    const line = ballot ? '' : `,"say":"<tin nhắn bạn gõ trên điện thoại giữa ván, dài chỉ khi có chuyện phải kể; để trống nếu im>"${view.lang === 'both' ? ',"say_en":"<câu đó bằng tiếng Anh>"' : ''}`;
+    const line = ballot ? '' : `,"say":"<tin nhắn bạn gõ trên điện thoại giữa ván; thường một tin, đang hăng hay đang bị tố thì hai ba tin cụt liền nhau, mỗi tin một dòng; để trống nếu im>"${view.lang === 'both' ? ',"say_en":"<câu đó bằng tiếng Anh>"' : ''}`;
     reply = `{"nghi":"<bạn đang tính gì, một hai câu ngắn>"${line}${voting ? ',"vote":"<tên người bạn bỏ phiếu treo | trắng | giữ nguyên>"' : ''},"book":"<sổ tay mới>"}`;
   } else {
     const last = view.wolfTalk?.at(-1);
@@ -203,8 +228,9 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   }
 
   const user = [
-    `Bạn là ${me.name}. Tính bạn: ${persona.tinh}${often}. Tin nào bạn gõ cũng ngắn, thường 3 tới 10 chữ. ${en ? `Cách bạn nhắn: ${persona.en}.` : `Bạn hay xưng "${persona.xung}", ${calls}.`}`,
+    you,
     rules,
+    WEIGH,
     'Bộ bài chia ván này (ai cũng xem được; vai không có tên ở đây thì ván này không có):',
     ...deck.map((r) => `- ${dealt.filter((x) => x === r).length} ${roleName(r)}: ${ROLES[r].description.vi}`),
     `Bạn cầm: ${roleName(me.roleId)}.`,
@@ -222,7 +248,9 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
     ...say('Chat của bầy Sói', view.wolfTalk ?? []),
     now,
     ...(view.left ? [`Còn khoảng ${view.left} giây.`] : []),
-    'Tự nghĩ xem bạn biết gì mà người khác không biết, ai đang muốn gì, phe mình cần gì lúc này, rồi tự quyết. Nhắn thì như đang chat, không văn vẻ.',
+    // only a turn with something to type is told how people type
+    ...(reply.includes('"say"') ? [CHAT] : []),
+    END,
     ...(en ? ['Bàn này nói tiếng Anh: "say" và "nghi" viết bằng tiếng Anh. "say" ngắn như người ta gõ lúc chơi, thường 3 tới 10 từ.'] : []),
     '"book" là sổ tay bạn mang sang các lượt sau: ghi lại điều đáng nhớ và điều bạn đang tính, dưới 80 chữ, thay cho sổ cũ.',
     `Trả: ${reply}`,
