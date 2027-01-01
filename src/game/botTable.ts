@@ -1060,7 +1060,9 @@ function frontRunners(t: TableState, ctx: TableCtx): string[] {
   for (const v of ctx.votes) add(v.targetId, 1);
   for (const [id, n] of Object.entries(t.shout)) add(id, Math.min(2, n) * 0.5);
   for (const c of t.claims) if (c.role === 'seer') c.wolves.forEach((id) => add(id, 2));
-  return [...score].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 2).map(([id]) => id);
+  // ties by chance: an order by id or seat hands every one of them to the same people (an account sorts before every bot)
+  const lot = new Map([...score.keys()].map((id) => [id, ctx.rng()]));
+  return [...score].sort((a, b) => b[1] - a[1] || lot.get(a[0])! - lot.get(b[0])!).slice(0, 2).map(([id]) => id);
 }
 
 /** People close ranks before a vote ends: somebody calls a name, and each bot decides for itself (botRun's pile). */
