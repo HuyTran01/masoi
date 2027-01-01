@@ -114,7 +114,9 @@ export function layoutNameplates(
   /** Other players' bodies: avoided when there is room, never a reason to hide a plate. */
   bodies: ReadonlyArray<Rect & { id: string }> = [],
   /** Faces: avoided like `blocked`. Another player's face (one with an `id`) is never covered for lack of room. */
-  faces: ReadonlyArray<Rect & { id?: string }> = []
+  faces: ReadonlyArray<Rect & { id?: string }> = [],
+  /** The lantern string, also in `blocked`: a seat number lies over it before a chair goes without one. */
+  cord?: Rect
 ): { placed: Placed[]; memory: LayoutMemory } {
   const order = [...items].sort(
     (a, b) =>
@@ -265,11 +267,16 @@ export function layoutNameplates(
     }
     // No room for more: just the seat number, on the head (over a face if it must), else torso, else just higher.
     // It may touch its neighbours and slide half its width, as long as it still reads as this puppet's.
-    for (const [k, dx] of [0, ...(item.footY === undefined ? [] : [onBack]), 1].flatMap((k) => [0, -14, 14].map((dx) => [k, dx]))) {
-      const r = box(k, PILL.w, PILL.h);
+    // A full table on a phone can leave a seat no such spot, and every chair needs its number: then it lies over the
+    // lantern string, and last of all goes higher, nearer a neighbour or not, with the line down to say whose it is.
+    const near = [0, ...(item.footY === undefined ? [] : [onBack]), 1];
+    const spots = [[near, false, false], [near, false, true], [[1, 2], true, true]] as const;
+    const wide = raw.mode === 'pill' ? Math.max(PILL.w, raw.w) : PILL.w; // a number with its speaker is wider
+    for (const [k, dx, far, over] of spots.flatMap(([ks, far, over]) => ks.flatMap((k) => [0, -14, 14].map((dx) => [k, dx, far, over] as const)))) {
+      const r = box(k, wide, PILL.h);
       r.x += dx;
-      if (!inside(r) || placed.some((p) => overlaps(r, p, -2)) || blocked.some((b) => overlaps(r, b)) || faces.some((f) => f.id !== undefined && overlaps(r, f)) || ((k || dx) && !own(r))) continue;
-      placed.push({ id: item.id, mode: 'pill', leader: false, ...r });
+      if (!inside(r) || placed.some((p) => overlaps(r, p, -2)) || blocked.some((b) => !(over && b === cord) && overlaps(r, b)) || faces.some((f) => f.id !== undefined && overlaps(r, f)) || (!far && (k || dx) && !own(r))) continue;
+      placed.push({ id: item.id, mode: 'pill', leader: Boolean(far), ...r });
       memory.delete(item.id); // else hysteresis re-inflates the pill to full width at a spot that only fit the pill
       break;
     }

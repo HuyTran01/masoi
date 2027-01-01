@@ -505,3 +505,37 @@ for (const size of [8, 12]) {
     }
   });
 }
+
+// The owner plays 20 seats and calls chairs by number: on a phone every living seat keeps one, by day and at the vote.
+for (const [w, h] of [[390, 844], [360, 640]]) {
+  test(`20 seats at ${w}x${h}: every living seat shows its number, day and vote`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: h });
+    await startSolo(page, 'villager', 20);
+    await toDay(page, 'talk', false);
+    await setPlayerAlive(page, true);
+    for (const phase of ['day', 'vote']) {
+      if (phase === 'vote') {
+        await click(page, 'day-ready-vote-btn');
+        await click(page, 'day-console-go-vote-btn');
+        await expect(page.getByTestId('vote-prints')).toBeVisible({ timeout: 30_000 });
+      }
+      await page.waitForTimeout(2500);
+      const seats = () => page.evaluate(() => {
+        const plates = [...document.querySelectorAll<HTMLElement>('[data-testid="player-nameplate"][data-player-id^="bot_"][data-alive="true"]')];
+        return { living: plates.length, without: plates.filter((e) => e.style.display === 'none').map((e) => `${Number(e.dataset.playerId!.slice(4)) + 1}`) };
+      });
+      let got = await seats();
+      if (got.without.length) {
+        await page.waitForTimeout(900);
+        got = await seats();
+      }
+      expect(got.living, 'a table still mostly alive').toBeGreaterThan(15);
+      expect.soft(got.without, `${phase}: living seats with no number`).toEqual([]);
+      // and no number was found by laying it on somebody: another plate, a face or a button. A bare "player-nameplate"
+      // is the hairline down from a raised number: its slanting box reaches further than the line does
+      const found = await overlaps(page);
+      const bad = [...found.pairs.filter((p) => /player-nameplate\(/.test(p) && !/bubble|player-nameplate(?!\()/.test(p)), ...found.covered.filter((c) => c.startsWith('player-nameplate'))];
+      expect.soft(bad, `${phase}: a plate lies on something`).toEqual([]);
+    }
+  });
+}

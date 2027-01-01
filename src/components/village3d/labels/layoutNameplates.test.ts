@@ -292,3 +292,20 @@ test('a name keeps off the whole of a neighbour\'s head, not only the face box',
   assert.ok(talker, 'the talker keeps a plate');
   assert.ok(!overlaps(talker, head), `the ${talker.mode} plate lies over the head beside it: ${JSON.stringify(talker)}`);
 });
+
+// Seat 5 of 20 on a 390px phone: hard against the left edge, a neighbour's head 5px into its own spot, a number and a
+// head on its back. It still gets its number, raised, with the line down to it.
+test('a seat with no spot near its head still gets its number, on a line', () => {
+  const view = { w: 390, h: 844 };
+  const item = (id: string, x: number, y: number): PlateItem => ({
+    id, x, y, footY: y + 40, w: PILL.w, h: PILL.h, mode: 'pill', selected: false, speaking: false, mayor: false, hovered: false, depth: Number(id), seat: Number(id),
+  });
+  const faces = [{ id: '6', x: 29, y: 470, w: 13, h: 13 }, { id: '4', x: 20, y: 504, w: 14, h: 14 }];
+  // neighbours' bodies all round, so that a raised number sits nearer one of them than its own puppet
+  const bodies = [{ id: '6', x: 28, y: 483, w: 15, h: 30 }, { id: '4', x: 8, y: 425, w: 15, h: 25 }];
+  const { placed } = layoutNameplates([item('5', 14, 480)], view, [], new Map(), bodies, faces);
+  const own = placed.find((p) => p.id === '5');
+  assert.ok(own, 'no number for the seat');
+  assert.equal(own.leader, true);
+  assert.ok(faces.every((f) => !overlaps(own, f)), `the number lies on a head: ${JSON.stringify(own)}`);
+});

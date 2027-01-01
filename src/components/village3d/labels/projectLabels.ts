@@ -193,7 +193,7 @@ export function projectLabels(
   // A lantern's name shows for two seconds as it opens: living plates step aside instead of crossing it.
   const lanterns = Array.from(document.querySelectorAll('[data-lantern-name]'), (el) => el.getBoundingClientRect()).map((r) => ({ x: r.left, y: r.top, w: r.width, h: r.height }));
   const blocked = [...hudRects(cW, cH, st.phase), ...(keepClear ? [keepClear] : []), ...lanterns];
-  const res = layoutNameplates(items, { w: cW, h: cH }, blocked, memory, bodies, faces);
+  const res = layoutNameplates(items, { w: cW, h: cH }, blocked, memory, bodies, faces, keepClear ?? undefined);
   memory = res.memory;
   // the thin line from a lifted plate down to its owner: a spoken line keeps off it too
   const leaders: Rect[] = [];
