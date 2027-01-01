@@ -9,6 +9,9 @@ import { shortNames } from '../game/botVoice.ts';
 import { newTable } from '../game/botTable.ts';
 import { turn } from './talkRig.ts';
 
+// what is read here is the old scripted prompts; the brain's own are botBrain.test.ts
+process.env.MASOI_BRAIN = 'old';
+
 const names = ['Quốc Huy', 'Lan Anh', 'Tuấn Kiệt', 'Khánh Linh', 'Đức Anh', 'Thảo Vy'];
 const denies = (line: string, own: string[], to?: string, voted: string[] = []) => deniesSelf(line, { own, voted, to, names });
 

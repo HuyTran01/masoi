@@ -10,6 +10,9 @@ import { canWriteTo, namedPrey, tabAtPhaseChange } from '../game/chatChannels.ts
 import type { Phase, Player } from '../types/game.ts';
 import { startPast } from './testGate.ts';
 
+// what is read here is the old scripted prompts; the brain's own are botBrain.test.ts
+process.env.MASOI_BRAIN = 'old';
+
 const MARK = 'PACKMARK';
 const BITE = /cắn|giết|\bbite\b|\bkill/i;
 const flush = async () => {

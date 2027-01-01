@@ -14,6 +14,9 @@ import { buildSoloView } from '../game/soloAi.ts';
 import { callsMate } from '../game/wolfTell.ts';
 import { turn } from './talkRig.ts';
 
+// what is read here is the old scripted prompts; the brain's own are botBrain.test.ts
+process.env.MASOI_BRAIN = 'old';
+
 const view = (over: Partial<BotAiView> = {}): BotAiView => ({
   kind: 'chat',
   lang: 'vi',

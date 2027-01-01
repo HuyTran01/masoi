@@ -8,6 +8,7 @@ import { getDyingWolfVictimsForWitch } from '../game/rules.ts';
 import { ROLES } from '../game/roles.ts';
 import { buildBaseView, buildPublicFacts, followsPack, hideNewWolves, inferAct, mentionsName, packFor, packVoteWish, plainName, replyFrom, toGhostTalk, toViewChat, toWolfTalk, type BotAct, type BotAiView, type PublicFacts } from '../game/botAi.ts';
 import { emptyMinds, mindOf, nightThought, type BotTyping } from '../game/botMind.ts';
+import { brainOn } from '../game/botBrain.ts';
 import { matchBallots, matchHangs, pickReactors, runAfterTalk } from '../game/afterMatch.ts';
 import { ballotWords, blindBallot, dressView, lateLine, recordVote, runTableJob, shoutsVote, type AskFor, type BotRoom, type LiveTable } from '../game/botRun.ts';
 import { CAMPFIRE_ABSTAIN_ID } from '../game/agrouMechanics.ts';
@@ -115,7 +116,11 @@ export function buildOnlineBotView(
   if (match.roleDeck?.length) view.deck = [...new Set(match.roleDeck)];
   if (!view.pack && wolfSince !== undefined && (bot.roleId === 'werewolf' || bot.roleId === 'wolf_pup')) view.newWolf = true;
   if (bot.loverId) view.lover = bot.loverId;
-  if (kind !== 'night' && match.botNightMemory?.[bot.id]?.length) view.mem = match.botNightMemory[bot.id];
+  if (match.botNightMemory?.[bot.id]?.length) view.mem = match.botNightMemory[bot.id];
+  // its notebook, what was claimed out loud and the seconds left: what the brain plays from (botBrain.ts)
+  view.book = match.botMinds?.minds[bot.id]?.book;
+  view.pinned = match.botMinds?.table?.claims;
+  if (match.phaseEndsAt > Date.now()) view.left = Math.round((match.phaseEndsAt - Date.now()) / 1000);
   if (bot.roleId === 'seer') view.seen = seerChecks(match, bot.id);
   if (step === 'witch') {
     view.witch = {
@@ -132,7 +137,7 @@ export function buildOnlineBotView(
     if (wt.length) view.wolfTalk = wt;
   }
   if (kind === 'vote') view.votes = match.dayVotes.map((v) => ({ voter: v.voterId, target: v.targetId }));
-  if (kind !== 'night') view.facts = onlineFacts(room, match);
+  view.facts = onlineFacts(room, match);
   view.seed = `${match.matchId}`; // each bot reads the seats in an order of its own
   // Own vote while voting is open: public on the board, so the bot never denies or misstates it.
   if (kind !== 'night' && match.phase === 'day_voting') view.myVote = match.dayVotes.find((v) => v.voterId === bot.id && v.targetId)?.targetId ?? null;
@@ -200,6 +205,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           (_r, m, bridge) => {
             if (!applyBotAiNightDecision(m, bridge, expect, d)) return false;
             if (view.self) nightThought((m.botMinds ??= emptyMinds()), view.self.id, expect.round, d);
+            if (d.book) mindOf((m.botMinds ??= emptyMinds()), view.self.id).book = d.book;
             return true;
           },
           { silent: true }
@@ -763,6 +769,14 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       clearTimeout(timer);
     }
     const said = d?.kind === 'chat' && d.vi ? d : null;
+    if (d?.kind === 'chat' && d.book) {
+      const book = d.book;
+      rooms.withLive(code, (_r, m) => {
+        if (m.matchId === j.expect.matchId) mindOf((m.botMinds ??= emptyMinds()), j.bot.id).book = book;
+        return false;
+      });
+    }
+    if (d?.kind === 'chat' && d.quiet) return;
     // A canned line arrives after a moment, like somebody typing it.
     // A dropped line is treated exactly like a model that failed: same canned line, same pace, whoever speaks.
     if (!said) await pause((channel === 'main' ? 900 : 1200) + i * 1800);
@@ -801,7 +815,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
       (_room, m, bridge) => {
         if (m.matchId !== j.expect.matchId || (channel !== 'main' && m.phase === 'game_over')) return false;
         // read at the moment it is posted: two packmates composing at once must not both take the last place
-        const line = channel === 'wolf' ? packSay(m, _room.chatMessages, ready.live.id, ready.line as { vi: string; en: string }, () => scriptedPackVoted(castName(m, ready.live.id) ?? null)) : ready.line;
+        // at night the brain's own words stand: nothing rewrites them to follow the pack (by day a ballot already in still binds)
+        const line = channel === 'wolf' && !(ready.own && brainOn() && m.phase === 'night') ? packSay(m, _room.chatMessages, ready.live.id, ready.line as { vi: string; en: string }, () => scriptedPackVoted(castName(m, ready.live.id) ?? null)) : ready.line;
         msg = {
           id: j.id,
           senderId: ready.live.id,

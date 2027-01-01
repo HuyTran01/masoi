@@ -16,6 +16,9 @@ import { applyStorylineRoleSetup } from '../game/smartAI.ts';
 import { applyOnlineNightAction, createOnlineMatchState, openGate, tickOnlineMatchIfDue, type MatchRoomBridge } from './onlineMatchEngine.ts';
 import type { RoleId } from '../types/game.ts';
 
+// what is read here is the old scripted prompts; the brain's own are botBrain.test.ts
+process.env.MASOI_BRAIN = 'old';
+
 const isWolf = (r: RoleId) => r === 'werewolf' || r === 'wolf_pup';
 
 test('tables of 4-6 are dealt one wolf and never Cupid or the Hunter', () => {

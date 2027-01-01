@@ -301,6 +301,8 @@ export function claimHead(
 
 export interface BotMind {
   day: number;
+  /** Its own notebook, written by the model and read by nothing but the model (botBrain.ts). */
+  book?: string;
   /** `day:seat` the scripted pick gave this morning (botRun.ts spreadLean). */
   leant?: string;
   suspects: BotSuspect[];

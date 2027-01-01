@@ -12,6 +12,7 @@ import { flat, insults, isSilenceTalk, HUNCHES, plainTalk, shortNames } from './
 import { callsMate, claimsAbsentRole, givesSelfAway } from './wolfTell.ts';
 import { personaOf, isWoman } from './botPersona.ts';
 import type { Says } from './botTable.ts';
+import { buildBrainPrompt, isBrainTurn } from './botBrain.ts';
 import { cleanOldFriend, type OldFriend } from './oldFriends.ts';
 import { cleanAfter, type AfterView } from './afterMatch.ts';
 import { buildAfterPrompt, buildGhostPrompt, buildHearPrompt, buildPackPrompt, buildSayPrompt, buildTalkPrompt, buildThinkPrompt, buildVotePrompt, seatOrder, asSaid } from './botDayPrompt.ts';
@@ -121,6 +122,10 @@ export interface BotAiView {
   facts?: PublicFacts;
   /** While voting is open: THIS bot's own current vote (a player id, ABSTAIN, or null = not voted yet). It is on the public board; undefined = not voting. */
   myVote?: string | null;
+  /** The bot's own notebook (botBrain.ts): written by it, read by it, shown to nobody. */
+  book?: string;
+  /** Seconds left in this phase. */
+  left?: number;
   /** WOLF BOTS ONLY: the pack's secret night chat (never present for any other role). */
   wolfTalk?: Array<{ from: string; text: string; by?: string }>;
   /** Chat only, wolf bots only: the bot answers inside the pack's night channel (not at the table). */
@@ -195,7 +200,7 @@ export type SayTask = { act: (typeof SAY_ACTS)[number]; from: string; y: string;
 export type Again = { n: number; said: string[]; how: Pushed };
 
 export type BotAiDecision =
-  | { kind: 'night'; step: BotAiStep; target?: string | null; second?: string | null; lovers?: [string, string]; heal?: string | null; poison?: string | null; think?: string; thinkEn?: string }
+  | { kind: 'night'; step: BotAiStep; target?: string | null; second?: string | null; lovers?: [string, string]; heal?: string | null; poison?: string | null; think?: string; thinkEn?: string; book?: string }
   /**
    * A first ballot carries its reason.
    */
@@ -204,11 +209,12 @@ export type BotAiDecision =
   | { kind: 'hear'; loai: HeardKind; trung: string[]; y: string }
   | { kind: 'think'; head: HeadIn }
   /** `torn`: asked of somebody about to let go, the sentence of doubt said before the closing one. */
-  | { kind: 'chat'; vi?: string; en?: string; act?: BotAct; torn?: { vi?: string; en?: string }; /** How the answer it asked for reads. */ doc?: 'xuoi' | 'ne' | 'vo_ly'; /** The line that was thrown out, to be written again: never to be said. */ refused?: string };
+  | { kind: 'chat'; vi?: string; en?: string; act?: BotAct; torn?: { vi?: string; en?: string }; /** How the answer it asked for reads. */ doc?: 'xuoi' | 'ne' | 'vo_ly'; /** The line that was thrown out, to be written again: never to be said. */ refused?: string; book?: string; /** It chose to say nothing. */ quiet?: boolean };
 
 export const ABSTAIN = CAMPFIRE_ABSTAIN_ID;
 const againOf = (a: any): { again?: Again } => (Number(a?.n) > 0 ? { again: { n: Math.min(9, Math.floor(Number(a.n))), said: (Array.isArray(a.said) ? a.said : []).slice(-2).map((x: unknown) => clean(String(x), 160)), how: (['snap', 'laugh', 'dodge', 'askBack'] as const).find((x) => x === a.how) ?? 'laugh' } } : {});
 const MAX_PLAYERS = 24;
+export const BOOK_MAX = 600;
 // Smaller window = fewer input tokens per call (neurons are billed per token): enough for who died, the last vote and the live argument.
 const MAX_TALK = 8;
 const MAX_EVENTS = 4;
@@ -562,6 +568,8 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
     if (f) view.oldFriend = f;
   }
   if (r.seed) view.seed = clean(r.seed, 64) || undefined;
+  if (r.book) view.book = clean(r.book, BOOK_MAX) || undefined;
+  if (Number(r.left) > 0) view.left = Math.min(600, Math.floor(Number(r.left)));
   if (Array.isArray(r.worn)) view.worn = r.worn.slice(0, 12).map((h: unknown) => clean(h, 30)).filter(Boolean);
   if (kind !== 'night' && (r.myVote === null || r.myVote === ABSTAIN || ids.has(String(r.myVote)))) view.myVote = r.myVote === undefined ? undefined : r.myVote;
   if (r.facts && typeof r.facts === 'object') {
@@ -985,7 +993,7 @@ export interface BotAiPrompt {
  * Who a night step may target, or null for steps with no target list (witch). One source for the prompt and for
  * `hasNightChoice`, so the two can never disagree.
  */
-function nightCandidates(view: BotAiView): string[] | null {
+export function nightCandidates(view: BotAiView): string[] | null {
   const alive = view.players.filter((p) => p.alive);
   switch (view.step) {
     case 'werewolf':
@@ -1005,7 +1013,7 @@ function nightCandidates(view: BotAiView): string[] | null {
 }
 
 /** False when a night step has nobody to choose (e.g. a Seer who already checked every living player): no AI call is worth making. */
-const poisonAllowed = (view: BotAiView) => witchCanPoison(view.round, view.players.length);
+export const poisonAllowed = (view: BotAiView) => witchCanPoison(view.round, view.players.length);
 
 export function hasNightChoice(view: BotAiView): boolean {
   if (view.kind !== 'night') return true;
@@ -1135,6 +1143,7 @@ export function buildBotAiPrompt(raw: BotAiView): BotAiPrompt {
 
 function promptFor(raw: BotAiView): BotAiPrompt {
   const typed = quoted(raw);
+  if (isBrainTurn(raw)) return buildBrainPrompt(typed);
   const view = asSaid(writesForVillage(typed) ? villagerEyes(typed) : typed);
   if (view.kind === 'chat') {
     // a blurted line as the cards turn: nothing to think over
@@ -1500,6 +1509,17 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
   const think = !blind && typeof o.think === 'string' ? clean(seats(o.think), 120) : '';
   const thinkEn = think && typeof o.think_en === 'string' ? clean(seats(o.think_en), 120) : '';
 
+  const book = isBrainTurn(view) ? clean(o.book, BOOK_MAX) : '';
+  const kept = book ? { book } : {};
+
+  if (view.kind === 'chat' && isBrainTurn(view)) {
+    // its own words as written: no stock line, no second draft; only what is typed is said, never what is thought
+    const line = (v: unknown) => clean(v, 200).replace(/^["«]+|["»]+$/g, '').replace(/[«»]/g, '');
+    const vi = line(o.say);
+    if (!vi) return { kind: 'chat', quiet: true, ...kept };
+    return { kind: 'chat', vi, en: (view.lang === 'both' && line(o.say_en)) || vi, ...kept };
+  }
+
   if (view.kind === 'chat') {
     const act = view.ghostChannel || view.after ? null : parseAct(o.act, view);
     const { vi, en, dropped, refused } = spokenWords(view, o);
@@ -1576,7 +1596,7 @@ export function parseBotAiDecision(view: BotAiView, text: string): BotAiDecision
   }
 
   const step = view.step!;
-  const d: BotAiDecision & { kind: 'night' } = { kind: 'night', step, ...(think ? { think } : {}), ...(thinkEn ? { thinkEn } : {}) };
+  const d: BotAiDecision & { kind: 'night' } = { kind: 'night', step, ...(think ? { think } : {}), ...(thinkEn ? { thinkEn } : {}), ...kept };
   switch (step) {
     case 'werewolf': {
       const pack = new Set(view.pack ?? [me]);

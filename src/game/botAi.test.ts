@@ -633,6 +633,9 @@ test('call log: ok rows, fallback rows with a reason, budget exhaustion, no prom
 import { buildNightMemory, inferAct, parseAct } from './botAi.ts';
 import { isReservedName, safeName } from '../server/names.ts';
 
+// what is read here is the old scripted prompts; the brain's own are botBrain.test.ts
+process.env.MASOI_BRAIN = 'old';
+
 test('toViewChat/sanitize: the Solo "your secret role is X" line and "(Bot)" tags never reach a bot', () => {
   const msgs = [
     { senderId: 'sys', senderName: 'GM', text: '🤖 Quản Trò Máy: Ván đấu 6 người bắt đầu! Vai trò bí mật của bạn là Tiên Tri.', isSystem: true },

@@ -1,0 +1,63 @@
+// One head per bot: what it is told, and that only its own words are ever said (botBrain.ts).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildBaseView, buildBotAiPrompt, packFor, parseBotAiDecision, sanitizeBotAiView, type BotAiView } from '../game/botAi.ts';
+import { ROLES } from '../game/roles.ts';
+import { personaOf } from '../game/botPersona.ts';
+import type { Player, RoleId } from '../types/game.ts';
+
+const NAMES = ['Mười Ớt', 'Bảo Châu', 'Thảo Vy', 'Minh Khôi', 'Quốc Huy', 'Đức Anh'];
+const players = NAMES.map((name, i) => ({ id: `p${i}`, name, avatar: '', roleId: i < 2 ? 'werewolf' : i === 2 ? 'seer' : 'villager', isAlive: i !== 5, isBot: i > 0 })) as unknown as Player[];
+
+const pack = (): BotAiView => ({
+  ...buildBaseView('chat', 'vi', 2, players[1], players, []),
+  wolfChannel: true,
+  pack: ['p0', 'p1'],
+  wolfTalk: [{ from: 'Mười Ớt', text: 'giết ai', by: 'p0' }],
+  book: 'Huy hay hỏi dồn, để ý.',
+  facts: { phase: 'night', deaths: [{ id: 'p5', round: 1, how: 'night' }], rounds: [{ round: 1, votes: [{ voter: 'p2', target: 'p1' }], lynched: null }], said: [] },
+  pinned: [{ by: 'p2', role: 'seer', day: 1, wolves: [], goods: [], replies: [] }],
+  left: 25,
+});
+
+test('a wolf in its channel is told who it is, what happened and its own notebook, and no line to copy', () => {
+  const { user, quick } = buildBotAiPrompt(pack());
+  for (const must of ['Bạn cầm: Ma Sói', 'Đồng bọn Sói của bạn: «Mười Ớt»', 'Huy hay hỏi dồn, để ý.', '«Thảo Vy» → «Bảo Châu»', '«Thảo Vy» tự nhận là Tiên Tri', 'Đêm 1 chết: «Đức Anh»', '«Mười Ớt»: "giết ai"', '25 giây'])
+    assert.ok(user.includes(must), must);
+  for (const line of personaOf('Bảo Châu').mau) assert.ok(!user.includes(`"${line}"`) && !user.includes(`'${line}'`), line);
+  assert.doesNotMatch(user, /cảm tính|đừng đòi lý do/i);
+  assert.equal(quick, 'low');
+});
+
+test('what it says is its own line, nothing when it says nothing, and never what it thought', () => {
+  const view = pack();
+  const said = parseBotAiDecision(view, '{"think":"Vy là Tiên Tri thật","say":"cắn Vy đi, nó khai rồi","book":"Đã rủ cắn Vy."}');
+  assert.deepEqual(said, { kind: 'chat', vi: 'cắn Vy đi, nó khai rồi', en: 'cắn Vy đi, nó khai rồi', book: 'Đã rủ cắn Vy.' });
+  assert.deepEqual(parseBotAiDecision(view, '{"think":"chờ nó nói","say":"","book":"x"}'), { kind: 'chat', quiet: true, book: 'x' });
+});
+
+test('the night turn is the same head: the Seer is told what it saw, picks and writes its notebook', () => {
+  const view: BotAiView = { ...buildBaseView('night', 'vi', 2, players[2], players, []), step: 'seer', seen: [{ id: 'p3', wolf: false, night: 1 }], book: 'Châu im từ đầu.' };
+  const { user } = buildBotAiPrompt(view);
+  for (const must of ['Bạn cầm: Tiên Tri', 'Đêm 1 bạn soi «Minh Khôi»: không phải Sói', 'Châu im từ đầu.', 'Tới lượt bạn: soi một người']) assert.ok(user.includes(must), must);
+  assert.deepEqual(parseBotAiDecision(view, '{"think":"xem Châu","target":"Bảo Châu","book":"Soi Châu."}'), { kind: 'night', step: 'seer', target: 'p1', think: 'xem Châu', book: 'Soi Châu.' });
+});
+
+test('a Solo client carries the notebook and the clock, bounded', () => {
+  const view = sanitizeBotAiView({ ...pack(), book: 'x'.repeat(2000), left: 9999 })!;
+  assert.equal(view.book!.length, 600);
+  assert.equal(view.left, 600);
+});
+
+test('every role, every turn: a head is told only what its seat may know', () => {
+  for (const roleId of Object.keys(ROLES) as RoleId[]) {
+    const seats = players.map((p, i) => ({ ...p, roleId: i === 1 ? roleId : i === 3 ? 'werewolf' : 'villager' })) as Player[];
+    const wolf = roleId === 'werewolf' || roleId === 'wolf_pup';
+    for (const step of ['werewolf', 'seer', 'bodyguard', 'witch', 'hunter'] as const) {
+      const view: BotAiView = { ...buildBaseView('night', 'vi', 2, seats[1], seats, []), step, ...(wolf ? { pack: packFor(seats[1], seats) } : {}) };
+      const { user } = buildBotAiPrompt(view);
+      assert.equal(user.includes('Đồng bọn Sói'), wolf, `${roleId}/${step}`);
+      assert.ok(!/bạn soi «|Sổ tay của bạn/.test(user), `${roleId}/${step}`);
+    }
+  }
+});

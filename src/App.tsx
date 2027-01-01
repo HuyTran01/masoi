@@ -31,7 +31,8 @@ import { useFarewell } from './hooks/useFarewell';
 import { useWakeLock } from './hooks/useWakeLock';
 import { midTyping } from './utils/midTyping';
 import { emptyStory, type MatchStory, recordDay, recordNight } from './game/matchStory';
-import { emptyMinds, nightThought, thoughtsForResult, type BotMinds } from './game/botMind';
+import { emptyMinds, mindOf, nightThought, thoughtsForResult, type BotMinds } from './game/botMind';
+import { brainOn } from './game/botBrain';
 import { loadOldFriends, matchMemory, pickOldFriends, saveOldFriends } from './game/oldFriends';
 import { useTypingFeed } from './utils/botTyping';
 import { ballotWords, recordVote, shoutsVote } from './game/botRun';
@@ -1862,12 +1863,18 @@ export default function App() {
   /** A bot's reason for its night move, as it answers: only while that night is still the one being played. */
   const keepNightThought = (ref: typeof nightAiRef.current, botId: string, d: BotAiDecision) => {
     if (d.kind === 'night' && nightAiRef.current === ref && phaseRef.current === 'night') nightThought(botMindsRef.current, botId, round, d);
+    if (d.kind === 'night' && d.book && nightAiRef.current === ref) mindOf(botMindsRef.current, botId).book = d.book;
+  };
+  /** A view with what its bot's head plays from (botBrain.ts): its notebook, its night notes and what was claimed. */
+  const withHead = (view: BotAiView): BotAiView => {
+    const mem = botNightMemRef.current.byBot[view.self.id];
+    return { ...view, book: botMindsRef.current.minds[view.self.id]?.book, pinned: botMindsRef.current.table?.claims, ...(mem?.length ? { mem } : {}) };
   };
   const requestNightAi = (stepKey: string, view: BotAiView): Promise<BotAiDecision | null> => {
     const key = `${matchInstanceIdRef.current}:${round}`;
     if (nightAiRef.current.key !== key) nightAiRef.current = { key, calls: new Map(), done: new Map(), settled: new Set() };
     const ref = nightAiRef.current;
-    const pr = askSoloAi(view)
+    const pr = askSoloAi(withHead(view))
       .then((d) => (d?.kind === 'night' && d.step === stepKey ? d : null))
       .then((d) => {
         ref.settled.add(stepKey);
@@ -1889,7 +1896,7 @@ export default function App() {
     nightAiWaitedRef.current = false;
     nightAiWaitingRef.current = false;
     setNightAiWaiting(false);
-    const base = { lang, round, players, messages: messagesRef.current, brain: aiBrainRef.current, mayorId, wolfPupFrenzy };
+    const base = { ...factCtx(), lang, round, players, messages: messagesRef.current, brain: aiBrainRef.current, mayorId, wolfPupFrenzy };
     const ahead = nightSchedule.slice(from);
     for (const st of ahead) {
       if (st.key === 'witch' || isPlayerAwakeForNightStep(me, st.key, round)) continue; // the human plays that step
@@ -1905,7 +1912,7 @@ export default function App() {
       const pr = wolfCall
         .then((wd) =>
           wd?.kind === 'night'
-            ? askSoloAi(buildSoloView('night', { ...base, bot: witch, actions: { wolfTargetId: wd.target ?? undefined, secondWolfTargetId: wd.second ?? undefined } }, 'witch'))
+            ? askSoloAi(withHead(buildSoloView('night', { ...base, bot: witch, actions: { wolfTargetId: wd.target ?? undefined, secondWolfTargetId: wd.second ?? undefined } }, 'witch')))
             : null
         )
         .then((d) => (d?.kind === 'night' && d.step === 'witch' ? d : null))
@@ -2913,7 +2920,7 @@ export default function App() {
           let line: string | undefined;
           if (soloAiOn()) {
             line = await askHidden(channel, bot, replyNth(channel));
-            if (stale()) return;
+            if (stale() || line === '') return;
           }
           const scripted = !line;
           if (!line) {
@@ -2932,7 +2939,7 @@ export default function App() {
               )[c.lang];
             }
           }
-          sayHidden(channel, bot, scripted ? asTyped(bot.id, line) : line, `bot_${channel}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+          sayHidden(channel, bot, scripted ? asTyped(bot.id, line) : line, `bot_${channel}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, !scripted);
         } finally {
           done();
         }
@@ -2982,8 +2989,9 @@ export default function App() {
     const standing = soloPack().filter((p) => p.id !== botId && (votesRef.current.some((v) => v.voterId === p.id && v.targetId === named.id) || soloWord(p.id).target === named.id)).length;
     return keepsApart(botId, c.round, named.id, standing) ? asTyped(botId, apartLine(plainName(named.name))[c.lang]) : text;
   };
-  const sayHidden = (channel: 'wolf' | 'ghost', bot: Player, line: string, id: string) => {
-    const text = channel === 'wolf' ? soloPackSay(bot.id, line) : line;
+  const sayHidden = (channel: 'wolf' | 'ghost', bot: Player, line: string, id: string, own = false) => {
+    // at night the brain's own words stand: nothing rewrites them to follow the pack
+    const text = channel === 'wolf' && !(own && brainOn() && phaseRef.current === 'night') ? soloPackSay(bot.id, line) : line;
     const msg = {
       id,
       senderId: bot.id,
@@ -3015,9 +3023,12 @@ export default function App() {
       view = buildSoloView('chat', { ...factCtx(), lang: c.lang, round: c.round, bot, players: playersRef.current, messages: messagesRef.current, brain: aiBrainRef.current, mayorId: c.mayorId });
       view.wolfChannel = true;
       view.wolfTalk = toWolfTalk(messagesRef.current, c.lang);
+      view = withHead(view);
     }
     const d = await askBot(view, replyN);
-    return d?.kind === 'chat' ? d[c.lang] : undefined;
+    if (d?.kind === 'chat' && d.book) mindOf(botMindsRef.current, bot.id).book = d.book;
+    // '' is its own choice to say nothing, undefined a turn that failed
+    return d?.kind === 'chat' ? (d.quiet ? '' : d[c.lang]) : undefined;
   };
 
   /** I spoke to the pack while the vote is open: pack bots that already voted against it think again. */
@@ -3063,7 +3074,7 @@ export default function App() {
       if (stale() || spoken() || !bots.length || !soloPack().some((p) => p.id === me.id)) return;
       const bot = bots[Math.floor(Math.random() * bots.length)];
       const line = (soloAiOn() ? await askHidden('wolf', bot, replyNth('wolf')) : undefined) ?? asTyped(bot.id, scriptedPackOpener(lastBotLine('wolf'))[aiCtxRef.current.lang]);
-      if (!stale() && !spoken()) sayHidden('wolf', bot, line, `${id}${bot.id}`);
+      if (line && !stale() && !spoken()) sayHidden('wolf', bot, line, `${id}${bot.id}`);
     }, 6000 + Math.random() * 6000);
   }, [phase, round, shellState, gameMode]);
 

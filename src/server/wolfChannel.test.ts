@@ -10,6 +10,9 @@ import { extractChatVoteSignals } from '../game/autoGM.ts';
 import type { Player } from '../types/game.ts';
 import { startPast } from './testGate.ts';
 
+// what is read here is the old scripted prompts; the brain's own are botBrain.test.ts
+process.env.MASOI_BRAIN = 'old';
+
 const MARK = 'WOLFMARK-7';
 const settle = () => new Promise((r) => setTimeout(r, 8));
 

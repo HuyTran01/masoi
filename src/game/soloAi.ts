@@ -148,10 +148,10 @@ export function buildSoloView(kind: BotAiView['kind'], i: SoloViewInput, step?: 
   if (step === 'bodyguard') view.banned = i.players.filter((p) => p.protectedLastNight).map((p) => p.id);
   if (i.wolfPupFrenzy) view.frenzy = true;
   if (kind === 'vote' && i.votes) view.votes = i.votes.map((v) => ({ voter: v.voterId, target: v.targetId }));
-  if (kind !== 'night' && i.mem?.length) view.mem = i.mem;
+  if (i.mem?.length) view.mem = i.mem;
   if (kind === 'vote' && i.revote) view.revote = i.revote;
   if (kind === 'chat' && i.hitBy) view.hitBy = i.hitBy;
-  if (kind !== 'night') view.facts = soloFacts(i);
+  view.facts = soloFacts(i);
   if (kind !== 'night' && i.phase === 'day_voting' && i.votes) view.myVote = i.votes.find((v) => v.voterId === i.bot.id && v.targetId)?.targetId ?? null;
   if (kind === 'chat' && i.defend) view.defend = i.defend;
   return view;
