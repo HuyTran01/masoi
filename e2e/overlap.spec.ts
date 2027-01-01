@@ -532,10 +532,9 @@ for (const [w, h] of [[390, 844], [360, 640]]) {
       }
       expect(got.living, 'a table still mostly alive').toBeGreaterThan(15);
       expect.soft(got.without, `${phase}: living seats with no number`).toEqual([]);
-      // and no number was found by laying it on somebody: another plate, a face or a button. A bare "player-nameplate"
-      // is the hairline down from a raised number: its slanting box reaches further than the line does
+      // and no number was found by laying it on somebody: another plate, a face or a button
       const found = await overlaps(page);
-      const bad = [...found.pairs.filter((p) => /player-nameplate\(/.test(p) && !/bubble|player-nameplate(?!\()/.test(p)), ...found.covered.filter((c) => c.startsWith('player-nameplate'))];
+      const bad = [...found.pairs.filter((p) => /player-nameplate/.test(p) && !/bubble|over body/.test(p)), ...found.covered.filter((c) => c.startsWith('player-nameplate'))];
       expect.soft(bad, `${phase}: a plate lies on something`).toEqual([]);
       // People call chairs by number. A plate with no line reads as the nearest head, so that head is its owner's; a
       // plate on a line never stands straight over somebody else's head.

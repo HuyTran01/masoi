@@ -207,7 +207,8 @@ export function projectLabels(
     }
     if (asked.has(item.id) && asked.get(item.id) !== p.mode) shrunk.set(item.id, { mode: p.mode, until: now + SHRUNK_MS });
     el.dataset.mode = p.mode;
-    el.style.zIndex = String(item.selected || item.speaking ? 30 : Math.max(1, 25 - Math.round(item.depth / 2)));
+    // a plate away on its line goes under all the others, so the line never runs over anything written
+    el.style.zIndex = String(item.selected || item.speaking ? 30 : p.leader && !el.querySelector('[data-bubble]') ? 0 : Math.max(1, 25 - Math.round(item.depth / 2)));
     el.style.transform = `translate3d(${Math.round(p.x + p.w / 2)}px, ${Math.round(p.y + p.h + (rides.get(item.id) ?? 0))}px, 0) translate(-50%, -100%)`;
     const line = el.querySelector<HTMLElement>('[data-leader]');
     if (line) {

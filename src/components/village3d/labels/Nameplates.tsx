@@ -137,7 +137,7 @@ export function Nameplates({
           >
             {/* Only a plate that stands away from its owner has one: light with a dark rim to show on brick and grass alike,
                 and a dot at the head's end. */}
-            <span data-leader className="absolute left-1/2 top-full -mt-px hidden h-0.5 origin-left bg-[#F2E6C9] shadow-[0_0_0_1px_#1E1A17] after:absolute after:-right-1 after:-top-0.5 after:h-1.5 after:w-1.5 after:rounded-full after:bg-[#F2E6C9] after:shadow-[0_0_0_1px_#1E1A17] after:content-['']" />
+            <span data-leader aria-hidden className="absolute left-1/2 top-full -mt-px hidden h-0.5 origin-left bg-[#F2E6C9] shadow-[0_0_0_1px_#1E1A17] after:absolute after:-right-1 after:-top-0.5 after:h-1.5 after:w-1.5 after:rounded-full after:bg-[#F2E6C9] after:shadow-[0_0_0_1px_#1E1A17] after:content-['']" />
             {/* Icon only, right above its sender: a sentence covered the neighbour and it was unclear whose it was. */}
             {bubble && (
               // A line or its dots is born unseen: only a placement pass knows where it is clear, and it shows it. A new

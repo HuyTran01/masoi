@@ -306,11 +306,14 @@ export function layoutNameplates(
       put(spot, false);
       continue;
     }
-    // better up a floor than sideways, and never with the line drawn through somebody's head if it can be helped
+    // better up a floor than sideways, and never with the line drawn through somebody's head or plate if it can be helped
     const through = (r: Rect) =>
       [0.2, 0.4, 0.6, 0.8].some((t) => {
         const [px, py] = [r.x + r.w / 2 + (item.x - r.x - r.w / 2) * t, r.y + r.h + (item.y - r.y - r.h) * t];
-        return others.some((f) => px > f.x - f.w * 0.3 && px < f.x + f.w * 1.3 && py > f.y && py < f.y + f.h);
+        return (
+          others.some((f) => px > f.x - f.w * 0.3 && px < f.x + f.w * 1.3 && py > f.y && py < f.y + f.h) ||
+          placed.some((p) => px > p.x && px < p.x + p.w && py > p.y && py < p.y + p.h)
+        );
       });
     const cost = (r: Rect) => (through(r) ? 1000 : 0) + Math.abs(r.x + r.w / 2 - item.x) * 2 + Math.abs(r.y + r.h - item.y);
     const line = [0, 1, 2, 3]
