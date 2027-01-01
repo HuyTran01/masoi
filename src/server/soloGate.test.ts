@@ -21,7 +21,7 @@ NAMES[0] = 'Nguyễn Hoàng Bảo Trâm Anh Quốc Khánh';
 const CAST: RoleId[] = ['villager', 'werewolf', 'werewolf', 'werewolf', 'werewolf', 'wolf_pup', 'seer', 'witch', 'hunter', 'bodyguard', 'cupid', 'cursed', 'elder', 'villager', 'villager', 'villager', 'villager', 'villager', 'villager', 'villager'];
 const DAYS = 8;
 // what the browser keeps for itself: its own bookkeeping in a head, and what only some kinds of turn may carry
-const BROWSER_ONLY = ['mind.book', 'mind.nights', 'after:talk', 'after:wolfTalk', 'after:lives', 'after:sealed', 'after:deck', 'after:facts', 'after:mayorId', 'after:pack', 'after:lover', 'after:newWolf', 'after:seen', 'mind.eased', 'mind.holds', 'mind.leant', 'mind.side', 'mind.think', 'mind.thinkEn', 'record'];
+const BROWSER_ONLY = ['after:pups', 'mind.book', 'mind.nights', 'after:talk', 'after:wolfTalk', 'after:lives', 'after:sealed', 'after:deck', 'after:facts', 'after:mayorId', 'after:pack', 'after:lover', 'after:newWolf', 'after:seen', 'mind.eased', 'mind.holds', 'mind.leant', 'mind.side', 'mind.think', 'mind.thinkEn', 'record'];
 const STEP: Partial<Record<RoleId, BotAiStep>> = { werewolf: 'werewolf', wolf_pup: 'werewolf', seer: 'seer', witch: 'witch', bodyguard: 'bodyguard', hunter: 'hunter', cupid: 'cupid' };
 const flush = async () => {
   for (let i = 0; i < 20; i++) await null;
