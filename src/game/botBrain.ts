@@ -5,6 +5,7 @@ import { ROLES } from './roles.ts';
 import { drawTips } from './roleTips.ts';
 import type { NightActions, Player, RoleId } from '../types/game.ts';
 import { personaOf } from './botPersona.ts';
+import { shortNames } from './botVoice.ts';
 import { MEMORY_TEXT, seatOrder } from './botDayPrompt.ts';
 import { nightCandidates, plainName, poisonAllowed, type BotAiPrompt, type BotAiView } from './botAi.ts';
 import { getDyingWolfVictimsForWitch } from './rules.ts';
@@ -64,7 +65,11 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   const names = (ids: string[]) => ids.map(name).join(', ');
   const me = view.self;
   const persona = personaOf(me.name.replace(/[«»]/g, ''));
-  const length = persona.chat <= 0.45 ? 'nhắn cụt, thường 3 tới 6 chữ' : persona.chat < 0.7 ? 'nhắn ngắn, thường dưới 12 chữ' : 'nhắn nhiều, có chuyện thì kể';
+  // how much it talks is how often; every message is a short one
+  const often = persona.chat >= 0.7 ? ', hay nhắn nhiều tin' : persona.chat <= 0.45 ? ', ít khi nhắn' : '';
+  // "ông", "bà", "anh" go by the one spoken to, never by the speaker's habit
+  const pair = persona.goi === 'ông' || persona.goi === 'bà' ? '"ông" hay "bà"' : persona.goi === 'anh' ? '"anh" hay "chị"' : '';
+  const calls = pair ? `gọi người khác ${pair} tùy họ là nam hay nữ, chưa rõ thì gọi tên hoặc "bạn"` : `gọi người khác "${persona.goi}"`;
   const role = ROLES[me.roleId];
   // the facts of its role come whole; the experience is drawn for this seat in this match, never an order
   const tips = drawTips(me.roleId, `${view.seed}:${me.id}`, 'vi');
@@ -74,6 +79,10 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   const seats = seatOrder(view);
   const alive = seats.filter((p) => p.alive);
   const dead = seats.filter((p) => !p.alive);
+  // the short name the table uses for somebody, where only one answers to it
+  const bare = (n: string) => n.replace(/[«»]/g, '');
+  const short = shortNames(view.players.map((p) => bare(p.name)), false, true);
+  const called = (n: string) => (short.get(bare(n)) === bare(n) ? n : `${n} (hay gọi ${short.get(bare(n))})`);
   const inOrder = (ids: string[]) => seats.filter((p) => ids.includes(p.id)).map((p) => p.id);
 
   const known: string[] = [];
@@ -120,10 +129,9 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   }
   // what a real player would see or remember: who is man or woman, what the yard just saw, an old match
   const sex = (list: typeof seats, of: (p: (typeof seats)[number]) => unknown) => list.filter(of).map((p) => p.name).join(', ');
-  const who2 = [['Nam', sex(alive, (p) => p.nam)], ['Nữ', sex(alive, (p) => p.nu)], ['Người chơi, không rõ nam hay nữ', sex(alive, (p) => !p.nam && !p.nu && p.id !== me.id)]]
-    .filter(([, list]) => list)
-    .map(([k, list]) => `${k}: ${list}.`)
-    .join(' ');
+  // nothing says who is a person: the ones of unknown sex are simply the ones in neither list
+  const listed = [['Nam', sex(alive, (p) => p.nam)], ['Nữ', sex(alive, (p) => p.nu)]].filter(([, list]) => list).map(([k, list]) => `${k}: ${list}.`);
+  const who2 = listed.length ? [...listed, 'Ai không có tên ở đây thì không rõ nam hay nữ.'].join(' ') : '';
   const old = view.oldFriend;
   const memory = old
     ? [`Bạn còn nhớ một ván ${old.recent ? 'vừa xong' : 'hôm trước'} với ${name(old.player)}: ${MEMORY_TEXT[old.code][0].replace('{p}', name(old.player))}; ván đó bạn là ${ROLES[old.role].name.vi}, ${name(old.player)} là ${ROLES[old.playerRole].name.vi}. Nhắc hay không tùy bạn; chuyện ván cũ không phải bằng chứng của ván này.`]
@@ -174,7 +182,7 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
       ...(voting
         ? [`Phiếu hiện tại: ${view.votes?.length ? view.votes.map((v) => `${name(v.voter)} → ${who(v.target)}`).join('; ') : 'chưa ai bỏ'}. Phiếu của bạn: ${view.myVote ? who(view.myVote) : 'chưa bỏ'}.`]
         : []),
-      t.why === 'line' ? `${t.from} vừa nhắn: "${t.text}".` : t.why === 'hit' ? `${t.from} vừa ${t.text} vào bạn.` : t.why === 'vote' ? 'Tới lượt bạn bỏ phiếu.' : t.why === 'last' ? 'Sắp hết giờ mà bạn chưa bỏ phiếu: đây là lượt cuối.' : 'Bàn đang yên, bạn muốn nói gì thì nói.',
+      t.why === 'line' ? `${t.from} vừa nhắn: "${t.text}".` : t.why === 'hit' ? `${t.from} vừa ${t.text} vào bạn.` : t.why === 'vote' ? 'Tới lượt bạn bỏ phiếu.' : t.why === 'last' ? 'Sắp hết giờ mà bạn chưa bỏ phiếu: đây là lượt cuối.' : 'Chưa ai hỏi riêng bạn, muốn nói gì thì nói.',
       ...(ballot ? ['Lượt này chỉ bỏ phiếu, không nhắn.'] : ['Muốn nói thì nói, không thì im.']),
     ].join('\n');
     const line = ballot ? '' : `,"say":"<tin nhắn bạn gõ trên điện thoại giữa ván, dài chỉ khi có chuyện phải kể; để trống nếu im>"${view.lang === 'both' ? ',"say_en":"<câu đó bằng tiếng Anh>"' : ''}`;
@@ -189,7 +197,7 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   }
 
   const user = [
-    `Bạn là ${me.name}. Tính bạn: ${persona.tinh}; ${length}. Bạn hay xưng "${persona.xung}", gọi người khác "${persona.goi}".`,
+    `Bạn là ${me.name}. Tính bạn: ${persona.tinh}${often}. Tin nào bạn gõ cũng ngắn, thường 3 tới 10 chữ. Bạn hay xưng "${persona.xung}", ${calls}.`,
     rules,
     'Bộ bài chia ván này (ai cũng xem được; vai không có tên ở đây thì ván này không có):',
     ...deck.map((r) => `- ${dealt.filter((x) => x === r).length} ${ROLES[r].name.vi}: ${ROLES[r].description.vi}`),
@@ -200,7 +208,7 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
     ...known,
     ...(view.acts?.length ? [`Cả làng vừa thấy: ${view.acts.join('; ')}.`] : []),
     ...memory,
-    `Còn sống: ${alive.map((p) => p.name).join(', ')}.${dead.length ? ` Đã chết: ${dead.map((p) => p.name).join(', ')}.` : ''}${view.mayorId ? ` Thị Trưởng: ${name(view.mayorId)}.` : ''}`,
+    `Còn sống: ${alive.map((p) => called(p.name)).join(', ')}.${dead.length ? ` Đã chết: ${dead.map((p) => p.name).join(', ')}.` : ''}${view.mayorId ? ` Thị Trưởng: ${name(view.mayorId)}.` : ''}`,
     ...(who2 ? [who2] : []),
     ...(past.length ? ['Chuyện cả làng đã biết:', ...past] : []),
     ...(view.book ? ['Sổ tay của bạn (bạn tự ghi, chỉ bạn đọc):', view.book] : []),
