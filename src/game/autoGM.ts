@@ -1010,6 +1010,9 @@ export function computeSmartBotDayVotes(
   const knownSet = new Set(knownWolfIds);
   const seerClaims = chatSignals?.seerClaims ?? [];
 
+  // one of several it suspects: the first in seat order is nearly always the player
+  const anyOf = (list: Player[]) => list[Math.floor(Math.random() * list.length)];
+
   return aliveBots.map((bot) => {
     // its own checks rule the Seer; everyone else never votes the claimer their head believes, wagon or not
     const mine = bot.roleId === 'seer' ? undefined : voteContext?.sideOf?.(bot.id);
@@ -1048,7 +1051,7 @@ export function computeSmartBotDayVotes(
         // Stay consistent with whom this wolf publicly accused in chat
         const chatSuspectedTargets = wolfCandidatePool.filter((p) => mySuspects.has(p.id));
         if (chatSuspectedTargets.length > 0) {
-          return { voterId: bot.id, targetId: chatSuspectedTargets[0].id };
+          return { voterId: bot.id, targetId: anyOf(chatSuspectedTargets).id };
         }
         const pick =
           wolfCandidatePool[Math.floor(Math.random() * wolfCandidatePool.length)];
@@ -1060,7 +1063,7 @@ export function computeSmartBotDayVotes(
       const traitorPool = preferredPool;
       const accusedOutside = traitorPool.filter((p) => mySuspects.has(p.id));
       if (accusedOutside.length > 0) {
-        return { voterId: bot.id, targetId: accusedOutside[0].id };
+        return { voterId: bot.id, targetId: anyOf(accusedOutside).id };
       }
       const pick = traitorPool[Math.floor(Math.random() * traitorPool.length)];
       return { voterId: bot.id, targetId: pick.id };
@@ -1084,7 +1087,7 @@ export function computeSmartBotDayVotes(
       // 2. Consistent with the player this bot explicitly accused in Day Discussion
       const accusedAlive = preferredPool.filter((p) => mySuspects.has(p.id));
       if (accusedAlive.length > 0) {
-        return { voterId: bot.id, targetId: accusedAlive[0].id };
+        return { voterId: bot.id, targetId: anyOf(accusedAlive).id };
       }
 
       // 4. Slight coordination with human player's vote if target is not an ally
