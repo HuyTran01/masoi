@@ -33,6 +33,7 @@ import { midTyping } from './utils/midTyping';
 import { emptyStory, type MatchStory, recordDay, recordNight } from './game/matchStory';
 import { emptyMinds, mindOf, nightThought, thoughtsForResult, type BotMinds } from './game/botMind';
 import { brainOn, isBrainTurn, nightLog } from './game/botBrain';
+import { GHOST_QUIET_MS, ghostNightLog, isGhostTurn } from './game/botGhost';
 import { loadOldFriends, matchMemory, pickOldFriends, saveOldFriends } from './game/oldFriends';
 import { useTypingFeed } from './utils/botTyping';
 import { ballotWords, recordVote, shoutsVote } from './game/botRun';
@@ -439,6 +440,9 @@ function getOrCreateTabGuestIdentity(leavingAccount = false): { id: string; defa
 function capOnlineCountdown(remaining: number, capSec: number): number {
   return capSec > 0 ? Math.min(remaining, capSec) : remaining;
 }
+
+/** Solo calls left at which the ghosts stop opening talk of their own. */
+const GHOST_SPARE = 20;
 
 export default function App() {
   // Game Shell State ('title' | 'playing' | 'paused' | 'gameover' | 'gm_host' | 'gm_player')
@@ -3019,7 +3023,7 @@ export default function App() {
   const askHidden = async (channel: 'wolf' | 'ghost', bot: Player, replyN: number): Promise<string | undefined> => {
     const c = aiCtxRef.current;
     let view: BotAiView;
-    if (channel === 'ghost') view = buildSoloGhostView({ lang: c.lang, round: c.round, bot, players: playersRef.current, messages: messagesRef.current, mayorId: c.mayorId });
+    if (channel === 'ghost') view = withHead(buildSoloGhostView({ ...factCtx(), lang: c.lang, round: c.round, bot, players: playersRef.current, messages: messagesRef.current, brain: aiBrainRef.current, mayorId: c.mayorId }));
     else {
       view = buildSoloView('chat', { ...factCtx(), lang: c.lang, round: c.round, bot, players: playersRef.current, messages: messagesRef.current, brain: aiBrainRef.current, mayorId: c.mayorId });
       view.wolfChannel = true;
@@ -3031,6 +3035,8 @@ export default function App() {
     if (!d && isBrainTurn(view) && soloAiOn()) d = await askBot(view, replyN);
     if (!d && isBrainTurn(view) && soloAiOn() && soloLeft()?.all !== 0) return '';
     if (d?.kind === 'chat' && d.book) mindOf(botMindsRef.current, bot.id).book = d.book;
+    // no ready-made ghost talk while the AI is on
+    if (!d && isGhostTurn(view) && soloAiOn()) return '';
     // '' is its own choice to say nothing, undefined a turn that failed
     return d?.kind === 'chat' ? (d.quiet ? '' : d[c.lang]) : undefined;
   };
@@ -3091,6 +3097,29 @@ export default function App() {
     },
     [gameMode, me, packLocked]
   );
+
+  // Solo: a Ghost channel quiet for a while hands one ghost the floor, once a round and again after I have talked.
+  const ghostOpenedRef = useRef('');
+  const lastGhostId = messages.reduce((id, m) => (m.isGhost ? m.id : id), '');
+  useEffect(() => {
+    if (gameMode === 'online' || shellState !== 'playing' || phase === 'game_over' || !canSeeGhostChat(chatMe)) return;
+    const mid = matchInstanceIdRef.current;
+    const mine = messagesRef.current.reduce((id, m) => (m.isGhost && m.senderId === chatMe.id ? m.id : id), '');
+    const key = `${mid}:${round}:${mine}`;
+    if (ghostOpenedRef.current === key) return;
+    const timer = setTimeout(() => {
+      const bots = playersRef.current.filter((p) => p.isBot && canSeeGhostChat(p));
+      // ranks below everything: nearly spent, the ghosts say nothing of their own accord
+      if (!soloAiOn() || !bots.length || (soloLeft()?.all ?? GHOST_SPARE + 1) <= GHOST_SPARE || matchInstanceIdRef.current !== mid) return;
+      ghostOpenedRef.current = key;
+      replyLane('ghost').push(key, async () => {
+        const bot = bots[Math.floor(Math.random() * bots.length)];
+        const line = await askHidden('ghost', bot, replyNth('ghost'));
+        if (line && matchInstanceIdRef.current === mid) sayHidden('ghost', bot, line, `bot_ghostopen_${Date.now()}_${bot.id}`);
+      });
+    }, GHOST_QUIET_MS);
+    return () => clearTimeout(timer);
+  }, [lastGhostId, round, phase, gameMode, shellState, chatMe?.isAlive]);
 
   // Solo: dead bots (ghosts) answer the dead human inside the Ghost channel only.
   const triggerGhostReplies = useCallback(
@@ -4434,6 +4463,7 @@ export default function App() {
       lang,
     });
     noteCursedBites(players, updatedPlayers, round);
+    for (const [id, saw] of Object.entries(ghostNightLog(players, updatedPlayers, actions, round))) (mindOf(botMindsRef.current, id).nights ??= []).push(...saw);
     for (const [id, did] of Object.entries(nightLog(players, updatedPlayers, actions, round, wolfPupFrenzy))) (mindOf(botMindsRef.current, id).nights ??= []).push(...did);
 
     // Only track bot Seer's inspections AFTER night deaths — dead Bot Seer NEVER leaks telepathy!
