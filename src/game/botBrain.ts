@@ -280,7 +280,7 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
       (last && last.by !== me.id ? `${last.from} vừa nhắn.` : 'Chưa ai nhắn gì thêm.') +
       ' Muốn nói thì nói, không thì im.' +
       (voting ? `\nCả làng đang bỏ phiếu treo người. Phiếu hiện tại: ${view.votes?.length ? view.votes.map((v) => `${name(v.voter)} → ${who(v.target)}`).join('; ') : 'chưa ai bỏ'}. Phiếu của bạn: ${view.myVote ? who(view.myVote) : 'chưa bỏ'}.` : '');
-    reply = `{"nghi":"<bạn đang tính gì, một hai câu ngắn>","say":"<câu bạn nhắn, để trống nếu im>"${view.lang === 'both' ? ',"say_en":"<câu đó bằng tiếng Anh>"' : ''}${voting ? ',"vote":"<tên người bạn bỏ phiếu treo | trắng | giữ nguyên>"' : ''},"book":"<sổ tay mới>"}`;
+    reply = `{"nghi":"<bạn đang tính gì, một hai câu ngắn>","say":"<câu bạn nhắn riêng cho đồng bọn trong kênh kín, làng không đọc được; để trống nếu im>"${view.lang === 'both' ? ',"say_en":"<câu đó bằng tiếng Anh>"' : ''}${voting ? ',"vote":"<tên người bạn bỏ phiếu treo | trắng | giữ nguyên>"' : ''},"book":"<sổ tay mới>"}`;
   }
 
   const user = [
