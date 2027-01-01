@@ -72,6 +72,7 @@ export function nightLog(before: Player[], after: Player[], a: NightActions, rou
       if (a.witchHealTargetId) did.push(`bạn dùng bình cứu cho ${nm(a.witchHealTargetId)}`);
       if (a.witchPoisonTargetId) did.push(`bạn dùng bình độc lên ${nm(a.witchPoisonTargetId)}`);
     }
+    if (p.roleId === 'cursed' && after.find((x) => x.id === p.id)?.roleId === 'werewolf') did.push('bạn là Bán Sói và bị Sói cắn nên không chết mà hóa Ma Sói');
     if (p.roleId === 'hunter') did.push(a.hunterTargetId ? `bạn ghim ${nm(a.hunterTargetId)}` : 'bạn không ghim ai');
     if (p.roleId === 'cupid' && a.cupidLovers) did.push(`bạn ghép đôi ${a.cupidLovers.map(nm).join(' với ')}`);
     if (p.roleId === 'doppelganger' && a.doppelgangerTargetId) did.push(`bạn chép vai của ${nm(a.doppelgangerTargetId)}`);
@@ -209,7 +210,7 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
       ...(voting
         ? [`Phiếu hiện tại: ${view.votes?.length ? view.votes.map((v) => `${name(v.voter)} → ${who(v.target)}`).join('; ') : 'chưa ai bỏ'}. Phiếu của bạn: ${view.myVote ? who(view.myVote) : 'chưa bỏ'}.`]
         : []),
-      t.why === 'line' ? `${t.from} vừa nhắn: "${t.text}".` : t.why === 'hit' ? `${t.from} vừa ${t.text} vào bạn.` : t.why === 'vote' ? 'Tới lượt bạn bỏ phiếu.' : t.why === 'last' ? 'Sắp hết giờ mà bạn chưa bỏ phiếu: đây là lượt cuối.' : 'Chưa ai hỏi riêng bạn, muốn nói gì thì nói.',
+      t.why === 'line' ? `${t.from} vừa nhắn: "${t.text}".` : t.why === 'hit' ? `${t.from} vừa ${t.text} vào bạn.` : t.why === 'vote' ? 'Tới lượt bạn bỏ phiếu.' : t.why === 'last' ? 'Sắp hết giờ mà bạn chưa bỏ phiếu: đây là lượt cuối.' : 'Chưa ai hỏi riêng bạn.',
       ...(t.due ? ['Tới lượt bạn bỏ phiếu luôn trong lượt này.'] : []),
       ...(ballot ? ['Lượt này chỉ bỏ phiếu, không nhắn.'] : ['Muốn nói thì nói, không thì im.']),
     ].join('\n');
@@ -250,7 +251,8 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
     ...(view.left ? [`Còn khoảng ${view.left} giây.`] : []),
     // only a turn with something to type is told how people type
     ...(reply.includes('"say"') ? [CHAT] : []),
-    END,
+    // a turn with nothing to type is not asked whether to speak
+    reply.includes('"say"') ? END : END.replace(': thật hay dối, nói hay im', ''),
     ...(en ? ['Bàn này nói tiếng Anh: "say" và "nghi" viết bằng tiếng Anh. "say" ngắn như người ta gõ lúc chơi, thường 3 tới 10 từ.'] : []),
     '"book" là sổ tay bạn mang sang các lượt sau: ghi lại điều đáng nhớ và điều bạn đang tính, dưới 80 chữ, thay cho sổ cũ.',
     `Trả: ${reply}`,
