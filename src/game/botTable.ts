@@ -8,7 +8,7 @@ import { askedSeats, ASKS_THEM, bareCall } from './botAsked.ts';
 import { ruleAsked } from './botRules.ts';
 import { oldTalkOnly, presentPart } from './oldFriends.ts';
 import { namedSeats } from './autoGM.ts';
-import { claimHead, mindOf, type BotMinds, type Claim } from './botMind.ts';
+import { claimHead, mindOf, oneLine, VIEW_MAX, type BotMinds, type Claim } from './botMind.ts';
 import { sparesSeer } from './seerTrust.ts';
 import { callsForBot, HOLD_MS } from './chatChannels.ts';
 import type { IntentLog } from './botIntent.ts';
@@ -667,7 +667,7 @@ function claimed(t: TableState, ctx: TableCtx, from: Seat, line: TableLine): boo
   }
   // the accused's own words go next to the accusation
   for (const c of t.claims) {
-    if (c.wolves.includes(from.id) && c.replies.length < 2 && line.text.trim().split(/\s+/).length >= 3) c.replies.push({ id: from.id, text: line.text.slice(0, 100) });
+    if (c.wolves.includes(from.id) && c.replies.length < VIEW_MAX.replies && line.text.trim().split(/\s+/).length >= 3) c.replies.push({ id: from.id, text: line.text.slice(0, VIEW_MAX.reply).trim() });
   }
   const newRole = said.role && had?.role !== said.role ? said.role : undefined;
   const c: Claim | undefined = newRole ? { by: from.id, role: newRole, day: t.day, wolves: [], goods: [], replies: [] } : had;
@@ -681,7 +681,7 @@ function claimed(t: TableState, ctx: TableCtx, from: Seat, line: TableLine): boo
     c.said = t.day;
     for (const id of [...fresh, ...cleared]) (c.on ??= {})[id] = t.day;
   }
-  if (newRole) t.claims = [...t.claims.filter((x) => x.by !== from.id), c].slice(-4);
+  if (newRole) t.claims = [...t.claims.filter((x) => x.by !== from.id), c].slice(-VIEW_MAX.claims);
   const counter = Boolean(newRole && t.claims.some((x) => x.by !== from.id && x.role === newRole));
   if (!fresh.length && !counter) {
     // a Seer's first word is answered by somebody even when it accuses nobody
@@ -1244,7 +1244,7 @@ export function dayHistory(t: TableState, facts: PublicFacts | undefined, day: n
     if (moved.length) parts.push(`${vi ? 'đổi phiếu' : 'changed vote'}: ${moved.join(', ')}`);
     const fought = [...new Set(t.argued.filter((x) => x.day === d).map((x) => `${name(x.by)}→${name(x.at)}`))].slice(-6);
     if (fought.length) parts.push(`${vi ? 'ai cà ai' : 'who went at whom'}: ${fought.join(', ')}`);
-    if (parts.length) out.push(`${vi ? 'Ngày' : 'Day'} ${d}: ${parts.join('; ')}.`);
+    if (parts.length) out.push(oneLine(`${vi ? 'Ngày' : 'Day'} ${d}: ${parts.join('; ')}.`, VIEW_MAX.history));
   }
   return out;
 }
