@@ -886,7 +886,8 @@ export function packBallot(
   if (target && target !== botId && candidates.includes(target) && !off.includes(target) && !off.includes(ELSEWHERE) && followsPack(botId, round, target)) return target;
   if (!off.includes(pick) && !(off.includes(ELSEWHERE) && pick === target) && !(spare.includes(pick) && followsPack(botId, round, pick))) return pick;
   const tally = (id: string) => votes.filter((v) => v.targetId === id).length;
-  const tie = (id: string) => packHash(`${botId}:${round}:${id}`);
+  // the id goes first: hashed last, `bot_1`..`bot_N` bunch up and the tie falls on a person far too often
+  const tie = (id: string) => packHash(`${id}:${botId}:${round}`);
   const apart = off.includes(ELSEWHERE) ? target : null;
   return candidates.filter((c) => c !== botId && c !== apart && !spare.includes(c) && !off.includes(c)).sort((a, b) => tally(b) - tally(a) || tie(a) - tie(b))[0] ?? ABSTAIN;
 }

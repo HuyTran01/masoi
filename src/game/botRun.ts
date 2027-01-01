@@ -151,7 +151,8 @@ export function seerBook(view: BotAiView, s: Pick<LiveTable, 'table' | 'matchKey
     const id = view.players
       .map((p) => p.id)
       .filter((p) => !used.has(p) && !gone.has(p))
-      .sort((a, b) => hash(`${s.matchKey}:${night}:${botId}:${a}`) - hash(`${s.matchKey}:${night}:${botId}:${b}`))[0];
+      // the id goes first: hashed last, `bot_1`..`bot_N` bunch up and a person is the one "checked" far too often
+      .sort((a, b) => hash(`${a}:${s.matchKey}:${night}:${botId}`) - hash(`${b}:${s.matchKey}:${night}:${botId}`))[0];
     if (!id) continue;
     used.add(id);
     book.set(night, { id, wolf: false });

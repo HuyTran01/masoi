@@ -14,7 +14,9 @@ export function seatOrder(view: Pick<BotAiView, 'players' | 'self' | 'seed'>): B
   if (!view.seed) return view.players; // hand-built views (tests, the admin probe); both game modes set a seed
   const key = (id: string) => {
     let h = 2166136261;
-    for (const c of `${view.seed}:${view.self.id}:${id}`) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+    // the id goes first: `bot_1`..`bot_N` differ in the last character only, and hashed last they bunch up, so a
+    // person's id came first or last nearly every time
+    for (const c of `${id}:${view.seed}:${view.self.id}`) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
     return h >>> 0;
   };
   return [...view.players].sort((a, b) => key(a.id) - key(b.id));
