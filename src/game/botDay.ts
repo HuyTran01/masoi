@@ -308,6 +308,9 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
       const en = ((ballot ? d.en?.replace(/\n/g, ' ') : d.en) ?? said).split('\n');
       // each message is typed and sent on its own, so others may speak in between; a phase that ends drops the rest
       for (const [i, vi] of said.split('\n').entries()) {
+        // a line it has sent today, word for word (or is typing), is not sent again: nothing stands in for it
+        const sent = room.live((s) => stateOf(s).typed?.some((l) => l.by === turn.botId && l.text === vi) || s.chat.some((c) => c.senderId === turn.botId && c.at >= s.dayStartedAt && (c.text === vi || c.text === en[i])));
+        if (sent) continue;
         const ms = typingMs(vi, personaOf(name ?? '', room.live((s) => s.seats.map((p) => p.name))));
         // one at a time, a second and a half apart at least; an answer to a person waits for none
         // (for a person the model's own time already was typing time: they have waited it)
@@ -337,12 +340,14 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
       }
       if (d.act) room.act?.(turn.botId, d.act, said);
     };
-    // the ballot does not wait for its line: a vote that closes first simply goes without it
+    // a ballot falls with the answer, whatever is typed with it: a vote that closes mid-typing keeps it, and the
+    // bot's own voting turn finds it cast
+    const vote = d.vote;
+    if (vote && turn.why !== 'vote') room.live((s) => s.phase === 'day_voting' && s.votes.find((v) => v.voterId === turn.botId)?.targetId !== vote && s.vote(turn.botId, vote));
+    // nor does a voting turn wait for its line: a vote that closes first simply goes without it
     if (text && ballot) void send(text).catch(() => {});
     else if (text) await send(text);
-    const vote = d.vote;
     if (turn.why === 'vote') return vote;
-    if (vote) room.live((s) => s.phase === 'day_voting' && s.votes.find((v) => v.voterId === turn.botId)?.targetId !== vote && s.vote(turn.botId, vote));
   } finally {
     room.live((s) => {
       const t = s.minds.talk;

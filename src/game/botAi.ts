@@ -456,7 +456,7 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
     if (pack.length > 0) view.pack = pack.includes(selfId) ? pack : [selfId, ...pack];
     else if (r.newWolf === true) view.newWolf = true;
     else view.pack = [selfId];
-    const pups = idList(r.pups).filter((id) => view.pack!.includes(id));
+    const pups = idList(r.pups).filter((id) => view.pack?.includes(id));
     if (pups.length) view.pups = pups;
   }
   if (Array.isArray(r.deck)) view.deck = (r.deck.filter((x: unknown) => typeof x === 'string' && Object.hasOwn(ROLES, x)) as RoleId[]).slice(0, MAX_PLAYERS);

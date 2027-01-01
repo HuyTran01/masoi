@@ -1382,6 +1382,8 @@ test('Cursed bitten on night N: a bot knows it is a Wolf from dawn N, but meets 
   const san = sanitizeBotAiView({ ...day1 });
   assert.equal(san?.pack, undefined);
   assert.equal(san?.newWolf, true);
+  // a stranger's request may name pups with no pack to hold them: refused quietly
+  assert.equal(sanitizeBotAiView({ ...JSON.parse(JSON.stringify(san)), newWolf: true, pack: undefined, pups: ['x'] })?.pups, undefined);
   cursedWolfSince.clear();
 });
 

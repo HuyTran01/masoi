@@ -250,6 +250,8 @@ const readSessionCut = () => (storedItem(SESSION_CUT_KEY) || '-').replace(/^[!#]
 
 interface SavedAIMatchSnapshot {
   savedAt: number;
+  /** When today's talk began (older snapshots: the morning's own message tells). */
+  dayStartedAt?: number;
   players: Player[];
   phase: Phase;
   round: number;
@@ -6258,7 +6260,9 @@ export default function App() {
         votes,
         hasVoted,
         voteLocked: voteLockKey === `${matchInstanceId}:${round}` || undefined,
-        messages: messages.slice(-60),
+        // a long day of a big village is well past sixty lines
+        messages: messages.slice(-200),
+        dayStartedAt: dayStartedAtRef.current || undefined,
         notebook,
         suspectTags,
         doppelgangerTargetId,
@@ -6417,6 +6421,9 @@ export default function App() {
     setHasVoted(savedMatchSnapshot.hasVoted);
     setVoteLockKey(savedMatchSnapshot.voteLocked ? `${matchInstanceIdRef.current}:${savedMatchSnapshot.round}` : '');
     setMessages(savedMatchSnapshot.messages);
+    // the day goes on from where it was: a reload must neither hide what was said today nor bring yesterday back
+    dayStartedAtRef.current = savedMatchSnapshot.dayStartedAt ?? [...savedMatchSnapshot.messages].reverse().find((m) => m.isSystem && m.id.startsWith('sys_dawn_'))?.timestamp ?? 0;
+    if (savedMatchSnapshot.phase === 'day_discussion' || savedMatchSnapshot.phase === 'day_voting') dayKeyRef.current = `${matchInstanceIdRef.current}:${savedMatchSnapshot.round}`;
     setNotebook(savedMatchSnapshot.notebook || createInitialNotebook());
     setSuspectTags(savedMatchSnapshot.suspectTags || {});
     setDoppelgangerTargetId(savedMatchSnapshot.doppelgangerTargetId);

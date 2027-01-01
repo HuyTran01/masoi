@@ -153,7 +153,8 @@ test('a bot ghost still speaks up by itself when the Ghost channel stays quiet',
     return r.fulfill({ json: v.ghostChannel ? { ok: true, decision: { kind: 'chat', vi: 'chết lãng xẹt', en: 'what a way to go' } } : { ok: false } });
   });
   // me and one bot are already dead; nobody types anything
-  await table(page, ['villager', 'werewolf', ...villagers(6)], { phase: 'day_discussion', round: 2, dead: [0, 3] });
+  // two wolves: a village that hangs one on day 2 must not end the match before the dead have spoken
+  await table(page, ['villager', 'werewolf', 'werewolf', ...villagers(5)], { phase: 'day_discussion', round: 2, dead: [0, 3] });
   // the quiet clock (45 s) starts again when the phase turns to the vote, so the line can be 75 s away
   const ghosts = async () => ((await page.evaluate(() => JSON.parse(sessionStorage.getItem('werewolf_active_match_v1') || 'null')?.messages ?? [])) as { isGhost?: boolean; text: string }[]).filter((m) => m.isGhost).map((m) => m.text);
   await expect.poll(ghosts, { timeout: 100_000, intervals: [2000] }).toEqual(['chết lãng xẹt']);
@@ -175,3 +176,25 @@ test('no bot throws anything its head did not choose', async ({ page }) => {
   await expect.poll(() => turns, { timeout: 40_000 }).toBeGreaterThan(3);
   expect(acts.filter((a) => /ném|tạt|tặng/.test(a))).toEqual([]);
 });
+
+for (const [phase, stamped] of [['day_discussion', true], ['day_voting', true], ['day_discussion', false]] as const)
+  test(`after a reload in ${phase}${stamped ? '' : ' (a snapshot with no day stamp)'} a head is told today's talk and not yesterday's`, async ({ page }) => {
+    await page.route('**/api/ai/status', (r) => r.fulfill({ json: { ok: true, solo: true, online: true } }));
+    const told: string[] = [];
+    await page.route('**/api/ai/solo', (r) => {
+      const v = r.request().postDataJSON().view;
+      if (v.kind !== 'night' && !v.wolfChannel && !v.ghostChannel && v.talk) told.push(JSON.stringify(v.talk));
+      return r.fulfill({ json: { ok: true, decision: { kind: 'chat', quiet: true } } });
+    });
+    const now = Date.now();
+    const line = (id: string, ago: number, text: string, isSystem?: boolean) => ({ id, senderId: isSystem ? 'gm' : 'usr', senderName: 'x', text, isSystem, timestamp: now - ago });
+    await table(page, ['villager', 'werewolf', 'werewolf', ...villagers(5)], {
+      phase,
+      round: 2,
+      ...(stamped ? { dayStartedAt: now - 30_000 } : {}),
+      messages: [line('m0', 100_000, 'chuyện hôm qua'), line('sys_dawn_1_2', 30_000, 'Trời sáng', true), line('m1', 20_000, 'chuyện sáng nay')],
+    });
+    await expect.poll(() => told.length, { timeout: 40_000 }).toBeGreaterThan(0);
+    expect(told[0]).toContain('chuyện sáng nay');
+    expect(told[0]).not.toContain('chuyện hôm qua');
+  });
