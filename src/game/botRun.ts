@@ -2,7 +2,7 @@
 // type it, post it, change the vote. Solo and Online differ only in the two objects they hand in.
 import { deniesSelf, keepTrue, recallOf, type Recall } from './botRecall.ts';
 import { escapeRe } from './escapeRe.ts';
-import { askedSeats } from './botAsked.ts';
+import { askedSeats, bareCall } from './botAsked.ts';
 import { MORNING_ASKERS, askers, isBigTable, leftOut } from './bigTable.ts';
 import { ABSTAIN, hasSecret, mentionsName, namesDead, packVoteWish, covered, saidWolves, plainName, reasonFor, type BotAct, type BotAiDecision, type BotAiView, type SayTask } from './botAi.ts';
 import { doomedMate, addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, pinDays, sway, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
@@ -818,6 +818,19 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
   const why = job.why ?? { t: 'chat' };
   // bots that have been at one subject that long leave it there; a person asking is still answered
   if (why.t === 'answer' && !why.human && room.live((s) => { const x = looped(s); return Boolean(x && why.text.toLowerCase().includes(x)); })) return;
+  // called by name and nothing else: the answer is "what", which no model is needed for (one took it for a stranger's chat)
+  if (why.t === 'answer' && why.toMe && !why.follow) {
+    const called = room.live((s) => {
+      const me = s.seats.find((p) => p.id === job.botId);
+      if (!me?.alive || !bareCall(why.text, me.name, s.seats.map((p) => p.name))) return null;
+      const r = ready(s, job.botId, room.now());
+      return { line: scriptedAgain('called', { persona: r.persona, recent: r.rules.recent, rng: () => room.rng(), used: s.table.used ?? [] }), when: s.phase === 'day_voting' ? ('vote' as const) : ('dawn' as const) };
+    });
+    if (called?.line) {
+      if (!(await send(room, job.botId, called.line, why.human ? 'bot_reply' : 'bot_answer_can', { when: called.when })) && why.human) room.late();
+      return;
+    }
+  }
   let opener: string | undefined;
   // somebody asking this bot: what it answers is remembered, so that pushing on it is known for what it is
   const pushedBy = why.t === 'answer' && why.toMe && !why.follow && why.says !== 'rule' && (PRESSES.test(why.text) || asks(why.text)) ? why.from : undefined;

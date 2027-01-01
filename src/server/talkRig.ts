@@ -15,7 +15,7 @@ export interface Turn {
   write: string[];
   people?: string[];
   table?: ReturnType<typeof newTable>;
-  role?: 'villager' | 'werewolf';
+  role?: 'villager' | 'werewolf' | 'seer';
   /** The speaker's packmates: what the model writes then goes through the real reading of it. */
   pack?: string[];
   /** Ballots in, voter then target. */

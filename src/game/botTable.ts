@@ -4,7 +4,7 @@
 import type { Known } from './botRecall.ts';
 import { escapeRe } from './escapeRe.ts';
 import { ASK_WHOM, shortNames } from './botVoice.ts';
-import { askedSeats, ASKS_THEM } from './botAsked.ts';
+import { askedSeats, ASKS_THEM, bareCall } from './botAsked.ts';
 import { ruleAsked } from './botRules.ts';
 import { oldTalkOnly, presentPart } from './oldFriends.ts';
 import { namedSeats } from './autoGM.ts';
@@ -486,6 +486,9 @@ function replies(t: TableState, ctx: TableCtx, from: Seat, text: string, count: 
   // "Khôi, t thấy m lạ": the one spoken to answers, not the one spoken about
   const to = asked.length ? asked[0].seat : named.find((s) => opensWith(text, s.name, ctx.seats.map((x) => x.name)));
   if (to && !asked.length) named = [to];
+  // somebody's name on its own is a call to them: nobody else chimes in
+  const call = named.length === 1 && bareCall(all, named[0].name, ctx.seats.map((x) => x.name));
+  if (call) count = 1;
   if (!to && ASKS_VOTERS.test(text)) {
     const voters = ctx.seats.filter((s) => s.bot && s.alive && ctx.votes.some((v) => v.voterId === s.id && v.targetId === from.id));
     if (voters.length) {
