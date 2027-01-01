@@ -136,6 +136,9 @@ async function step(mgr: Mgr, code: string, seconds: number) {
 /** An Online match of nine whose heads hang on `hang`, run until `ready`; then the server restarts. */
 async function online(hang: (v: BotAiView) => boolean, ready: (m: any, hung: string[]) => boolean, fn: (next: Mgr, code: string, hung: string[], from: Mgr) => Promise<void>, before?: (mgr: Mgr, code: string) => void) {
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
+  const real = Math.random;
+  let s = 7 * 7919; // one deal: the person lives through the first night
+  Math.random = () => ((s = (s * 48271) % 2147483647), s / 2147483647);
   try {
     const mgr = new RealtimeRoomManager();
     const code = 'TLAAA';
@@ -146,12 +149,14 @@ async function online(hang: (v: BotAiView) => boolean, ready: (m: any, hung: str
     assert.ok(mgr.startMatch(code, 'u_a').ok);
     const m = () => mgr.getMatchState(code)!;
     for (let i = 0; i < 400 && !(m().phase === 'day_discussion' && !m().gate); i++) await step(mgr, code, 0.5);
+    assert.ok(m().players.find((p) => p.id === 'u_a')!.isAlive, 'this seed kills the person in the first night');
     before?.(mgr, code);
     for (let i = 0; i < 400 && !ready(m(), hung); i++) await step(mgr, code, 0.5);
     assert.ok(ready(m(), hung), 'the match never got there');
     const next = new RealtimeRoomManager();
     await fn(next, code, hung, mgr);
   } finally {
+    Math.random = real;
     mock.timers.reset();
   }
 }
@@ -181,7 +186,7 @@ test('Online: asked by name, the server restarts while the bot thinks: that bot 
 
 test('Online: the server restarts while the ballots are being thought about: they are still the heads\' own', async () => {
   await online(
-    (v) => v.facts?.phase === 'day_voting',
+    (v) => v.turn?.why === 'vote' || v.turn?.why === 'last',
     (m, hung) => m.phase === 'day_voting' && hung.length >= 2,
     async (next, code, hung, from) => {
       restart(from, next, code, (v) => (v.kind !== 'chat' ? null : v.facts?.phase === 'day_voting' ? { kind: 'chat', quiet: true, vote: ABSTAIN } : { kind: 'chat', quiet: true }));
