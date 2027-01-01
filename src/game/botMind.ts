@@ -434,7 +434,7 @@ export const VIEW_MAX = {
   day: 99,
   /** The pack's channel, and the dead's, for the scripted prompts (the brain's pack channel is `talk` long or less). */
   wolfTalk: 6,
-  ghost: 6,
+  ghost: 20,
   /** What a seat did or saw at night, a line each: a Witch can have four a night. */
   nights: 80,
   night: 160,

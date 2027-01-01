@@ -5,7 +5,9 @@ import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { RealtimeRoomManager, type RealtimeChatMessage } from './realtimeRooms.ts';
 import { createOnlineBotAi, buildOnlineBotView, buildOnlineGhostView } from './onlineBotAi.ts';
-import { buildBotAiPrompt, parseBotAiDecision, type BotAiView } from '../game/botAi.ts';
+import { buildBotAiPrompt, parseBotAiDecision, sanitizeBotAiView, type BotAiView } from '../game/botAi.ts';
+import { buildSoloGhostView } from '../game/soloAi.ts';
+import type { ChatMessage, Player } from '../types/game.ts';
 import { GHOST_QUIET_MS, ghostNightLog, isGhostTurn } from '../game/botGhost.ts';
 import { startPast } from './testGate.ts';
 
@@ -61,6 +63,25 @@ test('a ghost is told what the dead see and what it did, and no task', () => {
   assert.equal(view.wolfTalk, undefined);
   assert.deepEqual(parseBotAiDecision(view, '{"nghi":"x","say":"ừ oan thật","book":"y"}'), { kind: 'chat', vi: 'ừ oan thật', en: 'ừ oan thật', book: 'y' });
   assert.deepEqual(parseBotAiDecision(view, '{"say":"","book":"z"}'), { kind: 'chat', quiet: true, book: 'z' });
+});
+
+test('Solo: the server reads a ghost view as built, and takes from it nothing a living bot alone may hold', () => {
+  const players = [
+    { id: 'p0', name: 'Mười Ớt', roleId: 'seer', isAlive: false, isBot: true, loverId: 'p1' },
+    { id: 'p1', name: 'Bảo Châu', roleId: 'werewolf', isAlive: true, isBot: true, loverId: 'p0' },
+    { id: 'p2', name: 'Thảo Vy', roleId: 'villager', isAlive: false, isBot: false },
+  ] as unknown as Player[];
+  const messages = Array.from({ length: 30 }, (_, i) => ({ id: `${i}`, senderId: 'p2', senderName: 'Thảo Vy', text: `ma ${i}`, timestamp: i + 1, isGhost: i < 25 })) as unknown as ChatMessage[];
+  const view: BotAiView = {
+    ...buildSoloGhostView({ lang: 'vi', round: 2, bot: players[0], players, messages, mayorId: 'p1', votes: [{ voterId: 'p1', targetId: 'p0' }], phase: 'day_voting', since: 0 }),
+    book: 'sổ của hồn ma',
+    nights: ['Đêm 1 bạn soi Bảo Châu: Sói.'],
+    pinned: [{ by: 'p0', role: 'seer', day: 1, wolves: ['p1'], goods: [], replies: [] }],
+  };
+  const read = sanitizeBotAiView(JSON.parse(JSON.stringify({ ...view, pack: ['p1'], wolfTalk: [{ from: 'Bảo Châu', text: MARK }], mem: [MARK], seen: [{ id: 'p1', wolf: true }] })))!;
+  assert.equal(buildBotAiPrompt(read).user, buildBotAiPrompt(view).user);
+  assert.deepEqual([read.pack, read.wolfTalk, read.mem, read.seen], [undefined, undefined, undefined, undefined]);
+  assert.match(buildBotAiPrompt(read).user, /Đôi yêu nhau[\s\S]*tự nhận là Tiên Tri[\s\S]*sổ của hồn ma[\s\S]*"ma 5"/);
 });
 
 test('the night a ghost watched goes into its memory, and into nobody living', () => {

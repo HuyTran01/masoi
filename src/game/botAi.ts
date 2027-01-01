@@ -426,8 +426,11 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
     const roles: Record<string, RoleId> = {};
     for (const [id, rid] of Object.entries(r.roles && typeof r.roles === 'object' ? r.roles : {})) if (ids.has(id) && Object.hasOwn(ROLES, String(rid))) roles[id] = rid as RoleId;
     const talk = (v: unknown) => (Array.isArray(v) ? v.slice(-VIEW_MAX.ghost) : []).map((c: any) => ({ from: clean(stripBotTag(String(c?.from ?? '')), VIEW_MAX.name) || '?', text: clean(stripBotTag(String(c?.text ?? '')), VIEW_MAX.line), ...byOf(c) })).filter((c) => c.text);
-    const gv: BotAiView = { kind, lang, round, self, players, chat: [], ghostChannel: true, ghostTalk: talk(r.ghostTalk), roles };
-    if (Array.isArray(r.chat)) gv.chat = r.chat.slice(-MAX_CHAT).map((c: any) => ({ from: clean(c?.from, VIEW_MAX.name) || '?', text: clean(stripBotTag(String(c?.text ?? '')), c?.sys ? VIEW_MAX.notice : VIEW_MAX.line), sys: Boolean(c?.sys) || undefined, ...byOf(c) })).filter((c: { text: string }) => c.text);
+    // what the whole table was shown and its own memory, under the same limits as a living bot's; nothing else of it
+    const pub = sanitizeBotAiView({ ...r, ghostChannel: false, players: r.players.map((p: any) => (String(p?.id) === selfId ? { ...p, alive: true } : p)) })!;
+    const gv: BotAiView = { kind, lang, round, self, players, chat: pub.chat, ghostChannel: true, ghostTalk: talk(r.ghostTalk), roles };
+    for (const key of ['talk', 'facts', 'pinned', 'votes', 'book', 'nights', 'mayorId'] as const) if (pub[key] !== undefined) Object.assign(gv, { [key]: pub[key] });
+    if (Array.isArray(r.watch)) gv.watch = r.watch.slice(0, 2).map((x: unknown) => clean(x, VIEW_MAX.plea)).filter(Boolean);
     return gv;
   }
   const idList = (v: unknown): string[] =>
