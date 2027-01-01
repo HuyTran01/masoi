@@ -77,13 +77,14 @@ export function ThoughtPeek({ held, reading, peek, onUp }: { held: boolean; read
     if (!next || held || reading) return;
     const card = anchor.current?.parentElement?.querySelector<HTMLElement>(`[data-seat-card="${CSS.escape(next.playerId)}"]`);
     const scroller = card?.closest('.overflow-y-auto');
+    let gone = false;
     const done = () => {
+      gone = true; // a frame may come between this and React's clean-up, and would put the bubble back for good
       setAt(null);
       setNext(null);
     };
     let timer = 0;
     let frame = 0;
-    let gone = false;
     // it follows its card for as long as it is up: the panel goes on laying itself out after the first look
     const place = () => {
       if (gone) return;

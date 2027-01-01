@@ -211,7 +211,7 @@ test('no teaser line (12 seats on a phone): the card grows the thought for a whi
 // the panel goes on laying itself out after the bubble is placed (a line of the story comes in, one goes): it follows
 for (const [width, height] of [[390, 844], [360, 640], [844, 390]]) {
   test(`the card moves up under the thought: the bubble stays off the name (${width}x${height})`, async ({ browser }) => {
-    const page = await open(browser, { width, height }, fixtureFinishedSolo(12));
+    const page = await open(browser, { viewport: { width, height }, isMobile: true, hasTouch: true }, fixtureFinishedSolo(12));
     await page.goto('/');
     const peek = page.getByTestId('mind-peek');
     await expect(peek).toBeVisible({ timeout: 30_000 });
@@ -228,6 +228,28 @@ for (const [width, height] of [[390, 844], [360, 640], [844, 390]]) {
     expect(over).toBeLessThanOrEqual(1);
   });
 }
+
+test('a frame that comes as its time runs out does not put the thought back for good', async ({ browser }) => {
+  const page = await open(browser, PHONE, fixtureFinishedSolo(12));
+  // when the five seconds are up, the frames already asked for run at once: before React has cleared anything
+  await page.addInitScript(() => {
+    const pending = new Map<number, FrameRequestCallback>();
+    const [raf, caf, later] = [window.requestAnimationFrame.bind(window), window.cancelAnimationFrame.bind(window), window.setTimeout.bind(window)];
+    window.requestAnimationFrame = (fn) => {
+      const id = raf((at) => (pending.delete(id), fn(at)));
+      pending.set(id, fn);
+      return id;
+    };
+    window.cancelAnimationFrame = (id) => (pending.delete(id), caf(id));
+    window.setTimeout = ((fn: () => void, ms?: number) =>
+      later(ms === 5000 ? () => (fn(), [...pending.values()].forEach((frame) => frame(performance.now()))) : fn, ms)) as typeof window.setTimeout;
+  });
+  await page.goto('/');
+  const peek = page.getByTestId('mind-peek');
+  await expect(peek).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(6000);
+  await expect(peek).toHaveCount(0);
+});
 
 test('reduced motion: the thought just appears and goes', async ({ browser }) => {
   const page = await open(browser, PHONE, fixtureFinishedSolo(12));
