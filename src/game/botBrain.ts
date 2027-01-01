@@ -120,10 +120,9 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   }
   // what a real player would see or remember: who is man or woman, what the yard just saw, an old match
   const sex = (list: typeof seats, of: (p: (typeof seats)[number]) => unknown) => list.filter(of).map((p) => p.name).join(', ');
-  const who2 = [['Nam', sex(alive, (p) => p.nam)], ['Nữ', sex(alive, (p) => p.nu)], ['Người chơi, không rõ nam hay nữ', sex(alive, (p) => !p.nam && !p.nu && p.id !== me.id)]]
-    .filter(([, list]) => list)
-    .map(([k, list]) => `${k}: ${list}.`)
-    .join(' ');
+  // nothing says who is a person: the ones of unknown sex are simply the ones in neither list
+  const listed = [['Nam', sex(alive, (p) => p.nam)], ['Nữ', sex(alive, (p) => p.nu)]].filter(([, list]) => list).map(([k, list]) => `${k}: ${list}.`);
+  const who2 = listed.length ? [...listed, 'Ai không có tên ở đây thì không rõ nam hay nữ.'].join(' ') : '';
   const old = view.oldFriend;
   const memory = old
     ? [`Bạn còn nhớ một ván ${old.recent ? 'vừa xong' : 'hôm trước'} với ${name(old.player)}: ${MEMORY_TEXT[old.code][0].replace('{p}', name(old.player))}; ván đó bạn là ${ROLES[old.role].name.vi}, ${name(old.player)} là ${ROLES[old.playerRole].name.vi}. Nhắc hay không tùy bạn; chuyện ván cũ không phải bằng chứng của ván này.`]

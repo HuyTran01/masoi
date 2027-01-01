@@ -297,8 +297,8 @@ test('Online: the AI failing from the second day on, the match still reaches a r
     return down ? new Response('down', { status: 500 }) : held(user);
   }, 2000, 99);
   assert.equal(st.phase, 'game_over', `round ${st.round}`);
-  // and the village went on voting once the AI was gone
-  assert.ok(botBallots(st).slice(2).some((n: number) => n > 0), `ballots ${botBallots(st)}`);
+  // and the village went on voting once the AI was gone (the second day on)
+  assert.ok(botBallots(st).slice(1).some((n: number) => n > 0), `ballots ${botBallots(st)}`);
 });
 
 for (const seats of [12, 20])
@@ -323,3 +323,56 @@ for (const seats of [12, 20])
       assert.equal(asked.get(String(round.round))?.size, voters, `day ${round.round}: ${asked.get(String(round.round))?.size} asked of ${voters}`);
     }
   });
+
+test('Solo: ten lines typed while being voted: no bot answers twice at once, and the vote waits for every answer', async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(JSON.stringify({ solo: true }))) as typeof fetch;
+  await refreshSoloAi(true);
+  globalThis.fetch = realFetch;
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_800_000_000_000 });
+  try {
+    const players = ['Cu Tèo', 'Lan Anh', 'Đức Huy', 'Minh Khôi', 'Bảo Trâm'].map((name, i) => ({ id: `p${i}`, name, avatar: '', roleId: 'villager', isAlive: true, isBot: i > 0 })) as unknown as Player[];
+    const minds = emptyMinds();
+    const messages: ChatMessage[] = [];
+    const votes = [{ voterId: 'p1', targetId: 'p0' }];
+    const started = Date.now();
+    const inflight: Record<string, number> = {};
+    let twice = 0;
+    let n = 0;
+    const table = createSoloTable({
+      matchId: () => 1, round: () => 1, lang: () => 'vi', phase: () => 'day_voting' as never, players: () => players, messages: () => messages,
+      votes: () => votes, brain: () => null, mayorId: () => null, mem: () => undefined, dayStartedAt: () => started, endsAt: () => started + 90_000, minds: () => minds,
+      post: (msg) => void messages.push(msg),
+      vote: () => true,
+      ask: async (raw: BotAiView) => {
+        const id = raw.self.id;
+        if ((inflight[id] = (inflight[id] ?? 0) + 1) > 1) twice++;
+        await new Promise((r) => setTimeout(r, 4000));
+        inflight[id]--;
+        return { kind: 'chat', vi: `câu số ${++n} của tui nè, dài dài một chút cho gõ lâu hơn chút xíu nha`, en: 'x' };
+      },
+      replyNth: () => 0, act: () => {}, sleep: (ms) => new Promise<void>((r) => setTimeout(r, ms)),
+    });
+    const early: number[] = [];
+    for (let t = 0; t < 240; t++) {
+      if (t >= 8 && t < 88 && t % 8 === 0) messages.push({ id: `h${t}`, senderId: 'p0', senderName: 'Cu Tèo', text: `sao vote t hoài v ${t}`, timestamp: Date.now(), isSystem: false, isGhost: false });
+      table.tick();
+      await flush();
+      mock.timers.tick(250);
+      await flush();
+      if (Object.values(inflight).some((k) => k > 0) && !table.pending()) early.push(t);
+    }
+    assert.equal(twice, 0, 'one bot was asked twice at once');
+    assert.deepEqual(early, [], 'the table said it was done while an answer was still being written');
+  } finally {
+    globalThis.fetch = realFetch;
+    mock.timers.reset();
+  }
+});
+
+test('a person telling something, naming nobody and asking nothing, gets one head at once and no more', () => {
+  const seats = ['Cu Tèo', 'Lan Anh', 'Đức Huy', 'Minh Khôi'].map((name, i) => ({ id: `p${i}`, name, alive: true, bot: i > 0 }));
+  const chat = [{ id: 'c0', senderId: 'p0', text: 't nghĩ bỏ trắng đi ngủ đi', at: 1000 }];
+  const s = { day: 1, phase: 'day_discussion', endsAt: 90_000, dayStartedAt: 0, minds: emptyMinds(), seats, votes: [], chat, table: { claims: [], acts: [] } } as unknown as LiveTable;
+  assert.equal(dueTurns(s, 2000).filter((t) => t.person).length + dueTurns(s, 2500).length, 1);
+});
