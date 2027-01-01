@@ -87,7 +87,7 @@ test('Solo day on phones: the chat spares the clock, the lookup sheet and the em
   const mayor = await page.evaluate(() => {
     const match = JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!);
     const far = [match.players[4], match.players[3]].find((p) => p.isAlive);
-    sessionStorage.setItem('werewolf_active_match_v1', JSON.stringify({ ...match, mayorId: far.id }));
+    addEventListener('pagehide', () => sessionStorage.setItem('werewolf_active_match_v1', JSON.stringify({ ...match, mayorId: far.id }))); // after the app's own save on the way out
     return far.name as string;
   });
   await page.reload();

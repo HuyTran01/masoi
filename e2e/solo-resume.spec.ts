@@ -139,6 +139,22 @@ test('reload during the vote keeps my vote selected', async ({ page }) => {
   await expect(page.getByTestId(target!)).toHaveAttribute('aria-pressed', 'true');
 });
 
+// A phone drops or reloads a tab with no warning: both used to lose whatever the 3 s save debounce still held.
+test('a line typed a second before a reload is still there, and a bot still answers', async ({ page }) => {
+  await startSolo(page);
+  await clickThrough(page, () => seen(page, 'day-discussion-console'));
+  await page.waitForTimeout(4000); // the morning is saved; only the line below is new
+  await page.getByTestId('hud-chat-btn').click();
+  await page.getByTestId('chat-message-input').fill('ai đáng nghi nhất vậy mọi người?');
+  await page.getByTestId('chat-send-btn').click();
+  await page.waitForTimeout(1000);
+  await resume(page);
+  const lines = () => page.evaluate(() => (JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!).messages as { senderId: string; text: string; isSystem?: boolean }[]).filter((m) => !m.isSystem));
+  const mine = async () => (await lines()).findIndex((m) => m.text === 'ai đáng nghi nhất vậy mọi người?');
+  expect(await mine()).toBeGreaterThanOrEqual(0);
+  await expect.poll(async () => (await lines()).slice((await mine()) + 1).some((m) => m.senderId.startsWith('bot_')), { timeout: 45_000 }).toBe(true);
+});
+
 test('reload on the dusk board never holds the decided vote again', async ({ page: first }) => {
   test.setTimeout(600_000);
   // About one Solo day in ten ends the match (a lynched Tanner): deal again until a night 2 is left to go to.
@@ -277,15 +293,17 @@ test('leaving while the skipped night waits for the bots: the dawn never reaches
   expect(await spoken(page)).toBe(atLeave);
 });
 
-test('reload right after locking the vote keeps the ballots open', async ({ page }) => {
+test('a ballot locked right before a reload stays locked, and the day still ends', async ({ page }) => {
   await startSolo(page);
   await toVote(page);
   const target = await print(page).getAttribute('data-testid');
   await page.getByTestId(target!).click();
-  await page.getByTestId('voting-console-confirm-btn').click();
-  await resume(page);
+  const lock = page.getByTestId('voting-console-confirm-btn');
+  await lock.click();
+  await resume(page); // while the bots are still voting
   await expect(page.getByTestId(target!)).toHaveAttribute('aria-pressed', 'true');
-  await page.getByTestId('voting-console-confirm-btn').click();
+  await expect(lock).toBeDisabled();
+  await expect(lock).toContainText('Đã chốt');
   await expect(page.getByTestId('gm-announcement-continue-btn')).toBeVisible({ timeout: 45_000 });
 });
 
@@ -867,7 +885,7 @@ test('the flat board on a narrow phone: ten-letter names read whole and no seat 
     await page.evaluate((names) => {
       const match = JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!);
       match.players.forEach((p: { name: string }, i: number) => (p.name = names[i % names.length]));
-      sessionStorage.setItem('werewolf_active_match_v1', JSON.stringify(match));
+      addEventListener('pagehide', () => sessionStorage.setItem('werewolf_active_match_v1', JSON.stringify(match))); // after the app's own save on the way out
     }, ['Nguyễnhoàn', 'Ngọc Quyên', 'Thùy Dương', 'Phươngmỹ W']);
     await resume(page);
     const seats = page.getByTestId('village-2d-fallback').locator(size < 9 ? '[data-testid="campfire-2d-btn"] ~ button' : '[data-testid="village-2d-mobile-grid"] .grid > button');
@@ -927,7 +945,7 @@ test('the notebook says what the Seer learned about a villager: not a wolf, and 
   await page.evaluate((id) => {
     const match = JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!);
     match.notebook.playerNotes[id] = { guessedRole: 'werewolf', trust: 'unknown', memo: '' };
-    sessionStorage.setItem('werewolf_active_match_v1', JSON.stringify(match));
+    addEventListener('pagehide', () => sessionStorage.setItem('werewolf_active_match_v1', JSON.stringify(match))); // after the app's own save on the way out
   }, target.id);
   await resume(page);
   await page.getByTestId(`dock-player-${target.id}`).click();
@@ -975,7 +993,7 @@ test('my turn arriving while a jump waits for the bots frees the buttons and dro
       roleDeck: match.players.map((p: { roleId: string }) => p.roleId), phase: 'night', round: 2, nightStepIndex: 0, timerSeconds: 2,
       cupidLovers: null, tonightWolfVictimId: null, dawnBoard: undefined, roleCardUnread: undefined, nightConfirmed: undefined,
     });
-    sessionStorage.setItem('werewolf_active_match_v1', JSON.stringify(match));
+    addEventListener('pagehide', () => sessionStorage.setItem('werewolf_active_match_v1', JSON.stringify(match))); // after the app's own save on the way out
   });
   await resume(page);
   const jump = page.getByTestId('blindfold-jump-my-turn-btn');
