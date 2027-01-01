@@ -193,7 +193,8 @@ export function Nameplates({
                   {plainName(p.name)}
                 </span>
                 {isMe && <span className="hidden sm:inline group-data-[mode=pill]:!hidden text-[#f5c879]">{t.youSuffix}</span>}
-                {isSpeaking && <span aria-hidden className="group-data-[mode=pill]:hidden">🔊</span>}
+                {/* a talker whose name had to give way still shows it: once, the talk mark above does it when there is one */}
+                {isSpeaking && <span aria-hidden className={talk ? 'group-data-[mode=pill]:hidden' : 'group-data-[mode=pill]:text-[10px]'}>🔊</span>}
               </div>
               {showRole && (
                 <div className="group-data-[mode=name]:hidden group-data-[mode=pill]:hidden text-[11px] font-mono text-[#fcd34d] font-semibold leading-tight whitespace-nowrap flex items-center gap-1">

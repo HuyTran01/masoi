@@ -165,7 +165,11 @@ export function layoutNameplates(
     const inside = (r: Rect) =>
       r.x >= MARGIN && r.y >= MARGIN && r.x + r.w <= viewport.w - MARGIN && r.y + r.h <= viewport.h - MARGIN;
     const clear = (r: Rect) => inside(r) && !placed.some((p) => overlaps(r, p, 3));
-    const onOther = (r: Rect) => faces.some((f) => f.id !== undefined && f.id !== item.id && overlaps(r, f));
+    // A face box is 13px where the head drawn is about 21: a name keeps off all of a neighbour's head. A number is
+    // narrow enough to stand beside the box as it is.
+    const grown = item.mode === 'pill' ? 0 : 0.3;
+    const onOther = (r: Rect) =>
+      faces.some((f) => f.id !== undefined && f.id !== item.id && overlaps(r, { x: f.x - f.w * grown, y: f.y, w: f.w * (1 + 2 * grown), h: f.h }));
     const open = (r: Rect) => clear(r) && !blocked.some((b) => overlaps(r, b)) && !onOther(r);
     const free = (r: Rect) => open(r) && !faces.some((b) => overlaps(r, b));
     const own = (r: Rect) => spines.every((s) => s.id === item.id || gap(r, s) > gap(r, spine(item)));
@@ -251,8 +255,8 @@ export function layoutNameplates(
       });
       if (done) continue;
     }
-    if (item.mode === 'role') {
-      const k = fit(item.w, NAME_H); // drop the role line before the name
+    if (item.mode === 'role' || item.mode === 'focus') {
+      const k = fit(item.w, NAME_H); // drop the role line, or the speaking plate's extra height, before the name
       if (k >= 0) {
         take(k, 'name', item.w, NAME_H);
         memory.delete(item.id);
