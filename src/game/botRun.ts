@@ -8,7 +8,7 @@ import { ABSTAIN, hasSecret, mentionsName, namesDead, packVoteWish, covered, sai
 import { doomedMate, addThought, applyHead, claimHead, claimProven, drawHunches, mindOf, nailedBy, noteSaid, pinDays, sway, type BotMind, type BotMinds, type BotThought, type BotTyping, type HeadIn } from './botMind.ts';
 import { ROLES } from './roles.ts';
 import { personaOf, pushedOf, type Persona, type Pushed, honorific, wornHabits } from './botPersona.ts';
-import { isGrunt, isProof, sansProof, sansResult, offBook, ASK_WHOM, againstBallot, saysBlank, stillOn, asksBack, CONCEDE, type LineRules, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, inFull, mostly, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, shortNames, styleLine, trimTics, typingMs, type Intent, ownPronouns, restates, ballotLie, toSelf, offCourse, parroting, shortEcho, dropHabits, bareName } from './botVoice.ts';
+import { isGrunt, isProof, sansProof, sansResult, offBook, ASK_WHOM, againstBallot, saysBlank, stillOn, asksBack, CONCEDE, type LineRules, bareStock, casualNames, copies, looksIn, meant, ownSelf, touches, unworn, isDemandTalk, inFull, mostly, isSilenceTalk, HUNCHES, lineFault, sameReason, scriptedLine, scriptedAgain, shortNames, styleLine, trimTics, typingMs, type Intent, ownPronouns, restates, ballotLie, toSelf, offCourse, parroting, shortEcho, dropHabits, bareName } from './botVoice.ts';
 import { aboutNight, drawIntent, NIGHT_KINDS, NIGHT_LINES } from './botIntent.ts';
 import { namedSeats } from './autoGM.ts';
 import { ruleAsked } from './botRules.ts';
@@ -499,8 +499,10 @@ const ruleLine = (why: Why, persona: Persona, rng: () => number): BotSay | undef
 /** The canned line for a reason to speak, from this bot's own head. */
 function fallbackLine(s: LiveTable, botId: string, why: Why, r: Ready, rng: () => number, victim?: string): BotSay | null {
   const mind = mindOf(s.minds, botId);
+  // somebody is waiting on it: asked by a person, named, or up on the gallows
+  const owed = why.t === 'defend' || why.t === 'accused' || (why.t === 'answer' && why.human);
   const say = (intent: Intent, about?: string, reason?: string) =>
-    scriptedLine(intent, { persona: r.persona, name: about, why: reason ? { vi: reason, en: reason } : undefined, recent: r.rules.recent, rng, used: s.table.used ?? [], ...moment(s, botId, why), told: !!reason && s.chat.some((c) => c.senderId === botId && c.text.includes(reason)) });
+    (owed ? scriptedAgain : scriptedLine)(intent, { persona: r.persona, name: about, why: reason ? { vi: reason, en: reason } : undefined, recent: r.rules.recent, rng, used: s.table.used ?? [], ...moment(s, botId, why), told: !!reason && s.chat.some((c) => c.senderId === botId && c.text.includes(reason)) });
   const vote = s.votes.find((v) => v.voterId === botId)?.targetId;
   const top = mind.suspects.find((x) => s.seats.some((p) => p.id === x.id && p.alive));
   switch (why.t) {
@@ -641,7 +643,7 @@ async function send(room: BotRoom, botId: string, line: BotSay, idHead: string, 
   const posted = Boolean(
     room.live((s) => {
       if (!s.seats.some((p) => p.id === botId && p.alive && p.bot)) return false;
-      if (key && s.table.used?.includes(key)) return false;
+      if (key && !(line as { again?: boolean }).again && s.table.used?.includes(key)) return false;
       // two of its lines on top of each other read as a machine: a throwaway one gives way (not an answer or a claim)
       if (!OWED_LINE.test(idHead) && room.now() - (s.table.spoke[botId] ?? -Infinity) < RUSHED_MS) return false;
       if (READY_MADE.test(idHead) && !STILL_SAID.test(idHead) && s.chat.some((c) => room.now() - c.at < AFTER_PERSON_MS && s.seats.some((p) => p.id === c.senderId && !p.bot))) return false;
@@ -979,7 +981,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
       const named = fallbackLine(s, job.botId, why, r, () => room.rng(), victim);
       if (named && clean(named.vi, r.rules)) return named;
     }
-    return scriptedLine(why.t === 'defend' ? 'defend' : (pushed() ?? shortWord(why)), { persona: prep.ready.persona, recent: r.rules.recent, rng: () => room.rng(), used: s.table.used ?? [], ...moment(s, job.botId, why) });
+    return scriptedAgain(why.t === 'defend' ? 'defend' : (pushed() ?? shortWord(why)), { persona: prep.ready.persona, recent: r.rules.recent, rng: () => room.rng(), used: s.table.used ?? [], ...moment(s, job.botId, why) });
   };
   // it called for a packmate's rope and somebody is waiting: written again once, the second draft judged as usual
   const redone = d?.kind === 'chat' && d.refused && what === 'owed' ? d.refused : undefined;
@@ -1154,7 +1156,7 @@ async function talk(room: BotRoom, job: TableJob): Promise<void> {
 /** The small answer of whoever is left, after dark or for a speaker who died: it claims nothing. */
 export function lateLine(names: string[], recent: string[], rng: () => number, used: string[] = []): { at: number; line: BotSay } | null {
   const at = Math.floor(rng() * names.length) % names.length;
-  const line = scriptedLine('answer', { persona: personaOf(plainName(names[at])), recent, rng, used, asked: true });
+  const line = scriptedAgain('answer', { persona: personaOf(plainName(names[at])), recent, rng, used, asked: true });
   return line && { at, line };
 }
 
@@ -1179,9 +1181,10 @@ export interface Closing {
 }
 const GRANTS_A_DAY = 2;
 
-/** Asked for a reason: the speaker may give the one it has already given, in the very same words if need be. */
+/** Asked for a reason: the speaker may give the one it has already given, in the very same words once more. */
 function asAskedAgain(rules: LineRules): Partial<LineRules> {
-  const mine = new Set(rules.said);
+  // words already posted twice stay barred: a third time is a stuck bot, whatever was asked
+  const mine = new Set(rules.said?.filter((x, i, all) => all.indexOf(x) === all.lastIndexOf(x)));
   return { said: undefined, looks: undefined, recent: rules.recent.filter((x) => !mine.has(x)), own: rules.own?.filter((x) => !mine.has(x)) };
 }
 
@@ -1267,7 +1270,7 @@ async function claimLine(room: BotRoom, job: TableJob, prep: { view: BotAiView; 
     s.table.claimGoods = plea ? { ...goods, [job.botId]: plea.filter((x) => !x.wolf).map((x) => x.id) } : goods;
     const clean = plea?.filter((x) => !x.wolf).slice(-3).map((x) => nameIn(s, x.id)) ?? [];
     const canned = () => {
-      const line = scriptedLine(target ? 'seerClaim' : 'pleaClaim', { persona: prep.ready.persona, name: target ? to.name : clean.join(' với '), rng: () => room.rng() });
+      const line = scriptedAgain(target ? 'seerClaim' : 'pleaClaim', { persona: prep.ready.persona, name: target ? to.name : clean.join(' với '), recent: prep.ready.rules.recent, rng: () => room.rng(), used: s.table.used ?? [] })!;
       return target ? line : { ...line, en: line.en.replaceAll(' với ', ' and ') };
     };
     return own ?? canned();
