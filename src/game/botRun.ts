@@ -118,7 +118,7 @@ const nameIn = (s: Pick<LiveTable, 'seats' | 'en'>, id: string) => {
 };
 
 /** Who is in that seat. Personas go by the full name: "Kiệt" would silently draw somebody else's temper and voice. */
-export const personaIn = (s: Pick<LiveTable, 'seats'>, id: string): Persona => personaOf(plainName(s.seats.find((p) => p.id === id)?.name ?? '?'));
+export const personaIn = (s: Pick<LiveTable, 'seats'>, id: string): Persona => personaOf(plainName(s.seats.find((p) => p.id === id)?.name ?? '?'), s.seats.map((p) => p.name));
 
 /**
  * The check results a bot that claims Seer stands on, one a night, or undefined while it claims nothing. A real Seer's

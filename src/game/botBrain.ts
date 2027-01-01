@@ -64,7 +64,7 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
   const name = (id: string) => view.players.find((p) => p.id === id)?.name ?? '?';
   const names = (ids: string[]) => ids.map(name).join(', ');
   const me = view.self;
-  const persona = personaOf(me.name.replace(/[«»]/g, ''));
+  const persona = personaOf(me.name, view.players.map((p) => p.name));
   // how much it talks is how often; every message is a short one
   const often = persona.chat >= 0.7 ? ', hay nhắn nhiều tin' : persona.chat <= 0.45 ? ', ít khi nhắn' : '';
   // "ông", "bà", "anh" go by the one spoken to, never by the speaker's habit
