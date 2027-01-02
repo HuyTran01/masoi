@@ -1,3 +1,5 @@
+import { buildBrainPrompt } from '../game/botBrain.ts';
+import { parseClaim } from '../game/claims.ts';
 // What a person typed with a claim goes to every head word for word, the night's rule goes with it, and while a person
 // waits for an answer the bot is seen typing.
 import test, { mock } from 'node:test';
@@ -17,7 +19,7 @@ const CLAIMS = ['Tui là Tiên Tri. Đêm 2 tui soi Hoàng, là Sói', 'tui là 
 const NAMES = ['Tuấn Kiệt', 'Minh Hoàng', 'Kim Ngân', 'Mười Ớt', 'Đức Huy'];
 
 type Tab = { messages: ChatMessage[]; asked: BotAiView[]; typing: Array<BotTyping & { at: number }>; run: (seconds: number) => Promise<void>; say: (text: string, extra?: object) => void; minds: BotMinds };
-async function solo(answer: (v: BotAiView) => Promise<BotAiDecision | null>, fn: (tab: () => Tab, reload: () => void) => Promise<void>) {
+async function solo(answer: (v: BotAiView) => Promise<BotAiDecision | null>, fn: (tab: () => Tab, reload: () => void) => Promise<void>, day = 4) {
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async () => new Response(JSON.stringify({ solo: true }))) as typeof fetch;
   await refreshSoloAi(true);
@@ -32,7 +34,7 @@ async function solo(answer: (v: BotAiView) => Promise<BotAiDecision | null>, fn:
     const open = (minds: BotMinds): Tab => {
       const asked: BotAiView[] = [];
       const table = createSoloTable({
-        matchId: () => 1, round: () => 4, lang: () => 'vi', phase: () => 'day_discussion' as never, players: () => players, messages: () => messages,
+        matchId: () => 1, round: () => day, lang: () => 'vi', phase: () => 'day_discussion' as never, players: () => players, messages: () => messages,
         votes: () => [], brain: () => null, mayorId: () => null, mem: () => undefined, dayStartedAt: () => started, endsAt: () => started + 300_000, minds: () => minds,
         post: (msg) => void messages.push(msg), vote: () => true,
         ask: async (v: BotAiView) => (asked.push(v), answer(v)),
@@ -85,7 +87,7 @@ test('the words of a claim go with it: the last three of the village chat, throu
       assert.ok(all.length, 'no head was asked');
       const last = all.at(-1)!;
       assert.ok(last.includes(RULE), 'the night rule is missing');
-      assert.match(last, /Ngày 4: Tuấn Kiệt tự nhận là Tiên Tri, bảo Minh Hoàng là Sói/);
+      assert.match(last, /Ngày 4: Tuấn Kiệt tự nhận là Tiên Tri, đêm 2 soi Minh Hoàng ra Sói, đêm 1 soi Mười Ớt ra không phải Sói, đêm 3 soi Kim Ngân ra không phải Sói\./);
       assert.ok(last.includes(words), last.split('\n').find((l) => l.includes('tự nhận')) ?? 'no claim line');
       assert.ok(!last.split('\n').find((l) => l.includes('Nguyên văn'))!.includes('nói trong'));
     };
@@ -116,3 +118,60 @@ for (const line of ['t nghe', ''])
       },
     );
   });
+
+// The owner's own words. The bots went on asking for the night and the result he had given five times.
+const OWNER = ['t là tiên tri', 'qua t soi hoang là sói'];
+const SEATS = NAMES.map((name, i) => ({ id: `p${i}`, name }));
+
+test('a name typed without its marks in a line that has them is read where only a person fits', () => {
+  assert.deepEqual(parseClaim(OWNER[1], 'p0', SEATS).wolves, ['p1']);
+  assert.deepEqual(parseClaim('tui soi hoang rồi, là dân', 'p0', SEATS).wolves, []);
+  const more = [...SEATS, { id: 'p8', name: 'Gia Bảo' }, { id: 'p9', name: 'Bình An' }];
+  for (const line of ['t bao rồi mà', 'an toàn là được', 'soi an toàn thôi chứ', 'tui nói bao nhiêu lần là sói đâu'])
+    assert.deepEqual(parseClaim(`tui là tiên tri, ${line}`, 'p0', more), { role: 'seer', wolves: [], goods: [] }, line);
+});
+
+for (const [day, lines, want] of [
+  [1, OWNER, /Ngày 1: Tuấn Kiệt tự nhận là Tiên Tri, đêm 1 soi Minh Hoàng ra Sói\./],
+  [4, OWNER, /Ngày 4: Tuấn Kiệt tự nhận là Tiên Tri, đêm 4 soi Minh Hoàng ra Sói\./],
+  [4, ['t là tiên tri', 'đêm 2 t soi hoang là sói'], /tự nhận là Tiên Tri, đêm 2 soi Minh Hoàng ra Sói\./],
+  [4, ['t là tiên tri', 't soi hoang là sói'], /tự nhận là Tiên Tri, soi Minh Hoàng ra Sói \(không nói đêm nào\)\./],
+] as const)
+  test(`the question says which night a claimed look was: day ${day}, "${lines[1]}"`, async () => {
+    await solo(quiet, async (tab) => {
+      for (const line of lines) (tab().say(line), await tab().run(3));
+      const last = prompts(tab().asked).at(-1)!;
+      assert.match(last, want);
+      assert.match(last, new RegExp(`Tới giờ mới qua ${day} đêm, nên một Tiên Tri có nhiều nhất ${day} kết quả soi\\.`));
+    }, day);
+  });
+
+test('what a claimer says after being asked is pinned too, not only what the accused answers', async () => {
+  await solo(quiet, async (tab, reload) => {
+    for (const line of OWNER) (tab().say(line), await tab().run(3));
+    tab().say('t bao rồi mà hỏi hoài');
+    await tab().run(3);
+    assert.ok(!prompts(tab().asked).at(-1)!.includes('nói thêm:'), 'nobody had asked yet');
+    tab().messages.push({ id: 'b1', senderId: 'p2', senderName: 'Kim Ngân', text: 'Tuấn Kiệt soi đêm mấy, kết quả đâu', timestamp: Date.now() });
+    await tab().run(3);
+    tab().say('đêm đầu chứ đêm nào nữa');
+    await tab().run(3);
+    reload();
+    tab().say('Hoàng nghĩ sao');
+    await tab().run(3);
+    const claim = prompts(tab().asked).at(-1)!.split('\n').find((l) => l.includes('tự nhận là Tiên Tri'))!;
+    assert.match(claim, /Bị nhắc tới rồi thì nói thêm: "đêm đầu chứ đêm nào nữa" \/ "Hoàng nghĩ sao"/);
+  });
+});
+
+test('the notes are told to be older than the chat, and a silent table is said to be silent', () => {
+  const players = NAMES.map((name, i) => ({ id: `p${i}`, name, avatar: '', roleId: i === 1 ? 'werewolf' : 'villager', isAlive: true, isBot: i > 0 })) as unknown as Player[];
+  const ask = (messages: ChatMessage[]) => {
+    const view = { ...buildSoloView('chat', { lang: 'vi', round: 1, bot: players[1], players, messages }), book: 'Ớt né, Phước lảng', turn: { why: 'wolf' as const } };
+    return buildBrainPrompt(sanitizeBotAiView(JSON.parse(JSON.stringify(view)))!).user;
+  };
+  const silent = ask([{ id: 'gm', senderId: 'gm', senderName: 'Quản trò', text: 'Ván đấu bắt đầu!', timestamp: 0, isSystem: true }]);
+  assert.match(silent, /tin nhắn nào mới hơn mà khác sổ thì theo tin nhắn/);
+  assert.match(silent, /Từ đầu ván chưa ai nhắn gì ở chat làng\./);
+  assert.ok(!ask([{ id: 'a', senderId: 'p0', senderName: 'Tuấn Kiệt', text: 'chào', timestamp: 1 }]).includes('Từ đầu ván chưa ai'));
+});

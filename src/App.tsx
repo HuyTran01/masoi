@@ -199,7 +199,7 @@ import {
 } from './game/smartAI';
 import { botEyes } from './game/soloAi';
 import { dealSoloDeck } from './game/soloDeal';
-import { buildNightMemory, packFor, inferAct, plainName, planBotVoteSlots, CHOT_AI_WAIT_MS, LOW_WAIT_MS, REVOTE_COOLDOWN_MS, toWolfTalk, TALK_MAX, followsPack, apartLine, bareAgreement, breaksWord, keepsApart, packBallot, packDayWish, packHeld, packSwitchLine, packVoteWish, takeBackLine, type PackLine, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
+import { buildNightMemory, packFor, inferAct, plainName, planBotVoteSlots, CHOT_AI_WAIT_MS, FAST_FORWARD_MS, LOW_WAIT_MS, REVOTE_COOLDOWN_MS, toWolfTalk, TALK_MAX, followsPack, apartLine, bareAgreement, breaksWord, keepsApart, packBallot, packDayWish, packHeld, packSwitchLine, packVoteWish, takeBackLine, type PackLine, type BotAct, type BotAiDecision, type BotAiView } from './game/botAi';
 import { matchNote } from './utils/serverText';
 import { GHOST_REPLIERS, isTalk, canSeeGhostChat, canSeeWolfChat, replyMayUseAi, scriptedAfterMatchReply, scriptedGhostReply, scriptedPackDayReply, scriptedPackOpener, scriptedPackVoted, tabAtPhaseChange, scriptedWolfReply, canWriteTo, channelOfMessage, NO_DRAFTS, openChannel, readDraft, returnRefused, joinChat, writeDraft, carryDraft, type ChatChannel, type ChatDrafts, lastPackLine } from './game/chatChannels';
 import { createReplyLane, REPLY_QUIET_MS, type ReplyLane } from './game/replyLane';
@@ -1873,7 +1873,7 @@ export default function App() {
 
   // ---- Solo night LLM decisions: asked up front, used even when the player skips / fast-forwards the night ----
   /** Skipped or fast-forwarded: the player wants it over, what has not answered by then is the machine's to pick. */
-  const NIGHT_AI_SKIP_WAIT_MS = 7000;
+  const NIGHT_AI_SKIP_WAIT_MS = FAST_FORWARD_MS;
   /** Decided by the player's own turn, or run out by itself: the heads are waited for. */
   const NIGHT_AI_WAIT_MS = LOW_WAIT_MS + 2000;
   /** A bot's reason for its night move, as it answers: only while that night is still the one being played. */
@@ -5067,6 +5067,8 @@ export default function App() {
       const bots = playersRef.current.filter((p) => p.isBot && p.isAlive && !votesRef.current.some((v) => v.voterId === p.id && v.targetId));
       const slots = planBotVoteSlots(bots.length, timerConfig.dayVoteSec, aiOn, Math.random, aiOn && soloTable.byBrain());
       botVoteSlotsRef.current = { key, pending: new Set(bots.map((b) => b.id)) };
+      // a vote just opened: nobody has skipped on yet
+      if (botMindsRef.current.talk) delete botMindsRef.current.talk.hurried;
       const stale = () => phaseRef.current !== 'day_voting' || matchInstanceIdRef.current !== mid || botVoteSlotsRef.current.key !== key;
       const scriptedPick = (botId: string): string | null => {
         const currentPlayers = playersRef.current;
@@ -5105,6 +5107,8 @@ export default function App() {
       };
       // Pause holds the voters: only unpaused time counts, so order and spacing survive and no ballot is lost.
       const after = (ms: number, fn: () => void) => pausableTimeout(fn, ms, isPaused, (id) => botVoteTimersRef.current.push(id));
+      const asking = new Map<string, Promise<string | undefined>>();
+      const legal = (botId: string, to: string) => to === CAMPFIRE_ABSTAIN_ID || playersRef.current.some((p) => p.id === to && p.isAlive && p.id !== botId);
       // One bot decides: LLM answer if it arrives within waitMs (the table talk as it is NOW), else the scripted pick.
       const decideAndCast = async (botId: string, waitMs: number, via: 'slot' | 'chot' = 'slot') => {
         if (stale() || !botVoteSlotsRef.current.pending.has(botId)) return;
@@ -5116,7 +5120,18 @@ export default function App() {
         const own = aiOn && soloTable.byBrain();
         const turn = aiOn && !own ? soloTable.turn(botId) : { ask: false, head: undefined };
         if (own) {
-          const picked = await Promise.race([soloTable.ballot(botId), new Promise<null>((r) => window.setTimeout(() => r(null), via === 'chot' ? CHOT_AI_WAIT_MS : 30_000))]);
+          // one call a bot: a second waiter joins the first. Its ballot counts whenever it comes back while the vote is
+          // open, whether or not anyone is still waiting for the call
+          let call = asking.get(botId);
+          if (!call) {
+            call = soloTable.ballot(botId).then((to) => {
+              asking.delete(botId);
+              if (to && legal(botId, to)) after(0, () => !stale() && botVoteSlotsRef.current.pending.has(botId) && cast(botId, to, null));
+              return to;
+            });
+            asking.set(botId, call);
+          }
+          const picked = await Promise.race([call, new Promise<null>((r) => window.setTimeout(() => r(null), via === 'chot' ? FAST_FORWARD_MS : 30_000))]);
           // holding its ballot back took it out of `pending` (soloTable's hold)
           if (stale() || !botVoteSlotsRef.current.pending.has(botId)) return;
           // the call gave nothing: a ballot it cast earlier stands, else the stock pick below
@@ -5124,7 +5139,7 @@ export default function App() {
           // nothing is picked for it before time is up or the player ends the vote (handleResolveDayVoting)
           // (the model gone in the meantime reads as switched off: the stock pick below votes at its slot)
           if (!picked && soloTable.byBrain()) return;
-          if (picked && (picked === CAMPFIRE_ABSTAIN_ID || playersRef.current.some((p) => p.id === picked && p.isAlive && p.id !== botId))) target = picked;
+          if (picked && legal(botId, picked)) target = picked;
         }
         if (turn.ask) {
           const c = aiCtxRef.current;
@@ -5178,11 +5193,13 @@ export default function App() {
             if (ids.length === 0 || stale()) return resolve();
             let left = ids.length;
             let at = 0;
+            // heads of their own are all asked at the press, together: the wait is one wait, not one per bot
+            const together = aiOn && soloTable.byBrain();
             for (const id of ids) {
               after(at, () => void decideAndCast(id, CHOT_AI_WAIT_MS, 'chot').finally(() => --left <= 0 && resolve()));
-              at += 700 + Math.random() * 900;
+              if (!together) at += 700 + Math.random() * 900;
             }
-            pausableTimeout(resolve, CHOT_AI_WAIT_MS + at + 1500, isPaused, () => {}); // never hang the end of the vote
+            pausableTimeout(resolve, together ? FAST_FORWARD_MS + 500 : CHOT_AI_WAIT_MS + at + 1500, isPaused, () => {}); // never hang the end of the vote
           }),
       };
     },
@@ -5532,9 +5549,25 @@ export default function App() {
       if (soloAiOn() || botVoteSlotsRef.current.pending.size > 0) {
         soloTable.tick(); // the last thing typed is on the table before it is waited for
         soloTable.hurry();
-        for (let i = 0; i < 30 && (soloTable.pending() || replyLanesRef.current.main?.busy() || replyLanesRef.current.wolf?.busy()) && live(); i++) await new Promise((r) => window.setTimeout(r, 300));
-        if (live() && botVoteSlotsRef.current.pending.size > 0) await botVoteCtrlRef.current?.fastForward();
-        if (live()) await new Promise((r) => window.setTimeout(r, 1200)); // let the table see the final board
+        const pressed = Date.now();
+        const nap = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
+        // heads of their own are asked at once; the stock talk first answers the player, then votes
+        const together = soloAiOn() && soloTable.byBrain();
+        const replies = async () => {
+          for (let i = 0; i < 30 && (soloTable.pending() || replyLanesRef.current.main?.busy() || replyLanesRef.current.wolf?.busy()) && live(); i++) await nap(300);
+        };
+        const ballots = async () => {
+          if (live() && botVoteSlotsRef.current.pending.size > 0) await botVoteCtrlRef.current?.fastForward();
+        };
+        if (together) {
+          await ballots();
+          // every line a head has written goes up before the vote is closed, within the same wait from the press
+          while (soloTable.writing() && Date.now() - pressed < FAST_FORWARD_MS && live()) await nap(250);
+        } else {
+          await replies();
+          await ballots();
+        }
+        if (live()) await nap(1200); // let the table see the final board
       }
       if (isPaused()) await whenResumed();
     } finally {

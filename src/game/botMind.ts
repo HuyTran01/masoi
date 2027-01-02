@@ -69,6 +69,11 @@ export interface Claim {
   replies: Array<{ id: string; text: string }>;
   /** The claimer's own lines that said it, newest last, as typed in the village chat. */
   lines?: string[];
+  /** Which night each check was, where it is known: day 1 can only be night 1, later only as the line said. */
+  night?: Record<string, number>;
+  /** Somebody has spoken of the claimer since; and what it said after that, newest last. */
+  asked?: boolean;
+  more?: string[];
 }
 
 type Death = { id: string; round: number; how?: string };
@@ -357,6 +362,7 @@ export interface BotMinds {
 /** No bot call survives a reload: a mark left behind would keep a seat, or the whole table, waiting on it. */
 export function dropLostCalls({ talk }: Pick<BotMinds, 'talk'>): void {
   if (!talk) return;
+  delete talk.hurried; // a reload: the player is reading again
   // an answer a person waits for and a ballot are asked again, ahead of everything; small talk is dropped
   for (const { turn, taken } of Object.values(talk.busy)) {
     const ballot = turn?.why === 'vote' || turn?.why === 'last';

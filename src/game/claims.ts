@@ -165,6 +165,28 @@ export const saysItChecked = (line: string, senderId: string, players: Array<{ i
   return I_CHECKED.test(mine) || I_HINT.test(mine);
 };
 
+/** The night one piece of a line speaks of, if it says: nothing later than the day it is said on. */
+function nightIn(piece: string, day: number): number | undefined {
+  const n = Number(/(?<![\p{L}\p{N}])đ[êe]m\s*(\d{1,2})(?![\p{L}\p{N}])/u.exec(piece)?.[1]);
+  if (n >= 1 && n <= day) return n;
+  if (/đêm\s+đầu(?![\p{L}])/u.test(piece)) return 1;
+  // "qua t soi ...": last night, the one before this day
+  return /(?<![\p{L}\p{N}])(?:(?:đêm|tối|hôm)\s+qua|qua(?=\s+(?:t|tui|tôi|tao|mình|em|mk)(?![\p{L}]))|hồi\s+đêm|đêm\s+nay)(?![\p{L}])/u.test(piece) ? day : undefined;
+}
+
+/** Which night each of these players was looked at, as far as the line itself says. */
+export function lookNights(text: string, day: number, players: Array<{ id: string; name?: string }>, ids: string[]): Record<string, number> {
+  const r = reader(players);
+  const out: Record<string, number> = {};
+  let night: number | undefined;
+  // (a night said once holds for the names after it, until another is said)
+  for (const piece of text.normalize('NFC').toLowerCase().split(/[,.;!?\n]|\s(?:rồi|còn)\s/u)) {
+    night = nightIn(piece, day) ?? night;
+    if (night) for (const i of r.seats(piece)) if (ids.includes(players[i].id)) out[players[i].id] = night;
+  }
+  return out;
+}
+
 export function parseClaim(text: string, senderId: string, players: Array<{ id: string; name?: string }>, held?: RoleId): ClaimRead {
   const out: ClaimRead = { wolves: [], goods: [] };
   // ponytail: a player called "Sói" or "Dân" is told from the word by the capital alone; lower-casing loses it, so mark it first

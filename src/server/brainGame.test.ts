@@ -121,7 +121,7 @@ test('Online: twelve heads to day 3', async () => {
       seen.add(role);
       assert.match(user, /Đêm 2 không ai chết\./, role);
       // the claimer reads its own claim as its own; everybody else as the claimer's
-      assert.match(user, role === 'seer' ? /Bạn đã nói với cả làng \(ngày [12]\): tự nhận Tiên Tri, bảo «[^»]+» là Sói\./ : /Ngày [12]: «[^»]+» tự nhận là Tiên Tri, bảo «[^»]+» là Sói\./, role);
+      assert.match(user, role === 'seer' ? /Bạn đã nói với cả làng \(ngày [12]\): tự nhận Tiên Tri, đêm [12] soi «[^»]+» ra Sói\./ : /Ngày [12]: «[^»]+» tự nhận là Tiên Tri, đêm [12] soi «[^»]+» ra Sói\./, role);
       assert.match(user, /Đôi yêu nhau khác phe/, role);
       for (const re of must[role] ?? []) assert.match(user, re, `${role}: ${re}`);
       if (role !== 'werewolf') assert.doesNotMatch(user, /Đồng bọn Sói|Chat của bầy Sói|bầy Sói cắn «/, role);
@@ -780,6 +780,74 @@ test('Solo: every call failing, the scripted table takes over', async () => {
     assert.equal(table.pending(), false, 'something is left waiting');
   } finally {
     globalThis.fetch = realFetch;
+    mock.timers.reset();
+  }
+});
+
+// Everybody who can vote has voted: the vote may close early, but not over a line a head has already written.
+test('Online: a vote closed early waits for the lines the heads have written', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_800_000_000_000 });
+  const realFetch = globalThis.fetch;
+  // which bot is asked when is drawn: pin the draw, so that ballots are still out when the vote is settled
+  let seed = 7;
+  mock.method(Math, 'random', () => (seed = (seed * 48271) % 2147483647) / 2147483647);
+  try {
+    const written: string[] = [];
+    globalThis.fetch = (async (_u: unknown, init?: RequestInit) => {
+      const user = JSON.parse(String(init?.body)).messages.at(-1).content as string;
+      const ballot = user.includes('cả làng đang bỏ phiếu') && user.includes('"say"');
+      const say = ballot ? `tui chốt theo cách của tui số ${written.length + 1}` : '';
+      if (say) written.push(say);
+      const out = { nghi: 'x', say, vote: 'trắng', book: 'x' };
+      await new Promise((r) => setTimeout(r, 9000));
+      return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(out) } }], usage: { prompt_tokens: 1, completion_tokens: 1 } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as typeof fetch;
+    const store = new MemoryStateStore();
+    await store.setJSON('admin/ai', { ...DEFAULT_AI_SETTINGS, enabled: true, provider: 'openai', baseUrl: 'http://ai.gia/v1', model: 'gia', dailyLimit: 100000, netDailyLimit: 100000, perMatchLimit: 2000 });
+    const core = createRealtimeCore({ store, disableRateLimits: true, noSnapshotTimer: true });
+    await core.ready;
+    const rm = core.roomManager as any;
+    const code = 'SKP';
+    const h = core.onConnection({ readyState: WS_OPEN, close() {}, send() {} } as any, '10.0.0.2');
+    const send = async (o: object) => {
+      await h.onMessage(JSON.stringify({ code, ...o }));
+      await flush();
+    };
+    await send({ type: 'room:join', user: { id: 'me', name: 'Cu Tèo' }, villageSize: 8 });
+    await send({ type: 'room:fill_bots' });
+    const bots: any[] = rm.getRoom(code).participants.filter((p: any) => p.id !== 'me');
+    const res = rm.startMatch(code, 'me', { now: Date.now(), customRoles: Object.fromEntries([['me', 'villager'], ...bots.map((b, i) => [b.id, i ? 'villager' : 'werewolf'])]), timerConfig: { nightActionSec: 10, dayDiscussSec: 5, dayVoteSec: 90 } });
+    assert.ok(res.ok, res.error);
+    const m = () => rm.getMatchState(code);
+    const step = async () => {
+      mock.timers.tick(250);
+      await flush();
+      await core.tick(Date.now());
+      await flush();
+    };
+    for (let t = 0; t < 2000 && m().phase !== 'day_voting'; t++) {
+      await step();
+      m().players.find((p: any) => p.id === 'me').isAlive = true;
+      if (m().gate && t % 4 === 0) await send({ type: 'room:gate_ready', gate: m().gate.kind, round: m().round });
+    }
+    for (let t = 0; t < 80 && m().gate; t++) {
+      if (t % 4 === 0) await send({ type: 'room:gate_ready', gate: m().gate.kind, round: m().round });
+      await step();
+    }
+    await send({ type: 'room:vote', targetId: '__CAMPFIRE_ABSTAIN__' });
+    const opened = Date.now();
+    // closed: the verdict is held for the person to read before the night
+    const closed = () => m().phase !== 'day_voting' || Boolean(m().gate);
+    for (let t = 0; t < 400 && !closed(); t++) await step();
+    const closedAt = Date.now();
+    for (let t = 0; t < 60; t++) await step();
+    assert.ok(closedAt - opened < 85_000, 'it did not close early');
+    const up = rm.getRoom(code).chatMessages.map((c: any) => c.text);
+    assert.ok(written.length >= 1, `${written.length} lines written`);
+    assert.deepEqual(written.filter((w) => !up.includes(w)), []);
+  } finally {
+    globalThis.fetch = realFetch;
+    mock.reset();
     mock.timers.reset();
   }
 });

@@ -42,6 +42,11 @@ export interface DayState {
   seq?: number;
   /** Bots that have had a turn with something to type today; another's first ballot carries one. */
   talked?: Record<string, true>;
+  /**
+   * The player skips on and reads no longer at the reading pace: what a head has written goes up at once, and no new
+   * thought of its own is begun. Only for today.
+   */
+  hurried?: boolean;
   /** Lines written and still being typed: the next head reads them too. `person`: an answer somebody is waiting for. */
   typed?: Array<{ by: string; text: string; person?: true; claim?: true }>;
   /** The last chat line each bot has read today. */
@@ -96,6 +101,8 @@ export const dayByBrain = (): boolean => brainOn();
 
 const seatName = (s: LiveTable, id: string) => plainName(s.seats.find((p) => p.id === id)?.name ?? '?');
 
+/** Nobody reads at the reading pace any more: the player skipped on, or the vote only waits for the heads. */
+const rushing = (s: LiveTable): boolean => Boolean(s.closing || stateOf(s).hurried);
 const stateOf = (s: LiveTable): DayState => {
   const held = s.minds.talk;
   if (held?.day === s.day) return held;
@@ -176,7 +183,7 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
     }
   }
 
-  if (s.phase === 'day_voting' && s.endsAt && s.endsAt - now < LAST_MS)
+  if (s.phase === 'day_voting' && !rushing(s) && s.endsAt && s.endsAt - now < LAST_MS)
     for (const b of bots) {
       if (t.last.includes(b.id) || s.votes.some((v) => v.voterId === b.id)) continue;
       t.last.push(b.id);
@@ -186,7 +193,7 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
   // every few seconds somebody outside a person's back and forth may speak, whoever the person is talking to; the
   // first two of a day start thinking as it breaks
   const opening = s.phase === 'day_discussion' && t.free < THINKERS;
-  if (thinking < THINKERS && (opening || (!t.queue.some((q) => q.why === 'free') && now - t.floor >= (t.gap ?? FLOOR_MS))) && t.free < bots.length * 3) {
+  if (!rushing(s) && thinking < THINKERS && (opening || (!t.queue.some((q) => q.why === 'free') && now - t.floor >= (t.gap ?? FLOOR_MS))) && t.free < bots.length * 3) {
     // whoever has had no turn yet goes first; after that the talkative ones come round more often
     const due = (id: string) => (t.had[id] ? (t.had[id] + 1) / personaOf(seatName(s, id), s.seats.map((p) => p.name)).chat + rng() : rng() - 1);
     const free = (id: string) => (t.had[id] ?? 0) < PER_BOT && now - (t.duel?.[id] ?? -DUEL_MS) >= DUEL_MS && !t.queue.some((q) => q.botId === id && (q.person || q.why === 'free')) && !Object.values(t.busy).some((r) => r.bot === id);
@@ -213,7 +220,7 @@ export function dueTurns(s: LiveTable, now: number, rng: () => number = Math.ran
     // a thought of its own is not begun before there will be room to say it, nor when its own ballot would overtake it (a
     // vote it has not cast yet) or the closing vote would take it
     const overtaken = s.phase === 'day_voting' && ((s.endsAt && s.endsAt - now < THINK_MS) || !s.votes.some((v) => v.voterId === turn.botId));
-    if (ordinary && (thinking >= THINKERS || floorAt(t) > now + THINK_MS || overtaken)) continue;
+    if (ordinary && (rushing(s) || thinking >= THINKERS || floorAt(t) > now + THINK_MS || overtaken)) continue;
     if (!bots.some((b) => b.id === turn.botId)) {
       t.queue.splice(t.queue.indexOf(turn), 1);
       continue;
@@ -362,7 +369,7 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
     if (ballot && quiet && view.turn) {
       view.turn.say = true;
       // booked up: its head is told and decides (the accused one's answer goes up whatever the floor)
-      if (room.live((s) => !accused(s, turn.botId) && floorAt(stateOf(s)) - room.now() > FULL_MS)) view.turn.full = true;
+      if (room.live((s) => !rushing(s) && !accused(s, turn.botId) && floorAt(stateOf(s)) - room.now() > FULL_MS)) view.turn.full = true;
     }
     // a ballot is never held back for lack of calls; an answer comes before talk
     const ask = () => room.ask(view, ballot ? 'vote' : turn.person ? 'owed' : 'chatter', turn.person).catch(() => null) as Promise<Extract<BotAiDecision, { kind: 'chat' }> | null>;
@@ -388,7 +395,7 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
     // it answered and cast nothing on a voting turn: its own choice, no stock pick stands in for it
     if (!d.vote && (ballot || (turn.takesBallot && !room.live((s) => s.votes.some((v) => v.voterId === turn.botId))))) room.hold?.(turn.botId);
     // a line of its own that would wait too long for the floor was never said: nor is anything written about it
-    const crowded = !turn.person && !ballot && Boolean(d.vi) && room.live((s) => floorAt(stateOf(s)) - room.now() > STALE_LINE_MS && !claiming(s, turn.botId, d.vi!));
+    const crowded = !turn.person && !ballot && Boolean(d.vi) && room.live((s) => !rushing(s) && floorAt(stateOf(s)) - room.now() > STALE_LINE_MS && !claiming(s, turn.botId, d.vi!));
     // it had something to say on a turn of its own: if that never lands, it has still not spoken today
     unheard = !turn.person && !ballot && Boolean(d.vi);
     if (d.book && !crowded) room.keep((m) => (mindOf(m, turn.botId).book = d.book!.slice(0, BOOK_MAX)));
@@ -416,14 +423,15 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
         // In the vote it cannot even wait for that (the closing would take it): it goes up like an answer
         const claim = Boolean(room.live((s) => claiming(s, turn.botId, vi)));
         const rushed = claim && (ballot || phase === 'day_voting');
+        const hurried = () => Boolean(room.live(rushing));
         const start = room.live((s) => {
           if (s.phase !== phase) return;
           const t = stateOf(s);
           const now = room.now();
           const free = turn.person ? (t.answered ? t.answered.at + readMs(t.answered.text) : t.spoke <= now ? t.spoke + JUST_MS : 0) : rushed ? (t.spoke <= now ? t.spoke + JUST_MS : 0) : claim ? t.spoke + readMs(t.said) : floorAt(t);
           // a line beside a ballot waits its turn like any other
-          if (!turn.person && !claim && free - now > STALE_LINE_MS) return;
-          const lands = Math.max(now + wait, free);
+          if (!turn.person && !claim && !rushing(s) && free - now > STALE_LINE_MS) return;
+          const lands = rushing(s) ? now : Math.max(now + wait, free);
           if (turn.person) t.answered = { at: lands, text: vi };
           (t.typed ??= []).push({ by: turn.botId, text: vi, ...(turn.person ? { person: true as const } : {}), ...(claim ? { claim: true as const } : {}) });
           t.landed = [...(t.landed ?? []), lands].sort((a, b) => a - b).slice(-PER_MINUTE);
@@ -433,11 +441,14 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
         if (start === undefined) break;
         room.typing({ playerId: turn.botId, channel: 'main', ms });
         let dropped = false;
-        await room.sleep(start - room.now() + (room.pace?.(wait) ?? wait));
+        const up = start + (room.pace?.(wait) ?? wait);
+        // in the vote in short naps (counted by what was slept: a paused game holds them), for a skip that comes meanwhile
+        if (phase !== 'day_voting') await room.sleep(up - room.now());
+        else for (let left = up - room.now(); left > 0 && !hurried(); left -= 250) await room.sleep(Math.min(250, left));
         // an answer to a person went in front of it meanwhile: it waits until that has been read, or is old news
         const due = room.now();
         const behind = () =>
-          turn.person
+          turn.person || hurried()
             ? 0
             : (room.live((s) => {
                 const t = stateOf(s);

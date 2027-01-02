@@ -25,6 +25,8 @@ export interface LiveTable {
   phase: 'day_discussion' | 'day_voting';
   endsAt: number;
   held?: boolean;
+  /** Every vote is in and every person has voted: only heads still at work hold the vote open. */
+  closing?: boolean;
   dayStartedAt: number;
   /** Everybody at this table reads English. */
   en?: boolean;

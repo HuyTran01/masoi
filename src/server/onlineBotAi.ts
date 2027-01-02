@@ -26,6 +26,7 @@ import {
   applyBotPackBite,
   applyBotAiVote,
   asPlayed, botSeerMemory,
+  earlyVoteCloseAt,
   getBotOnlyNightStep,
   isAuto,
   speaksFor,
@@ -637,6 +638,7 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
             en: oneLang(room) === 'en',
             phase: m.phase as LiveTable['phase'],
             endsAt: m.phaseEndsAt,
+            closing: m.phase === 'day_voting' && m.players.some((p) => p.isAlive && !isAuto(m, p)) && earlyVoteCloseAt(m, { ...bridge, aiBusy: undefined }) !== null,
             dayStartedAt: m.dayStartedAt ?? 0,
             minds,
             table: (minds.table ??= newTable()),
@@ -663,7 +665,8 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
           });
           return Boolean(posted) || voted;
         });
-        if (posted) o.onChange(code, { chat: posted });
+        // (a vote everybody has cast may be waiting for just this line)
+        if (posted) (o.onChange(code, { chat: posted }), o.onIdle?.(code));
         if (voted) o.onChange(code, { state: true });
         return out;
       },
@@ -1133,9 +1136,13 @@ export function createOnlineBotAi(o: OnlineBotAiOptions): BotAiHooks {
     wantsChat: () => aiOn() !== false,
     headsPlay, ownWords,
     busy: (code) => {
-      const table = rooms.getMatchState(code)?.botMinds?.table;
-      const minds = rooms.getMatchState(code)?.botMinds;
-      return (voteInflight.get(code) ?? 0) > 0 || Boolean(table && tablePending(table)) || Boolean(minds && dayPending({ minds }));
+      const match = rooms.getMatchState(code);
+      const table = match?.botMinds?.table;
+      const minds = match?.botMinds;
+      // an answer still coming, or a line written and not up yet: a vote everybody has cast waits for both
+      const talk = match?.phase === 'day_voting' ? minds?.talk : undefined;
+      const writing = Boolean(talk && (talk.typed?.length || Object.values(talk.busy).some((r) => r.asking)));
+      return (voteInflight.get(code) ?? 0) > 0 || writing || Boolean(table && tablePending(table)) || Boolean(minds && dayPending({ minds }));
     },
     hear(code) {
       // Deferred like poke; after a DO wake-up the settings are read first, so the answer can still come from the AI.

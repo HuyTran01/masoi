@@ -107,10 +107,10 @@ test('it is told how a claim is weighed and how people chat, and what it told th
   const view: BotAiView = { ...buildBaseView('chat', 'vi', 2, players[1], players, []), turn: { why: 'line', from: 'Mười Ớt', text: 'm vote ai', due: true }, pinned: claims, facts: { phase: 'day_voting', deaths: [], rounds: [], said: [] } as never };
   const { user } = buildBotAiPrompt(view);
   assert.match(user, /Cân lời khai:/);
-  assert.match(user, /Bạn đã nói với cả làng \(ngày 1\): tự nhận Tiên Tri, bảo «Mười Ớt» là Sói\./);
+  assert.match(user, /Bạn đã nói với cả làng \(ngày 1\): tự nhận Tiên Tri, soi «Mười Ớt» ra Sói \(không nói đêm nào\)\./);
   assert.doesNotMatch(user, /«Minh Khôi» tự nhận là/);
   assert.match(user, /Tới lượt bạn bỏ phiếu luôn trong lượt này\./);
-  assert.match(user, /một tin, nói trọn một ý/);
+  assert.match(user, /một tin ngắn, nhiều nhất chừng 20 chữ, nói trọn một ý/);
   assert.ok(user.indexOf('Cách người ta chat lúc chơi:') > user.indexOf('Chat cả làng') && user.indexOf('Cách người ta chat') < user.indexOf('thật hay dối, nói hay im'));
   assert.doesNotMatch(user, /3 tới 10 chữ|không văn vẻ|Bạn hay xưng/);
   // a ballot turn types nothing, so it is not told how people type

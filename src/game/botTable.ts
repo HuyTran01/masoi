@@ -13,6 +13,7 @@ import { sparesSeer } from './seerTrust.ts';
 import { callsForBot, HOLD_MS } from './chatChannels.ts';
 import type { IntentLog } from './botIntent.ts';
 import { ABSTAIN, packVoteWish, parseClaim, type PublicFacts } from './botAi.ts';
+import { lookNights } from './claims.ts';
 import { personaOf } from './botPersona.ts';
 import type { RoleId } from '../types/game.ts';
 
@@ -666,6 +667,9 @@ function claimed(t: TableState, ctx: TableCtx, from: Seat, line: TableLine): boo
     const named = said.wolves.length ? said.wolves : namedIn(line.text, ctx.seats).map((s) => s.id);
     said = { role: said.role, wolves: named.filter(wolf), goods: said.goods.filter((id) => real.some((x) => x.id === id && !x.wolf)) };
   }
+  // what the claimer says after being spoken of is its side of it
+  const named = namedIn(line.text, ctx.seats);
+  for (const c of t.claims) if (c.by !== from.id && named.some((s) => s.id === c.by)) c.asked = true;
   // the accused's own words go next to the accusation
   for (const c of t.claims) {
     if (c.wolves.includes(from.id) && c.replies.length < VIEW_MAX.replies && line.text.trim().split(/\s+/).length >= 3) c.replies.push({ id: from.id, text: line.text.slice(0, VIEW_MAX.reply).trim() });
@@ -676,11 +680,17 @@ function claimed(t: TableState, ctx: TableCtx, from: Seat, line: TableLine): boo
   if (said.role || said.wolves.length || said.goods.length) {
     const own = oneLine(line.text, VIEW_MAX.claimLine);
     c.lines = [...(c.lines ?? []).filter((x) => x !== own), own].slice(-VIEW_MAX.claimLines);
+  } else if (c.asked && line.text.trim().split(/\s+/).length >= 3) {
+    const own = oneLine(line.text, VIEW_MAX.claimLine);
+    c.more = [...(c.more ?? []).filter((x) => x !== own), own].slice(-VIEW_MAX.claimLines);
   }
   const fresh = said.wolves.filter((id) => !c.wolves.includes(id));
   const cleared = said.goods.filter((id) => !c.goods.includes(id));
   c.wolves.push(...fresh);
   c.goods.push(...cleared);
+  const looks = [...said.wolves, ...said.goods];
+  const nights = t.day === 1 ? Object.fromEntries(looks.map((id) => [id, 1])) : lookNights(line.text, t.day, ctx.seats, [...c.wolves, ...c.goods]);
+  if (Object.keys(nights).length) c.night = { ...c.night, ...nights };
   // when it was last said (a bite that night proves it), and on which day each later check was told
   if (t.day > c.day && (said.role || said.wolves.length || said.goods.length)) {
     c.said = t.day;

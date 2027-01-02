@@ -506,3 +506,25 @@ test('a claim on a turn of its own in the vote goes up at once too, before the c
   });
   assert.deepEqual(lines.map((c) => c.text), [CLAIM]);
 });
+
+test('skipped on: a line still waiting for the floor goes up at once, and no new thought of its own is begun', async () => {
+  const lines = await floorOf({ p1: [{ vi: 'câu đang chờ sàn của tui nè', think: 500 }] }, async (t) => {
+    t.phase('day_voting'); // the skip is pressed in the vote
+    await t.pass(250);
+    Object.assign(t.talk(), { spoke: Date.now(), said: 'x '.repeat(20) });
+    t.run('p1');
+    await t.pass(1000);
+    t.talk().hurried = true;
+    await t.pass(750);
+  });
+  assert.deepEqual(lines.map((c) => c.text), ['câu đang chờ sàn của tui nè']);
+  const s = lined(600_000, []);
+  s.minds.talk = { day: 1, seen: [], queue: [{ botId: 'p1', why: 'free', at: 0 }], busy: {}, had: {}, spoke: 0, free: 0, last: [], hurried: true } as never;
+  assert.deepEqual(dueTurns(s, 1000, () => 0), []);
+});
+
+test('a vote everybody has cast begins no new thought of the bots\' own', () => {
+  const s = { ...lined(60_000, [], [{ voterId: 'p1', targetId: 'p2' }]), phase: 'day_voting', closing: true } as LiveTable;
+  s.minds.talk = { day: 1, seen: [], queue: [{ botId: 'p1', why: 'free', at: 0 }], busy: {}, had: {}, spoke: 0, free: 2, last: [] } as never;
+  assert.deepEqual(dueTurns(s, 1000, () => 0), []);
+});

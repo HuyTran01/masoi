@@ -799,6 +799,11 @@ const BEFORE_NAME = /(?:(?<![\p{L}])(?:vote|treo|soi|nghi|tin|chọn|dồn|bỏ|
 const AFTER_NAME = /^(?:\s+(?:ơi|à|sao|soi|sói)(?![\p{L}])|\s*,)/u;
 const NOT_A_NAME = /^\s+(?:toàn|ủi|tâm|ninh|nhàn|lành|vui|phận|sinh|bài)(?![\p{L}])/u;
 
+/** A verb aimed at a person; what may be said of one; and words too common to be a name typed without its marks. */
+const AIMED = '(?<![\\p{L}\\p{N}])(?:soi|vote|treo|cắn|can|giết|giet|che|cứu|cuu|nghi|tin)';
+const SAID_TO_BE = '\\s+(?:là\\s+(?:sói|dân)|không\\s+phải\\s+(?:là\\s+)?sói)(?![\\p{L}\\p{N}])';
+const NOT_BARE = /^(?:ai|no|do|la|co|con|ma|da|gi|sao|ca|vay|nay|kia|roi|thi)$/;
+
 export function namedSeats(text: string, names: string[], given = true): { seats: number[]; rest: string } {
   const typed = text.normalize('NFC');
   let rest = typed.toLowerCase();
@@ -826,6 +831,21 @@ export function namedSeats(text: string, names: string[], given = true): { seats
         return ' '.repeat(hit.length); // same length: positions still match `text`
       });
       if (hits && who.length === 1) seats.push(who[0]);
+    }
+    if (plain) return;
+    // a name typed without its marks in a line that has them ("t soi hoang là sói"): only where nothing but a person
+    // fits, right after a verb aimed at one or right before what somebody is said to be
+    const bare = new Map<string, Set<number>>();
+    for (const [word, seat] of entries) {
+      const flat = unaccented(word);
+      if (flat !== word && !NOT_BARE.test(flat)) bare.set(flat, (bare.get(flat) ?? new Set()).add(seat));
+    }
+    for (const [form, who] of bare) {
+      if (who.size !== 1) continue;
+      rest = rest.replace(new RegExp(`(?<=${AIMED}\\s+)${escapeRe(form)}(?![\\p{L}\\p{N}])|(?<![\\p{L}\\p{N}])${escapeRe(form)}(?=${SAID_TO_BE})`, 'gu'), (hit: string) => {
+        seats.push(...who);
+        return ' '.repeat(hit.length);
+      });
     }
   };
   const full = names.map((n) => n.replace(/\s*\(bot\)\s*$/i, '').trim().normalize('NFC').toLowerCase());

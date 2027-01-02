@@ -143,7 +143,7 @@ test('the bite I locked in stands while the Witch head thinks, and the night is 
 });
 
 /** A table of AI heads whose `step` takes `ms` to answer. */
-async function slowNight(page: Page, step: string, ms: number, decide: (view: { witch?: { victims: string[] } }) => object) {
+async function slowNight(page: Page, step: string, ms: number, decide: (view: { witch?: { victims: string[] }; players: Array<{ id: string }>; self: { id: string } }) => object) {
   await page.route('**/api/ai/status', (r) => r.fulfill({ json: { ok: true, solo: true, online: true } }));
   const asked: string[] = [];
   await page.route('**/api/ai/solo', async (r) => {
@@ -156,14 +156,14 @@ async function slowNight(page: Page, step: string, ms: number, decide: (view: { 
   return asked;
 }
 
-test('a skipped night does not wait out a slow head: 7 seconds, then the machine picks', async ({ page }) => {
-  const asked = await slowNight(page, 'werewolf', 16_000, () => ({ target: null }));
+test('a skipped night does not wait out a slow head: 15 seconds, then the machine picks', async ({ page }) => {
+  const asked = await slowNight(page, 'werewolf', 30_000, () => ({ target: null }));
   await table(page, ['villager', 'werewolf', ...villagers(6)], { phase: 'night', round: 2, nightStepIndex: 0 });
   await expect.poll(() => asked.length, { timeout: 30_000 }).toBeGreaterThan(0);
   const pressed = Date.now();
   await page.getByTestId('blindfold-skip-night-btn').click();
   await dawn(page);
-  expect(Date.now() - pressed).toBeLessThan(13_000);
+  expect(Date.now() - pressed).toBeLessThan(21_000);
 });
 
 test('a night turn I decide waits for the Witch head, slow as it is', async ({ page }) => {
@@ -277,3 +277,61 @@ for (const [phase, stamped] of [['day_discussion', true], ['day_voting', true], 
     expect(told[0]).toContain('chuyện sáng nay');
     expect(told[0]).not.toContain('chuyện hôm qua');
   });
+
+test('a vote skipped on takes every head\'s ballot and line, however slow the heads are', async ({ page }) => {
+  await page.route('**/api/ai/status', (r) => r.fulfill({ json: { ok: true, solo: true, online: true } }));
+  const chosen = new Map<string, string>();
+  await page.route('**/api/ai/solo', async (r) => {
+    const v = r.request().postDataJSON().view;
+    if (v.kind !== 'chat' || v.facts?.phase !== 'day_voting' || !['vote', 'last'].includes(v.turn?.why)) return r.fulfill({ json: { ok: false } });
+    // slower than the old 8 s wait for a ballot, well inside the 15 s a skip gives
+    await new Promise((res) => setTimeout(res, 10_000));
+    const target = (v.players as Array<{ id: string; isAlive?: boolean; alive?: boolean }>).find((p) => (p.isAlive ?? p.alive) !== false && p.id !== v.self.id && p.id !== 'me');
+    if (!target) console.log('VIEW', JSON.stringify([v.self, v.players.slice(0, 2)]));
+    chosen.set(v.self.id, target!.id);
+    await r.fulfill({ json: { ok: true, decision: { kind: 'chat', vi: `tui treo theo ý tui ${v.self.id}`, en: 'x', vote: target!.id } } });
+  });
+  // I am dead, as when a player skips day after day
+  await table(page, ['villager', 'werewolf', 'werewolf', ...villagers(5)], { phase: 'day_voting', round: 2, dead: [0] });
+  await page.getByTestId('voting-console-confirm-btn').click();
+  const after = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!) as { phase: string; messages: Array<{ text: string }>; aiBrain: { voteHistory: Array<{ votes: Array<{ voterId: string; targetId: string }> }> } });
+  const pressed = Date.now();
+  await expect(page.getByTestId('gm-announcement-continue-btn')).toBeVisible({ timeout: 40_000 });
+  expect(Date.now() - pressed).toBeLessThan(20_000);
+  const s = await after();
+  const bots = (await seats(page)).filter((p) => p.id.startsWith('bot_'));
+  const cast = s.aiBrain.voteHistory.at(-1)!.votes;
+  expect(chosen.size).toBe(bots.length);
+  expect(bots.filter((b) => cast.find((v) => v.voterId === b.id)?.targetId === chosen.get(b.id)).length).toBe(bots.length);
+  expect(bots.filter((b) => s.messages.some((m) => m.text === `tui treo theo ý tui ${b.id}`)).length).toBe(bots.length);
+});
+
+test('a skipped night takes a head that answers in 11 seconds', async ({ page }) => {
+  let prey = '';
+  const asked = await slowNight(page, 'werewolf', 11_000, (v) => ({ target: (prey = (v.players as Array<{ id: string; roleId?: string }>).find((p) => p.id.startsWith('bot_') && p.id !== v.self.id)!.id) }));
+  await table(page, ['villager', 'werewolf', ...villagers(6)], { phase: 'night', round: 2, nightStepIndex: 0 });
+  await expect.poll(() => asked.length, { timeout: 30_000 }).toBeGreaterThan(0);
+  await page.getByTestId('blindfold-skip-night-btn').click();
+  await dawn(page);
+  expect((await seats(page)).find((p) => p.id === prey)!.isAlive).toBe(false);
+});
+
+// The owner's case: the Couple dead, one Wolf, the Cursed and me left. The Wolf bites the Cursed: over at dawn.
+test('a last night that turns the Cursed ends the match: the result screen, and no new day', async ({ page }) => {
+  await slowNight(page, 'werewolf', 0, (v) => ({ target: (v.players as Array<{ id: string; name?: string }>).find((p) => p.name?.includes('Gia Đình'))?.id }));
+  await table(page, ['villager', 'werewolf', 'cursed', 'cupid', 'villager', ...villagers(3)], { phase: 'night', round: 6, nightStepIndex: 0, dead: [3, 4, 5, 6, 7], pair: [3, 4], names: { 2: 'Gia Đình' } });
+  let dayOpened = false;
+  await expect
+    .poll(
+      async () => {
+        dayOpened ||= await page.getByTestId('day-discussion-console').isVisible();
+        const next = page.getByTestId('gm-announcement-continue-btn');
+        if (await next.isVisible()) await next.click().catch(() => {});
+        return page.getByTestId('game-over-modal').isVisible();
+      },
+      { timeout: 60_000 }
+    )
+    .toBe(true);
+  expect(dayOpened).toBe(false);
+  await expect(page.getByTestId('game-over-modal')).toContainText(/Ma Sói (đã )?(chiến )?thắng|Phe Sói/i);
+});

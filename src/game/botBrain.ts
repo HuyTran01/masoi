@@ -206,16 +206,25 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
       past.push(`Phiếu ngày ${r}: ${round.votes.map((v) => `${name(v.voter)} → ${who(v.target)}`).join('; ') || 'không ai bỏ'}. ${round.lynched ? `Làng treo ${name(round.lynched)}.` : 'Không ai bị treo.'}`);
     for (const d of deaths.filter((x) => x.round === r && x.how !== 'night' && x.how !== 'lynch')) past.push(`Ngày ${r} chết thêm: ${name(d.id)}.`);
   }
+  // a fact anybody can count: what a claimed run of checks can hold by now
+  if (view.pinned?.some((c) => c.role === 'seer')) past.push(`Tới giờ mới qua ${nights} đêm, nên một Tiên Tri có nhiều nhất ${nights} kết quả soi.`);
   for (const c of view.pinned ?? []) {
-    // what was read out of the lines loses which night each look was: the lines themselves go along
-    const words = c.lines?.length ? ` Nguyên văn: ${c.lines.map((t) => `"${t.replace(/"/g, '')}"`).join(' / ')}` : '';
+    // what was read out of the lines may lose something: the lines themselves go along, and what was said after
+    const Q = '"';
+    const quoted = (list: string[]) => list.map((t) => Q + t.split(Q).join('') + Q).join(' / ');
+    const words = `${c.lines?.length ? ` Nguyên văn: ${quoted(c.lines)}` : ''}${c.more?.length ? ` Bị nhắc tới rồi thì nói thêm: ${quoted(c.more)}` : ''}`;
+    const look = (id: string, found: string) => (c.night?.[id] ? `đêm ${c.night[id]} soi ${name(id)} ra ${found}` : `soi ${name(id)} ra ${found} (không nói đêm nào)`);
+    const said =
+      c.role === 'seer'
+        ? [...c.wolves.map((id) => look(id, 'Sói')), ...c.goods.map((id) => look(id, 'không phải Sói'))].map((x) => `, ${x}`).join('')
+        : `${c.wolves.length ? `, bảo ${names(c.wolves)} là Sói` : ''}${c.goods.length ? `, bảo ${names(c.goods)} không phải Sói` : ''}`;
     if (c.by === me.id) {
       // what it has told the village itself gets a line of its own: among the others' it was forgotten
-      known.push(`Bạn đã nói với cả làng (ngày ${c.day}): tự nhận ${ROLES[c.role].name.vi}${c.wolves.length ? `, bảo ${names(c.wolves)} là Sói` : ''}${c.goods.length ? `, bảo ${names(c.goods)} không phải Sói` : ''}.${words}`);
+      known.push(`Bạn đã nói với cả làng (ngày ${c.day}): tự nhận ${ROLES[c.role].name.vi}${said}.${words}`);
       for (const r of c.replies) past.push(`${name(r.id)} đáp lại bạn: "${r.text.replace(/"/g, '')}"`);
       continue;
     }
-    past.push(`Ngày ${c.day}: ${name(c.by)} tự nhận là ${ROLES[c.role].name.vi}${c.wolves.length ? `, bảo ${names(c.wolves)} là Sói` : ''}${c.goods.length ? `, bảo ${names(c.goods)} không phải Sói` : ''}.${words}`);
+    past.push(`Ngày ${c.day}: ${name(c.by)} tự nhận là ${ROLES[c.role].name.vi}${said}.${words}`);
     for (const r of c.replies) past.push(`${name(r.id)} đáp lại ${name(c.by)}: "${r.text.replace(/"/g, '')}"`);
   }
 
@@ -298,7 +307,7 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
       ...(t.due ? ['Tới lượt bạn bỏ phiếu luôn trong lượt này.'] : []),
       ...(!ballot ? ['Muốn nói thì nói, không thì im.'] : t.say ? [t.full ? 'Chat đang kín chỗ, tin thường giờ không kịp lên nữa. Có điều cả làng cần biết ngay thì nhắn kèm phiếu, không thì để trống.' : 'Muốn nhắn kèm phiếu thì nhắn.'] : ['Lượt này chỉ bỏ phiếu, không nhắn.']),
     ].join('\n');
-    const line = ballot && !t.say ? '' : `,"say":"<tin nhắn bạn gõ trên điện thoại giữa ván: một tin, nói trọn một ý; để trống nếu không có gì mới>"${view.lang === 'both' ? ',"say_en":"<câu đó bằng tiếng Anh>"' : ''}`;
+    const line = ballot && !t.say ? '' : `,"say":"<tin nhắn bạn gõ trên điện thoại giữa ván: một tin ngắn, nhiều nhất chừng 20 chữ, nói trọn một ý; để trống nếu không có gì mới>"${view.lang === 'both' ? ',"say_en":"<câu đó bằng tiếng Anh>"' : ''}`;
     reply = `{"nghi":"<bạn đang tính gì, một hai câu ngắn>"${line}${voting ? ',"vote":"<tên người bạn bỏ phiếu treo | trắng | giữ nguyên>"' : ''},"book":"<sổ tay mới>"}`;
   } else {
     const last = view.wolfTalk?.at(-1);
@@ -328,9 +337,11 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
     `Còn sống: ${alive.map(seated).join(', ')}.${dead.length ? ` Đã chết: ${dead.map(seated).join(', ')}.` : ''}${view.mayorId ? ` Thị Trưởng: ${name(view.mayorId)}${view.mayorId === me.id ? ' (chính bạn)' : ''}.` : ''}`,
     ...(who2 ? [who2] : []),
     ...(past.length ? ['Chuyện cả làng đã biết:', ...past] : []),
-    ...(view.book ? ['Sổ tay của bạn (bạn tự ghi, chỉ bạn đọc):', view.book] : []),
+    ...(view.book ? ['Sổ tay của bạn (bạn tự ghi từ lúc trước, chỉ bạn đọc; tin nhắn nào mới hơn mà khác sổ thì theo tin nhắn):', view.book] : []),
     ...before,
     ...heard,
+    // so that nobody is taken for silent before anybody has had a word
+    ...(!before.length && !view.chat.some((c) => !c.sys) && !talk.some((c) => !c.sys) ? ['Từ đầu ván chưa ai nhắn gì ở chat làng.'] : []),
     ...say('Chat của bầy Sói', view.wolfTalk ?? []),
     now,
     ...(view.left ? [`Còn khoảng ${view.left} giây.`] : []),

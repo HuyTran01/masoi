@@ -96,7 +96,7 @@ export interface BotAiView {
   history?: string[];
   /** Chat only: a couple of things to talk about, to take or leave. */
   /** Role claims made out loud, pinned for the whole match (botTable.ts). */
-  pinned?: Array<{ by: string; role: RoleId; day: number; said?: number; on?: Record<string, number>; wolves: string[]; goods: string[]; replies: Array<{ id: string; text: string }>; lines?: string[]; dead?: string }>;
+  pinned?: Array<{ by: string; role: RoleId; day: number; said?: number; on?: Record<string, number>; wolves: string[]; goods: string[]; replies: Array<{ id: string; text: string }>; lines?: string[]; night?: Record<string, number>; more?: string[]; dead?: string }>;
   /** Why this line is wanted now: named by a claim, a claim to react to, or the last call before the vote closes. */
   event?: { t: 'accused' | 'claim' | 'rally' | 'mustClaim' | 'voted' | 'moved'; by: string; at: string; clean?: boolean };
   /** What an unprompted line is about: drawn by the code, only worded by the model. */
@@ -617,6 +617,8 @@ export function sanitizeBotAiView(raw: unknown): BotAiView | null {
         goods: known(c.goods),
         replies: (Array.isArray(c.replies) ? c.replies : []).filter((x: any) => ids.has(String(x?.id))).slice(0, VIEW_MAX.replies).map((x: any) => ({ id: String(x.id), text: clean(x.text, VIEW_MAX.reply) })),
         ...(Array.isArray(c.lines) && c.lines.length ? { lines: c.lines.slice(-VIEW_MAX.claimLines).map((x: unknown) => clean(stripBotTag(String(x ?? '')), VIEW_MAX.claimLine)) } : {}),
+        ...(c.night && typeof c.night === 'object' ? { night: Object.fromEntries(Object.entries(c.night).filter(([id, d]) => ids.has(id) && dayNo(d)).map(([id, d]) => [id, dayNo(d)!])) } : {}),
+        ...(Array.isArray(c.more) && c.more.length ? { more: c.more.slice(-VIEW_MAX.claimLines).map((x: unknown) => clean(stripBotTag(String(x ?? '')), VIEW_MAX.claimLine)) } : {}),
         ...(c.dead ? { dead: clean(c.dead, VIEW_MAX.dead) } : {}),
       }));
   }
@@ -995,6 +997,8 @@ export function packSwitchLine(target: string | null): { vi: string; en: string 
 export const VOTE_AI_WAIT_MAX_MS = 8000;
 /** The same wait for each undecided bot when the Solo player locks the vote ("Chốt"): never shorter than a normal slot. */
 export const CHOT_AI_WAIT_MS = VOTE_AI_WAIT_MAX_MS;
+/** The Solo player skips on: how long, from the press, the heads are waited for (their ballots and their lines). */
+export const FAST_FORWARD_MS = 15_000;
 
 /** A head's turn asked with a little reasoning: how long it is waited for (9 s median, 19 s worst measured). */
 export const LOW_WAIT_MS = 20_000;
@@ -1207,7 +1211,7 @@ function quoted(v: BotAiView): BotAiView {
     ...(v.denied ? { denied: unquote(v.denied) } : {}),
     ...(v.aside ? { aside: unquote(v.aside) } : {}),
     ...(v.acts ? { acts: v.acts.map(unquote) } : {}),
-    ...(v.pinned ? { pinned: v.pinned.map((c) => ({ ...c, replies: c.replies.map((x) => ({ ...x, text: unquote(x.text) })), ...(c.lines ? { lines: c.lines.map(unquote) } : {}) })) } : {}),
+    ...(v.pinned ? { pinned: v.pinned.map((c) => ({ ...c, replies: c.replies.map((x) => ({ ...x, text: unquote(x.text) })), ...(c.lines ? { lines: c.lines.map(unquote) } : {}), ...(c.more ? { more: c.more.map(unquote) } : {}) })) } : {}),
     ...(v.history ? { history: v.history.map((h) => words(mem(unquote(h)))) } : {}),
     ...(m
       ? {

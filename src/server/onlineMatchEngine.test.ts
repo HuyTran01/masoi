@@ -2451,3 +2451,22 @@ test('Online room syncs sanitized avatarConfig (hat + cloakColor) into createOnl
   assert.equal(guestP.hat, 'witch');
   assert.equal(guestP.cloakColor, 0x654321);
 });
+
+// A match once ended on a last night the owner read as unfinished: two Wolves (one just turned) and nobody else to weigh.
+for (const bite of ['u_cursed', 'u_host'] as const)
+  test(`the Couple dead, three seats left: the Wolf bites ${bite === 'u_cursed' ? 'the Cursed' : 'the Villager'} and the match is over at dawn`, () => {
+    const code = 'END-' + bite.toUpperCase();
+    const { mgr, match } = makeRareRoleRoom(code, { u_host: 'villager', u_wolf: 'werewolf', u_cursed: 'cursed', u_cupid: 'cupid', u_love: 'villager', u_v1: 'villager' }, 1_702_000_000_000);
+    for (let i = 0; i < 12 && match.phase === 'night'; i++) tickPhase(mgr, code);
+    skipDayNoLynch(mgr, code);
+    for (const p of match.players) {
+      if (p.id === 'u_cupid') Object.assign(p, { loverId: 'u_love', isAlive: false });
+      if (p.id === 'u_love') Object.assign(p, { loverId: 'u_cupid', isAlive: false });
+      if (p.id === 'u_v1') p.isAlive = false;
+    }
+    doNightStep(mgr, code, 'werewolf', [['u_wolf', { actionType: 'wolf_bite', targetId: bite }]]);
+    const seen: string[] = [];
+    for (let i = 0; i < 8 && match.phase !== 'game_over'; i++) (tickPhase(mgr, code), seen.push(match.phase));
+    assert.equal(match.gameResult?.winner, 'werewolves');
+    assert.deepEqual(seen.filter((p) => p.startsWith('day_d') || p === 'day_voting'), [], 'no new day is opened');
+  });

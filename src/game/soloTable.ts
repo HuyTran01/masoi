@@ -444,8 +444,14 @@ export function createSoloTable(h: SoloHost) {
     byBrain,
     /** A bot's slot to vote on such a day: what it says goes out, and the ballot it chose comes back. */
     ballot: (botId: string): Promise<string | undefined> => runDayTurn(room(h.matchId(), h.round()), { botId, why: 'vote', at: Date.now() }),
+    /** Some head is still thinking, or has written a line that is not up yet. */
+    writing: (): boolean => {
+      const talk = h.minds().talk;
+      return Boolean(talk && (talk.typed?.length || Object.values(talk.busy).some((r) => r.asking)));
+    },
     /** The player ends the vote: whatever is waiting to be weighed is weighed now. */
     hurry: (): void => {
+      if (h.minds().talk) h.minds().talk!.hurried = true;
       const t = h.minds().table;
       if (!t) return;
       t.hurried = true;
