@@ -23,6 +23,7 @@ async function table(page: Page, roles: string[], patch: Record<string, unknown>
     if (!forge) return;
     sessionStorage.removeItem('e2e_forge');
     const { roles, patch } = JSON.parse(forge) as { roles: string[]; patch: Record<string, unknown> };
+    if (patch.voteSec) localStorage.setItem('werewolf_timer_config', JSON.stringify({ nightActionSec: 10, botStepSec: 3, dayDiscussSec: 90, dayVoteSec: patch.voteSec }));
     const s = JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!);
     const mine = s.players.find((p: { id: string }) => !p.id.startsWith('bot_'));
     [mine, ...s.players.filter((p: unknown) => p !== mine)].forEach((p, i) =>
@@ -334,4 +335,40 @@ test('a last night that turns the Cursed ends the match: the result screen, and 
     .toBe(true);
   expect(dayOpened).toBe(false);
   await expect(page.getByTestId('game-over-modal')).toContainText(/Ma Sói (đã )?(chiến )?thắng|Phe Sói/i);
+});
+
+// As the owner plays on once dead: the day breaks, two heads are already thinking, and the skip comes a second later.
+test('a skip at daybreak does not leave two ballots waiting for thoughts still running', async ({ page }) => {
+  await page.route('**/api/ai/status', (r) => r.fulfill({ json: { ok: true, solo: true, online: true } }));
+  const chosen = new Map<string, string>();
+  const lines: string[] = [];
+  let thinking = 0;
+  await page.route('**/api/ai/solo', async (r) => {
+    const v = r.request().postDataJSON().view;
+    const ballot = v.kind === 'chat' && v.facts?.phase === 'day_voting' && ['vote', 'last'].includes(v.turn?.why);
+    if (!ballot) {
+      if (v.kind === 'chat' && v.facts?.phase === 'day_discussion') thinking++;
+      await new Promise((res) => setTimeout(res, 12_000));
+      return r.fulfill({ json: { ok: false } }).catch(() => {});
+    }
+    await new Promise((res) => setTimeout(res, 9_000));
+    const target = (v.players as Array<{ id: string; isAlive?: boolean; alive?: boolean }>).find((p) => (p.isAlive ?? p.alive) !== false && p.id !== v.self.id && p.id.startsWith('bot_'))!.id;
+    chosen.set(v.self.id, target);
+    const say = v.turn?.say ? `tui treo theo ý tui ${v.self.id}` : '';
+    if (say) lines.push(say);
+    await r.fulfill({ json: { ok: true, decision: { kind: 'chat', vi: say, en: say, vote: target, ...(say ? {} : { quiet: true }) } } }).catch(() => {});
+  });
+  await table(page, ['villager', 'werewolf', 'werewolf', ...villagers(5)], { phase: 'day_discussion', round: 2, dead: [0], voteSec: 90 });
+  await expect.poll(() => thinking, { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
+  await page.waitForTimeout(1000);
+  await page.getByTestId('day-console-go-vote-btn').click();
+  await page.getByTestId('voting-console-confirm-btn').click();
+  await expect(page.getByTestId('gm-announcement-continue-btn')).toBeVisible({ timeout: 40_000 });
+  const s = await page.evaluate(() => JSON.parse(sessionStorage.getItem('werewolf_active_match_v1')!) as { messages: Array<{ text: string }>; aiBrain: { voteHistory: Array<{ votes: Array<{ voterId: string; targetId: string }> }> } });
+  const bots = (await seats(page)).filter((p) => p.id.startsWith('bot_'));
+  const cast = s.aiBrain.voteHistory.at(-1)!.votes;
+  // (a ballot the machine left white is not on record at all, and neither is what a late head chose)
+  expect(bots.filter((b) => chosen.has(b.id) && cast.find((v) => v.voterId === b.id)?.targetId === chosen.get(b.id)).length).toBe(bots.length);
+  expect(lines.length).toBeGreaterThan(0);
+  expect(lines.filter((l) => !s.messages.some((m) => m.text === l))).toEqual([]);
 });

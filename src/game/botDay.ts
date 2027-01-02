@@ -332,9 +332,9 @@ export async function runDayTurn(room: BotRoom, turn: DayTurn): Promise<string |
           t.busy[turn.key] = { bot: turn.botId, at: room.now(), ballot: true, turn };
         });
       // one head, one thought at a time: a ballot turn waits for the bot's other turn, and one that voted is not asked
-      // again. A thought of its own is not waited for past the time the ballot needs.
+      // again. A thought of its own is not waited for past the time the ballot needs, nor at all when nobody reads on.
       const others = (s: LiveTable) => Object.entries(stateOf(s).busy).filter(([key, r]) => key !== turn.key && r.bot === turn.botId && r.asking);
-      const blocks = (s: LiveTable) => others(s).some(([, r]) => r.person || r.ballot || !s.endsAt || s.endsAt - room.now() > LOW_WAIT_MS);
+      const blocks = (s: LiveTable) => others(s).some(([, r]) => r.person || r.ballot || (!rushing(s) && (!s.endsAt || s.endsAt - room.now() > LOW_WAIT_MS)));
       for (let i = 0; i < 40 && room.live(blocks); i++) await room.sleep(500);
       if (room.live((s) => s.votes.some((v) => v.voterId === turn.botId))) return;
       // from here on no other turn of this bot starts beside it
