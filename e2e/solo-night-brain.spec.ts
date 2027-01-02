@@ -206,8 +206,10 @@ test('AI on and the calls spent: a Wolf who writes in the pack gets silence, not
   await page.route('**/api/ai/status', (r) => r.fulfill({ json: { ok: true, solo: true, online: true } }));
   let asked = 0;
   await page.route('**/api/ai/solo', (r) => {
-    if (r.request().postDataJSON().view.wolfChannel) asked++;
-    return r.fulfill({ json: { ok: false, left: { idle: 0, all: 0 } } });
+    // only the pack's own calls say the day is spent: the two turns a day opens with would say it before the Wolf writes
+    const pack = r.request().postDataJSON().view.wolfChannel;
+    if (pack) asked++;
+    return r.fulfill({ json: pack ? { ok: false, left: { idle: 0, all: 0 } } : { ok: false } });
   });
   await table(page, ['werewolf', 'werewolf', ...villagers(6)], { phase: 'day_discussion', round: 2 });
   await page.getByTestId('hud-chat-btn').click();
