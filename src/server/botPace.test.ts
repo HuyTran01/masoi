@@ -100,7 +100,7 @@ test('a person calls a bot whose own line still waits for the floor: the answer 
 });
 
 /** Seats, a chat and a clock: runs the day's turns with the given heads, each `think` ms slow. */
-type Floor = { say: (text: string) => void; pass: (ms: number) => Promise<void>; chat: Array<{ id?: string; senderId: string; text: string; at: number }>; run: (botId: string, why?: 'free' | 'vote') => void; talk: () => NonNullable<ReturnType<typeof emptyMinds>['talk']>; asked: Array<{ self: string; say?: boolean }>; phase: (to: string, left?: number) => void; accuse: (botId: string, how: 'claim' | 'votes') => void };
+type Floor = { say: (text: string) => void; pass: (ms: number) => Promise<void>; chat: Array<{ id?: string; senderId: string; text: string; at: number }>; run: (botId: string, why?: 'free' | 'vote') => void; talk: () => NonNullable<ReturnType<typeof emptyMinds>['talk']>; asked: Array<{ self: string; say?: boolean; full?: boolean }>; phase: (to: string, left?: number) => void; accuse: (botId: string, how: 'claim' | 'votes') => void };
 async function floorOf(heads: Record<string, Array<{ vi?: string; think: number }>>, script: (t: Floor) => Promise<void>) {
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 });
   try {
@@ -116,8 +116,8 @@ async function floorOf(heads: Record<string, Array<{ vi?: string; think: number 
     } as unknown as LiveTable;
     const room = {
       live: (fn: (s: LiveTable) => unknown) => fn(s),
-      ask: async (view: { self: { id: string }; turn?: { say?: boolean } }) => {
-        asked.push({ self: view.self.id, say: view.turn?.say });
+      ask: async (view: { self: { id: string }; turn?: { say?: boolean; full?: boolean } }) => {
+        asked.push({ self: view.self.id, say: view.turn?.say, full: (view.turn as { full?: boolean } | undefined)?.full });
         const head = heads[view.self.id]?.shift();
         if (!head) return { kind: 'chat', quiet: true };
         await new Promise((r) => setTimeout(r, head.think));
@@ -453,4 +453,56 @@ test('the first two turns of a day are asked as it breaks, not after a wait; non
   assert.deepEqual(dueTurns(s, 1500, () => 0), []);
   const voting = { ...lined(600_000, []), phase: 'day_voting' } as LiveTable;
   assert.deepEqual(dueTurns(voting, 1000, () => 0), []);
+});
+
+test('in the vote no thought of its own is begun for a bot yet to vote, nor one the closing would take', () => {
+  const asks = (endsAt: number, votes: Array<{ voterId: string; targetId: string }>) => {
+    const s = { ...lined(endsAt, [], votes), phase: 'day_voting' } as LiveTable;
+    s.minds.talk = { day: 1, seen: [], queue: [{ botId: 'p1', why: 'line', at: 1000 }], busy: {}, had: {}, spoke: 0, free: 2, last: [] } as never;
+    return dueTurns(s, 1000, () => 0).filter((t) => t.why === 'line').length;
+  };
+  assert.deepEqual([asks(60_000, []), asks(60_000, [{ voterId: 'p1', targetId: 'p2' }]), asks(3000, [{ voterId: 'p1', targetId: 'p2' }])], [0, 1, 0]);
+});
+
+test('a ballot asked while the floor is booked is told the truth; the accused one is not, its answer goes up anyway', async () => {
+  let asked: Array<{ self: string; full?: boolean }> = [];
+  await floorOf({ p1: [{ think: 500 }], p2: [{ think: 500 }], p4: [{ think: 500 }] }, async (t) => {
+    await t.pass(250);
+    t.phase('day_voting', 60_000);
+    t.accuse('p4', 'votes');
+    Object.assign(t.talk(), { spoke: Date.now() - 60_000 });
+    t.run('p1', 'vote');
+    await t.pass(250);
+    Object.assign(t.talk(), { spoke: Date.now(), said: 'x '.repeat(20) });
+    t.run('p2', 'vote');
+    t.run('p4', 'vote');
+    await t.pass(5000);
+    asked = t.asked;
+  });
+  assert.deepEqual(asked.slice(0, 3).map((a) => [a.self, Boolean(a.full)]), [['p1', false], ['p2', true], ['p4', false]]);
+  const view = (full: boolean): BotAiView => {
+    const players = NAMES.slice(0, 5).map((name, i) => ({ id: `p${i}`, name, avatar: '', roleId: 'villager', isAlive: true, isBot: i > 0 })) as unknown as Player[];
+    return sanitizeBotAiView({ ...buildBaseView('chat', 'vi', 2, players[1], players, []), facts: { phase: 'day_voting' }, turn: { why: 'vote', say: true, ...(full ? { full: true } : {}) } })!;
+  };
+  assert.match(buildBotAiPrompt(view(true)).user, /Chat đang kín chỗ, tin thường giờ không kịp lên nữa\. Có điều cả làng cần biết ngay thì nhắn kèm phiếu, không thì để trống\./);
+  assert.doesNotMatch(buildBotAiPrompt(view(true)).user, /Muốn nhắn kèm phiếu/);
+  assert.match(buildBotAiPrompt(view(false)).user, /Muốn nhắn kèm phiếu thì nhắn\./);
+});
+
+test('the last call for a ballot is not lost to a thought of the bot\'s own, which the vote would hold back', () => {
+  const s = { ...lined(60_000, [{ id: 'c1', senderId: 'p2', text: `${NAMES[1]} sao im vậy`, at: 500 }]), phase: 'day_voting' } as LiveTable;
+  s.minds.talk = { day: 1, seen: [], queue: [{ botId: 'p1', why: 'last', at: 5000 }], busy: {}, had: {}, spoke: 0, free: 2, last: [] } as never;
+  dueTurns(s, 1000, () => 0);
+  assert.deepEqual((s.minds as ReturnType<typeof emptyMinds>).talk!.queue.filter((q) => q.botId === 'p1').map((q) => q.why), ['last']);
+});
+
+test('a claim on a turn of its own in the vote goes up at once too, before the closing takes it', async () => {
+  const lines = await floorOf({ p1: [{ vi: CLAIM, think: 500 }] }, async (t) => {
+    await t.pass(250);
+    t.phase('day_voting', 60_000);
+    Object.assign(t.talk(), { spoke: Date.now(), said: 'x '.repeat(20) });
+    t.run('p1');
+    await t.pass(5000);
+  });
+  assert.deepEqual(lines.map((c) => c.text), [CLAIM]);
 });

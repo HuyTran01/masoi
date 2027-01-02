@@ -296,7 +296,7 @@ export function buildBrainPrompt(view: BotAiView): BotAiPrompt {
         : []),
       t.why === 'line' ? `${t.from} vừa nhắn: "${t.text}".` : t.why === 'hit' ? `${t.from} vừa ${t.text} vào bạn.` : t.why === 'vote' ? 'Tới lượt bạn bỏ phiếu.' : t.why === 'last' ? 'Sắp hết giờ mà bạn chưa bỏ phiếu: đây là lượt cuối.' : 'Chưa ai hỏi riêng bạn.',
       ...(t.due ? ['Tới lượt bạn bỏ phiếu luôn trong lượt này.'] : []),
-      ...(!ballot ? ['Muốn nói thì nói, không thì im.'] : t.say ? ['Muốn nhắn kèm phiếu thì nhắn.'] : ['Lượt này chỉ bỏ phiếu, không nhắn.']),
+      ...(!ballot ? ['Muốn nói thì nói, không thì im.'] : t.say ? [t.full ? 'Chat đang kín chỗ, tin thường giờ không kịp lên nữa. Có điều cả làng cần biết ngay thì nhắn kèm phiếu, không thì để trống.' : 'Muốn nhắn kèm phiếu thì nhắn.'] : ['Lượt này chỉ bỏ phiếu, không nhắn.']),
     ].join('\n');
     const line = ballot && !t.say ? '' : `,"say":"<tin nhắn bạn gõ trên điện thoại giữa ván: một tin, nói trọn một ý; để trống nếu không có gì mới>"${view.lang === 'both' ? ',"say_en":"<câu đó bằng tiếng Anh>"' : ''}`;
     reply = `{"nghi":"<bạn đang tính gì, một hai câu ngắn>"${line}${voting ? ',"vote":"<tên người bạn bỏ phiếu treo | trắng | giữ nguyên>"' : ''},"book":"<sổ tay mới>"}`;
